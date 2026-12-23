@@ -341,7 +341,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                         .height + 6.0f;
             // A fresh config per div: div moves the one it is handed.
             const auto make_cfg = [&]() {
-                auto cfg = ComponentConfig{}
+                auto cfg = hanabi::ui::built_config(ComponentConfig{}
                                .with_label(words.empty() ? std::string(" ") : words)
                                .with_size(ComponentSize{pixels(width < 0 ? w : width), pixels(h)})
                                .with_transparent_bg()
@@ -352,8 +352,8 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                                                          : TextOverflow::Ellipsis)
                                .with_roundness(0.0f)
                                .with_render_layer(13)
-                               .with_debug_name(dbg);
-                if (mono) cfg = cfg.with_font("mono", size);
+                               .with_debug_name(dbg));
+                if (mono) cfg.with_font("mono", size);
                 return cfg;
             };
             if (!selectable) {
@@ -373,7 +373,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             ld.links.clear();
             ld.id = lineEnt.id;
             ecs::LineDrawState* ldp = &ld;
-            cfg = cfg.with_on_draw_bg([ldp, size, mono](RectangleType r) {
+            cfg.with_on_draw_bg([ldp, size, mono](RectangleType r) {
                 hanabi::text_select::draw(ldp->id, r, ldp->text, size, {}, {},
                                           0.0f, mono ? "mono" : "");
             });

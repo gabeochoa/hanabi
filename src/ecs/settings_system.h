@@ -153,13 +153,14 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // type to the lane, and this lane's choice is 13 semibold; three paths
     // drew it separately and two of them had drifted to bold, so Keyboard's
     // cards and Appearance's didn't wear the same heading.
-    static ComponentConfig section_heading(ComponentConfig cfg) {
-        return cfg.with_transparent_bg()
+    static ComponentConfig& section_heading(ComponentConfig& cfg) {
+        cfg.with_transparent_bg()
             .with_custom_text_color(theme::text_primary())
             .with_font_size(form_section_px())
             .with_font_weight(afterhours::colors::FontWeight::SemiBold)
             .with_alignment(TextAlignment::Left)
             .with_roundness(0.0f);
+        return cfg;
     }
     static theme::Color card_color() {
         return theme::over_opacity(theme::text_primary(), theme::panel_bg(), 0.055);
@@ -1438,7 +1439,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             for (int i : lines[li]) {
                 const bool sel = i == selectedIdx;
                 const theme::Color fill = theme::segment_selected_on(track);
-                auto cfg = ComponentConfig{}
+                auto cfg = hanabi::ui::built_config(ComponentConfig{}
                     .with_label(labels[static_cast<size_t>(i)])
                     .with_size(ComponentSize{pixels(widths[static_cast<size_t>(i)]), pixels(kSegH)})
                     .with_transparent_bg().with_custom_hover_bg(theme::Color{0,0,0,0})
@@ -1449,7 +1450,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_text_overflow(TextOverflow::Ellipsis).with_corner_radius(5.0f)
-                    .with_debug_name(dbg + "_" + (suffixes.size() == labels.size() ? suffixes[static_cast<size_t>(i)] : std::to_string(i)));
+                    .with_debug_name(dbg + "_" + (suffixes.size() == labels.size() ? suffixes[static_cast<size_t>(i)] : std::to_string(i))));
                 if (sel) cfg.with_on_draw_bg([fill](RectangleType rc) {
                         const float u = hanabi::viewport::px(1.0f);
                         afterhours::draw_rectangle_rounded(

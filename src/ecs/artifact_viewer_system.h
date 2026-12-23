@@ -1083,7 +1083,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
             const std::string text = line_text(p, lines[i], pg.end);
             bool current = false;
             const bool hit = line_has_match(p, lines[i], pg.end, &current);
-            auto cfg = ComponentConfig{}
+            auto cfg = hanabi::ui::built_config(ComponentConfig{}
                            .with_label(text.empty() ? std::string(" ") : text)
                            .with_size(ComponentSize{pixels(w), pixels(h)})
                            .with_custom_text_color(theme::text_primary())
@@ -1092,12 +1092,12 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                            .with_alignment(TextAlignment::Left)
                            .with_roundness(0.0f)
                            .with_render_layer(kLayer)
-                           .with_debug_name(hit ? "artifact_text_match" : "artifact_text_line");
+                           .with_debug_name(hit ? "artifact_text_match" : "artifact_text_line"));
             if (hit)
-                cfg = cfg.with_custom_background(
+                cfg.with_custom_background(
                     theme::over(theme::find_match(), theme::panel_bg()));
             else
-                cfg = cfg.with_transparent_bg();
+                cfg.with_transparent_bg();
             div(ctx, mk(holder, 1 + static_cast<int>(i)), cfg);
             y += h;
         }
@@ -1151,7 +1151,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("artifact_code_gap"));
         }
         const std::string shown = text.empty() ? " " : text;
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                        .with_label(shown)
                        .with_size(ComponentSize{pixels(std::max(40.0f, w - gutterW)),
                                                 pixels(kCodePitch)})
@@ -1162,7 +1162,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                        .with_alignment(TextAlignment::Left)
                        .with_roundness(0.0f)
                        .with_render_layer(kLayer)
-                       .with_debug_name("artifact_code_text");
+                       .with_debug_name("artifact_code_text"));
         const std::vector<hanabi::syntax::Run> runs =
             text.empty() ? std::vector<hanabi::syntax::Run>{}
                          : hanabi::syntax::scan(lang, text, state);
@@ -1178,7 +1178,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                 at = r.off + len;
             }
             if (at < text.size()) spans.push_back({text.substr(at), theme::syntax_plain()});
-            cfg = cfg.with_styled_label(spans);
+            cfg.with_styled_label(spans);
         }
         div(ctx, mk(row.ent(), 3), cfg);
     }
@@ -1399,7 +1399,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                 while (at <= output.text.size()) {
                     std::size_t end = output.text.find('\n', at);
                     if (end == std::string::npos) end = output.text.size();
-                    auto cfg = ComponentConfig{}
+                    auto cfg = hanabi::ui::built_config(ComponentConfig{}
                                    .with_label("   " + output.text.substr(at, end - at))
                                    .with_size(ComponentSize{pixels(contentW), pixels(kCodePitch)})
                                    .with_transparent_bg()
@@ -1411,7 +1411,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                                    .with_alignment(TextAlignment::Left)
                                    .with_roundness(0.0f)
                                    .with_render_layer(kLayer)
-                                   .with_debug_name("notebook_output");
+                                   .with_debug_name("notebook_output"));
                     div(ctx, mk(holder.ent(), id++), cfg);
                     if (end == output.text.size()) break;
                     at = end + 1;

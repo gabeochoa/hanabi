@@ -395,7 +395,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         }
     }
 
-    auto barCfg = ComponentConfig{}
+    auto barCfg = hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(composerH)})
             .with_flex_direction(FlexDirection::Column)
             .with_flex_wrap(FlexWrap::NoWrap)
@@ -424,7 +424,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             // never paint over the composer — it is always on top and
             // always visible (the owner: "it should just always render").
             .with_render_layer(2)
-            .with_debug_name(cname("composer_bar"));
+            .with_debug_name(cname("composer_bar")));
     // ABSOLUTE-PIN to the pane bottom in SCREEN coords when the caller
     // passes absX/absY. As a flex sibling, a tall transcript that overflows
     // the content box pushed the composer off the bottom edge (the windowed
@@ -445,7 +445,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         // own fallback: the header fill at full opacity, a 1pt primary
         // 12% stroke, and the 26pt continuous corner.
         const theme::Color ground = theme::header();
-        barCfg = barCfg.with_custom_background(ground)
+        barCfg.with_custom_background(ground)
                      .with_border(theme::over_opacity(
                                       theme::roles().tab_ink, ground, 0.12),
                                   pixels(1.0f))
@@ -458,7 +458,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // guard above). The draft is deliberately KEPT, the way the reference
     // keeps it: this is a lock, not a clear.
     const bool createLocked = targetKickoff && app.kickoffPending;
-    if (createLocked) barCfg = barCfg.with_opacity(0.55f);
+    if (createLocked) barCfg.with_opacity(0.55f);
     app.lastComposerPaneW = paneW;
     auto bar = div(ctx, mk(parent, 3 + paneIndex * 64), barCfg);
 
@@ -467,12 +467,12 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // opaque dock itself (3 + 56 + 1 + 6 + 24 + 8 = 98 at rest).
     auto band = [&](int id, float h, theme::Color ground, const char* dbg,
                     bool scroll = false) {
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(h)})
                 .with_flex_direction(FlexDirection::Column)
-                .with_flex_wrap(FlexWrap::NoWrap);
-        if (scroll) cfg = cfg.with_overflow(Overflow::Scroll, Axis::Y);
-        else cfg = cfg.with_overflow(Overflow::Hidden);
+                .with_flex_wrap(FlexWrap::NoWrap));
+        if (scroll) cfg.with_overflow(Overflow::Scroll, Axis::Y);
+        else cfg.with_overflow(Overflow::Hidden);
         return div(ctx, mk(bar.ent(), id),
             cfg
                 .with_custom_background(ground)
@@ -3441,7 +3441,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                     .with_align_items(AlignItems::Center)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_debug_name("slash_item_" + std::to_string(i));
-            if (!r.unavailable.empty()) rowConfig = rowConfig.with_opacity(0.55f);
+            if (!r.unavailable.empty()) rowConfig.with_opacity(0.55f);
             auto row = button(ctx, mk(menu.ent(), static_cast<int>(i)), rowConfig);
             hanabi::slash_row::Slots slot;
             // The content box, not the row: the button's own padding

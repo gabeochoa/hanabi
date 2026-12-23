@@ -23,6 +23,7 @@
 #include "field_caret.h"
 #include "field_chrome.h"
 #include "secondary_surface.h"
+#include "div.h"
 #include "theme.h"
 
 namespace hanabi::ui {
@@ -54,15 +55,15 @@ inline afterhours::ui::imm::ElementResult edged_text_input(
             static_cast<int>(fieldEp.first.get().id),
             fieldEp.first.get().template get<afterhours::text_input::HasTextInputState>(), value,
             ecs::edit_actions::app_clipboard());
-    ComponentConfig fieldCfg = ComponentConfig{}
+    ComponentConfig fieldCfg = hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
             .with_transparent_bg()
             .with_custom_text_color(theme::text_primary())
             .with_font_size(pixels(fontPx))
             .with_alignment(TextAlignment::Left)
             .with_disabled(disabled)
-            .with_debug_name(name);
-    if (!fontName.empty()) fieldCfg = fieldCfg.with_font(fontName, pixels(fontPx));
+            .with_debug_name(name));
+    if (!fontName.empty()) fieldCfg.with_font(fontName, pixels(fontPx));
     if (!placeholder.empty()) fieldCfg.with_placeholder(placeholder);
     auto field = afterhours::ui::imm::text_input(ctx, fieldEp, value, std::move(fieldCfg));
     // The caret the widget placed sits the text inset left of the glyphs

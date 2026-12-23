@@ -38,9 +38,10 @@ namespace ecs {
 // `cfg` with the canvas halo. The caller decides whether a backdrop is
 // drawing, because on the flat canvas there's nothing to back the ink
 // against and a copy would only thicken it.
-inline ComponentConfig with_metadata_halo(ComponentConfig cfg) {
-    return cfg.with_text_shadow(
+inline ComponentConfig& with_metadata_halo(ComponentConfig& cfg) {
+    cfg.with_text_shadow(
         afterhours::ui::TextShadow::with_color(theme::canvas(), 0.0f, 0.0f));
+    return cfg;
 }
 
 }  // namespace ecs

@@ -1623,7 +1623,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         const bool queued = m.sync == api::SyncState::LocalOnly ||
                             m.sync == api::SyncState::Failed;
         const bool other = !m.author_name.empty() || !m.author_id.empty();
-        auto bubCfg = ComponentConfig{}
+        auto bubCfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_size(ComponentSize{pixels(bubbleW), children()})
                 .with_flex_direction(FlexDirection::Column)
                 .with_flex_wrap(FlexWrap::NoWrap)
@@ -1634,9 +1634,9 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
                                       .bottom = pixels(kBubblePadBot - kBodyPad),
                                       .left = pixels(kBubbleCfgPadX)})
                 .with_corner_radius(kBubbleCorner)
-                .with_debug_name("user_bubble");
-        if (other && !queued) bubCfg = bubCfg.with_border(theme::hairline_on(theme::bubble_user_bg()), pixels(1.0f));
-        if (queued) bubCfg = bubCfg.with_on_draw_fg([](RectangleType r){
+                .with_debug_name("user_bubble"));
+        if (other && !queued) bubCfg.with_border(theme::hairline_on(theme::bubble_user_bg()), pixels(1.0f));
+        if (queued) bubCfg.with_on_draw_fg([](RectangleType r){
             // A dashed rounded edge, sampled here because a border
             // style can't say dash [3,3] on a radius.
             const theme::Color ink = stamp_ink(true);
@@ -1712,7 +1712,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         const std::string uface = side_face(true);
         auto ucfg = spacedUser
                 ? spaced_host_cfg(bodyH, "user_text")
-                : ComponentConfig{}
+                : hanabi::ui::built_config(ComponentConfig{}
                 .with_label(userBody)
                 .with_size(ComponentSize{percent(1.0f), pixels(bodyH)})
                 .with_line_height(pixels(line_pitch()))
@@ -1723,9 +1723,9 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
                 .with_text_overflow(TextOverflow::Wrap)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
-                .with_debug_name("user_text");
+                .with_debug_name("user_text"));
         if (!spacedUser && !uface.empty())
-            ucfg = ucfg.with_font(uface, theme::type::BODY);
+            ucfg.with_font(uface, theme::type::BODY);
         const auto uep = mk(bub.ent(), spacedUser ? 4 : 2);
         Entity& userEnt = uep.first.get();
         hanabi::control::mark_text_surface(userEnt);
@@ -1740,7 +1740,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         uld.lead = spacedUser ? spaced_leading(kBodyPad)
                               : hanabi::find_highlight::Leading{};
         ecs::LineDrawState* uldp = &uld;
-        ucfg = ucfg.with_on_draw_bg([uldp](RectangleType r) {
+        ucfg.with_on_draw_bg([uldp](RectangleType r) {
             hanabi::text_select::draw(uldp->id, r, uldp->text,
                                       uldp->font_px, uldp->lead,
                                       uldp->runs, uldp->line_h);
@@ -1755,10 +1755,10 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         uld.face = uface;
         uld.line_h = line_pitch();
         uld.font_px = theme::type::BODY;
-        if (!spacedUser) ucfg = ucfg.with_styled_label(uip.spans);
+        if (!spacedUser) ucfg.with_styled_label(uip.spans);
         if (!ulinks.empty()) {
             uld.links = ulinks;
-            ucfg = ucfg.with_on_draw_fg([uldp](RectangleType r) {
+            ucfg.with_on_draw_fg([uldp](RectangleType r) {
                 hanabi::links::draw_underlines(
                     r, uldp->text, uldp->links, uldp->font_px,
                     uldp->lead, uldp->spans, uldp->face, uldp->line_h,
@@ -1915,13 +1915,13 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
     // text). Its padding is the same two constants bubble_height adds.
     const bool bare = bare_replies();
     const bool raw = !isLive && raw_message(m, index);
-    auto asstCfg = ComponentConfig{}
+    auto asstCfg = hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{pixels(bare_replies() ? asst_bubble_w(paneWidth) : textW + 2.0f * kBubbleCfgPadX), children()})
             .with_flex_direction(FlexDirection::Column)
             .with_flex_wrap(FlexWrap::NoWrap)
-            .with_debug_name("asst_bubble");
-    if (bare) asstCfg = asstCfg.with_transparent_bg().with_roundness(0.0f);
-    else asstCfg = asstCfg.with_custom_background(theme::bubble_assistant_bg())
+            .with_debug_name("asst_bubble"));
+    if (bare) asstCfg.with_transparent_bg().with_roundness(0.0f);
+    else asstCfg.with_custom_background(theme::bubble_assistant_bg())
             .with_padding(Padding{.top = pixels(kBubblePadTop),
                                   .right = pixels(kBubbleCfgPadX),
                                   .bottom = pixels(kBubblePadBot),
@@ -1938,7 +1938,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         render_thinking_indicator(ctx, asstBubble.ent(), app, activity);
     } else if (raw) {
         const auto raw_cfg = [](const std::string& words, float h) {
-            return ComponentConfig{}
+            return hanabi::ui::built_config(ComponentConfig{}
                 .with_label(words)
                 .with_size(ComponentSize{percent(1.0f), pixels(h)})
                 .with_line_height(pixels(line_pitch()))
@@ -1947,7 +1947,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
                 .with_font("mono", code_font_px())
                 .with_text_overflow(TextOverflow::Wrap)
                 .with_alignment(TextAlignment::Left).with_roundness(0.0f)
-                .with_debug_name("asst_raw");
+                .with_debug_name("asst_raw"));
         };
         const float rawW = bare ? asst_bubble_w(paneWidth) : textW;
         const auto rawLines = afterhours::ui::wrap_text(
@@ -2283,15 +2283,15 @@ Entity& MainPaneSystem::tool_row(UIContext<InputAction>& ctx, Entity& parent, in
             .with_alignment(TextAlignment::Left).with_roundness(0.0f)
             .with_debug_name("tool_name"));
         if (!subject.empty() && subjectW >= 24.0f) {
-            auto subjectCfg = ComponentConfig{}.with_label("\xc2\xb7 " + subject)
+            auto subjectCfg = hanabi::ui::built_config(ComponentConfig{}.with_label("\xc2\xb7 " + subject)
                 .with_size(ComponentSize{pixels(subjectW), pixels(15)})
                 .with_margin(Margin{.right=pixels(6)})
                 .with_text_inset(0.0f,0.0f).with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_alignment(TextAlignment::Left).with_roundness(0.0f)
-                .with_debug_name("tool_cmd");
-            subjectCfg = subjectCfg.with_font_size(caption_px(12.0f));
+                .with_debug_name("tool_cmd"));
+            subjectCfg.with_font_size(caption_px(12.0f));
             div(ctx, mk(head.ent(), 4), subjectCfg);
         }
         if (!node.empty() && chipW > 0.0f)
@@ -2493,7 +2493,7 @@ void MainPaneSystem::tool_sub_output(UIContext<InputAction>& ctx, Entity& parent
         const hanabi::diff::LineKind kind =
             isDiff ? hanabi::diff::classify(line)
                    : hanabi::diff::LineKind::Context;
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_label(line.empty() ? " "
                                          : fmtutil::ellipsize(line, 90))
                 .with_size(ComponentSize{percent(1.0f),
@@ -2505,10 +2505,10 @@ void MainPaneSystem::tool_sub_output(UIContext<InputAction>& ctx, Entity& parent
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name(diff_line_name(kind, li, "sub_out"));
+                .with_debug_name(diff_line_name(kind, li, "sub_out")));
         const std::optional<theme::Color> band = diff_line_bg(kind);
-        if (band.has_value()) cfg = cfg.with_custom_background(*band);
-        else cfg = cfg.with_transparent_bg();
+        if (band.has_value()) cfg.with_custom_background(*band);
+        else cfg.with_transparent_bg();
         div(ctx, mk(panel.ent(), 1 + static_cast<int>(li)), cfg);
     }
 }
@@ -3098,7 +3098,7 @@ void MainPaneSystem::render_compaction_divider(UIContext<InputAction>& ctx, Enti
         m.text, text_wrap_width(bodyW),
         afterhours::ui::UIComponent::DEFAULT_FONT, theme::type::XS);
     const auto summary_cfg = [&](const std::string& words, float h) {
-        return ComponentConfig{}
+        return hanabi::ui::built_config(ComponentConfig{}
             .with_label(words)
             .with_size(ComponentSize{pixels(bodyW), pixels(h)})
             .with_transparent_bg()
@@ -3107,7 +3107,7 @@ void MainPaneSystem::render_compaction_divider(UIContext<InputAction>& ctx, Enti
             .with_text_overflow(TextOverflow::Wrap)
             .with_alignment(TextAlignment::Left)
             .with_roundness(0.0f)
-            .with_debug_name("compaction_summary");
+            .with_debug_name("compaction_summary"));
     };
     if (!line_host_block(lines.size())) {
         div(ctx, mk(wrap.ent(), 2),
@@ -3235,14 +3235,14 @@ void MainPaneSystem::render_thinking_block(UIContext<InputAction>& ctx, Entity& 
                                           italic.c_str(), t, caption_px());
                 return w > 0.0f ? w : theme::text_px(t, caption_px());
             });
-        auto tailCfg = ComponentConfig{}.with_label(tail)
+        auto tailCfg = hanabi::ui::built_config(ComponentConfig{}.with_label(tail)
             .with_size(ComponentSize{pixels(budget),pixels(13)})
             .with_text_inset(0.0f, 0.0f)
             .with_transparent_bg().with_custom_text_color(stamp_ink())
             .with_font_size(caption_px()).with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Clip).with_roundness(0.0f)
-            .with_debug_name("thinking_tail");
-        if (!italic.empty()) tailCfg = tailCfg.with_font(italic, caption_px());
+            .with_debug_name("thinking_tail"));
+        if (!italic.empty()) tailCfg.with_font(italic, caption_px());
         div(ctx, mk(head.ent(), 3), tailCfg);
     }
     if (!elapsed.empty() && open)
@@ -3272,7 +3272,7 @@ void MainPaneSystem::render_thinking_block(UIContext<InputAction>& ctx, Entity& 
     const float bodyH = thinking_body_h(m.text, colW - 12.0f);
     const std::string italic = hanabi::fonts::italic_face({});
     const auto make = [&](const std::string& words, float h) {
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                        .with_label(words)
                        .with_size(ComponentSize{percent(1.0f), pixels(h)})
                        .with_line_height(pixels(thinking_line_h()))
@@ -3283,8 +3283,8 @@ void MainPaneSystem::render_thinking_block(UIContext<InputAction>& ctx, Entity& 
                        .with_text_overflow(TextOverflow::Wrap)
                        .with_alignment(TextAlignment::Left)
                        .with_roundness(0.0f)
-                       .with_debug_name("thinking_text");
-        if (!italic.empty()) cfg = cfg.with_font(italic, thinking_body_px());
+                       .with_debug_name("thinking_text"));
+        if (!italic.empty()) cfg.with_font(italic, thinking_body_px());
         return cfg;
     };
     const auto lines = thinking_lines(m.text, colW - 12.0f);
@@ -3488,7 +3488,7 @@ void MainPaneSystem::render_tool_block(UIContext<InputAction>& ctx, Entity& pare
             const hanabi::diff::LineKind kind =
                 isDiff ? hanabi::diff::classify(ln)
                        : hanabi::diff::LineKind::Context;
-            auto cfg = ComponentConfig{}
+            auto cfg = hanabi::ui::built_config(ComponentConfig{}
                     .with_label(ln.empty() ? " " : ln)
                     .with_size(ComponentSize{percent(1.0f),
                                              pixels(code_line_pitch())})
@@ -3502,13 +3502,13 @@ void MainPaneSystem::render_tool_block(UIContext<InputAction>& ctx, Entity& pare
                     // address "the second added line" — the classification
                     // is not otherwise observable from outside (the
                     // harness can assert geometry and text, never colour).
-                    .with_debug_name(diff_line_name(kind, li));
+                    .with_debug_name(diff_line_name(kind, li)));
             // A wash behind the whole row, not just the glyphs: a changed
             // line should be findable by scanning the block, which is what
             // a coloured band does and a coloured word does not.
             const std::optional<theme::Color> band = diff_line_bg(kind);
-            if (band.has_value()) cfg = cfg.with_custom_background(*band);
-            else cfg = cfg.with_transparent_bg();
+            if (band.has_value()) cfg.with_custom_background(*band);
+            else cfg.with_transparent_bg();
             div(ctx, mk(outCol.ent(), 1 + static_cast<int>(li)), cfg);
         }
     }

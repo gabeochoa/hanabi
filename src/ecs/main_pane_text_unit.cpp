@@ -125,7 +125,7 @@ void MainPaneSystem::render_spaced_lines(
             });
         const float above = i == 0 ? top : gap;
         if (!mixed) {
-            auto cfg = ComponentConfig{}
+            auto cfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_label(ln.empty() ? std::string(" ") : ln)
                 .with_size(ComponentSize{percent(1.0f), pixels(line_pitch())})
                 .with_line_height(pixels(line_pitch()))
@@ -136,9 +136,9 @@ void MainPaneSystem::render_spaced_lines(
                 .with_text_overflow(TextOverflow::Wrap)
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
-                .with_debug_name("spaced_line");
-            if (above > 0.0f) cfg = cfg.with_margin(Margin{.top = pixels(above)});
-            if (!face.empty()) cfg = cfg.with_font(face, theme::type::BODY);
+                .with_debug_name("spaced_line"));
+            if (above > 0.0f) cfg.with_margin(Margin{.top = pixels(above)});
+            if (!face.empty()) cfg.with_font(face, theme::type::BODY);
             if (!pieces.empty()) {
                 std::vector<afterhours::ui::TextSpan> part;
                 for (const auto& r : pieces) {
@@ -147,20 +147,20 @@ void MainPaneSystem::render_spaced_lines(
                     sp.object = r.object;
                     part.push_back(std::move(sp));
                 }
-                cfg = cfg.with_styled_label(part);
+                cfg.with_styled_label(part);
             }
             div(ctx, mk(host, static_cast<afterhours::EntityID>(i)), cfg);
             continue;
         }
-        auto rowCfg = ComponentConfig{}
+        auto rowCfg = hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(line_pitch())})
             .with_flex_direction(FlexDirection::Row)
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_padding(Padding{.left = pixels(prose_inset_x())})
             .with_transparent_bg()
             .with_roundness(0.0f)
-            .with_debug_name("spaced_line");
-        if (above > 0.0f) rowCfg = rowCfg.with_margin(Margin{.top = pixels(above)});
+            .with_debug_name("spaced_line"));
+        if (above > 0.0f) rowCfg.with_margin(Margin{.top = pixels(above)});
         auto row = div(ctx, mk(host, static_cast<afterhours::EntityID>(i)), rowCfg);
         // The line's own words, for anything reading the tree rather
         // than the pixels: three labels are one sentence.
@@ -170,7 +170,7 @@ void MainPaneSystem::render_spaced_lines(
             if (r.text.empty()) continue;
             const float w = hanabi::run_text::advance_of(
                 r, 0, r.text.size(), theme::type::BODY);
-            auto cfg = ComponentConfig{}
+            auto cfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_label(r.text)
                 .with_size(ComponentSize{pixels(std::max(0.0f, w)),
                                          pixels(line_pitch())})
@@ -185,12 +185,12 @@ void MainPaneSystem::render_spaced_lines(
                 .with_roundness(0.0f)
                 .with_debug_name(r.face == hanabi::run_text::kCodeFace
                                      ? "inline_code"
-                                     : "spaced_run");
+                                     : "spaced_run"));
             if (r.object) {
                 afterhours::ui::TextSpan sp{.text = r.text, .color = r.color};
                 sp.weight = r.weight;
                 sp.object = r.object;
-                cfg = cfg.with_styled_label({sp});
+                cfg.with_styled_label({sp});
             }
             div(ctx, mk(row.ent(), static_cast<afterhours::EntityID>(k)), cfg);
         }
@@ -216,7 +216,7 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
                                                    : std::string{};
         if (!picture.empty()) {
             const auto size = attachment_picture_size(picture, available);
-            auto cfg = ComponentConfig{}
+            auto cfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{pixels(size.w), pixels(size.h)})
                 .with_margin(Margin{.top = pixels(chip::kStackGap),
@@ -229,9 +229,9 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
                         chip::kPictureRadius);
                 })
                 .with_debug_name("message_attachment_picture_" +
-                                 std::to_string(i));
+                                 std::to_string(i)));
             if (!opens.empty())
-                cfg = cfg.with_cursor(afterhours::ui::CursorType::Pointer);
+                cfg.with_cursor(afterhours::ui::CursorType::Pointer);
             auto row = div(ctx, mk(parent, 40 + static_cast<int>(i)), cfg);
             if (!opens.empty()) {
                 row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
@@ -245,7 +245,7 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
         const float w = chip::chip_w(
             theme::text_px(a.name, caption_px(10.0f)), room, false);
         const float h = chip::kChipH;
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{pixels(w), pixels(h)})
             .with_margin(Margin{.top = pixels(chip::kStackGap),
                                 .left = pixels(kLabelInsetX)})
@@ -256,9 +256,9 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
                                   .left = pixels(chip::kPadL)})
             .with_custom_background(ground)
             .with_corner_radius(h * 0.5f)
-            .with_debug_name("message_attachment_chip_" + std::to_string(i));
+            .with_debug_name("message_attachment_chip_" + std::to_string(i)));
         if (!opens.empty()) {
-            cfg = cfg.with_cursor(afterhours::ui::CursorType::Pointer)
+            cfg.with_cursor(afterhours::ui::CursorType::Pointer)
                       .with_custom_hover_bg(theme::hover_over(ground));
         }
         auto row = div(ctx, mk(parent, 40 + static_cast<int>(i)), cfg);
@@ -313,7 +313,7 @@ void MainPaneSystem::render_display_math(UIContext<InputAction>& ctx, Entity& pa
     int li = 0;
     for (const std::string& raw : lines) {
         const std::string shown = raw.empty() ? " " : raw;
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                        .with_label(shown)
                        .with_size(ComponentSize{percent(1.0f), pixels(line_pitch())})
                        .with_transparent_bg()
@@ -322,8 +322,8 @@ void MainPaneSystem::render_display_math(UIContext<InputAction>& ctx, Entity& pa
                        .with_text_overflow(TextOverflow::Wrap)
                        .with_alignment(TextAlignment::Center)
                        .with_roundness(0.0f)
-                       .with_debug_name("display_math");
-        if (!typeset) cfg = cfg.with_font("mono", code_font_px());
+                       .with_debug_name("display_math"));
+        if (!typeset) cfg.with_font("mono", code_font_px());
         const auto ep = mk(parent, 50000 + seg * 64 + li);
         Entity& ent = ep.first.get();
         hanabi::control::mark_text_surface(ent);
@@ -338,7 +338,7 @@ void MainPaneSystem::render_display_math(UIContext<InputAction>& ctx, Entity& pa
         ld.id = ent.id;
         ecs::LineDrawState* ldp = &ld;
         const float fontPx = typeset ? theme::type::BODY : code_font_px();
-        cfg = cfg.with_on_draw_bg([ldp, fontPx](RectangleType r) {
+        cfg.with_on_draw_bg([ldp, fontPx](RectangleType r) {
             hanabi::text_select::draw(ldp->id, r, ldp->text, fontPx);
             if (!ldp->query.empty())
                 hanabi::find_highlight::draw(r, ldp->text, ldp->query, fontPx,
@@ -1210,7 +1210,7 @@ void MainPaneSystem::render_table(UIContext<InputAction>& ctx, Entity& parent, i
         // the header's extra points landed as padding under the last
         // row instead.
         const bool last = slot == nRows - 1 && cap.hidden <= 0;
-        auto rowCfg = ComponentConfig{}
+        auto rowCfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), pixels(rowH)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
@@ -1227,7 +1227,7 @@ void MainPaneSystem::render_table(UIContext<InputAction>& ctx, Entity& parent, i
                 .with_corner_radius(header || last ? 8.0f : 0.0f)
                 .with_rounded_corners(std::bitset<4>(
                     (header ? 0b1100 : 0) | (last ? 0b0011 : 0)))
-                .with_debug_name("md_table_row");
+                .with_debug_name("md_table_row"));
         auto rowDiv = div(ctx, mk(grid.ent(), 1 + slot * 2), rowCfg);
         for (size_t ci = 0; ci < nCols; ++ci) {
             std::string cell =
@@ -1241,7 +1241,7 @@ void MainPaneSystem::render_table(UIContext<InputAction>& ctx, Entity& parent, i
                 label += sort.second > 0 ? " \xe2\x86\x91" : " \xe2\x86\x93";
             const std::string drawn =
                 wide ? fmtutil::ellipsize(label, budget + 2) : label;
-            auto cellCfg = ComponentConfig{}
+            auto cellCfg = hanabi::ui::built_config(ComponentConfig{}
                     .with_label(drawn)
                     .with_size(ComponentSize{pixels(colW), pixels(rowH)})
                     .with_line_height(pixels(table_line_h(header)))
@@ -1255,23 +1255,23 @@ void MainPaneSystem::render_table(UIContext<InputAction>& ctx, Entity& parent, i
                                              : theme::type::REGULAR)
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
-                    .with_debug_name("md_table_cell");
-            cellCfg = in_message_face(cellCfg, header ? theme::type::TABLE_HEADER
+                    .with_debug_name("md_table_cell"));
+            in_message_face(cellCfg, header ? theme::type::TABLE_HEADER
                                                       : theme::type::TABLE_BODY);
             const float cellPx = header ? theme::type::TABLE_HEADER
                                         : theme::type::TABLE_BODY;
             const bool cellHost = cip.needs_line_host() && drawn == cip.visible;
             if (cellHost) {
-                cellCfg = cellCfg.with_label("")
+                cellCfg.with_label("")
                               .with_flex_direction(FlexDirection::Column)
                               .with_flex_wrap(FlexWrap::NoWrap)
                               .with_justify_content(JustifyContent::Center);
             } else if (!header && drawn == label) {
-                cellCfg = cellCfg.with_styled_label(cip.spans);
+                cellCfg.with_styled_label(cip.spans);
             }
             Entity* cellEnt = nullptr;
             if (header && rows.size() > 2 && !tableKey.empty() && sortApp) {
-                cellCfg = cellCfg.with_cursor(afterhours::ui::CursorType::Pointer)
+                cellCfg.with_cursor(afterhours::ui::CursorType::Pointer)
                                  .with_click_activation(ClickActivationMode::Press);
                 auto cellButton = button(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg);
                 cellEnt = &cellButton.ent();
@@ -1831,7 +1831,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
             : tint == hanabi::unified_diff::Kind::Context ? theme::text_primary()
                                                           : theme::text_secondary();
         auto cfg =
-            ComponentConfig{}
+            hanabi::ui::built_config(ComponentConfig{}
                 .with_label(shown)
                 .with_size(ComponentSize{
                     percent(1.0f),
@@ -1851,7 +1851,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
                                  : tint == hanabi::unified_diff::Kind::Added ? "diff_line_added"
                                  : tint == hanabi::unified_diff::Kind::Removed ? "diff_line_removed"
                                  : tint == hanabi::unified_diff::Kind::Hunk ? "diff_line_hunk"
-                                                                            : "diff_line");
+                                                                            : "diff_line"));
         // The spans re-say the whole line, plain parts included: the
         // renderer draws the runs INSTEAD of the label, so a gap between
         // two coloured runs would be a hole in the code.
@@ -1859,7 +1859,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
             (cl.empty() || liveBody_ || diffCard) ? std::vector<hanabi::syntax::Run>{}
                                                   : hanabi::syntax::scan(slang, cl, sstate);
         if (!runs.empty())
-            cfg = cfg.with_styled_label(code_spans(shown, runs, &audit));
+            cfg.with_styled_label(code_spans(shown, runs, &audit));
         // A code line is selectable like a prose line (iss-xxxx: the
         // reference quotes code into chat, and Hanabi's existing chip
         // can too once the line itself is selectable). The
@@ -1887,12 +1887,12 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
         const bool ownsSelection =
             hanabi::text_select::state().owner == lineEnt.id &&
             hanabi::text_select::state().has_range();
-        if (ownsSelection) cfg = cfg.with_transparent_bg();
+        if (ownsSelection) cfg.with_transparent_bg();
         const bool prompt = shell_lang(lang) && !diffCard &&
             (starts == nullptr || li >= static_cast<int>(starts->size()) || (*starts)[li] != 0) &&
             !cl.empty() && cl.find_first_not_of(" ") != std::string::npos &&
             cl[cl.find_first_not_of(" ")] != '#';
-        cfg = cfg.with_on_draw_bg([ldp, ownsSelection, prompt](RectangleType r) {
+        cfg.with_on_draw_bg([ldp, ownsSelection, prompt](RectangleType r) {
             if (prompt) {
                 const theme::Color ink = theme::syntax_plain();
                 const float cy = r.y + r.height * 0.5f;
@@ -2020,7 +2020,7 @@ void MainPaneSystem::render_heading(UIContext<InputAction>& ctx, Entity& parent,
             r.weight = level <= 2 ? afterhours::colors::FontWeight::Bold
                                   : theme::type::EMPHASIS;
     const auto heading_cfg = [&](const std::string& words, float h) {
-        return in_message_face(
+        return hanabi::ui::built_config(in_message_face(
             ComponentConfig{}
                 .with_label(words)
                 .with_size(ComponentSize{percent(1.0f), pixels(h)})
@@ -2034,7 +2034,7 @@ void MainPaneSystem::render_heading(UIContext<InputAction>& ctx, Entity& parent,
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("md_h" + std::to_string(level)),
-            fontPx);
+            fontPx));
     };
     const auto& styledHeadingLines =
         textW > 0.0f ? styled_lines(ip, runs, textW, fontPx)
@@ -2065,7 +2065,7 @@ void MainPaneSystem::render_heading(UIContext<InputAction>& ctx, Entity& parent,
                   ? hanabi::find_highlight::Leading{heading_line_h(level), 0.0f, 0.0f}
                   : hanabi::find_highlight::Leading{};
     ecs::LineDrawState* ldp = &ld;
-    cfg = cfg.with_on_draw_bg([ldp](RectangleType r) {
+    cfg.with_on_draw_bg([ldp](RectangleType r) {
         hanabi::text_select::draw(ldp->id, r, ldp->text, ldp->font_px,
                                   ldp->lead, ldp->runs, ldp->line_h);
         if (!ldp->query.empty())
@@ -2184,7 +2184,7 @@ void MainPaneSystem::render_md_image(UIContext<InputAction>& ctx, Entity& parent
     const float chipW = std::min(textW, theme::text_px(label, caption_px(12.0f)) + 28.0f);
     // A fresh config per call: div MOVES the one it is handed.
     const auto chip = [&]() {
-        return ComponentConfig{}
+        return hanabi::ui::built_config(ComponentConfig{}
             .with_label(label)
             .with_size(ComponentSize{pixels(chipW), pixels(kMdImageChipH)})
             .with_margin(Margin{.top = pixels(4), .bottom = pixels(4)})
@@ -2194,7 +2194,7 @@ void MainPaneSystem::render_md_image(UIContext<InputAction>& ctx, Entity& parent
             .with_font_size(theme::type::SM)
             .with_alignment(TextAlignment::Left)
             .with_roundness(0.25f)
-            .with_debug_name("md_image_chip");
+            .with_debug_name("md_image_chip"));
     };
     if (t.kind == hanabi::md_image::Kind::None) {
         div(ctx, mk(parent, id), chip());
@@ -2559,7 +2559,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
             const auto runs = resolved_runs(ip);
             auto cfg = spacedSeg
                     ? spaced_host_cfg(segH, "asst_line")
-                    : ComponentConfig{}
+                    : hanabi::ui::built_config(ComponentConfig{}
                     .with_label(ip.visible)
                     .with_styled_label(ip.spans)
                     .with_size(ComponentSize{pixels(block_text_w(block, textW)), pixels(segH)})
@@ -2571,11 +2571,11 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
                     .with_text_overflow(TextOverflow::Wrap)
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
-                    .with_debug_name("asst_line");
+                    .with_debug_name("asst_line"));
             if (spacedSeg)
-                cfg = cfg.with_size(ComponentSize{pixels(block_text_w(block, textW)), pixels(segH)});
+                cfg.with_size(ComponentSize{pixels(block_text_w(block, textW)), pixels(segH)});
             if (!spacedSeg && !face.empty())
-                cfg = cfg.with_font(face, theme::type::BODY);
+                cfg.with_font(face, theme::type::BODY);
             // Both bands go BEHIND the glyphs: on_draw_bg runs before the
             // widget's own fill, and this element's fill is transparent.
             // The element's id is not known until it exists, so the draw
@@ -2605,18 +2605,18 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
                 lineParent = &row.ent();
                 const auto kind = block.kind;
                 const int level = block.level;
-                auto mark = ComponentConfig{}
+                auto mark = hanabi::ui::built_config(ComponentConfig{}
                     .with_size(ComponentSize{pixels(indent), pixels(segH)})
                     .with_transparent_bg().with_roundness(0.0f)
-                    .with_debug_name("md_marker");
+                    .with_debug_name("md_marker"));
                 if (kind == hanabi::md::BlockKind::Ordered) {
-                    mark = in_message_face(mark.with_label(block.marker), theme::type::BODY)
+                    in_message_face(mark.with_label(block.marker), theme::type::BODY)
                         .with_text_inset(prose_inset_x() + 14.0f * static_cast<float>(level), 0.0f)
                         .with_line_height(pixels(line_pitch()))
                         .with_custom_text_color(theme::text_primary())
                         .with_alignment(TextAlignment::Left);
                 } else {
-                    mark = mark.with_label(" ").with_on_draw_fg([kind, level](RectangleType r) {
+                    mark.with_label(" ").with_on_draw_fg([kind, level](RectangleType r) {
                         if (kind == hanabi::md::BlockKind::Quote) {
                             afterhours::draw_rectangle(
                                 {r.x + 5.0f, r.y, 2.0f, r.height},
@@ -2659,7 +2659,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
             ld.lead = spacedSeg ? spaced_leading(0.0f)
                                 : hanabi::find_highlight::Leading{};
             ecs::LineDrawState* ldp = &ld;
-            cfg = cfg.with_on_draw_bg([ldp](RectangleType r) {
+            cfg.with_on_draw_bg([ldp](RectangleType r) {
                 hanabi::text_select::draw(ldp->id, r, ldp->text,
                                           ldp->font_px, ldp->lead,
                                           ldp->runs, ldp->line_h);
@@ -2673,7 +2673,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
             // in the foreground pass; the colour alone would leave an id
             // looking like emphasis rather than a link.
             if (!lnks.empty())
-                cfg = cfg.with_on_draw_fg([ldp](RectangleType r) {
+                cfg.with_on_draw_fg([ldp](RectangleType r) {
                     hanabi::links::draw_underlines(
                         r, ldp->text, ldp->links, ldp->font_px,
                         ldp->lead, ldp->spans, ldp->face, ldp->line_h,

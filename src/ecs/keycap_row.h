@@ -50,7 +50,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
                        theme::Color ground = theme::panel_bg()) {
     const auto caps = hanabi::keycaps::split(display);
     if (caps.empty()) {
-        ComponentConfig plain = ComponentConfig{}
+        ComponentConfig plain = hanabi::ui::built_config(ComponentConfig{}
                 .with_label(std::string(display))
                 .with_size(ComponentSize{children(), pixels(kCapH)})
                 .with_transparent_bg()
@@ -60,7 +60,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
                 .with_font_size(theme::type::chrome_points(theme::type::KEYCAP_PT))
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
-                .with_debug_name(name + "_text");
+                .with_debug_name(name + "_text"));
         if (layer >= 0) plain.with_render_layer(layer);
         div(ctx, mk(parent, firstId), plain);
         return;
@@ -68,7 +68,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
     int id = firstId;
     for (const hanabi::keycaps::Cap& cap : caps) {
         const bool isCap = cap.kind != hanabi::keycaps::Kind::Text;
-        ComponentConfig cfg = ComponentConfig{}
+        ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig{}
             .with_label(cap.text)
             .with_size(ComponentSize{pixels(isCap ? cap_width(cap) : cap_width(cap) - 10.0f),
                                      pixels(kCapH)})
@@ -78,7 +78,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
             .with_font("mono", cap_px())
             .with_alignment(TextAlignment::Center)
             .with_debug_name(name + (isCap ? "_cap" : "_sep") +
-                             std::to_string(id - firstId));
+                             std::to_string(id - firstId)));
         if (layer >= 0) cfg.with_render_layer(layer);
         if (isCap) {
             cfg.with_custom_background(theme::keycap_fill_on(

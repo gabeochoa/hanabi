@@ -35,7 +35,7 @@ inline void label(UIContext<InputAction>& ctx, Entity& parent, int id,
                   theme::Color ink, float size, const std::string& dbg,
                   TextAlignment align = TextAlignment::Left,
                   bool emphasis = false, int layer = 0) {
-    ComponentConfig cfg = ComponentConfig{}
+    ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig{}
         .with_label(text)
         .with_size(ComponentSize{pixels(std::max(8.0f, w)), pixels(h)})
         .with_transparent_bg()
@@ -44,7 +44,7 @@ inline void label(UIContext<InputAction>& ctx, Entity& parent, int id,
         .with_alignment(align)
         .with_text_overflow(TextOverflow::Ellipsis)
         .with_roundness(0.0f)
-        .with_debug_name(dbg);
+        .with_debug_name(dbg));
     if (emphasis) cfg.with_font_weight(theme::type::EMPHASIS);
     if (layer != 0) cfg.with_render_layer(layer);
     div(ctx, mk(parent, id), cfg);

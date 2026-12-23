@@ -397,7 +397,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_debug_name("palette_words"));
             {
-                ComponentConfig cfg = ComponentConfig{}
+                ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig{}
                     .with_label(r.title)
                     .with_size(ComponentSize{percent(1.0f), pixels(18)})
                     .with_transparent_bg()
@@ -406,7 +406,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_render_layer(11)
-                    .with_debug_name("palette_label_" + std::to_string(i));
+                    .with_debug_name("palette_label_" + std::to_string(i)));
                 if (selected) cfg.with_font_weight(theme::type::EMPHASIS);
                 div(ctx, mk(words.ent(), 1), cfg);
             }

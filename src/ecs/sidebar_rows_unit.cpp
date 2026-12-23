@@ -62,7 +62,7 @@ void SidebarSystem::render_saved_views_row(UIContext<InputAction>& ctx, Entity& 
             })
             .with_debug_name("sb_saved_icon"));
     {
-        ComponentConfig cfg = ComponentConfig{}
+        ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig{}
             .with_label(lit != nullptr ? lit->name : "Saved views")
             .with_size(ComponentSize{pixels(dropW - 16.0f - 18.0f - 14.0f), pixels(18)})
             .with_margin(Margin{.left = pixels(4)})
@@ -71,7 +71,7 @@ void SidebarSystem::render_saved_views_row(UIContext<InputAction>& ctx, Entity& 
             .with_font_size(theme::type::CHROME_BODY)
             .with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Ellipsis)
-            .with_debug_name("sb_saved_label");
+            .with_debug_name("sb_saved_label"));
         if (lit != nullptr) cfg.with_font_weight(theme::type::EMPHASIS);
         div(ctx, mk(drop.ent(), 2), cfg);
     }
@@ -1364,7 +1364,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                 td.query += term;
             }
         ecs::LineDrawState* tdp = &td;
-        ComponentConfig cfg = ComponentConfig{}
+        ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig{}
             .with_label(fitted)
             .with_on_draw_bg([tdp](RectangleType r) {
                 std::size_t at = 0;
@@ -1387,7 +1387,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
             .with_font_size(theme::type::LIST_ROW)
             .with_alignment(TextAlignment::Left)
             .with_roundness(0.0f)
-            .with_debug_name("row_title");
+            .with_debug_name("row_title"));
         if (unread > 0)
             cfg.with_font_weight(afterhours::colors::FontWeight::Bold);
         div(ctx, titleEp, cfg);

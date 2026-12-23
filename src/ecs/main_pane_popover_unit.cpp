@@ -264,14 +264,14 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     int key = 900;
     const auto text_line = [&](const std::string& text, theme::Color color, float h,
                                float fontSize, const char* name, bool emphasis = false) {
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                        .with_label(text)
                        .with_size(ComponentSize{pixels(innerW), pixels(h)})
                        .with_transparent_bg()
                        .with_custom_text_color(color)
                        .with_font_size(fontSize)
                        .with_alignment(TextAlignment::Left)
-                       .with_debug_name(name);
+                       .with_debug_name(name));
         if (emphasis) cfg.with_font_weight(theme::type::EMPHASIS);
         return div(ctx, mk(col, key++), cfg);
     };
@@ -2967,7 +2967,7 @@ ComponentConfig MainPaneSystem::launch_chip_cfg(const std::string& label, const 
     const bool glyphOnly = label.empty();
     const theme::Color ground = theme::over_opacity(
         theme::roles().tab_ink, theme::header(), 0.07);
-    return ComponentConfig{}
+    return hanabi::ui::built_config(ComponentConfig{}
         .with_size(ComponentSize{pixels(launch_chip_w(label, effortTotal > 0)), pixels(26)})
         .with_padding(Padding{})
         .with_flex_direction(FlexDirection::Row)
@@ -3009,7 +3009,7 @@ ComponentConfig MainPaneSystem::launch_chip_cfg(const std::string& label, const 
             afterhours::draw_line_ex({cx - 3.0f, cy + 1.0f}, {cx, cy + 4.0f}, 1.2f, tint);
             afterhours::draw_line_ex({cx, cy + 4.0f}, {cx + 3.0f, cy + 1.0f}, 1.2f, tint);
         })
-        .with_debug_name(debugName);
+        .with_debug_name(debugName));
 }
 
 void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
@@ -3096,7 +3096,7 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
         std::string words = row.text;
         if (words.empty() && !row.files.empty()) words = row.files.front().name;
         if (!row.author_name.empty()) words = row.author_name + ": " + words;
-        auto textCfg = ComponentConfig{}
+        auto textCfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_label(words)
                 .with_size(ComponentSize{
                     pixels(std::max(30.0f, paneW - 48.0f - controls)),
@@ -3107,8 +3107,8 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
                 .with_line_height(pixels(composer_line_h()))
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
-                .with_debug_name("queued_text_" + std::to_string(i));
-        if (!expanded) textCfg = textCfg.with_text_overflow(TextOverflow::Ellipsis);
+                .with_debug_name("queued_text_" + std::to_string(i)));
+        if (!expanded) textCfg.with_text_overflow(TextOverflow::Ellipsis);
         if (hanabi::composer_queue::expandable(row) && row.input != 0) {
             auto text = button(ctx, mk(card.ent(), 1),
                                textCfg.with_click_activation(ClickActivationMode::Press));

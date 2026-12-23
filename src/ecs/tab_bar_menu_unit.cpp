@@ -233,7 +233,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
             const TitleFace titleType = title_face(
                 app.find_summary(id), shown,
                 miniItem != nullptr && miniItem->preview);
-            ComponentConfig titleCfg = ComponentConfig{}
+            ComponentConfig titleCfg = hanabi::ui::built_config(ComponentConfig{}
                     .with_label(title)
                     .with_size(ComponentSize{percent(1.0f), pixels(h)})
                     .with_transparent_bg()
@@ -244,7 +244,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f).with_render_layer(6)
-                    .with_debug_name("mini_tab_label");
+                    .with_debug_name("mini_tab_label"));
             div(ctx, mk(btn.ent(), 1),
                 wear_title_face(titleCfg, theme::type::MINI_TAB_TITLE,
                                 titleType));

@@ -44,6 +44,7 @@ using afterhours::ui::resolve_to_pixels;
 
 namespace ecs {
 
+using hanabi::ui::built_config;
 using hanabi::ui::button;
 using hanabi::ui::div;
 

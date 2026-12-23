@@ -340,7 +340,7 @@ void SettingsSystem::render_nav(UIContext<InputAction>& ctx, Entity& parent,
                 AppComponent& app, cat::Pane selected, float navW,
                 float bodyH, bool rail, const cat::Focus& focus,
                 bool hosted) {
-    auto columnCfg = ComponentConfig{}
+    auto columnCfg = hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{pixels(navW),
                                      hosted && bodyH <= 0.0f ? children() : pixels(bodyH)})
             .with_flex_direction(FlexDirection::Column)
@@ -348,7 +348,7 @@ void SettingsSystem::render_nav(UIContext<InputAction>& ctx, Entity& parent,
             .with_padding(Padding{.top = pixels(rail ? 8.0f : 0.0f), .bottom = pixels(12)})
             .with_custom_background(theme::chrome::sidebar())
             .with_roundness(0.0f)
-            .with_debug_name(hosted ? "sb_settings_nav" : "settings_nav");
+            .with_debug_name(hosted ? "sb_settings_nav" : "settings_nav"));
     if (!hosted || bodyH > 0.0f) columnCfg.with_overflow(Overflow::Scroll, Axis::Y);
     auto col = div(ctx, mk(parent, hosted ? 61 : 1), columnCfg);
     int id = 1; cat::Group heading = cat::Group::App; bool first = true;
@@ -377,7 +377,7 @@ void SettingsSystem::render_nav(UIContext<InputAction>& ctx, Entity& parent,
         const theme::Color rowInk = isSelected ? theme::text_primary() : theme::text_secondary();
         const std::string rowText = info.label;
         const std::string rowIcon = info.icon;
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                 .with_label(" ")
                 .with_size(ComponentSize{pixels(rail ? 30.0f : navW - 12.0f),
                                          pixels(rail ? 26.0f : kNavRowH)})
@@ -397,7 +397,7 @@ void SettingsSystem::render_nav(UIContext<InputAction>& ctx, Entity& parent,
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_click_activation(ClickActivationMode::Press)
                 .with_corner_radius(6.0f)
-                .with_debug_name((hosted ? std::string("sb_settings_nav_") : std::string("settings_nav_")) + info.slug);
+                .with_debug_name((hosted ? std::string("sb_settings_nav_") : std::string("settings_nav_")) + info.slug));
         auto btn = button(ctx, mk(col.ent(), id++), cfg);
         if (!rail)
             div(ctx, mk(btn.ent(), 1), ComponentConfig{}

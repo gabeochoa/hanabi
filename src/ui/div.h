@@ -44,6 +44,16 @@ inline void restore_pane_palette(afterhours::ui::imm::ComponentConfig& config) {
     }
 }
 
+// A finished fluent chain, moved rather than copied. The builder returns
+// ComponentConfig&, so naming one, returning one or choosing one in a
+// ternary copy-constructed the whole config -- label, spans and closures --
+// even though div itself had learned to move. Inline chains don't need
+// this; div and button take the reference and move from it.
+inline afterhours::ui::imm::ComponentConfig built_config(
+    afterhours::ui::imm::ComponentConfig& config) {
+    return std::move(config);
+}
+
 inline constexpr struct DivFn {
     template <typename Ctx>
     afterhours::ui::imm::ElementResult operator()(
@@ -66,7 +76,15 @@ inline constexpr struct ButtonFn {
     template <typename Ctx>
     afterhours::ui::imm::ElementResult operator()(
         Ctx& ctx, afterhours::ui::imm::EntityParent ep,
-        afterhours::ui::imm::ComponentConfig config = {}) const {
+        afterhours::ui::imm::ComponentConfig& config) const {
+        restore_pane_palette(config);
+        return afterhours::ui::imm::button(ctx, ep, std::move(config));
+    }
+
+    template <typename Ctx>
+    afterhours::ui::imm::ElementResult operator()(
+        Ctx& ctx, afterhours::ui::imm::EntityParent ep,
+        afterhours::ui::imm::ComponentConfig&& config = {}) const {
         restore_pane_palette(config);
         return afterhours::ui::imm::button(ctx, ep, std::move(config));
     }

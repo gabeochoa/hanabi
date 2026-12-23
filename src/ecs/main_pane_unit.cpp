@@ -90,7 +90,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     } else {
         shellFrame_ = {};
     }
-    auto panelCfg = ComponentConfig{}
+    auto panelCfg = hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{pixels(r.width), pixels(contentH)})
             .with_absolute_position()
             .with_translate(r.x, r.y)
@@ -99,7 +99,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_roundness(0.0f)
             .with_render_layer(1)
-            .with_debug_name("main_pane");
+            .with_debug_name("main_pane"));
     auto panel = div(ctx, mk(uiRoot, 2000), panelCfg);
 
     // The composer ALWAYS renders (the owner: "it should just always render …

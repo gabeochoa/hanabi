@@ -250,6 +250,34 @@ def _block_chain(code: str, offset: int) -> list[int]:
     return chain
 
 
+SELF_ASSIGN = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*\1\.with_")
+COPIED_CHAIN = re.compile(
+    r"(?:\b(?:auto|ComponentConfig)\s+[A-Za-z_][A-Za-z0-9_]*\s*=|\breturn)\s*ComponentConfig(?:\{\}|\()")
+
+
+def copy_problems(sources: list[Source]) -> list[str]:
+    """Fluent chains that copy the config div was taught to move.
+
+    The builder returns ComponentConfig&, so naming or returning a chain
+    copy-constructs its label, spans and closures, and assigning a chain
+    back over its own variable clones them again. built_config moves a
+    finished chain; a named config's with_ calls need no assignment.
+    """
+    problems = []
+    for src in sources:
+        for m in SELF_ASSIGN.finditer(src.code):
+            problems.append(
+                "%s: `%s = %s.with_...` copy-assigns the config over "
+                "itself -- call the with_ and drop the assignment"
+                % (src.at(m.start()), m.group(1), m.group(1)))
+        for m in COPIED_CHAIN.finditer(src.code):
+            problems.append(
+                "%s: a named or returned ComponentConfig chain is copied "
+                "-- wrap it in hanabi::ui::built_config(...)"
+                % src.at(m.start()))
+    return problems
+
+
 def reuse_problems(sources: list[Source]) -> list[str]:
     problems = []
     for src in sources:
@@ -401,7 +429,7 @@ def main() -> int:
     binding = binding_problems(by_rel[IMPORTS].code)
     binding += library_call_problems(sources)
     binding += routing_problems(sources)
-    reuse = reuse_problems(sources)
+    reuse = reuse_problems(sources) + copy_problems(sources)
 
     if not binding and not reuse:
         print("check_div_routing: ok (div routed through hanabi::ui::div, "

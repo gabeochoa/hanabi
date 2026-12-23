@@ -1184,7 +1184,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             // box (tabH), so the label's own vertical-centering lands the text
             // on the tab's true center instead of fontstash ascent/descent
             // pushing the glyphs low (same recipe as the sidebar chat rows).
-            ComponentConfig titleCfg = ComponentConfig{}
+            ComponentConfig titleCfg = hanabi::ui::built_config(ComponentConfig{}
                     .with_label(labelText)
                     .with_size(ComponentSize{
                         percent(1.0f), pixels(ownH - tab_colors::kRasterGrow)})
@@ -1201,7 +1201,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                     .with_alignment(TextAlignment::Left)
                     .with_roundness(0.0f)
                     .with_render_layer(baseLayer)
-                    .with_debug_name("tab_label");
+                    .with_debug_name("tab_label"));
             div(ctx, mk(tabBtn.ent(), 1),
                 wear_title_face(titleCfg, theme::type::ROW, titleType));
             // Pin glyph, DRAWN: the font silently drops a pushpin codepoint

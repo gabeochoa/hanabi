@@ -344,23 +344,23 @@ class Renderer {
                 float border_w = 1.0f,
                 std::function<void(RectangleType)> draw = {}) {
         if (!drawing() || at.parent == nullptr) return nullptr;
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                        .with_size(ComponentSize{pixels(std::max(0.0f, w)),
                                                 pixels(std::max(0.0f, h))})
                        .with_flex_direction(dir)
                        .with_flex_wrap(FlexWrap::NoWrap)
                        .with_roundness(0.0f)
-                       .with_debug_name(name);
+                       .with_debug_name(name));
         if (at.top != 0.0f || at.left != 0.0f)
-            cfg = cfg.with_margin(
+            cfg.with_margin(
                 Margin{.top = pixels(at.top), .left = pixels(at.left)});
         if (bg)
-            cfg = cfg.with_custom_background(*bg);
+            cfg.with_custom_background(*bg);
         else
-            cfg = cfg.with_transparent_bg();
-        if (radius > 0.0f) cfg = cfg.with_corner_radius(radius);
-        if (border) cfg = cfg.with_border(*border, pixels(border_w));
-        if (draw) cfg = cfg.with_on_draw_fg(std::move(draw));
+            cfg.with_transparent_bg();
+        if (radius > 0.0f) cfg.with_corner_radius(radius);
+        if (border) cfg.with_border(*border, pixels(border_w));
+        if (draw) cfg.with_on_draw_fg(std::move(draw));
         return &div(*ctx_, mk(*at.parent, next_id_++), cfg).ent();
     }
 
@@ -382,7 +382,7 @@ class Renderer {
             const bool cut = i + 1 == count && all.size() > count;
             if (cut) line += "\xe2\x80\xa6";
             auto cfg =
-                ComponentConfig{}
+                hanabi::ui::built_config(ComponentConfig{}
                     .with_label(line.empty() ? " " : line)
                     .with_size(ComponentSize{pixels(w), pixels(style.line_h)})
                     .with_line_height(pixels(style.line_h))
@@ -394,14 +394,14 @@ class Renderer {
                     .with_alignment(style.align)
                     .with_text_overflow(TextOverflow::Clip)
                     .with_roundness(0.0f)
-                    .with_debug_name(name + "_line");
-            if (style.mono) cfg = cfg.with_font("mono", style.px);
+                    .with_debug_name(name + "_line"));
+            if (style.mono) cfg.with_font("mono", style.px);
             if (style.strike) {
                 const Color ink = style.ink;
                 const float ink_w = std::min(
                     w, style.mono ? theme::text_px_mono(line, style.px)
                                   : theme::text_px(line, style.px, style.weight));
-                cfg = cfg.with_on_draw_fg([ink, ink_w](RectangleType r) {
+                cfg.with_on_draw_fg([ink, ink_w](RectangleType r) {
                     afterhours::draw_line_ex(
                         afterhours::vec2{r.x, r.y + r.height * 0.55f},
                         afterhours::vec2{r.x + ink_w, r.y + r.height * 0.55f},
@@ -655,7 +655,7 @@ inline float Renderer::badge(const std::string& label, const std::string& tone,
     const Color fill = tint(c, 0.18f, ground);
     const Color ink = ink_on(c, fill);
     const auto shape = hanabi::status_glyph::for_badge(text, tone);
-    auto cfg = ComponentConfig{}
+    auto cfg = hanabi::ui::built_config(ComponentConfig{}
                    .with_size(ComponentSize{pixels(w), pixels(h)})
                    .with_flex_direction(FlexDirection::Row)
                    .with_flex_wrap(FlexWrap::NoWrap)
@@ -663,9 +663,9 @@ inline float Renderer::badge(const std::string& label, const std::string& tone,
                    .with_padding(Padding{.right = pixels(7), .left = pixels(7)})
                    .with_custom_background(fill)
                    .with_roundness(1.0f)
-                   .with_debug_name("element_badge_pill");
+                   .with_debug_name("element_badge_pill"));
     if (at.top || at.left)
-        cfg = cfg.with_margin(
+        cfg.with_margin(
             Margin{.top = pixels(at.top), .left = pixels(at.left)});
     Entity& pill = div(*ctx_, mk(*at.parent, next_id_++), cfg).ent();
     div(*ctx_, mk(pill, 1),
@@ -721,19 +721,19 @@ inline float Renderer::icon(const std::string& name, Color ink, float px,
         {"task", "checklist"},
         {"chevronDown", "chevron_down"},
     };
-    auto cfg = ComponentConfig{}
+    auto cfg = hanabi::ui::built_config(ComponentConfig{}
                    .with_size(ComponentSize{pixels(px), pixels(px)})
                    .with_transparent_bg()
                    .with_roundness(0.0f)
-                   .with_debug_name("element_icon_" + sanitized(name));
+                   .with_debug_name("element_icon_" + sanitized(name)));
     if (at.top || at.left)
-        cfg = cfg.with_margin(
+        cfg.with_margin(
             Margin{.top = pixels(at.top), .left = pixels(at.left)});
     if (const auto it = kAtlas.find(name); it != kAtlas.end()) {
-        cfg = cfg.with_on_draw_fg(
+        cfg.with_on_draw_fg(
             hanabi::icons::draw_fg(it->second, "", ink, px));
     } else {
-        cfg = cfg.with_on_draw_fg([name, ink](RectangleType r) {
+        cfg.with_on_draw_fg([name, ink](RectangleType r) {
             const float cx = r.x + r.width / 2, cy = r.y + r.height / 2,
                         s = r.width * 0.32f;
             const auto line = [ink](float x1, float y1, float x2, float y2) {
@@ -855,16 +855,16 @@ inline float Renderer::link_text(const std::string& label,
     if (!drawing() || at.parent == nullptr) return h;
     // One line on the button itself; wrapped links keep the block inside it.
     const bool one_line = h <= style.line_h + 0.5f;
-    auto cfg = ComponentConfig{}
+    auto cfg = hanabi::ui::built_config(ComponentConfig{}
                    .with_size(ComponentSize{pixels(w), pixels(h)})
                    .with_transparent_bg()
                    .with_custom_hover_bg(theme::hover_over(ground))
                    .with_corner_radius(4.0f)
                    .with_flex_direction(FlexDirection::Column)
                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                   .with_debug_name("element_link_button");
+                   .with_debug_name("element_link_button"));
     if (one_line)
-        cfg = cfg.with_label(words_of(label))
+        cfg.with_label(words_of(label))
                   .with_text_inset(0.0f, 0.0f)
                   .with_custom_text_color(style.ink)
                   .with_font_size(style.px)
@@ -875,9 +875,9 @@ inline float Renderer::link_text(const std::string& label,
                   .with_text_overflow(TextOverflow::Ellipsis);
     // The block measured this line in the code face where the style asked
     // for it; the button used to draw it in the chrome face anyway.
-    if (one_line && style.mono) cfg = cfg.with_font("mono", style.px);
+    if (one_line && style.mono) cfg.with_font("mono", style.px);
     if (at.top || at.left)
-        cfg = cfg.with_margin(
+        cfg.with_margin(
             Margin{.top = pixels(at.top), .left = pixels(at.left)});
     auto hit = button(*ctx_, mk(*at.parent, next_id_++), cfg);
     if (!one_line)
@@ -952,7 +952,7 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
                     text_block(title, inner - 22.0f, s, {row, 0, 0},
                                "element_card_title");
                     auto cfg =
-                        ComponentConfig{}
+                        hanabi::ui::built_config(ComponentConfig{}
                             .with_label("i")
                             .with_size(
                                 ComponentSize{pixels(22.0f), pixels(22.0f)})
@@ -964,7 +964,7 @@ inline float Renderer::container(const el::Planned& p, float w, Place at,
                             .with_font_size(theme::type::SM)
                             .with_alignment(TextAlignment::Center)
                             .with_cursor(afterhours::ui::CursorType::Pointer)
-                            .with_debug_name("element_info");
+                            .with_debug_name("element_info"));
                     if (button(*ctx_, mk(*row, next_id_++), cfg)) {
                         st_.toggled[info_slot] = !info_open;
                         changed();
@@ -1797,7 +1797,7 @@ inline float Renderer::button_row(const el::Planned& p,
                                     ? ""
                                     : words_of(el::field_string(b, "label"));
             auto cfg =
-                ComponentConfig{}
+                hanabi::ui::built_config(ComponentConfig{}
                     .with_label(label)
                     .with_size(ComponentSize{pixels(it.w), pixels(action_h())})
                     .with_text_inset(0, 0)
@@ -1816,8 +1816,8 @@ inline float Renderer::button_row(const el::Planned& p,
                         "element_button_" +
                         sanitized(el::field_string(b, "id").empty()
                                       ? label
-                                      : el::field_string(b, "id")));
-            if (!first) cfg = cfg.with_margin(Margin{.left = pixels(8.0f)});
+                                      : el::field_string(b, "id"))));
+            if (!first) cfg.with_margin(Margin{.left = pixels(8.0f)});
             first = false;
             auto hit = button(*ctx_, mk(*row, next_id_++), cfg);
             if (!el::field_string(b, "icon").empty() && label.empty())
@@ -1851,7 +1851,7 @@ inline float Renderer::button_row(const el::Planned& p,
                            label, theme::type::DESIGN_BUTTON, Weight::Medium)) +
                        24;
             auto cfg =
-                ComponentConfig{}
+                hanabi::ui::built_config(ComponentConfig{}
                     .with_label(label)
                     .with_size(ComponentSize{pixels(bw), pixels(action_h())})
                     .with_text_inset(0, 0)
@@ -1864,8 +1864,8 @@ inline float Renderer::button_row(const el::Planned& p,
                     .with_font_weight(Weight::Medium)
                     .with_alignment(TextAlignment::Center)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_debug_name(name);
-            if (left) cfg = cfg.with_margin(Margin{.left = pixels(left)});
+                    .with_debug_name(name));
+            if (left) cfg.with_margin(Margin{.left = pixels(left)});
             return (bool) button(*ctx_, mk(*row, next_id_++), cfg);
         };
         if (small(el::field_string(c, "confirmLabel").empty()
@@ -1938,7 +1938,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                     auto mkb = [&](const char* label, bool pri, float left,
                                    const char* name) {
                         auto cfg =
-                            ComponentConfig{}
+                            hanabi::ui::built_config(ComponentConfig{}
                                 .with_label(label)
                                 .with_size(
                                     ComponentSize{pixels(action_w(label, 64.0f)),
@@ -1953,9 +1953,9 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                                 .with_font_size(theme::type::DESIGN_BUTTON)
                                 .with_font_weight(Weight::Medium)
                                 .with_alignment(TextAlignment::Center)
-                                .with_debug_name(name);
+                                .with_debug_name(name));
                         if (left)
-                            cfg = cfg.with_margin(Margin{.left = pixels(left)});
+                            cfg.with_margin(Margin{.left = pixels(left)});
                         return (bool) button(*ctx_, mk(*row, next_id_++), cfg);
                     };
                     if (mkb("Send", true, 0, "element_decline_send")) {
@@ -1981,7 +1981,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                         !live_controls() || press_state(key + "|press").state ==
                                                 el::PressState::Sent;
                     auto cfg =
-                        ComponentConfig{}
+                        hanabi::ui::built_config(ComponentConfig{}
                             .with_label(label)
                             .with_size(ComponentSize{pixels(bw), pixels(action_h())})
                             .with_text_inset(0, 0)
@@ -1996,9 +1996,9 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                             .with_font_weight(Weight::Medium)
                             .with_alignment(TextAlignment::Center)
                             .with_disabled(dis)
-                            .with_debug_name(name);
+                            .with_debug_name(name));
                     if (left)
-                        cfg = cfg.with_margin(Margin{.left = pixels(left)});
+                        cfg.with_margin(Margin{.left = pixels(left)});
                     return (bool) button(*ctx_, mk(*row, next_id_++), cfg) &&
                            !dis;
                 };
@@ -2056,7 +2056,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                                    8));
                 if (parent) {
                     auto cfg =
-                        ComponentConfig{}
+                        hanabi::ui::built_config(ComponentConfig{}
                             .with_size(ComponentSize{pixels(w), pixels(rh)})
                             .with_margin(Margin{.top = pixels(4.0f)})
                             .with_custom_background(
@@ -2069,7 +2069,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                             .with_corner_radius(6)
                             .with_flex_direction(FlexDirection::Row)
                             .with_cursor(afterhours::ui::CursorType::Pointer)
-                            .with_debug_name("element_option_" + sanitized(id));
+                            .with_debug_name("element_option_" + sanitized(id)));
                     auto hit = button(*ctx_, mk(*parent, next_id_++), cfg);
                     box({&hit.ent(), 7, 10}, 14, 14, FlexDirection::Column,
                         "element_option_mark", on ? theme::accent() : ground,
@@ -2106,7 +2106,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                     chosen.empty() || !live_controls() ||
                     press_state(key + "|press").state == el::PressState::Sent;
                 auto cfg =
-                    ComponentConfig{}
+                    hanabi::ui::built_config(ComponentConfig{}
                         .with_label("Submit")
                         .with_size(ComponentSize{pixels(action_w("Submit", 72.0f)),
                                          pixels(action_h())})
@@ -2118,7 +2118,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                         .with_font_weight(Weight::Medium)
                         .with_alignment(TextAlignment::Center)
                         .with_disabled(dis)
-                        .with_debug_name("element_button_submit");
+                        .with_debug_name("element_button_submit"));
                 if (button(*ctx_, mk(*row, next_id_++), cfg) && !dis) {
                     el::Json ids = el::Json::array();
                     for (auto& o : opts)
@@ -2168,7 +2168,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
         bool dis = !live_controls() ||
                    press_state(key + "|press").state == el::PressState::Sending;
         auto cfg =
-            ComponentConfig{}
+            hanabi::ui::built_config(ComponentConfig{}
                 .with_size(ComponentSize{pixels(44.0f), pixels(26.0f)})
                 .with_margin(Margin{.left = pixels(8.0f)})
                 .with_transparent_bg()
@@ -2187,7 +2187,7 @@ inline float Renderer::controls(const el::Planned& p, float w, Place at,
                                          r.y + 13},
                         11,
                         Color{255, 255, 255, 255});
-                });
+                }));
         if (button(*ctx_, mk(*row, next_id_++), cfg) && !dis) {
             st_.toggled[key] = !on;  // optimistic; poll failure noted below,
                                      // re-emit settles truth
@@ -2687,7 +2687,7 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
             float cw =
                 std::max(20.0f, std::ceil(theme::text_px_mono(s, cap_px)) + 12);
             auto cfg =
-                ComponentConfig{}
+                hanabi::ui::built_config(ComponentConfig{}
                     .with_label(s)
                     .with_size(ComponentSize{pixels(cw), pixels(cap_h)})
                     .with_text_inset(0, 0)
@@ -2699,8 +2699,8 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                     .with_custom_text_color(theme::text_primary())
                     .with_font("mono", cap_px)
                     .with_alignment(TextAlignment::Center)
-                    .with_debug_name("element_keycap");
-            if (!first) cfg = cfg.with_margin(Margin{.left = pixels(3.0f)});
+                    .with_debug_name("element_keycap"));
+            if (!first) cfg.with_margin(Margin{.left = pixels(3.0f)});
             first = false;
             div(*ctx_, mk(*row, next_id_++), cfg);
         }
@@ -3045,7 +3045,7 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
             for (size_t i = 0; i < shown; i++) {
                 std::string name = el::field_string(people[i], "name");
                 if (name.empty()) name = el::field_string(people[i], "unix");
-                auto cfg = ComponentConfig{}
+                auto cfg = hanabi::ui::built_config(ComponentConfig{}
                                .with_label(detail_ui::initials(name))
                                .with_size(ComponentSize{pixels(px), pixels(px)})
                                .with_text_inset(0, 0)
@@ -3057,8 +3057,8 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                                .with_font_size(theme::type::points(10.0f))
                                .with_font_weight(Weight::SemiBold)
                                .with_alignment(TextAlignment::Center)
-                               .with_debug_name("element_face");
-                if (i) cfg = cfg.with_margin(Margin{.left = pixels(-7.0f)});
+                               .with_debug_name("element_face"));
+                if (i) cfg.with_margin(Margin{.left = pixels(-7.0f)});
                 div(*ctx_, mk(*row, next_id_++), cfg);
             }
             std::string rest = people.size() > shown
@@ -3087,7 +3087,7 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
         if (!drawing() || !at.parent) return h;
         Entity* row = box(at, w, h, FlexDirection::Row, "element_person");
         auto cfg =
-            ComponentConfig{}
+            hanabi::ui::built_config(ComponentConfig{}
                 .with_label(detail_ui::initials(name))
                 .with_size(ComponentSize{pixels(px), pixels(px)})
                 .with_text_inset(0, 0)
@@ -3099,7 +3099,7 @@ inline float Renderer::small_kind(const el::Planned& p, float w, Place at,
                 .with_font_size(theme::type::points(10.0f))
                 .with_font_weight(Weight::SemiBold)
                 .with_alignment(TextAlignment::Center)
-                .with_debug_name("element_face");
+                .with_debug_name("element_face"));
         div(*ctx_, mk(*row, next_id_++), cfg);
         Entity* col = box({row, 0, 8}, w - px - 8, h, FlexDirection::Column,
                           "element_person_text");
@@ -3174,7 +3174,7 @@ inline float Renderer::layout_kind(const el::Planned& p, float w, Place at,
         Entity* root =
             box(at, w, h, FlexDirection::Column, "element_collapsible");
         auto cfg =
-            ComponentConfig{}
+            hanabi::ui::built_config(ComponentConfig{}
                 .with_size(ComponentSize{pixels(w), pixels(head)})
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::hover_over(ground))
@@ -3182,7 +3182,7 @@ inline float Renderer::layout_kind(const el::Planned& p, float w, Place at,
                 .with_flex_direction(FlexDirection::Row)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
                 .with_debug_name("element_disclosure_" +
-                                 sanitized(el::prop_string(p.node, "title")));
+                                 sanitized(el::prop_string(p.node, "title"))));
         auto hit = button(*ctx_, mk(*root, next_id_++), cfg);
         icon(open ? "chevronDown" : "chevronRight", theme::text_secondary(), 16,
              {&hit.ent(), 4, 2});
@@ -3249,7 +3249,7 @@ inline float Renderer::layout_kind(const el::Planned& p, float w, Place at,
             float bw = std::ceil(theme::text_px(
                            label, theme::type::DESIGN_BUTTON, Weight::Medium)) +
                        20;
-            auto cfg = ComponentConfig{}
+            auto cfg = hanabi::ui::built_config(ComponentConfig{}
                            .with_label(label)
                            .with_size(ComponentSize{pixels(bw), pixels(seg_h)})
                            .with_text_inset(0, 0)
@@ -3266,8 +3266,8 @@ inline float Renderer::layout_kind(const el::Planned& p, float w, Place at,
                            .with_font_weight(Weight::Medium)
                            .with_alignment(TextAlignment::Center)
                            .with_cursor(afterhours::ui::CursorType::Pointer)
-                           .with_debug_name(name);
-            if (on) cfg = cfg.with_border(hairline(ground), pixels(1));
+                           .with_debug_name(name));
+            if (on) cfg.with_border(hairline(ground), pixels(1));
             return (bool) button(*ctx_, mk(*seg, next_id_++), cfg);
         };
         if (t == "std/Tabs") {
@@ -3402,7 +3402,7 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                             name = el::field_string(el::field(it, "person"),
                                                     "unix");
                         auto cfg =
-                            ComponentConfig{}
+                            hanabi::ui::built_config(ComponentConfig{}
                                 .with_label(detail_ui::initials(name))
                                 .with_size(
                                     ComponentSize{pixels(face), pixels(face)})
@@ -3413,7 +3413,7 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                                 .with_custom_text_color(theme::text_primary())
                                 .with_font_size(theme::type::points(10.0f))
                                 .with_alignment(TextAlignment::Center)
-                                .with_debug_name("element_face");
+                                .with_debug_name("element_face"));
                         div(*ctx_, mk(*l, next_id_++), cfg);
                     } else
                         icon(el::field_string(it, "icon"),
@@ -3477,7 +3477,7 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                 const std::string label =
                     "Show all " + std::to_string(items.size());
                 auto cfg =
-                    ComponentConfig{}
+                    hanabi::ui::built_config(ComponentConfig{}
                         .with_label(label)
                         .with_size(ComponentSize{pixels(action_w(label, 110.0f)),
                                                  pixels(action_h())})
@@ -3489,7 +3489,7 @@ inline float Renderer::list_kind(const el::Planned& p, float w, Place at,
                         .with_custom_text_color(ink_on(theme::link(), ground))
                         .with_font_size(theme::type::DESIGN_BUTTON)
                         .with_font_weight(Weight::Medium)
-                        .with_debug_name("element_show_all");
+                        .with_debug_name("element_show_all"));
                 if (button(*ctx_, mk(*parent, next_id_++), cfg)) {
                     st_.toggled[key + "|all"] = true;
                     changed();
@@ -3697,7 +3697,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                     auto copybtn = [&](const char* label, std::string data,
                                        std::string note, const char* name) {
                         auto cfg =
-                            ComponentConfig{}
+                            hanabi::ui::built_config(ComponentConfig{}
                                 .with_label(label)
                                 .with_size(ComponentSize{
                                     pixels(action_w(label, 104.0f)),
@@ -3713,7 +3713,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                                 .with_font_size(theme::type::DESIGN_BUTTON)
                                 .with_font_weight(Weight::Medium)
                                 .with_alignment(TextAlignment::Center)
-                                .with_debug_name(name);
+                                .with_debug_name(name));
                         if (button(*ctx_, mk(*row, next_id_++), cfg)) {
                             hanabi::clipboard::set_text(data);
                             st_.note[key] = note;
@@ -3753,7 +3753,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                 text_block("Wrap", std::max(40.0f, w - 58), body(ground, dim),
                            {row, 3, 8}, "element_table_wrap_label");
                 auto cfg =
-                    ComponentConfig{}
+                    hanabi::ui::built_config(ComponentConfig{}
                         .with_size(ComponentSize{pixels(38.0f), pixels(24.0f)})
                         .with_margin(Margin{.left = pixels(8.0f)})
                         .with_transparent_bg()
@@ -3774,7 +3774,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                                 // element switch the film shows, and its
                                 // knob is white on the same stamp track.
                                 Color{255, 255, 255, 255});
-                        });
+                        }));
                 if (button(*ctx_, mk(*row, next_id_++), cfg)) {
                     st_.toggled[key + "|wrap"] = !wrap_on;
                     changed();
@@ -3826,14 +3826,14 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                 if (!wrap_on) s.max_lines = 1;
                 if (sortable_on) {
                     auto cfg =
-                        ComponentConfig{}
+                        hanabi::ui::built_config(ComponentConfig{}
                             .with_size(
                                 ComponentSize{pixels(widths[c]), pixels(hh)})
                             .with_transparent_bg()
                             .with_custom_hover_bg(theme::hover_over(ground))
                             .with_cursor(afterhours::ui::CursorType::Pointer)
                             .with_debug_name("element_table_sort_" +
-                                             std::to_string(c));
+                                             std::to_string(c)));
                     auto hit = button(*ctx_, mk(*head, next_id_++), cfg);
                     text_block(label, widths[c] - 16, s, {&hit.ent(), 5, 8},
                                "element_table_header");
@@ -4038,7 +4038,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                 auto pg = [&](const char* label, bool dis, float left,
                               const char* name) {
                     auto cfg =
-                        ComponentConfig{}
+                        hanabi::ui::built_config(ComponentConfig{}
                             .with_label(label)
                             .with_size(
                                 ComponentSize{pixels(action_w(label, 76.0f)),
@@ -4056,7 +4056,7 @@ inline float Renderer::table(const el::Planned& p, float w, Place at,
                             .with_font_weight(Weight::Medium)
                             .with_alignment(TextAlignment::Center)
                             .with_disabled(dis)
-                            .with_debug_name(name);
+                            .with_debug_name(name));
                     return (bool) button(*ctx_, mk(*row, next_id_++), cfg) &&
                            !dis;
                 };
@@ -5266,7 +5266,7 @@ inline float Renderer::card(const el::CardPlan& plan, float w, Place at,
         std::string label =
             std::string(el::door_label(plan.door_answers)) + " \xe2\x86\x97";
         float bw = std::ceil(theme::text_px(label, theme::type::CAPTION, Weight::Regular)) + 4;
-        auto cfg = ComponentConfig{}
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
                        .with_label(label)
                        .with_size(ComponentSize{pixels(bw), pixels(20.0f)})
                        .with_text_inset(0, 0)
@@ -5277,7 +5277,7 @@ inline float Renderer::card(const el::CardPlan& plan, float w, Place at,
                        .with_font_size(theme::type::CAPTION)
                        .with_alignment(TextAlignment::Left)
                        .with_cursor(afterhours::ui::CursorType::Pointer)
-                       .with_debug_name("element_door");
+                       .with_debug_name("element_door"));
         if (button(*ctx_, mk(*row, next_id_++), cfg) && h_.open_url)
             h_.open_url(url);
     }

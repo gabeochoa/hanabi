@@ -121,7 +121,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
     }
     for (std::size_t i = 0; i < runs.size(); ++i) {
         if (widths[i] <= 0.0f) continue;
-        ComponentConfig cfg = ComponentConfig(runs[i].text)
+        ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig(runs[i].text)
                                   .with_size(ComponentSize{pixels(widths[i]), pixels(height)})
                                   .with_text_inset(0.0f, 0.0f)
                                   .with_transparent_bg()
@@ -133,13 +133,13 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
                                                           : TextOverflow::Clip)
                                   .with_roundness(0.0f)
                                   .with_debug_name(runs[i].number ? "numeric_run"
-                                                                  : "word_run");
+                                                                  : "word_run"));
         if (runs[i].number)
             cfg.with_font("mono", run_px(true, pt, zoomed));
         else
             cfg.with_font_size(run_px(false, pt, zoomed));
         if (layer >= 0) cfg.with_render_layer(layer);
-        if (halo) cfg = with_metadata_halo(cfg);
+        if (halo) with_metadata_halo(cfg);
         div(ctx, mk(parent, static_cast<afterhours::EntityID>(i + 1)), cfg);
     }
 }

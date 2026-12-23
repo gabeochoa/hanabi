@@ -1136,7 +1136,7 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
         16.0f, panelW - 16.0f - 9.0f - 18.0f - kViewLabelGap - 8.0f -
                    (showCount ? badgeW : 0.0f));
     {
-        ComponentConfig cfg = ComponentConfig{}
+        ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig{}
             .with_label(v.name)
             .with_size(ComponentSize{pixels(labelW), pixels(18)})
             .with_transparent_bg()
@@ -1145,7 +1145,7 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
             .with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Ellipsis)
             .with_roundness(0.0f)
-            .with_debug_name("sv_label");
+            .with_debug_name("sv_label"));
         if (active) cfg.with_font_weight(theme::type::EMPHASIS);
         div(ctx, mk(row.ent(), 2), cfg);
     }

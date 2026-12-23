@@ -1199,10 +1199,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return side_face_info(user).name;
     }
     // A label in the message face at `px`, weights and all.
-    static ComponentConfig in_message_face(ComponentConfig cfg, float px) {
-        return message_face_ref().empty()
-                   ? cfg.with_font_size(px)
-                   : cfg.with_font(message_face_ref(), px);
+    static ComponentConfig& in_message_face(ComponentConfig& cfg, float px) {
+        if (message_face_ref().empty()) cfg.with_font_size(px);
+        else cfg.with_font(message_face_ref(), px);
+        return cfg;
     }
 
     // A parse as runs in the face this bubble wears, code at the prose
@@ -2575,8 +2575,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static theme::Color stamp_ink(bool glyph = false) {
         return metadata_ink(theme::roles().stamp, glyph);
     }
-    static ComponentConfig haloed(ComponentConfig cfg) {
-        if (backdrop_drawing()) cfg = with_metadata_halo(cfg);
+    static ComponentConfig& haloed(ComponentConfig& cfg) {
+        if (backdrop_drawing()) with_metadata_halo(cfg);
         return cfg;
     }
     static void numeric_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -3492,7 +3492,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             std::string line =
                 ask_wrapped_line(text, spans, static_cast<size_t>(li));
             if (cut) line = hanabi::ask::with_ellipsis(line);
-            auto rowCfg = ComponentConfig{}
+            auto rowCfg = hanabi::ui::built_config(ComponentConfig{}
                     .with_label(line)
                     .with_size(ComponentSize{percent(1.0f), pixels(lineH)})
                     .with_transparent_bg()
@@ -3501,10 +3501,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(cut ? TextOverflow::Ellipsis
                                             : TextOverflow::Clip)
-                    .with_debug_name(name + "_" + std::to_string(li));
+                    .with_debug_name(name + "_" + std::to_string(li)));
             // Line spacing over 100% opens the room BETWEEN lines only.
             if (li > 0 && gap > 0.0f)
-                rowCfg = rowCfg.with_margin(Margin{.top = pixels(gap)});
+                rowCfg.with_margin(Margin{.top = pixels(gap)});
             auto row = div(ctx, mk(parent, keyBase + li), rowCfg);
             if (selectable)
                 selectable_text(ctx, row.ent(), line, ask_px());
@@ -3796,7 +3796,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         constexpr float kPad = 4.0f;
         std::string iconName = icon;
         const bool glyphOnly = label.empty();
-        return ComponentConfig{}
+        return hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{pixels(strip_chip_w(label, weight)), pixels(24)})
             // The label is a child row, so a button's default padding would
             // push its 24pt line below the chip instead of centring it.
@@ -3819,7 +3819,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     glyphOnly ? rr.x + rr.width * 0.5f : rr.x + kPad + kIcon * 0.5f,
                     rr.y + rr.height * 0.5f, kIcon, tint);
             })
-            .with_debug_name(debugName);
+            .with_debug_name(debugName));
     }
     static constexpr float kStripChipTextX = 4.0f + 12.0f + 4.0f;
     // New Chat's chips are real 26pt pills, unlike the dock's bare strip
@@ -4299,13 +4299,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return hanabi::find_highlight::Leading{line_pitch(), line_gap(), top};
     }
     static ComponentConfig spaced_host_cfg(float h, const char* name) {
-        return ComponentConfig{}
+        return hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(h)})
             .with_flex_direction(FlexDirection::Column)
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_transparent_bg()
             .with_roundness(0.0f)
-            .with_debug_name(name);
+            .with_debug_name(name));
     }
     // The lines themselves, one label per run.
     //

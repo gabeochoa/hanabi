@@ -967,14 +967,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // the container's accessible name, because a screen reader shouldn't
     // get the fragments either.
     static ComponentConfig count_row(float width, float height) {
-        return ComponentConfig{}
+        return hanabi::ui::built_config(ComponentConfig{}
             .with_size(ComponentSize{pixels(width), pixels(height)})
             .with_padding(Padding{.left = pixels(kAhTextInset)})
             .with_flex_direction(FlexDirection::Row)
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_align_items(AlignItems::Center)
             .with_transparent_bg()
-            .with_roundness(0.0f);
+            .with_roundness(0.0f));
     }
     // A section header's name and tally. The name is the reader's own text,
     // so it stays one chrome label whatever digits it holds, and it gives
@@ -1422,7 +1422,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static ComponentConfig icon_btn(const std::string& label) {
-        return ComponentConfig{}
+        return hanabi::ui::built_config(ComponentConfig{}
             .with_label(label)
             .with_size(ComponentSize{pixels(26), pixels(26)})
             .with_transparent_bg()
@@ -1433,7 +1433,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             .with_justify_content(JustifyContent::Center)
             .with_align_items(AlignItems::Center)
             .with_click_activation(ClickActivationMode::Press)
-            .with_roundness(0.3f);
+            .with_roundness(0.3f));
     }
 
     // Sprite-icon button: a consistent 28x28 chrome button (equal hit-box for
@@ -1443,7 +1443,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // through icons::draw_fg so a future icon-source swap is localized.
     static ComponentConfig icon_btn_sprite(const std::string& name,
                                            const std::string& fallback_glyph) {
-        return ComponentConfig{}
+        return hanabi::ui::built_config(ComponentConfig{}
             .with_label(" ")
             .with_size(ComponentSize{pixels(28), pixels(28)})
             .with_transparent_bg()
@@ -1452,7 +1452,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             .with_click_activation(ClickActivationMode::Press)
             .with_roundness(0.3f)
             .with_on_draw_fg(hanabi::icons::draw_fg(
-                name, fallback_glyph, theme::text_secondary(), 16.0f));
+                name, fallback_glyph, theme::text_secondary(), 16.0f)));
     }
 
     // ---- search (unfolded only) ----
