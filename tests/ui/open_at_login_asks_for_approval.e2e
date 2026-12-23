@@ -1,0 +1,9 @@
+# macOS can hold a login item at approval. That's neither on nor a
+# refusal, so the row says so and offers the settings pane that settles it.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_LOGIN_ITEM=approval
+click_ui sb_settings
+wait_frames 8
+expect_login_item approval
+expect_text "macOS needs your approval in Login Items."
+assert_ui settings_open_at_login_settings hidden=false

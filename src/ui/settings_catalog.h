@@ -276,10 +276,12 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 133> kRows{{
+inline constexpr std::array<Row, 134> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
+    {"open_at_login", Pane::General, "Open Hanabi at login",
+     "login startup open at login menu bar launch", Origin::Device, "Startup"},
     {"restore_tabs", Pane::General, "Restore tabs on restart",
      "restore reopen relaunch startup launch windows tabs session drafts",
      Origin::Device, "Windows"},
@@ -643,10 +645,8 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 31> kGaps{{
+inline constexpr std::array<Gap, 30> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log", "", "smart log nodes", Badge::NotBuilt},
-    {"gap_login", Pane::General, "Open Hanabi at login", "",
-     "login startup open at login menu bar", Badge::NotBuilt},
     {"gap_windows", Pane::General, "Many open conversations",
      "Hanabi has one window.",
      "many conversations restore windows preview quit close archived windows welcome tutorial zoom",

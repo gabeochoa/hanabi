@@ -21,6 +21,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>  // UTTypeText
 #import <UserNotifications/UserNotifications.h>
 #import <Intents/Intents.h>
+#import <ServiceManagement/ServiceManagement.h>
 #include <branding.h>
 #include <algorithm>
 #include <cmath>
@@ -587,6 +588,54 @@ static bool hanabi_is_bundled(void) {
     NSString* expected = [NSString
         stringWithUTF8String:product_branding::kBundleIdentifier];
     return identifier != nil && [identifier isEqualToString:expected];
+}
+
+namespace {
+int& test_login_item(void) {
+    static int state = [] {
+        const char* value = std::getenv("HANABI_TEST_LOGIN_ITEM");
+        if (value == nullptr) return -1;
+        if (std::strcmp(value, "on") == 0) return 2;
+        if (std::strcmp(value, "approval") == 0) return 3;
+        return 1;
+    }();
+    return state;
+}
+}  // namespace
+
+int native_login_item_status(void) {
+    if (test_login_item() >= 0) return test_login_item();
+    if (!hanabi_is_bundled()) return 0;
+    @autoreleasepool {
+        switch ([SMAppService mainAppService].status) {
+            case SMAppServiceStatusEnabled: return 2;
+            case SMAppServiceStatusRequiresApproval: return 3;
+            case SMAppServiceStatusNotRegistered:
+            case SMAppServiceStatusNotFound: return 1;
+        }
+    }
+    return 1;
+}
+
+bool native_login_item_set(bool on) {
+    if (test_login_item() >= 0) {
+        test_login_item() = on ? 2 : 1;
+        return true;
+    }
+    if (!hanabi_is_bundled()) return false;
+    @autoreleasepool {
+        NSError* error = nil;
+        const bool ok = on ? [[SMAppService mainAppService] registerAndReturnError:&error]
+                           : [[SMAppService mainAppService] unregisterAndReturnError:&error];
+        if (!ok)
+            NSLog(@"hanabi: login item %s refused: %@", on ? "on" : "off", error);
+        return ok;
+    }
+}
+
+void native_open_login_items_settings(void) {
+    if (test_login_item() >= 0) return;  // scripts never open System Settings
+    @autoreleasepool { [SMAppService openSystemSettingsLoginItems]; }
 }
 
 static bool notification_allowed(NotificationState state) {

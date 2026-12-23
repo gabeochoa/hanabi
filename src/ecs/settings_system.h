@@ -2322,6 +2322,24 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                      "settings_new_line_value");
     }
 
+    // The login item macOS actually holds. There's no Settings key
+    // behind this switch any more than there's one in the reference:
+    // a stored yes would go on saying yes after the reader removed the
+    // item in System Settings.
+    void render_open_at_login_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 910, "Open Hanabi at login",
+                 "settings_open_at_login");
+        const int status = native_login_item_status();
+        real_switch(ctx, parent, 912, status == 2, "settings_open_at_login",
+                    [](bool v) { native_login_item_set(v); });
+        if (status == 3 &&
+            action_button(ctx, parent, 914, "Open Login Items Settings",
+                          "settings_open_at_login_settings"))
+            native_open_login_items_settings();
+    }
+
     void render_restore_tabs_row(UIContext<InputAction>& ctx, Entity& parent,
                                  AppComponent& app) {
         (void)app;

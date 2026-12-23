@@ -32,7 +32,6 @@ click_ui settings_nav_general
 wait_frames 10
 hover_ui settings_pane_scroll
 wait_frames 2
-scroll_wheel 0 -600
 wait_frames 8
 click_ui settings_compress_runs
 wait_frames 10

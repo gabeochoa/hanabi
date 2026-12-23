@@ -767,6 +767,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
 
     if (id == "send_key") render_send_key_row(ctx, parent, app);
     else if (id == "new_line") render_new_line_row(ctx, parent, app);
+    else if (id == "open_at_login") render_open_at_login_row(ctx, parent, app);
     else if (id == "restore_tabs") render_restore_tabs_row(ctx, parent, app);
     else if (id == "confirm_quit") render_confirm_quit_row(ctx, parent, app);
     else if (id == "native_diffs") render_native_diffs_row(ctx, parent, app);
@@ -1053,6 +1054,12 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     const char* help = "";
     if (id == "compress_runs")
         help = "Questions, approvals and messages are never folded.";
+    else if (id == "open_at_login")
+        help = native_login_item_status() == 0
+                   ? "The bundled app can hold a login item; this copy can't."
+               : native_login_item_status() == 3
+                   ? "macOS needs your approval in Login Items."
+                   : "Read from macOS, not from a stored switch.";
     else if (id == "restore_tabs") help = "Unsent drafts come back too.";
     else if (id == "confirm_quit") help = "Quit from a menu never asks.";
     else if (id == "notify_sound")

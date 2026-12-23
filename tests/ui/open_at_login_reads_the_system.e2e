@@ -1,0 +1,17 @@
+# The Startup switch has no Settings key behind it: it registers the
+# login item and reads the answer back, so removing the item in System
+# Settings can't leave Hanabi claiming it's still on. The test seam
+# stands in for macOS; a script must never register a test process.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_LOGIN_ITEM=off
+click_ui sb_settings
+wait_frames 8
+expect_text "Startup"
+expect_text "Open Hanabi at login"
+expect_login_item off
+click_ui settings_open_at_login_track
+wait_frames 8
+expect_login_item on
+click_ui settings_open_at_login_track
+wait_frames 8
+expect_login_item off

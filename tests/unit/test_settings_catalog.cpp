@@ -128,12 +128,13 @@ static void test_rows_in_returns_catalogue_order() {
     // General is the app itself now. The eleven rows that used to sit here
     // are filed where a reader would look for them.
     const auto general = cat::rows_in(Pane::General);
-    CHECK(general.size() == 5);
+    CHECK(general.size() == 6);
     CHECK(std::string_view(general[0]->id) == "compress_runs");
-    CHECK(std::string_view(general[1]->id) == "restore_tabs");
-    CHECK(std::string_view(general[2]->id) == "confirm_quit");
-    CHECK(std::string_view(general[3]->id) == "preview_tabs");
-    CHECK(std::string_view(general[4]->id) == "double_click_tab_handle_zoom");
+    CHECK(std::string_view(general[1]->id) == "open_at_login");
+    CHECK(std::string_view(general[2]->id) == "restore_tabs");
+    CHECK(std::string_view(general[3]->id) == "confirm_quit");
+    CHECK(std::string_view(general[4]->id) == "preview_tabs");
+    CHECK(std::string_view(general[5]->id) == "double_click_tab_handle_zoom");
     const auto filed = [](const char* id) { return cat::find_row(id)->pane; };
     CHECK(filed("send_key") == Pane::Shortcuts);
     CHECK(filed("disclosure_chips") == Pane::Composer);

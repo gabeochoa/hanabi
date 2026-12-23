@@ -128,6 +128,17 @@ int native_permission_notifications(void);
 int native_permission_screen_recording(void);
 void native_open_notifications_settings(void);
 
+// The login item, read from macOS rather than from a stored switch:
+// 0 this copy can't hold one (unbundled), 1 off, 2 on, 3 macOS wants
+// the reader's approval in Login Items. Setting it registers or
+// unregisters the main app and answers whether macOS took the change,
+// so the switch never claims a state the system refused.
+// HANABI_TEST_LOGIN_ITEM=off|on|approval replaces the system in scripts,
+// which must never register a test process to open at login.
+int native_login_item_status(void);
+bool native_login_item_set(bool on);
+void native_open_login_items_settings(void);
+
 // Queues one banner, already batched by util/notify_events.h. Banners that
 // arrive before the authorization answer wait in a queue, in order, instead
 // of the last one replacing the rest. `category` is the kind's own category

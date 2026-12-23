@@ -6102,6 +6102,29 @@ struct HandleExpectConfirmQuitCommand
     }
 };
 
+struct HandleExpectLoginItemCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity& e,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_login_item")) return;
+        const int want = !cmd.has_args(1) ? -1
+                         : cmd.arg(0) == "unavailable" ? 0
+                         : cmd.arg(0) == "off" ? 1
+                         : cmd.arg(0) == "on" ? 2
+                         : cmd.arg(0) == "approval" ? 3 : -1;
+        if (want < 0) {
+            cmd.fail("expect_login_item requires <unavailable|off|on|approval>");
+            return;
+        }
+        if (native_login_item_status() == want) { cmd.consume(); return; }
+        if (within::budget_open(e.id, cmd)) { cmd.retry(); return; }
+        within::fail_terminal(cmd, std::format(
+            "expect_login_item: status is {}, expected {}",
+            native_login_item_status(), cmd.arg(0)));
+    }
+};
+
 // quit_sheet_expect <open|closed> / quit_sheet_press <Quit|Cancel> /
 // native_modal_heartbeat <on|off>: the quit confirmation as AppKit has
 // it (resize_drive.h), never as the app remembers presenting it. `open`
@@ -7345,6 +7368,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectMockJournalCommand>());
     sm.register_update_system(std::make_unique<HandleExpectSavedViewsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectConfirmQuitCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectLoginItemCommand>());
     sm.register_update_system(std::make_unique<HandleExpectFontFaceCommand>());
     sm.register_update_system(std::make_unique<HandleExpectDrawableGlyphCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMockOutboundCallsCommand>());

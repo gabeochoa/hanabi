@@ -118,7 +118,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_design_tokens", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_design_tokens.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_font_weights", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_font_weights.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_code_font", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_code_font.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_script_fallback_fonts", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_script_fallback_fonts.cpp", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents" } },
+    .{ .name = "test_script_fallback_fonts", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_script_fallback_fonts.cpp", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents", "ServiceManagement" } },
     .{ .name = "test_native_menu", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_native_menu.cpp", "src/native_menu.mm" }, .frameworks = &.{ "AppKit", "CoreGraphics" } },
     .{ .name = "test_native_menu_snapshot", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_menu_snapshot.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_halt_state", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_halt_state.cpp" }, .frameworks = &.{  } },
@@ -251,7 +251,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_menubar", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_menubar.mm", "src/menubar.mm", "src/settings.cpp", "src/afterhours_files.cpp" }, .frameworks = &.{ "AppKit", "Carbon" } },
     .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_journal_local", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_journal_local.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_native_extras", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_extras.mm", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents" } },
+    .{ .name = "test_native_extras", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_extras.mm", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents", "ServiceManagement" } },
     .{ .name = "test_file_drop_bridge", .kind = .app, .arc = false, .srcs = &.{ "tests/unit/test_file_drop_bridge.mm", "src/native_extras.mm", "src/sokol_impl.mm" }, .frameworks = &.{  } },
     .{ .name = "test_session_privacy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_session_privacy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_spotlight_catalog", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_spotlight_catalog.cpp" }, .frameworks = &.{  } },
@@ -517,7 +517,7 @@ const app_arc_sources = [_][]const u8{ "src/native_menu.mm", "src/ws_socket.mm" 
 const frameworks = [_][]const u8{
     "CoreFoundation", "CoreServices", "CoreText",           "Metal",        "MetalKit",
     "Cocoa",          "QuartzCore",   "Carbon",             "CoreSpotlight", "UniformTypeIdentifiers",
-    "UserNotifications", "AVFoundation", "ScreenCaptureKit", "Intents",
+    "UserNotifications", "AVFoundation", "ScreenCaptureKit", "Intents", "ServiceManagement",
 };
 
 const cxx_std = "-std=c++23";

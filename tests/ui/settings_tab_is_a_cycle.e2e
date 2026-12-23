@@ -35,6 +35,9 @@ wait_frames 6
 expect_focused settings_compress_runs_track
 key TAB
 wait_frames 6
+expect_focused settings_open_at_login_track
+key TAB
+wait_frames 6
 expect_focused settings_restore_tabs_track
 key TAB
 wait_frames 6
@@ -62,6 +65,9 @@ expect_focused settings_confirm_quit_track
 shift_tab
 wait_frames 6
 expect_focused settings_restore_tabs_track
+shift_tab
+wait_frames 6
+expect_focused settings_open_at_login_track
 shift_tab
 wait_frames 6
 expect_focused settings_compress_runs_track
