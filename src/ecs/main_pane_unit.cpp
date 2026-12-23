@@ -3729,7 +3729,7 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
         ComponentConfig{}
             .with_label(fmtutil::display_title(sum.title))
             .with_size(ComponentSize{
-                pixels(std::max(30.0f, paneW - 32.0f - markW - markGap - actionsW)), pixels(24)})
+                pixels(std::max(0.0f, paneW - 32.0f - markW - markGap - actionsW)), pixels(24)})
             .with_text_inset(0.0f, 0.0f)
             .with_transparent_bg()
             .with_custom_text_color(theme::color::to_color(theme::roles().header_ink))

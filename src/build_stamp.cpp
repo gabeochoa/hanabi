@@ -2,6 +2,8 @@
 
 #include "version.h"
 
+#include <cstdlib>
+
 #ifndef HANABI_BUILD_STAMP_VALUE
 #define HANABI_BUILD_STAMP_VALUE "unknown"
 #endif
@@ -30,6 +32,11 @@ std::string build_mode_display() {
 }
 
 std::string display_version() {
+    // Screenshot baselines freeze this: the git stamp moves every commit,
+    // so the sidebar footer alone failed nearly every scene at 0.0000%.
+    if (const char* frozen = std::getenv("HANABI_DISPLAY_VERSION");
+        frozen && *frozen)
+        return frozen;
     const std::string stamp = HANABI_BUILD_STAMP_VALUE;
     const auto dash = stamp.rfind('-');
     if (dash == std::string::npos || dash == 0)

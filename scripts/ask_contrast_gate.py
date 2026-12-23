@@ -47,8 +47,10 @@ ROWS = [
      [("Next", False), ("Decline", False)]),
     ("65_ask_two_questions_narrow_dark.png", 474, 504, 250, 470,
      [("Next", False), ("Next ask", False), ("Decline", False)]),
-    ("66_ask_two_questions_tiny_dark.png", 474, 504, 235, 325,
-     [("Next", False), ("Next ask", False), ("Skip", False)]),
+    # The sidebar takes the rail at 340 now, so the card gets a usable
+    # pane and all three actions fit inside it.
+    ("66_ask_two_questions_tiny_dark.png", 474, 504, 70, 325,
+     [("Next", False), ("Next ask", False), ("Decline", False)]),
 ]
 
 # The 1100-wide cards sit in the Fit to pane column (807 at a 820 pane), so
@@ -64,7 +66,7 @@ NOTE_ROWS = [
     ("63_ask_unanswerable_backend_dark.png", 589, 607, 304, 1056, 1),
     ("64_ask_wrapped_options_narrow_dark.png", 413, 467, 244, 443, 3),
     ("65_ask_two_questions_narrow_dark.png", 413, 467, 244, 443, 3),
-    ("66_ask_two_questions_tiny_dark.png", 377, 467, 235, 290, 5),
+    ("66_ask_two_questions_tiny_dark.png", 430, 467, 70, 310, 2),
     ("69_ask_too_short_approval_dark.png", 130, 148, 304, 1056, 1),
 ]
 
@@ -124,7 +126,7 @@ BODY_LABELS = [
     ("65_ask_two_questions_narrow_dark.png", [
         ("Pick one", 379, 443, 284, 304)]),
     ("66_ask_two_questions_tiny_dark.png", [
-        ("Pick one", 195, 259, 354, 374)]),
+        ("Pick one", 250, 315, 290, 305)]),
 ]
 
 # What those labels actually measured, on these very baselines, when they were

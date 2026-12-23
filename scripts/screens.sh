@@ -25,7 +25,7 @@
 #     asserting an md5 match. (With the temp-HOME isolation this is belt-and-
 #     suspenders, but it guarantees the file is intact even if the isolation
 #     ever regresses.)
-#   * Mock backend is forced (HANABI_BACKEND=mock), and both the runtime
+#   * Mock backend is forced (HANABI_BACKEND=mock HANABI_DISPLAY_VERSION=v0.2.0), and both the runtime
 #     config and local endpoint file point at nonexistent paths,
 #     so this never talks to a real backend and stays zero-config.
 #

@@ -1155,7 +1155,12 @@ inline Color text_faint() { return t.text_faint; }
 inline Color ask_action_fill() { return t.panel_bg_2; }
 
 inline Color ask_action_disabled_fill() {
-    return t.disabled_bg;
+    // Nothing. disabled_bg was a step darker, so the primary kept a
+    // filled slab when it went off and its ink crept over 6:1 -- and
+    // even the card's own colour came back darker, because the widget
+    // dims a disabled background on its way out. The hairline holds
+    // the shape instead.
+    return Color{0, 0, 0, 0};
 }
 
 // Disabled still has to be read: the reader needs to know which answer the

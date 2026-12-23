@@ -237,8 +237,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     // The floor doesn't get to put text under the scrollbar. Cells run
     // narrower than their 140pt floor once the floors stop fitting, and
     // a 120pt column behind a 16pt gutter was wider than some of them.
-    colW = std::min(colW, std::max(24.0f, paneW - gutter -
-                                              hanabi::minimap::kScrollbarW));
+    colW = std::min(colW, std::max(0.0f, paneW - gutter - gutterRight));
     static const bool emptyTranscriptDemo = [] {
         const char* v = std::getenv("HANABI_EMPTY_TRANSCRIPT_DEMO");
         return v != nullptr && *v != '\0' && std::string_view(v) != "0";

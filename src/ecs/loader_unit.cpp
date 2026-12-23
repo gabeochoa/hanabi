@@ -770,14 +770,16 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 // subscribed, and the target of chords aimed at a tab
                 // that didn't exist. Restore opens what the reader left;
                 // Home is what's on screen until they pick something.
-                // Screenshot affordance: HANABI_STREAM_DEMO forces the
-                // first thread OPEN in the Chat transcript so a headless
+                // Screenshot affordance: with nothing restored,
+                // HANABI_STREAM_DEMO forces the first thread OPEN in the
+                // Chat transcript so a headless
                 // capture has an openSession for the composer's stream demo
                 // to fire into (main.cpp's wait/capture path doesn't open a
                 // tab on its own). Mirrors HANABI_VIEW; ignored when unset;
                 // no network (the mock resolves the transcript from cache).
                 if (const char* d = std::getenv("HANABI_STREAM_DEMO");
-                    d && *d && !app.sessions.empty()) {
+                    d && *d && !app.sessions.empty() &&
+                    app.pane().selectedId.empty()) {
                     app.view = SmartView::Chat;
                     app.pane().selectedId = app.sessions.front().id;
                     app.pane().requestOpenId = app.sessions.front().id;

@@ -686,8 +686,8 @@ void SidebarSystem::render_rail_search(UIContext<InputAction>& ctx, Entity& pare
             // No badge pad: this row holds one 28pt icon slot in a
             // 28pt row, and the shelf row's 8pt badge reserve made
             // that slot overflow its own row on every fold.
-            .with_padding(Padding{.top = pixels(kSvPadTop), .right = pixels(0),
-                                  .bottom = pixels(4.0f), .left = pixels(0)})
+            .with_padding(Padding{.top = pixels(0), .right = pixels(0),
+                                  .bottom = pixels(0), .left = pixels(0)})
             .with_margin(Margin{.top = pixels(kSvFillTop), .right = pixels(0),
                                 .bottom = pixels(1.0f), .left = pixels(0)})
             .with_transparent_bg()

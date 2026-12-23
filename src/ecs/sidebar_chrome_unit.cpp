@@ -321,8 +321,8 @@ void SidebarSystem::render_settings_search(UIContext<InputAction>& ctx, Entity& 
             .with_flex_direction(FlexDirection::Row)
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_align_items(AlignItems::Center)
-            .with_padding(Padding{.top = pixels(3), .right = pixels(4),
-                                  .bottom = pixels(3), .left = pixels(4)})
+            .with_padding(Padding{.top = pixels(0), .right = pixels(4),
+                                  .bottom = pixels(0), .left = pixels(4)})
             .with_custom_background(fieldFill)
             .with_custom_hover_bg(theme::hover_over(theme::chrome::raised()))
             .with_border(focused ? theme::focus_ring() : fieldFill,
@@ -880,8 +880,8 @@ void SidebarSystem::render_search(UIContext<InputAction>& ctx, Entity& parent,
             .with_flex_direction(FlexDirection::Row)
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_align_items(AlignItems::Center)
-            .with_padding(Padding{.top = pixels(3), .right = pixels(4),
-                                  .bottom = pixels(3), .left = pixels(4)})
+            .with_padding(Padding{.top = pixels(0), .right = pixels(4),
+                                  .bottom = pixels(0), .left = pixels(4)})
             .with_custom_background(fieldFill)
             .with_custom_hover_bg(fieldFill)
             .with_border(fieldBorder, pixels(1.0f))
@@ -922,8 +922,7 @@ void SidebarSystem::render_search(UIContext<InputAction>& ctx, Entity& parent,
         ctx, sbSearchEp, app.searchQuery,
         ComponentConfig{}
             .with_size(ComponentSize{
-                pixels(searchTextW),
-                pixels(hanabi::control::kComfortableHitTarget)})
+                pixels(searchTextW), pixels(kSbFieldH)})
             .with_transparent_bg()
             .with_custom_text_color(hasQuery ? theme::text_primary()
                                              : theme::text_secondary())
@@ -1049,9 +1048,9 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
             .with_flex_direction(FlexDirection::Row)
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_align_items(AlignItems::Center)
-            .with_padding(Padding{.top = pixels(7),
+            .with_padding(Padding{.top = pixels(0),
                                   .right = pixels(folded ? 0.0f : 8.0f),
-                                  .bottom = pixels(7),
+                                  .bottom = pixels(0),
                                   .left = pixels(folded ? 5.0f : 9.0f)})
             .with_custom_background(active ? selectedFill : theme::Color{0, 0, 0, 0})
             .with_custom_hover_bg(active ? selectedFill

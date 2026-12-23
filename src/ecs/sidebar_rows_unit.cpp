@@ -1132,9 +1132,9 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
             .with_flex_direction(FlexDirection::Row)
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_align_items(AlignItems::Center)
-            .with_padding(Padding{.top = pixels(5),
+            .with_padding(Padding{.top = pixels(0),
                                   .right = pixels(4),
-                                  .bottom = pixels(5),
+                                  .bottom = pixels(0),
                                   .left = pixels(12)})
             .with_custom_background(selected ? selectedFill
                                              : theme::Color{0, 0, 0, 0})

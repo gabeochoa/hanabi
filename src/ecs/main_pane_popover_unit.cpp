@@ -843,7 +843,7 @@ void MainPaneSystem::render_ask_card(UIContext<InputAction>& ctx,
         // pushing the last tabs -- the Submit one among them -- off the
         // card's edge.
         const float tabW = std::max(
-            14.0f, (bodyTextW - 4.0f * static_cast<float>(tabs - 1)) /
+            0.0f, (bodyTextW - 4.0f * static_cast<float>(tabs - 1)) /
                        static_cast<float>(tabs));
         const bool compactTabs = tabW < 64.0f;
         for (int t = 0; t < tabs; ++t) {
