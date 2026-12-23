@@ -3901,6 +3901,15 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         // Site attribution starts with the measured window, for the same
         // reason the buckets do. See prof::reset_sites.
         hanabi::prof::reset_sites();
+        // The library's measure counters are lifetime totals. Snapshot
+        // them here or the text gate divides settle plus measured frames
+        // by the measured count alone.
+        unsigned long long textHits0 = 0, textMisses0 = 0;
+        if (auto* tmc = EntityHelper::get_singleton_cmp<
+                afterhours::ui::TextMeasureCache>()) {
+            textHits0 = tmc->hits();
+            textMisses0 = tmc->misses();
+        }
 
         hanabi::breaker::Verdict broke;
         hanabi::breaker::Streak breakStreak;
@@ -4075,12 +4084,14 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
         }
         if (hanabi::prof::enabled()) {
             if (auto* tmc = EntityHelper::get_singleton_cmp<
-                    afterhours::ui::TextMeasureCache>())
+                    afterhours::ui::TextMeasureCache>()) {
+                const unsigned long long hits = tmc->hits() - textHits0;
+                const unsigned long long misses = tmc->misses() - textMisses0;
                 std::printf("[prof] TextMeasureCache: %llu hits / %llu misses "
-                            "= %.1f%% hit, %zu entries\n",
-                            (unsigned long long)tmc->hits(),
-                            (unsigned long long)tmc->misses(),
-                            (double)tmc->hit_rate(), tmc->size());
+                            "= %.1f%% hit, %zu entries\n", hits, misses,
+                            hits + misses ? 100.0 * hits / (hits + misses) : 100.0,
+                            tmc->size());
+            }
         }
         hanabi::prof::dump();
         graphics::close_window();
