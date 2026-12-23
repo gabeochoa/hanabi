@@ -153,8 +153,18 @@ grep -qE '^Graphics: window depth_format=0 depth=0x0 depth_allocated=0 ' "$LOG" 
     echo "  FAIL the window holds a depth-stencil texture nothing tests"; fail=1; }
 grep -qE '^Graphics: layer .*max_drawables=2 ' "$LOG" || {
     echo "  FAIL the layer didn't give the spare drawable back after the resizes"; fail=1; }
-grep -qE '^Graphics: sgl context=1 vertices_cap=163840 commands_cap=8192 ' "$LOG" || {
-    echo "  FAIL Sokol's buffers aren't the sizes Hanabi asked for"; fail=1; }
+# The caps follow the window the resizes actually left behind
+# (src/util/draw_budget.h). A floor hardcoded here would call the
+# correct buffers for a tall display wrong.
+final=$(printf '%s\n' "$summary" | sed -nE 's/.* final=([0-9]+)x([0-9]+).*/\1 \2/p')
+expected=$(/usr/bin/python3 -c '
+import sys
+w,h=map(int,sys.argv[1:3]); area=w*h
+def rounded(value,step,floor): return max(floor,(value+step-1)//step*step)
+print(rounded(area//20,16384,163840),rounded(area//384,1024,8192))' $final)
+set -- $expected
+grep -qE "^Graphics: sgl context=1 vertices_cap=$1 commands_cap=$2 " "$LOG" || {
+    echo "  FAIL Sokol's buffers aren't the sizes Hanabi asked for ($1 vertices, $2 commands)"; fail=1; }
 # Each drag script's own evidence, and the counts a script can't assert
 # about itself. A file drag AppKit ended with operation=0 never reached the
 # destination, whatever the composer happened to show afterwards.

@@ -37,6 +37,9 @@ VARIANTS = {
                               # The backdrop texture only exists on Metal;
                               # other backends draw the flat canvas.
                               "src/ecs/shell_chrome.h",
+                              # The zoom snapshot can be immutable only
+                              # where Sokol's Metal image path exists.
+                              "src/ecs/pane_zoom_views.h",
                               "tests/vendor_probes/sokol_backend_smoke.mm"},
     "HANABI_GPU_ACCOUNTING": {"src/build_config.h", "src/util/gpu_mem.h", "src/util/soak.h"},
     "HANABI_ENABLE_TLS": {"src/api/journal_auth.cpp", "src/api/journal_client.cpp",
