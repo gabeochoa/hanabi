@@ -405,11 +405,11 @@ Measured against main `2710cf12`, 600 frames an arm:
 | home20 | 1,761.0 | 1,206.0 | 670 | red |
 | home2000 | 1,880.0 | 1,304.0 | 730 | red |
 | tabs20 | 1,723.0 | 1,048.0 | 770 | red |
-| thread480 | 3,756.0 | 2,277.0 | 3,120 | green |
+| thread480 | 3,756.0 | 2,276.0 | 3,120 | green |
 | draft6 | 1,828.0 | 1,269.0 | 920 | red |
 | search2000 | 2,857.3 | 1,649.0 | 1,130 | red |
 | palette2000 | 1,985.0 | 1,395.0 | 780 | red |
-| askbig | 2,330.0 | 1,432.0 | 1,200 | red |
+| askbig | 2,330.0 | 1,433.0 | 1,200 | red |
 | asknarrow | 1,823.0 | 1,063.0 | 1,200 | green |
 
 Start with the instrument, because it lied first. Site recording had been
