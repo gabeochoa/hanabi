@@ -19,6 +19,7 @@
 
 #include "../api/issue_runner.h"
 #include "../ui/field_caret.h"
+#include "../ui/field_chrome.h"
 #include "../ui/overlay_lifecycle.h"
 #include "../ui/secondary_surface.h"
 #include "../version.h"
@@ -142,6 +143,11 @@ struct BugReportSystem : afterhours::System<UIContext<InputAction>> {
                 .with_render_layer(11)
                 .with_debug_name("bug_report_text"));
         hanabi::ui::field_caret::align_text_area(bugField.ent(), ctx.theme);
+        // The wrap above owns this field's ground and hairline. The
+        // library now adds its own fill and control/focus border inside
+        // it, which drew two boxes here just as it did in the composer.
+        hanabi::ui::field_chrome::clear_forced_fill(focusable_field(bugField.ent()));
+        hanabi::ui::field_chrome::clear_focus_border(focusable_field(bugField.ent()));
         if (app->bugReportFocusFrames > 0) {
             --app->bugReportFocusFrames;
             ctx.set_focus(focusable_field(bugField.ent()));

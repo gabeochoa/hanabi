@@ -416,6 +416,11 @@ void SettingsSystem::render_memory_files_row(UIContext<InputAction>& ctx, Entity
                 .with_disabled(m.doc->linked || m.doc->version.empty())
                 .with_debug_name("settings_memory_editor"));
         hanabi::ui::field_caret::align_text_area(memoryField.ent(), ctx.theme);
+        // The wrap above owns this field's ground and hairline. The
+        // library now adds its own fill and control/focus border inside
+        // it, which drew two boxes here just as it did in the composer.
+        hanabi::ui::field_chrome::clear_forced_fill(focusable_field(memoryField.ent()));
+        hanabi::ui::field_chrome::clear_focus_border(focusable_field(memoryField.ent()));
         auto actions = bar_row(704, "settings_memory_actions");
         if (small_button(actions.ent(), 1, m.busy() ? "Saving\xe2\x80\xa6" : "Save", 90,
                          "settings_memory_save", m.can_save()))
