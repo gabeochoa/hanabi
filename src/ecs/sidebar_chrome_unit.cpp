@@ -219,7 +219,7 @@ void SidebarSystem::render_header(UIContext<InputAction>& ctx, Entity& parent,
             .with_debug_name("sb_brand"));
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(25), pixels(25)})
             .with_transparent_bg()
             .with_roundness(0.0f)
@@ -259,7 +259,7 @@ void SidebarSystem::render_header(UIContext<InputAction>& ctx, Entity& parent,
     // carrying four actions the reference never put there.
     auto newBtn = button(ctx, mk(row.ent(), 6),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(28), pixels(28)})
             .with_transparent_bg()
             .with_custom_hover_bg(theme::row_hover_wash())
@@ -275,7 +275,7 @@ void SidebarSystem::render_header(UIContext<InputAction>& ctx, Entity& parent,
     if (newBtn) app.requestNewThread = true;
     auto collapseBtn = button(ctx, mk(row.ent(), 4),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(28), pixels(28)})
             .with_transparent_bg()
             .with_custom_hover_bg(theme::row_hover_wash())
@@ -332,7 +332,7 @@ void SidebarSystem::render_settings_search(UIContext<InputAction>& ctx, Entity& 
     spacer_x(ctx, field.ent(), 3, 6.0f);
     div(ctx, mk(field.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(7), pixels(18)})
             .with_transparent_bg()
             .with_roundness(0.0f)
@@ -592,7 +592,7 @@ void SidebarSystem::render_footer(UIContext<InputAction>& ctx, Entity& parent,
         const std::string icon = btns[k].icon;
         auto hit = button(ctx, ep,
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(20), pixels(24)})
                 .with_absolute_position()
                 .with_translate(cx - 10.0f, top + 2.0f)
@@ -669,7 +669,7 @@ void SidebarSystem::render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent,
                           auto&& drawGlyph) {
         auto btn = button(ctx, mk(wrap.ent(), slot),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(iconW), pixels(kSbFieldH)})
                 .with_margin(Margin{.left = pixels(gap)})
                 .with_transparent_bg()
@@ -962,7 +962,7 @@ void SidebarSystem::render_search(UIContext<InputAction>& ctx, Entity& parent,
     if (hasQuery) {
         auto clr = button(ctx, mk(field.ent(), 3),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(18), pixels(20)})
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::row_hover_wash())
@@ -982,7 +982,7 @@ void SidebarSystem::render_search(UIContext<InputAction>& ctx, Entity& parent,
         if (clr) app.searchQuery.clear();
         auto save = button(ctx, mk(field.ent(), 5),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(18), pixels(20)})
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::row_hover_wash())
@@ -997,7 +997,7 @@ void SidebarSystem::render_search(UIContext<InputAction>& ctx, Entity& parent,
         if (save) open_save_view_prompt(app);
         auto panel = button(ctx, mk(field.ent(), 6),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(18), pixels(20)})
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::row_hover_wash())
@@ -1086,7 +1086,7 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
                             hanabi::faces::shelf_face(glyph.c_str(), &face);
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(18), pixels(18)})
             .with_transparent_bg()
             .with_roundness(0.0f)
@@ -1181,7 +1181,7 @@ void SidebarSystem::render_hidden_line(UIContext<InputAction>& ctx, Entity& pare
             .with_debug_name("sb_hidden_line"));
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(18), pixels(18)})
             .with_transparent_bg()
             .with_on_draw_fg([](RectangleType rect) {
@@ -1247,7 +1247,7 @@ void SidebarSystem::render_multiplexes(UIContext<InputAction>& ctx, Entity& pare
             .with_debug_name("folder_head_Multiplexes"));
     div(ctx, mk(head.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(16), pixels(18)})
             .with_transparent_bg()
             .with_on_draw_fg([](RectangleType rect) {
@@ -1302,7 +1302,7 @@ void SidebarSystem::render_multiplexes(UIContext<InputAction>& ctx, Entity& pare
         }
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(16), pixels(18)})
                 .with_transparent_bg()
                 .with_on_draw_fg([](RectangleType rect) {

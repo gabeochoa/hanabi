@@ -1147,7 +1147,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             auto tabBtn = button(
                 ctx, mk(uiRoot, 910 + static_cast<int>(i) + idBase),
                 ComponentConfig{}
-                    .with_label(" ")
+                    
                     .with_size(
                         ComponentSize{pixels(tabW - tab_colors::kRasterGrow),
                                       pixels(ownH - tab_colors::kRasterGrow)})
@@ -1238,7 +1238,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 auto pin =
                     div(ctx, mk(uiRoot, 960 + static_cast<int>(i) + idBase),
                         ComponentConfig{}
-                            .with_label(" ")
+                            
                             .with_size(ComponentSize{pixels(10), pixels(12)})
                             .with_absolute_position()
                             .with_translate(tabX + 11.0f,
@@ -1269,7 +1269,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 auto pin = button(
                     ctx, mk(uiRoot, 970 + static_cast<int>(i) + idBase),
                     ComponentConfig{}
-                        .with_label(" ")
+                        
                         .with_size(ComponentSize{pixels(18), pixels(18)})
                         .with_absolute_position()
                         .with_translate(tabX + 7.0f,
@@ -1305,7 +1305,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 auto sglyph =
                     div(ctx, mk(uiRoot, 980 + static_cast<int>(i) + idBase),
                         ComponentConfig{}
-                            .with_label(" ")
+                            
                             .with_size(ComponentSize{pixels(12), pixels(16)})
                             .with_absolute_position()
                             .with_translate(tabX + ((tab.pinned || showPreviewPin) ? 25.0f : 11.0f),
@@ -1332,7 +1332,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 auto smark =
                     div(ctx, mk(uiRoot, static_cast<int>(i) + idBase),
                         ComponentConfig{}
-                            .with_label(" ")
+                            
                             .with_size(ComponentSize{pixels(12), pixels(16)})
                             .with_absolute_position()
                             .with_translate(tabX + ((tab.pinned || showPreviewPin) ? 25.0f : 11.0f),
@@ -1386,7 +1386,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                     auto closeBtn = button(
                         ctx, mk(uiRoot, 950 + static_cast<int>(i) + idBase),
                         ComponentConfig{}
-                            .with_label(" ")
+                            
                             .with_size(ComponentSize{pixels(closeSlop.width),
                                                      pixels(closeSlop.height)})
                             .with_absolute_position()
@@ -1576,7 +1576,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             auto plusBtn = button(
                 ctx, mk(uiRoot, 968 + idBase),
                 hanabi::design::icon(7, plusState, tab_colors::strip_bg())
-                    .with_label(" ")
+                    
                     .with_size(ComponentSize{pixels(kNewTabW), pixels(tabH)})
                     .with_absolute_position()
                     .with_translate(plusX, tabY)

@@ -140,7 +140,7 @@ inline void render_spaces_pane(UIContext<InputAction>& ctx, Entity& parent,
             if (s.pinned)
                 div(ctx, mk(titleRow.ent(), 1),
                     ComponentConfig{}
-                        .with_label(" ")
+                        
                         .with_size(ComponentSize{pixels(18), pixels(18)})
                         .with_transparent_bg()
                         .with_on_draw_fg([](RectangleType r) {
@@ -390,7 +390,7 @@ inline void render_nodes_pane(UIContext<InputAction>& ctx, Entity& parent,
                 .with_debug_name("nodes_node_name_" + n.id));
         div(ctx, mk(name.ent(), 1),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(18), pixels(18)})
                 .with_transparent_bg()
                 .with_on_draw_fg([](RectangleType r) {

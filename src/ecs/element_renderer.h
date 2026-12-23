@@ -670,7 +670,7 @@ inline float Renderer::badge(const std::string& label, const std::string& tone,
     Entity& pill = div(*ctx_, mk(*at.parent, next_id_++), cfg).ent();
     div(*ctx_, mk(pill, 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(10), pixels(10)})
             .with_margin(Margin{.right = pixels(4)})
             .with_transparent_bg()

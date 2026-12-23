@@ -270,6 +270,11 @@ def copy_problems(sources: list[Source]) -> list[str]:
                 "%s: `%s = %s.with_...` copy-assigns the config over "
                 "itself -- call the with_ and drop the assignment"
                 % (src.at(m.start()), m.group(1), m.group(1)))
+        for m in re.finditer(r'\.with_label\(" "\)', src.text):
+            problems.append(
+                "%s: a paint-only widget carries a space label, so the "
+                "library decodes it every frame -- drop with_label; the "
+                "size is already explicit" % src.at(m.start()))
         for m in COPIED_CHAIN.finditer(src.code):
             problems.append(
                 "%s: a named or returned ComponentConfig chain is copied "

@@ -353,7 +353,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
             .with_corner_radius(6.0f).with_click_activation(ClickActivationMode::Press)
             .with_render_layer(1008).with_debug_name(name));
         row.ent().addComponentIfMissing<afterhours::ui::InFocusCluster>();
-        div(ctx,mk(row.ent(),1),ComponentConfig{}.with_label(" ")
+        div(ctx,mk(row.ent(),1),ComponentConfig{}
             .with_size(ComponentSize{pixels(16),pixels(16)}).with_margin(Margin{.right=pixels(10)})
             .with_transparent_bg().with_on_draw_fg([back,title](RectangleType r){
                 if(back){ float cx=r.x+r.width*.5f,cy=r.y+r.height*.5f; afterhours::draw_line_ex({cx+2,cy-4},{cx-2,cy},1.4f,theme::text_secondary()); afterhours::draw_line_ex({cx-2,cy},{cx+2,cy+4},1.4f,theme::text_secondary()); return; }
@@ -391,7 +391,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
                 .with_transparent_bg().with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::NANO).with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis).with_debug_name(name+"_subtitle"));
-        if(!back) div(ctx,mk(row.ent(),3),ComponentConfig{}.with_label(" ")
+        if(!back) div(ctx,mk(row.ent(),3),ComponentConfig{}
             .with_size(ComponentSize{pixels(16),pixels(16)}).with_transparent_bg()
             .with_on_draw_fg([](RectangleType r){
                 float cx=r.x+r.width*.5f,cy=r.y+r.height*.5f;
@@ -1610,7 +1610,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
 
         auto x = button(ctx, mk(chip.ent(), 3),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{
                     pixels(hanabi::control::kComfortableHitTarget),
                     pixels(hanabi::control::kComfortableHitTarget)})

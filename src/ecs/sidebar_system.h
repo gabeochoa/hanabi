@@ -306,7 +306,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
            // thread row: the titles in this list line up on it.
            div(ctx, mk(row.ent(), 1),
                ComponentConfig{}
-                   .with_label(" ")
+                   
                    .with_size(ComponentSize{pixels(16), pixels(24)})
                    .with_transparent_bg()
                    .with_on_draw_fg(
@@ -1444,7 +1444,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static ComponentConfig icon_btn_sprite(const std::string& name,
                                            const std::string& fallback_glyph) {
         return hanabi::ui::built_config(ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(28), pixels(28)})
             .with_transparent_bg()
             .with_custom_hover_bg(theme::row_hover_wash())

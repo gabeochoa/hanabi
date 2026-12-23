@@ -21,9 +21,7 @@ struct AccessibilityActionSystem : afterhours::System<UIContext<InputAction>> {
         if (!opt.valid()) return;
         Entity& e = opt.asE();
         if (!e.has<afterhours::ui::HasClickListener>()) return;
-        if (e.has<afterhours::ui::HasLabel>() &&
-            e.get<afterhours::ui::HasLabel>().is_disabled)
-            return;
+        if (e.has<afterhours::ui::IsDisabled>()) return;
         auto& listener = e.get<afterhours::ui::HasClickListener>();
         listener.down = true;
         if (listener.cb) listener.cb(e);
@@ -142,8 +140,7 @@ struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
                            e.has<afterhours::text_input::HasTextAreaState>()
                        ? hanabi::a11y::Role::Field
                        : hanabi::a11y::Role::Button;
-        out.enabled = !e.has<afterhours::ui::HasLabel>() ||
-                      !e.get<afterhours::ui::HasLabel>().is_disabled;
+        out.enabled = !e.has<afterhours::ui::IsDisabled>();
         return true;
     }
 
@@ -191,8 +188,7 @@ struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
                                e.has<afterhours::text_input::HasTextAreaState>()
                            ? hanabi::a11y::Role::Field
                            : hanabi::a11y::Role::Button;
-        scratch.enabled = !e.has<afterhours::ui::HasLabel>() ||
-                          !e.get<afterhours::ui::HasLabel>().is_disabled;
+        scratch.enabled = !e.has<afterhours::ui::IsDisabled>();
         return &scratch;
     }
 

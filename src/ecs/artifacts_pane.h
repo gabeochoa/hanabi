@@ -236,7 +236,7 @@ inline void render_artifacts_pane(UIContext<InputAction>& ctx, Entity& parent,
             .with_debug_name("artifacts_search_row"));
     div(ctx, mk(search.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(20), pixels(32)})
             .with_transparent_bg()
             .with_on_draw_fg([](RectangleType rc) {
@@ -359,8 +359,7 @@ inline void render_artifacts_pane(UIContext<InputAction>& ctx, Entity& parent,
                           L::Sort::Type, L::Sort::Session}) {
             const bool on = filter.sort == s;
             auto b = button(ctx, mk(sorts.ent(), at++),
-                ComponentConfig{}
-                    .with_label(std::string(L::sort_name(s)))
+                ComponentConfig(L::sort_name(s))
                     .with_size(ComponentSize{pixels(76), pixels(26)})
                     .with_margin(Margin{.right = pixels(6)})
                     .with_custom_background(on ? theme::hover_over(theme::panel_bg())

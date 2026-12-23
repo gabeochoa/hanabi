@@ -378,7 +378,7 @@ void SettingsSystem::render_nav(UIContext<InputAction>& ctx, Entity& parent,
         const std::string rowText = info.label;
         const std::string rowIcon = info.icon;
         auto cfg = hanabi::ui::built_config(ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(rail ? 30.0f : navW - 12.0f),
                                          pixels(rail ? 26.0f : kNavRowH)})
                 .with_margin(Margin{.bottom = pixels(2), .left = pixels(6.0f)})
@@ -1126,8 +1126,7 @@ void SettingsSystem::render_global_rows(UIContext<InputAction>& ctx, Entity& out
                 .with_debug_name(std::string("settings_global_row_") +
                                  std::string(item.key)));
         div(ctx, mk(row.ent(), 1),
-            ComponentConfig{}
-                .with_label(std::string(item.title))
+            ComponentConfig(item.title)
                 .with_size(ComponentSize{pixels(chord_label_w(110.0f)),
                                          pixels(22)})
                 .with_transparent_bg()
@@ -1280,8 +1279,7 @@ void SettingsSystem::render_shortcut_rows(UIContext<InputAction>& ctx, Entity& p
             app.shortcutRecording == static_cast<int>(item.command);
 
         div(ctx, mk(row.ent(), 1),
-            ComponentConfig{}
-                .with_label(std::string(item.title))
+            ComponentConfig(item.title)
                 .with_size(ComponentSize{pixels(chord_label_w(110.0f)),
                                          pixels(22)})
                 .with_transparent_bg()
@@ -1468,8 +1466,7 @@ void SettingsSystem::render_triage_rows(UIContext<InputAction>& ctx, Entity& out
                 .with_roundness(0.0f)
                 .with_debug_name(std::string("settings_triage_row_") + std::string(item.key)));
         div(ctx, mk(row.ent(), 1),
-            ComponentConfig{}
-                .with_label(std::string(item.label))
+            ComponentConfig(item.label)
                 .with_size(ComponentSize{pixels(chord_label_w(140.0f)), pixels(22)})
                 .with_transparent_bg()
                 .with_custom_text_color(on ? theme::text_primary() : theme::text_faint())

@@ -203,7 +203,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                 model::tab_padding(tw, showPreviewPin ? 20.0f : 4.0f, 20.0f);
             auto btn = button(ctx, mk(uiRoot, 32000 + leaf.pane * 100 + static_cast<int>(i)),
                 ComponentConfig{}
-                    .with_label(" ")
+                    
                     .with_size(ComponentSize{pixels(tw), pixels(h)})
                     .with_absolute_position().with_translate(drawX, drawY)
                     .with_transparent_bg()
@@ -264,7 +264,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
             if (!isDragged && showPreviewPin) {
                 auto pin = button(ctx, mk(uiRoot, 33500 + leaf.pane * 100 + static_cast<int>(i)),
                     ComponentConfig{}
-                        .with_label(" ")
+                        
                         .with_size(ComponentSize{pixels(16), pixels(16)})
                         .with_absolute_position()
                         .with_translate(tx + 3.0f, y + (h - 16.0f) * 0.5f)
@@ -299,7 +299,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
             if (!isDragged && (shown || hovered) && drawW > 40.0f) {
                 auto close = button(ctx, mk(uiRoot, 33000 + leaf.pane * 100 + static_cast<int>(i)),
                     ComponentConfig{}
-                        .with_label(" ")
+                        
                         .with_size(ComponentSize{pixels(14), pixels(14)})
                         .with_absolute_position()
                         .with_translate(tx + tw - 20.0f, y + (h - 14.0f) * 0.5f)
@@ -324,7 +324,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
             const float gx = card.x + card.width - mini::kToolWidth * 2.0f;
             auto grid = button(ctx, mk(uiRoot, 34000 + leaf.pane),
                 ComponentConfig{}
-                    .with_label(" ")
+                    
                     .with_size(ComponentSize{pixels(23), pixels(20)})
                     .with_absolute_position()
                     .with_translate(gx + 2.0f, card.y + (mini::kStripHeight - 20.0f) * 0.5f)
@@ -344,7 +344,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
         }
         auto plus = button(ctx, mk(uiRoot, 35000 + leaf.pane),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(mini::kToolWidth), pixels(mini::kStripHeight)})
                 .with_absolute_position()
                 .with_translate(card.x + card.width - mini::kToolWidth, card.y)
@@ -400,7 +400,7 @@ void TabBarSystem::render_grid_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             const bool lit = c < hx && r < hy;
             auto btn = button(ctx, mk(uiRoot, 36100 + r * 4 + c),
                 ComponentConfig{}
-                    .with_label(" ")
+                    
                     .with_size(ComponentSize{pixels(cell.width), pixels(cell.height)})
                     .with_absolute_position().with_translate(cell.x, cell.y)
                     .with_custom_background(lit ? theme::over_opacity(theme::accent(), theme::surface(), 0.25)

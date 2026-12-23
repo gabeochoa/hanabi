@@ -101,8 +101,7 @@ struct TooltipSystem : afterhours::System<UIContext<InputAction>> {
                                 .parent = pointer_state().hot_name});
         hanabi::ui::div(
             ctx, mk(uiRoot, 8601),
-            ComponentConfig{}
-                .with_label(std::string(text))
+            ComponentConfig(text)
                 .with_size(ComponentSize{pixels(w - hanabi::tip::kTipPadH),
                                          pixels(hanabi::tip::kTipHeight)})
                 .with_absolute_position()

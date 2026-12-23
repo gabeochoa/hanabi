@@ -254,7 +254,7 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
         auto closeButton = button(
             ctx, mk(titleRow.ent(), 2),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(28), pixels(28)})
                 .with_custom_background(theme::panel_bg())
                 .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))

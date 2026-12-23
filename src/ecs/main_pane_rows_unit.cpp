@@ -1262,7 +1262,7 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
                           bool active, const std::function<void(RectangleType, theme::Color)>& draw) -> Entity& {
         const theme::Color ink = active ? theme::accent() : stamp_ink(true);
         auto b = div(ctx, mk(bar.ent(), id),
-            ComponentConfig{}.with_label(" ")
+            ComponentConfig{}
                 .with_size(ComponentSize{pixels(28), pixels(28)})
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::over_opacity(theme::roles().tab_ink, theme::canvas(), 0.09))
@@ -1605,7 +1605,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         // renders as a squircle at this size.
         div(ctx, mk(row.ent(), 0),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(avatar_d()), pixels(avatar_d())})
                 .with_margin(Margin{.top = pixels(kAvatarTop),
                                     .right = pixels(avatar_gap())})
@@ -2017,7 +2017,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
             hanabi::inline_image::fitted_height(ip, textW);
         div(ctx, mk(asstBubble.ent(), 7),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(textW), pixels(imgH)})
                 .with_margin(Margin{.top = pixels(4)})
                 .with_transparent_bg()
@@ -2139,7 +2139,7 @@ void MainPaneSystem::tool_status_cluster(UIContext<InputAction>& ctx, Entity& pa
         .with_font_size(caption_px()).with_font_weight(theme::type::EMPHASIS)
         .with_alignment(TextAlignment::Left).with_roundness(0.0f)
         .with_debug_name("tool_open_chip_label"));
-    div(ctx, mk(chip.ent(), 2), ComponentConfig{}.with_label(" ")
+    div(ctx, mk(chip.ent(), 2), ComponentConfig{}
         .with_size(ComponentSize{pixels(10), pixels(11)})
         .with_transparent_bg().with_roundness(0.0f)
         .with_on_draw_fg([](RectangleType r) {
@@ -2185,7 +2185,7 @@ Entity& MainPaneSystem::tool_row(UIContext<InputAction>& ctx, Entity& parent, in
             .with_debug_name("tool_head"));
     div(ctx, mk(head.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(10), pixels(15)})
             .with_margin(Margin{.right=pixels(6)})
             .with_transparent_bg()
@@ -2203,7 +2203,7 @@ Entity& MainPaneSystem::tool_row(UIContext<InputAction>& ctx, Entity& parent, in
     // real cost. Under Faces only success changes, to the small smile.
     div(ctx, mk(head.ent(), 6),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(11), pixels(15)})
             .with_transparent_bg()
             .with_margin(Margin{.right = pixels(6)})
@@ -2238,7 +2238,7 @@ Entity& MainPaneSystem::tool_row(UIContext<InputAction>& ctx, Entity& parent, in
     if (narration)
         div(ctx, mk(head.ent(), 2),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(11), pixels(15)})
                 .with_transparent_bg()
                 .with_margin(Margin{.right = pixels(6)})
@@ -2356,7 +2356,7 @@ Entity& MainPaneSystem::run_header_row(UIContext<InputAction>& ctx, Entity& pare
         .with_corner_radius(6.0f)
         .with_cursor(afterhours::ui::CursorType::Pointer)
         .with_debug_name("run_head"));
-    div(ctx, mk(head.ent(),1), ComponentConfig{}.with_label(" ")
+    div(ctx, mk(head.ent(),1), ComponentConfig{}
         .with_size(ComponentSize{pixels(10),pixels(13)})
         .with_margin(Margin{.right=pixels(6)}).with_transparent_bg()
         // Always the chevron, live or not. A run that can fold has to
@@ -2582,7 +2582,7 @@ void MainPaneSystem::render_notice_row(UIContext<InputAction>& ctx,Entity& paren
             if(open)app->expandedNotices.erase(key);else app->expandedNotices.insert(key);
             invalidate_item_geometry(index);
         }
-        div(ctx,mk(head.ent(),1),ComponentConfig{}.with_label(" ")
+        div(ctx,mk(head.ent(),1),ComponentConfig{}
             .with_size(ComponentSize{pixels(10),pixels(13)}).with_margin(Margin{.right=pixels(6)})
             .with_transparent_bg()
             .with_on_draw_fg([open, ink = st.tint](RectangleType r){hanabi::glyph::chevron(r,!open,ink,3.0f);})
@@ -2650,7 +2650,7 @@ void MainPaneSystem::render_delivery_row(UIContext<InputAction>& ctx, Entity& pa
 
     div(ctx, mk(head.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(14), pixels(18)})
             .with_transparent_bg()
             .with_on_draw_fg([open](RectangleType r) {
@@ -3016,7 +3016,7 @@ void MainPaneSystem::render_artifact_row(UIContext<InputAction>& ctx, Entity& pa
             ip, imgW, kArtifactImageMaxH);
         auto img = div(ctx, mk(wrap.ent(), 2),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(imgW), pixels(imgH)})
                 .with_margin(Margin{.top = pixels(kArtifactImageGapTop),
                                     .bottom = pixels(kArtifactImageGapBot),
@@ -3194,7 +3194,7 @@ void MainPaneSystem::render_thinking_block(UIContext<InputAction>& ctx, Entity& 
 
     div(ctx, mk(head.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(10), pixels(13)})
             .with_margin(Margin{.right=pixels(6)})
             .with_transparent_bg()
@@ -3349,7 +3349,7 @@ void MainPaneSystem::render_spawn_card(UIContext<InputAction>& ctx, Entity& pare
     // Sparkle icon (sub-agent). Uses the same sprite as the brand mark.
     div(ctx, mk(card.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(18), pixels(18)})
             .with_transparent_bg()
             .with_margin(Margin{.right = pixels(10)})
@@ -3408,7 +3408,7 @@ void MainPaneSystem::render_spawn_card(UIContext<InputAction>& ctx, Entity& pare
     (void)failed;
     div(ctx, mk(card.ent(), 3),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(16), pixels(18)})
             .with_transparent_bg()
             .with_on_draw_fg([outcome](RectangleType rr) {

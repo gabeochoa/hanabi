@@ -50,8 +50,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
                        theme::Color ground = theme::panel_bg()) {
     const auto caps = hanabi::keycaps::split(display);
     if (caps.empty()) {
-        ComponentConfig plain = hanabi::ui::built_config(ComponentConfig{}
-                .with_label(std::string(display))
+        ComponentConfig plain = hanabi::ui::built_config(ComponentConfig(display)
                 .with_size(ComponentSize{children(), pixels(kCapH)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())

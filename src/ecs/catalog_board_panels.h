@@ -307,7 +307,7 @@ struct CatalogBoardPanelsSystem : afterhours::System<UIContext<InputAction>> {
                 const bool failed = s.tag == api::ThreadTag::Failed || s.status == "failed";
                 div(ctx, mk(titleRow.ent(), 1),
                     ComponentConfig{}
-                        .with_label(" ")
+                        
                         .with_size(ComponentSize{pixels(16), pixels(18)})
                         .with_transparent_bg()
                         .with_render_layer(kLayer)

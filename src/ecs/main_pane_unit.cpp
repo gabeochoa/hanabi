@@ -744,7 +744,7 @@ float MainPaneSystem::connecting_banner(UIContext<InputAction>& ctx, Entity& par
                     theme::hairline_on(theme::header()));
             })
             .with_debug_name("connecting_banner"));
-    div(ctx, mk(band.ent(), 1), ComponentConfig{}.with_label(" ")
+    div(ctx, mk(band.ent(), 1), ComponentConfig{}
         .with_size(ComponentSize{pixels(11), pixels(10)})
         .with_margin(Margin{.right = pixels(6)})
         .with_transparent_bg().with_roundness(0.0f)
@@ -807,7 +807,7 @@ void MainPaneSystem::earlier_history_row(UIContext<InputAction>& ctx, Entity& pa
                                  ? "earlier_history_paging"
                                  : "earlier_history"));
     if (state == chrome::Earlier::Paging) {
-        div(ctx, mk(row.ent(), 1), ComponentConfig{}.with_label(" ")
+        div(ctx, mk(row.ent(), 1), ComponentConfig{}
             .with_size(ComponentSize{pixels(16), pixels(10)})
             .with_transparent_bg().with_roundness(0.0f)
             .with_on_draw_fg([](RectangleType r) {
@@ -847,7 +847,7 @@ void MainPaneSystem::jump_to_bottom_button(UIContext<InputAction>& ctx,
     const float by = hanabi::transcript::jump_button_y(listTop, listH);
     auto btn = button(ctx, mk(parent, 7300),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(d), pixels(d)})
             .with_absolute_position()
             .with_translate(bx, by)
@@ -899,7 +899,7 @@ void MainPaneSystem::loading_spinner(UIContext<InputAction>& ctx, Entity& parent
             .with_debug_name("transcript_loading"));
     div(ctx, mk(wrap.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{
                 pixels(hanabi::control::kComfortableHitTarget),
                 pixels(hanabi::control::kComfortableHitTarget)})
@@ -1055,7 +1055,7 @@ void MainPaneSystem::render_welcome_pane(UIContext<InputAction>& ctx, Entity& pa
     Entity& c = card.ent();
     div(ctx, mk(c, 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(cardW), pixels(markH)})
             .with_absolute_position().with_translate(0.0f, 28.0f)
             .with_transparent_bg().with_roundness(0.0f)
@@ -1096,7 +1096,7 @@ void MainPaneSystem::render_welcome_pane(UIContext<InputAction>& ctx, Entity& pa
         const float y = pointsY + rowH * static_cast<float>(i);
         div(ctx, mk(c, 10 + i),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(18), pixels(18)})
                 .with_absolute_position().with_translate(42.0f, y + 1.0f)
                 .with_transparent_bg().with_roundness(0.0f)
@@ -1126,7 +1126,7 @@ void MainPaneSystem::render_welcome_pane(UIContext<InputAction>& ctx, Entity& pa
 
     div(ctx, mk(c, 30),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(cardW), pixels(12)})
             .with_absolute_position().with_translate(0.0f, cardH - 72.0f)
             .with_transparent_bg().with_roundness(0.0f)
@@ -1524,8 +1524,7 @@ void MainPaneSystem::digest_card(UIContext<InputAction>& ctx, Entity& parent, in
         // Sparse card: the age rides here, right-aligned on the title row,
         // instead of alone on a wasted second line. Muted so the title leads.
         div(ctx, mk(top.ent(), 2),
-            ComponentConfig{}
-                .with_label(std::string(subLine))
+            ComponentConfig(subLine)
                 .with_size(ComponentSize{percent(0.16f), pixels(16)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_faint())
@@ -1544,8 +1543,7 @@ void MainPaneSystem::digest_card(UIContext<InputAction>& ctx, Entity& parent, in
                                                : theme::text_secondary();
         if (!bidi::needs_bidi(subLine)) {
             div(ctx, mk(card.ent(), 2),
-                ComponentConfig{}
-                    .with_label(std::string(subLine))
+                ComponentConfig(subLine)
                     .with_size(ComponentSize{percent(1.0f), pixels(16)})
                     .with_margin(Margin{.top = pixels(3), .right = pixels(0),
                                         .bottom = pixels(0), .left = pixels(0)})
@@ -1797,7 +1795,7 @@ bool MainPaneSystem::section_label(UIContext<InputAction>& ctx, Entity& parent,
     }
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(14), pixels(18)})
             .with_transparent_bg()
             .with_on_draw_fg([collapsed, glyphColor](RectangleType r) {
@@ -1879,7 +1877,7 @@ float MainPaneSystem::sub_agent_panel(UIContext<InputAction>& ctx, Entity& col,
     }
     div(ctx, mk(head.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(14), pixels(18)})
             .with_transparent_bg()
             .with_on_draw_fg([open](RectangleType r) {
@@ -2131,7 +2129,7 @@ void MainPaneSystem::minimap_rail(UIContext<InputAction>& ctx, Entity& parent,
     const float markOffset = hanabi::minimap::mark_hit_offset(hitW);
     auto marks = button(ctx, mk(rail.ent(), 901),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{
                 pixels(hitW),
                 pixels(railH)})
@@ -2223,7 +2221,7 @@ void MainPaneSystem::render_chat_welcome(UIContext<InputAction>& ctx, Entity& pa
     const theme::Color pillGround = theme::header();
     auto pill = button(ctx, mk(page.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(pillW), pixels(38)})
             .with_absolute_position()
             .with_translate(pillX, form.top)
@@ -3023,7 +3021,7 @@ void MainPaneSystem::new_divider(UIContext<InputAction>& ctx, Entity& parent,
     float ruleW = std::max(0.0f, rowW - lw - kGap - 2.0f);
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(ruleW), pixels(kNewDividerH)})
             .with_transparent_bg()
             .with_roundness(0.0f)
@@ -3091,7 +3089,7 @@ void MainPaneSystem::date_divider(UIContext<InputAction>& ctx, Entity& parent,
     const auto rule = [&](int childId) {
         div(ctx, mk(row.ent(), childId),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(ruleW),
                                          pixels(kDateDividerH)})
                 .with_transparent_bg()
@@ -3157,7 +3155,7 @@ void MainPaneSystem::run_outcome_divider(UIContext<InputAction>& ctx, Entity& pa
     const auto rule = [&](int childId) {
         div(ctx, mk(row.ent(), childId),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(ruleW),
                                          pixels(kRunOutcomeH)})
                 .with_transparent_bg()
@@ -3545,7 +3543,7 @@ void MainPaneSystem::find_bar(UIContext<InputAction>& ctx, Entity& parent,
     auto step = [&](int id, bool up) {
         auto b = button(ctx, mk(bar.ent(), id),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(kButtonW), pixels(kButtonW)})
                 .with_custom_background(theme::panel_bg_2())
                 .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
@@ -3586,7 +3584,7 @@ void MainPaneSystem::find_bar(UIContext<InputAction>& ctx, Entity& parent,
 
     auto close = button(ctx, mk(bar.ent(), 5),
         ComponentConfig{}
-            .with_label(" ")
+            
             .with_size(ComponentSize{pixels(kButtonW), pixels(kButtonW)})
             .with_margin(Margin{.left = pixels(4)})
             .with_custom_background(theme::panel_bg_2())
@@ -3623,8 +3621,7 @@ void MainPaneSystem::find_bar(UIContext<InputAction>& ctx, Entity& parent,
         find_ops::bar_note(q, !app.pane().findQuery.empty(), app.pane().hasMoreOlder);
     if (!note.empty())
         div(ctx, mk(parent, 7501),
-            ComponentConfig{}
-                .with_label(std::string(note))
+            ComponentConfig(note)
                 .with_size(ComponentSize{pixels(kBarW), pixels(16)})
                 .with_absolute_position()
                 .with_translate(bx, 52.0f + kBarH + 4.0f)
@@ -3702,7 +3699,7 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
     if (mark != Mark::None)
         div(ctx, mk(band.ent(), 1),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(markW), pixels(24)})
                 .with_margin(Margin{.right = pixels(markGap)})
                 .with_transparent_bg()
@@ -3759,7 +3756,7 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
                             const char* name) {
         auto btn = button(ctx, mk(band.ent(), id),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(24), pixels(24)})
                 .with_margin(Margin{.left = pixels(id == 4 ? 0.0f : 8.0f)})
                 .with_transparent_bg()

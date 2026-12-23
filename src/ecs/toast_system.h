@@ -190,7 +190,7 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
 
         auto close = button(ctx, mk(bar.ent(), 3),
             ComponentConfig{}
-                .with_label(" ")
+                
                 .with_size(ComponentSize{pixels(closeW), pixels(34)})
                 .with_margin(Margin{.left = pixels(4)})
                 .with_transparent_bg()

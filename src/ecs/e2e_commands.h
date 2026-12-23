@@ -6566,8 +6566,7 @@ struct HandleDumpFocusableCommand
                         cmp.was_rendered_to_screen ? 1 : 0,
                         ctx && ctx->is_input_allowed(e->id) ? 1 : 0,
                         e->has<afterhours::ui::InFocusCluster>() ? 1 : 0,
-                        e->has<afterhours::ui::HasLabel>() &&
-                                e->get<afterhours::ui::HasLabel>().is_disabled
+                        e->has<afterhours::ui::IsDisabled>()
                             ? 1
                             : 0,
                         static_cast<int>(cmp.parent), cmp.render_layer);
