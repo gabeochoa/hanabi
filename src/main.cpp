@@ -3138,6 +3138,10 @@ static int run_mem_ladder(afterhours::SystemManager& sm) {
     app->streamSessionId.clear();
     app->streamBuffer.clear();
     app->streamQueue.reset();
+    // A frame with find closed first. Find is per tab now, so closing the
+    // split in the same breath let the surviving pane adopt the other
+    // tab's still-open search and rebuild the memo this rung just cleared.
+    pump(2);
     app->requestSplitClose = true;
     pump(8);
     ladder.mark("- transient holders released");

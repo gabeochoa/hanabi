@@ -80,33 +80,25 @@ from PIL import Image
 
 rest_p, focus_p = sys.argv[1], sys.argv[2]
 
-# The three colours this gate is about, from src/ui/theme.h's kDark: the
-# reference palette's window_bg (nightSky #0D141D), its hairline `border`
-# (#262F38) and its accent (the HTTP backendBlue #3B9EDB). They were the pre-palette
-# (23,23,35) / (41,41,52) / (0,122,204) until 2026-10-02, which no capture had
-# drawn since the palette switch -- the gate chain stopped before this gate.
-WINDOW = (13, 20, 29)
-WRAP_BORDER = (38, 47, 56)
-ACCENT = (59, 158, 219)
+# The dock the composer became. It used to be an outlined box on the window
+# plane, and this gate looked for that box's two hairline rows; the field is
+# flush now, a band of the field role with one hairline between it and the
+# toolbar under it. Nobody updated the gate, so it reported a broken capture
+# about a composer that was right there.
+#
+#   field    roles().field, lightened 2% toward the stripe while focused
+#            (main_pane_composer_unit.cpp) -- the whole focus signal apart
+#            from the caret, which is why the band below has to be exact
+#   hairline the one rule between the field and the toolbar
+#   accent   the pane ring's blue, which must not appear inside the field
+FIELD = (19, 28, 38)
+FIELD_FOCUSED = (21, 31, 42)
+HAIRLINE = (54, 66, 78)
+ACCENT = (105, 184, 230)
 
-# Columns to sample across the field's own width. All well clear of the
-# placeholder's ink (which starts at the field's left inset) and of the send
-# control on the right.
 COLS = (600, 700, 800, 900, 1000)
 PROBE = 600
-
 failures = []
-
-
-def find_wrap(px, h, x):
-    """The composer wrap's two border rows: the first two hairline rows met
-    scanning up from the floor. The strip's own rule above the composer is
-    the same hairline colour now, so taking min/max of every match would span
-    the strip too."""
-    rows = [y for y in range(h - 1, h - 140, -1) if px[x, y] == WRAP_BORDER]
-    if len(rows) < 2:
-        return None
-    return rows[1], rows[0]
 
 
 def load(path):
@@ -117,150 +109,84 @@ def load(path):
 rest, rpx, (W, H) = load(rest_p)
 focus, fpx, _ = load(focus_p)
 
-wrap = find_wrap(rpx, H, PROBE)
-if wrap is None:
-    print("FAIL  could not find the composer wrap's border rows at x=%d" % PROBE)
+# The hairline, found rather than hardcoded: the one row of that colour in
+# the bottom of the window at the probe column. The field is the run of field
+# colour directly above it.
+rules = [y for y in range(H - 140, H) if rpx[PROBE, y] == HAIRLINE]
+if len(rules) != 1:
+    print("FAIL  found %d composer hairline rows at x=%d, expected 1: %s"
+          % (len(rules), PROBE, rules))
     print("      (nothing below is measurable; this is a broken capture or a")
-    print("       composer that no longer draws its 1px outline)")
+    print("       composer that no longer draws its rule)")
     sys.exit(1)
-top, bot = wrap
-print("composer wrap  y=%d..%d  (border %s)" % (top, bot, WRAP_BORDER))
+bot = rules[0]
+top = bot - 1
+while top > 0 and rpx[PROBE, top - 1] == FIELD:
+    top -= 1
+print("composer field  y=%d..%d, hairline y=%d" % (top, bot - 1, bot))
+if bot - top < 20:
+    failures.append("the field band is %d rows, too short to be the composer"
+                    % (bot - top))
 
-# --- 1. the interior is the window colour, at rest ------------------------
-#
-# Every interior row of the wrap, at every sample column, on the RESTING
-# capture. A forced Secondary fill shows up as a solid block of one wrong
-# colour over most of these.
-#
-# At rest and not focused, because a FOCUSED composer legitimately draws two
-# more things into this band -- the field's own accent edge and, since the
-# capture hook learned to arm :focus-visible, the app's focus ring outside it.
-# The focused case is checked in arm 3 over the rows BETWEEN the accent edges,
-# which is the same question with the chrome excluded.
-wrong = {}
-for y in range(top + 1, bot):
-    for x in COLS:
-        c = rpx[x, y]
-        if c == WINDOW:
-            continue
-        wrong[c] = wrong.get(c, 0) + 1
-total = (bot - top - 1) * len(COLS)
-bad = sum(wrong.values())
-if bad:
-    worst = sorted(wrong.items(), key=lambda kv: -kv[1])[:3]
-    failures.append(
-        "interior fill (rest): %d/%d sampled pixels are not the window "
-        "colour %s -- %s"
-        % (bad, total, WINDOW,
-           ", ".join("%s x%d" % (c, n) for c, n in worst)))
-else:
-    print("OK    interior (rest): %d sampled pixels, all %s" % (total, WINDOW))
 
-# --- 2. the wrap's outline survives the field ------------------------------
-#
-# The field is percent(1.0f) of the wrap, and the wrap's 1px border draws ON
-# its box edge, so a field that paints an opaque background of its own paints
-# over that border wherever the two meet. This is what a forced
-# Theme::Usage::Secondary fill costs on THIS composer -- not the interior
-# colour (the composer already points Secondary at the strip colour), but the
-# outline: both rounded top corners' arcs and the whole right-hand border
-# column down the field's rows. The box stops being a rounded outlined box.
-#
-# Every row inside the wrap must still carry at least a left and a right
-# border pixel. A row with fewer has had its edge eaten.
-mid_cols = [x for x in range(W) if rpx[x, top] == WRAP_BORDER]
-if len(mid_cols) < 2:
-    failures.append(
-        "the composer wrap's top border row y=%d has no border pixels -- "
-        "there is no outline left to measure" % top)
-else:
-    # The top row is inset by the corner radius at each end, so the box's own
-    # left and right columns sit a few pixels outside it. Widen by more than
-    # any plausible radius rather than by the exact one.
-    left, right = min(mid_cols) - 10, max(mid_cols) + 10
-    print("composer wrap  x=%d..%d (searched)" % (left, right))
-    thin = []
-    for y in range(top + 1, bot):
-        n = sum(1 for x in range(left, right + 1)
-                if rpx[x, y] == WRAP_BORDER)
-        if n < 2:
-            thin.append((y, n))
-    if thin:
-        failures.append(
-            "the wrap's outline is painted over on %d of its %d interior "
-            "rows (first: y=%d has %d border pixels, wants >= 2) -- a field "
-            "with an opaque background of its own is covering the box edge "
-            "it sits flush against (afterhours_gaps.md #262)"
-            % (len(thin), bot - top - 1, thin[0][0], thin[0][1]))
-    else:
-        print("OK    wrap outline intact on all %d interior rows"
-              % (bot - top - 1))
-
-# --- 3. the focused field keeps its hairline --------------------------------
-#
-# Since f14f1bc (2026-09-13) the focused composer draws NO accent edge: the
-# reference's field keeps its one hairline whether or not it has the caret
-# (liveComposerField's overlay is the same stroke in both states), and the
-# caret is what says the field is focused. This arm used to require a matched
-# accent pair on focus; it now requires the opposite -- the same hairline top
-# and bottom, no accent row, the window colour inside -- so a focus edge that
-# came back by accident fails here.
-def accent_rows(px):
-    out = []
-    for y in range(top, bot + 1):
-        if all(px[x, y] == ACCENT for x in COLS):
-            out.append(y)
-    return out
-
-rest_rows = accent_rows(rpx)
-focus_rows = accent_rows(fpx)
-
-if rest_rows:
-    failures.append(
-        "an UNFOCUSED composer is drawing accent rows at y=%s" % (rest_rows,))
-else:
-    print("OK    rest: no accent rows on the wrap")
-
-if focus_rows:
-    failures.append(
-        "a FOCUSED composer draws accent row(s) %s on the wrap; the field keeps "
-        "its hairline in both states (f14f1bc)" % (focus_rows,))
-elif not all(fpx[x, top] == WRAP_BORDER and fpx[x, bot] == WRAP_BORDER for x in COLS):
-    failures.append(
-        "the focused composer lost its hairline at y=%d / %d" % (top, bot))
-else:
-    print("OK    focus: the hairline stays, no accent edge (y=%d..%d)" % (top, bot))
-    fwrong = {}
-    for y in range(top + 1, bot):
+def interior(px, want, label):
+    wrong = {}
+    for y in range(top, bot):
         for x in COLS:
-            c = fpx[x, y]
-            if c == WINDOW:
-                continue
-            fwrong[c] = fwrong.get(c, 0) + 1
-    if fwrong:
-        worst = sorted(fwrong.items(), key=lambda kv: -kv[1])[:3]
+            if px[x, y] != want:
+                wrong[px[x, y]] = wrong.get(px[x, y], 0) + 1
+    total = (bot - top) * len(COLS)
+    if wrong:
+        worst = sorted(wrong.items(), key=lambda kv: -kv[1])[:3]
         failures.append(
-            "interior fill/ring (focused): %s inside the wrap"
-            % ", ".join("%s x%d" % (c, n) for c, n in worst))
+            "interior fill (%s): %d/%d sampled pixels are not %s -- %s"
+            % (label, sum(wrong.values()), total, want,
+               ", ".join("%s x%d" % (c, n) for c, n in worst)))
     else:
-        print("OK    interior (focus): all %s inside the wrap" % (WINDOW,))
+        print("OK    interior (%s): %d sampled pixels, all %s" % (label, total, want))
 
-# --- 4. focus changes NOTHING else ----------------------------------------
-#
-# Outside the composer band the two frames must be byte-identical: a focus
-# state that repaints the transcript is a focus state that will show up in
-# every screenshot comparison the app has.
+
+# --- 1 and 3. the field's own colour, resting and focused -----------------
+# A widget painting its own Secondary fill over the field shows up here as a
+# solid block of one wrong colour, and so does a focus edge that came back.
+interior(rpx, FIELD, "rest")
+interior(fpx, FIELD_FOCUSED, "focus")
+
+# --- 2. the hairline survives, whole ---------------------------------------
+# The field sits flush against this rule, so an opaque fill one row too tall
+# eats it. It has to run the pane's width in both states.
+for px, label in ((rpx, "rest"), (fpx, "focus")):
+    cols = [x for x in range(W) if px[x, bot] == HAIRLINE]
+    if len(cols) < 700:
+        failures.append(
+            "the composer hairline (%s) covers %d columns at y=%d, wants the "
+            "pane's width -- something is painting over the rule"
+            % (label, len(cols), bot))
+    else:
+        print("OK    hairline (%s): %d columns, x=%d..%d"
+              % (label, len(cols), min(cols), max(cols)))
+
+# No accent inside the field in either state: the pane ring below the toolbar
+# is the only blue this band gets.
+for px, label in ((rpx, "rest"), (fpx, "focus")):
+    rows = [y for y in range(top, bot) if any(px[x, y] == ACCENT for x in COLS)]
+    if rows:
+        failures.append("accent rows inside the %s composer at y=%s" % (label, rows))
+    else:
+        print("OK    %s: no accent inside the field" % label)
+
+# --- 4. focus changes NOTHING above the composer ---------------------------
+# The transcript must be byte-identical: a focus state that repaints it will
+# show up in every screenshot comparison the app has. Below the field the
+# toolbar lightens with the dock, so the band runs to the pane ring.
 from PIL import ImageChops
-# The tolerance is the wrap plus a few rows: the app's focus ring is drawn
-# OUTSIDE the field and, at one row, outside the wrap's own top border.
-BAND_SLOP = 4
 d = ImageChops.difference(rest, focus).getbbox()
-if d is not None and (d[1] < top - BAND_SLOP or d[3] > bot + 1 + BAND_SLOP):
+if d is not None and d[1] < top:
     failures.append(
-        "focusing the composer changed pixels outside the composer band: "
-        "diff bbox %s, composer y=%d..%d (+/-%d)" % (d, top, bot, BAND_SLOP))
+        "focusing the composer changed pixels above it: diff bbox %s, "
+        "composer starts y=%d" % (d, top))
 else:
-    print("OK    focus repaints only the composer band (bbox %s)" % (d,))
+    print("OK    focus repaints nothing above the composer (bbox %s)" % (d,))
 
 print()
 if failures:

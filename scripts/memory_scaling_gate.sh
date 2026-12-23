@@ -9,6 +9,10 @@ trap 'pkill -9 -f "^$EXE" >/dev/null 2>&1 || true; rm -rf "$WORK"' EXIT
 
 [ -x "$EXE" ] || { echo "memory-scaling-gate: build the app first" >&2; exit 2; }
 
+# The store's own cap, read from the source: the gate said 64 for a while
+# after view entries joined thread entries and the cap became 128.
+PANE_CAP="$(sed -nE 's/.*kMaxPaneStates = ([0-9]+).*/\1/p' src/ecs/pane_state.h)"
+[ -n "$PANE_CAP" ] || { echo "memory-scaling-gate: kMaxPaneStates is gone" >&2; exit 2; }
 printf '%8s %10s %10s %8s %8s %10s\n' threads rss_kb heap_kb tabs lru pane_states
 for n in 20 100 500; do
   home="$WORK/home-$n"
@@ -31,14 +35,17 @@ for n in 20 100 500; do
   live="$(printf '%s' "$held" | sed -nE 's/.*liveSubs=([0-9]+).*/\1/p')"
   printf '%8d %10d %10d %8d %8d %10d\n' "$n" "$rss" "$heap" "$tabs" "$lru" "$panes"
 
-  [ "$tabs" -eq "$n" ]
-  [ "$lru" -le 5 ]
-  [ "$panes" -le 64 ]
-  [ "$items" -le 4 ]
-  [ "$live" -le 5 ]
-  printf '%s' "$released" | grep -q 'find=0'
-  printf '%s' "$released" | grep -q 'outbox=0'
-  printf '%s' "$released" | grep -q 'stream=0/0B'
+  # Named, because set -e used to end the script here with the table's
+  # first row printed and nothing saying which bound broke.
+  check() { if ! eval "$2"; then echo "memory-scaling-gate: FAIL at $n threads: $1 ($2)" >&2; echo "  held: $held" >&2; echo "  released: $released" >&2; exit 1; fi; }
+  check tabs '[ "$tabs" -eq "$n" ]'
+  check lru '[ "$lru" -le 5 ]'
+  check paneStates '[ "$panes" -le "$PANE_CAP" ]'
+  check ledger '[ "$items" -le 4 ]'
+  check liveSubs '[ "$live" -le 5 ]'
+  check "find released" "printf '%s' \"\$released\" | grep -q 'find=0'"
+  check "outbox released" "printf '%s' \"\$released\" | grep -q 'outbox=0'"
+  check "stream released" "printf '%s' \"\$released\" | grep -q 'stream=0/0B'"
 
   eval "RSS_$n=$rss"
   eval "HEAP_$n=$heap"
@@ -47,6 +54,11 @@ done
 rss_ratio="$(awk "BEGIN{printf \"%.3f\", $RSS_500/$RSS_20}")"
 heap_ratio="$(awk "BEGIN{printf \"%.3f\", $HEAP_500/$HEAP_20}")"
 printf '500/20 ratio: RSS %sx, retained heap %sx\n' "$rss_ratio" "$heap_ratio"
-awk "BEGIN{exit !($rss_ratio <= 1.15)}"
-awk "BEGIN{exit !($heap_ratio <= 1.15)}"
+for pair in "RSS $rss_ratio" "retained-heap $heap_ratio"; do
+  set -- $pair
+  if ! awk "BEGIN{exit !($2 <= 1.15)}"; then
+    echo "memory-scaling-gate: FAIL: $1 ratio ${2}x over 1.15x" >&2
+    exit 1
+  fi
+done
 echo "memory-scaling-gate: PASS"
