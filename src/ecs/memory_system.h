@@ -696,7 +696,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
             if (!r.ok && !it->pin)
                 app.raise_toast(std::string(it->on ? "Not archived" : "Not unarchived") +
                                     ": the server did not take it (" + r.error + ")",
-                                std::string(), AppComponent::ToastUndo::None);
+                                it->id, AppComponent::ToastUndo::RetryArchive, it->on);
             it = app.overlayWrites.erase(it);
         }
         // The Sensitive-mode gate: asked once; anything but a clear admission

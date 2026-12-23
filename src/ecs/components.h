@@ -2601,14 +2601,16 @@ struct AppComponent : public afterhours::BaseComponent {
     // Which toggle Undo re-runs is carried HERE rather than inferred from the
     // message text: the bar knew only how to unarchive, so a mute toast wired
     // to the same button would have archived the thread instead of unmuting it.
-    enum class ToastUndo { None, Archive, Mute, Star, CopyText, FolderDelete, BulkArchive };
+    enum class ToastUndo { None, Archive, Mute, Star, CopyText, FolderDelete, BulkArchive, RetryArchive };
     static constexpr float kToastSeconds = 10.0f;
     std::string toastMessage;
     std::string toastUndoSessionId;  // empty = no Undo affordance
     ToastUndo toastUndoKind = ToastUndo::None;
+    bool toastRetryArchived = false;
     float toastSecondsLeft = 0.0f;
     void raise_toast(std::string message, std::string undoSessionId,
-                     ToastUndo kind) {
+                     ToastUndo kind, bool retryArchived = false) {
+        toastRetryArchived = retryArchived;
         // An acknowledgement ("Archived", "Muted") must not erase the one
         // notice holding words the person cannot otherwise reach. The held
         // notice wins; the acknowledgement is dropped, which is the right

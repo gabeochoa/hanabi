@@ -191,6 +191,11 @@ class MockClient : public Client {
         const char* f = std::getenv("HANABI_MOCK_OVERLAY_FAIL");
         if (f != nullptr && std::string(f) == "archive")
             return Result<bool>::failure("archive refused");
+        static bool archive_failed_once = false;
+        if (f != nullptr && std::string(f) == "archive_once" && !archive_failed_once) {
+            archive_failed_once = true;
+            return Result<bool>::failure("archive refused");
+        }
         if (bulk_fails(session_id)) return Result<bool>::failure("archive write HTTP 500");
         // HANABI_MOCK_ARCHIVE_HOLD=1: archive writes wait until the script
         // says `mock_release_archive` (deterministic, frame-rate free).

@@ -1,0 +1,20 @@
+# A refused archive puts the thread back and offers Retry on the same
+# toast. The mock refuses only the first write, so Retry lands it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_OVERLAY_FAIL=archive_once
+
+wait_frames 20
+mouse_move 140 600
+scroll_wheel 0 -10
+wait_frames 10
+right_click_text "SKU backfill" under=sidebar
+wait_frames 6
+click_ui row_menu_archive
+wait_frames 30
+expect_text "Not archived: the server did not take it"
+expect_text "SKU backfill"
+click_ui toast_retry
+wait_frames 30
+expect_no_text "Not archived: the server did not take it"
+expect_no_text "SKU backfill"

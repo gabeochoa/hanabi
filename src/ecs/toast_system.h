@@ -134,12 +134,14 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
         } else if (undoable) {
             auto undo = button(ctx, mk(bar.ent(), 2),
                 hanabi::surface::action_button(68.0f, false, 21)
-                    .with_label("Undo")
+                    .with_label(app->toastUndoKind == AppComponent::ToastUndo::RetryArchive
+                                    ? "Retry" : "Undo")
                     .with_margin(Margin{.left = pixels(8)})
                     .with_font_size(theme::type::ROW)
                     .with_justify_content(JustifyContent::Center)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_debug_name("toast_undo"));
+                    .with_debug_name(app->toastUndoKind == AppComponent::ToastUndo::RetryArchive
+                                         ? "toast_retry" : "toast_undo"));
             if (undo) {
                 // Re-run the SAME toggle the action ran, chosen by the kind the
                 // toast carries — the bar used to know only how to unarchive,
@@ -177,6 +179,10 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
                             app->webFolderQueue.push_back(op);
                             app->folderUndo.reset();
                         }
+                        break;
+                    case AppComponent::ToastUndo::RetryArchive:
+                        app->requestSetArchiveId = app->toastUndoSessionId;
+                        app->requestSetArchiveTo = app->toastRetryArchived;
                         break;
                     case AppComponent::ToastUndo::None:
                         break;
