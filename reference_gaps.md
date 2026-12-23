@@ -344,7 +344,7 @@ collapse/expand.
 
 **Where in reference:** `TranscriptExport.swift` `body(of:)` (:74-160)
 
-**Hanabi today:** artifact rows are modeled and mapped (`EventKind::Artifact`, 2026-09-17: `*(artifact: <name> — <type · size>)*`). `api::Message` still models none of elicitation / context / fork-boundary / audio-attachment lines, so `hanabi::transcript_copy::body_of` has no arm for them and such rows fall through the generic act/text arms. This is a pre-existing Copy Turn delta that Export to Clipboard (2026-09-14) inherits by design (it reuses `body_of`); neither feature is "at parity" for these kinds and neither claims to be. Closing it is a model change first (new `api::Message` kinds parsed from the wire), then one mapper arm each.
+**Hanabi today:** artifact rows are modeled and mapped (`EventKind::Artifact`, 2026-09-17: `*(artifact: <name> — <type · size>)*`). Ask rows and attachments now have mapper arms (2026-12-23: the agent's prompt, how it settled, its answer, and one line per attached file). Context and fork-boundary rows still have no model, so those fall through the generic arms. This is a pre-existing Copy Turn delta that Export to Clipboard (2026-09-14) inherits by design (it reuses `body_of`); neither feature is "at parity" for these kinds and neither claims to be. Closing it is a model change first (new `api::Message` kinds parsed from the wire), then one mapper arm each.
 
 **Importance:** Polish. Threads that carry these rows export with a generic line where the reference writes a specific one; nothing is dropped silently except the row's specific wording.
 
@@ -355,7 +355,7 @@ collapse/expand.
 
 **Where in reference:** `SessionList.swift` (`copyableTitle`, `ThreadTitle.named`)
 
-**Hanabi today:** `transcript_copy::export_title` (2026-09-14) matches the stored-title-unless-empty-or-placeholder rule and the eight-character id fallback, trimming whitespace only. `api::SessionSummary` carries no `title_is_human` and no status subject/headline, so the "human title beats placeholder" and "subject/headline before id" branches have no inputs and are not emulated.
+**Hanabi today:** `transcript_copy::export_title` (2026-09-14) matches the stored-title-unless-empty-or-placeholder rule and the eight-character id fallback, trimming whitespace only. The catalog parse now resolves subject/headline into the title and carries `title_is_human`; export reads both (2026-12-23), including eight id characters instead of `(untitled)`. Not a gap.
 
 **Importance:** Niche. Only an unnamed thread with a status subject reads differently (id characters instead of the subject).
 
@@ -604,7 +604,7 @@ Two tags the platform shipped after the reference's contract (`clients/rust/gene
 
 **Where in reference:** `SessionMenuItems.swift`, `TabStrip.swift`, `ArchivedSessions.swift` (0.7.4 review cut)
 
-**Hanabi today (2026-09-17):** both rows in the tab menu through the one archive writer (the sidebar drain); the combined act closes first, then archives with a directed, idempotent request and shows nothing (no toast, no undo -- as the reference when it lands); plain Archive/Unarchive keeps hanabi's existing toast + undo (the reference toasts only for multi-target archives -- pre-existing wording delta). Real constraint: hanabi archives LOCALLY (`archive_override` + Settings); there is no archive write on `api::Client`, so nothing can fail to land and there is no Retry / "held on this Mac" notice -- closing it needs an archive write API plus a landed/unlanded receipt. Affordance delta: a kept tab's refusal is silent (hanabi has no pin flash anywhere); nothing is archived or closed, as the reference. Menu lifetime: the drawn menu does not survive its tab (closed under it → no pick, nothing archived); the native menu's pick after the tab went archives, archive-only. Plain Close Tab still closes a kept tab (pre-existing). Group order: hanabi's archive group sits before Open in split; the reference's is last.
+**Hanabi today (2026-09-17):** both rows in the tab menu through the one archive writer (the sidebar drain); the combined act closes first, then archives with a directed, idempotent request and shows nothing (no toast, no undo -- as the reference when it lands); plain Archive/Unarchive keeps hanabi's existing toast + undo (the reference toasts only for multi-target archives -- pre-existing wording delta). Archive writes reach the server now, a refusal restores the prior state, and its toast offers Retry (2026-12-23). A kept tab's refusal lights its pin (tab_keep_flash.h); nothing is archived or closed, as the reference. Menu lifetime: the drawn menu does not survive its tab (closed under it → no pick, nothing archived); the native menu's pick after the tab went archives, archive-only. Plain Close Tab still closes a kept tab (pre-existing). Group order: hanabi's archive group sits before Open in split; the reference's is last.
 
 **Importance:** Polish. The refusal flash and Retry are the visible ones.
 

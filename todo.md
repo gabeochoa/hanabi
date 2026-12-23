@@ -150,7 +150,7 @@ removal, shader frame slots, stall sampling, test and snapshot changes.
       the composer changed pixels outside the composer band", diff bbox
       (304,191)-(921,290), far from the composer); 4/4 on the new pin and 3/3 on
       the old pin passed in isolation. Find what repaints the transcript on focus.
-- [ ] UNGATED CHANGE: since 65d5292 (upstream 409976f) the settings and bug-report
+- [x] UNGATED CHANGE (2026-12-23: both clear the library fill and inner border, as the composer does): since 65d5292 (upstream 409976f) the settings and bug-report
       text_areas draw a 1px control border and a 2px accent border while focused.
       The composer clears both (98ab9cc); these two do not, and no gate or fast
       screenshot covers them. Look at them and decide whether to keep the library
