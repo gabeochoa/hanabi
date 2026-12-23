@@ -355,6 +355,19 @@ inline void record_site(const void* const* pc, size_t n) {
     ++site_overflow();
 }
 
+// Forget every site recorded so far. The soak loop calls this after its
+// settle pass: startup and 120 settle frames used to land in a table divided
+// by only the measured frames, so a 300-frame site run read roughly 1.6x the
+// allocation gate's steady state and credited one-time catalog and index work
+// to every frame. The phase table is deliberately left alone -- gate floors
+// ask whether a memoized catalog walk happened at all, including in settle.
+inline void reset_sites() {
+    if (!sites_enabled()) return;
+    Site* table = site_table();
+    for (size_t i = 0; i < kSiteSlots; ++i) table[i] = Site{};
+    site_overflow() = 0;
+}
+
 // Snapshot / diff, so a phase can report its OWN allocations rather than the
 // frame's. `AllocScope` records the delta into a counter under `label`.
 struct AllocScope {
@@ -396,7 +409,13 @@ inline void dump_sites() {
                     _dyld_get_image_name(i));
     std::printf("[sites] %12s %10s %12s  %s\n", "calls", "calls/f", "B/frame",
                 "return addresses, innermost first");
-    const size_t n = rows.size() < 40 ? rows.size() : 40;
+    size_t top = 40;
+    if (const char* v = std::getenv("HANABI_PROF_SITES_TOP");
+        v != nullptr && *v != '\0') {
+        const long want = std::atol(v);
+        if (want > 0) top = static_cast<size_t>(want);
+    }
+    const size_t n = rows.size() < top ? rows.size() : top;
     for (size_t i = 0; i < n; ++i) {
         std::printf("[sites] %12llu %10.1f %12.0f ", rows[i]->calls,
                     static_cast<double>(rows[i]->calls) / f,

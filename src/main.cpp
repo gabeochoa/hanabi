@@ -3904,6 +3904,9 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
             log_info("[break] settled CPU baseline {:.3f} ms/frame (median of "
                      "{} settle frames)",
                      cpuBaselineMs, hanabi::stress::settle_frames());
+        // Site attribution starts with the measured window, for the same
+        // reason the buckets do. See prof::reset_sites.
+        hanabi::prof::reset_sites();
 
         hanabi::breaker::Verdict broke;
         hanabi::breaker::Streak breakStreak;

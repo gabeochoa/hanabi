@@ -2,9 +2,12 @@
 # scripts/alloc_sites.sh — WHERE does the frame allocate?
 #
 # `HANABI_PROF=1` says how many times the frame calls operator new.
-# `HANABI_PROF_SITES=1` says from where: src/util/prof.h hashes the top three
-# return addresses at every allocation into a fixed table and prints the
-# busiest forty. This script runs that and pipes the raw addresses through
+# `HANABI_PROF_SITES=1` says from where: src/util/prof.h hashes the return
+# addresses at every allocation into a fixed table and prints the busiest
+# sites (HANABI_PROF_SITES_TOP, 40 by default). Recording starts after the
+# soak settle, so calls/frame is the steady state the allocation gate
+# reads, not startup spread over the run. This script runs that and pipes
+# the raw addresses through
 # `atos`, which is the only symbolizer that resolves the inlined header code
 # this app is made of.
 #
