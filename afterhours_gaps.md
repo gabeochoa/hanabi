@@ -537,7 +537,7 @@ pattern already proven in `src/ecs/layout_system.h`). Do NOT patch vendor.
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The workaround remains, but the entry's named constants are stale: current source uses dynamic badge width and kBadgeRightPad rather than the older kCountColW/kCountRightPad shape.
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`Label column: explicit pixel width`) — smart-view labels are pixel-sized to push badges to the right edge. `src/ecs/sidebar_system.h` (`float svLabelW = kSvContent`) — the current implementation computes remaining width rather than using flex-grow.
+**Hanabi reference.** `src/ecs/sidebar_system.h` — smart-view labels are pixel-sized to push badges to the right edge. `src/ecs/sidebar_system.h` — the current implementation computes remaining width rather than using flex-grow.
 
 
 
@@ -1035,7 +1035,7 @@ code; now wired. bubble_height adds +12px when sync!=None. Verified ✓✓ rende
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The old overflow description no longer matches the composer path; current source uses text_area with auto-grow/max-lines behavior.
 
-**Hanabi reference.** Current code: `src/ecs/main_pane_system.h` (`.with_max_lines(kComposerMaxRows)`) — composer field now auto-grows as a multiline text_area bounded by max lines. `src/ecs/main_pane_composer_unit.cpp` (`composerRows_[paneIndex] = rows < 1`) — composer box height follows the text_area layout cache. Tests: `tests/ui/composer_box_grows_with_the_draft.e2e` (`assert_ui composer_input_wrap h=151`) — scripted UI coverage for multiline growth and max height.
+**Hanabi reference.** Current code: `src/ecs/main_pane_system.h` — composer field now auto-grows as a multiline text_area bounded by max lines. `src/ecs/main_pane_composer_unit.cpp` (`composerRows_[paneIndex] = rows < 1`) — composer box height follows the text_area layout cache. Tests: `tests/ui/composer_box_grows_with_the_draft.e2e` — scripted UI coverage for multiline growth and max height.
 
 
 
@@ -1324,7 +1324,7 @@ NSText standard key bindings.
 
 
 
-**Hanabi reference.** `src/ecs/main_pane_rows_unit.cpp` (`Hoverable only because of this listener`) — turn containers still add a no-op click listener solely to become hover-test candidates. `src/ecs/main_pane_system.h::ctx.mouse_was_in_subtree(turn.id)` — message actions are revealed through subtree hover state. Tests: `tests/ui/message_copy_on_hover.e2e` (`expect_text "Copy"`) — scripted coverage that hovering a message reveals the Copy action.
+**Hanabi reference.** `src/ecs/main_pane_rows_unit.cpp` (`Hoverable only because of this listener`) — turn containers still add a no-op click listener solely to become hover-test candidates. `src/ecs/main_pane_system.h::ctx.mouse_was_in_subtree(turn.id)` — message actions are revealed through subtree hover state. Tests: `tests/ui/message_copy_on_hover.e2e` — scripted coverage that hovering a message reveals the Copy action.
 
 - **What the library could offer instead.** Two small additions:
 
@@ -2842,7 +2842,7 @@ a window-wide focus ring, a drop-target outline — needs its own orphan entity
 and its own hand-picked layer.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`void render_rail_divider`) — sidebar/main divider is an orphan root-level absolute entity. `src/ecs/sidebar_system.h::with_render_layer(7)` — divider uses a hand-picked render layer above status/tab chrome. Tests: `tests/ui/composer_reaches_the_window_floor.e2e` (`The composer runs to the window's floor`) — test verifies the frame/footer geometry around the window-level chrome.
+**Hanabi reference.** `src/ecs/sidebar_system.h` (`void render_rail_divider`) — sidebar/main divider is an orphan root-level absolute entity. `src/ecs/sidebar_system.h::with_render_layer(7)` — divider uses a hand-picked render layer above status/tab chrome. Tests: `tests/ui/composer_reaches_the_window_floor.e2e` — test verifies the frame/footer geometry around the window-level chrome.
 
 
 **Minimal upstream fix.** Two independent things, either of which helps:
@@ -2911,7 +2911,7 @@ background one, so `with_border_right` survives its own children (this is #63's
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The text_input padding workaround described by the entry is stale for the composer because it moved to text_area; kFieldH survives for a different text_area sizing reason.
 
-**Hanabi reference.** Current code: `src/ecs/main_pane_composer_unit.cpp` (`text_area derives neither -- its padding is a fixed 6/4`) — current composer no longer uses text_input's height-derived padding. `src/ecs/main_pane_composer_unit.cpp` (`const float kFieldH = composer_field_h(composerRows_[paneIndex])`) — one-row field height is now derived for text_area row/padding agreement. Tests: `tests/ui/composer_box_grows_with_the_draft.e2e` (`One row, and this is the number the whole composer band is measured against.`) — current composer field/box sizing is pinned by scripted geometry.
+**Hanabi reference.** Current code: `src/ecs/main_pane_composer_unit.cpp` (`text_area derives neither -- its padding is a fixed 6/4`) — current composer no longer uses text_input's height-derived padding. `src/ecs/main_pane_composer_unit.cpp` (`const float kFieldH = composer_field_h(composerRows_[paneIndex])`) — one-row field height is now derived for text_area row/padding agreement. Tests: `tests/ui/composer_box_grows_with_the_draft.e2e` — current composer field/box sizing is pinned by scripted geometry.
 
 
 
@@ -2944,7 +2944,7 @@ background one, so `with_border_right` survives its own children (this is #63's
   gap #48's fourth ask and would make the plain string just work), or a
   placeholder that accepts styled runs the way the transcript's spans do.
 
-**Hanabi reference.** `src/ecs/main_pane_composer_unit.cpp` (`the reference app's reads "Message the assistant… (↵)". The key hint is dropped`) — composer placeholder drops the return-arrow hint and explains why. `src/ecs/main_pane_system.h` (`with_on_draw_fg([placeholder]`) — current placeholder is an app-drawn overlay over text_area. Tests: `tests/ui/composer_hints_are_legible.e2e` (`The composer's keyboard hint must be TEXT`) — script covers the composer hint/status text.
+**Hanabi reference.** `src/ecs/main_pane_composer_unit.cpp` — composer placeholder drops the return-arrow hint and explains why. `src/ecs/main_pane_system.h` — current placeholder is an app-drawn overlay over text_area. Tests: `tests/ui/composer_hints_are_legible.e2e` (`The composer's keyboard hint must be TEXT`) — script covers the composer hint/status text.
 
 
 
@@ -3361,7 +3361,7 @@ assertable. Change a title's length and a passing test quietly starts measuring
 a card.
 
 
-**Hanabi reference.** `tests/ui/sidebar_row_drag.e2e` (`assert_ui_text takes whichever entity the query reaches first`) — the current sidebar-order test is written around the duplicate-label ambiguity and documents why only initial-viewport rows are safe. Tests: `tests/ui/sidebar_row_drag.e2e` (`assert_ui_text "SKU backfill — my name for it" y=345`) — the workaround pins row order by positional text assertions on rows whose sidebar entities win over main-pane cards.
+**Hanabi reference.** `tests/ui/sidebar_row_drag.e2e` (`assert_ui_text takes whichever entity the query reaches first`) — the current sidebar-order test is written around the duplicate-label ambiguity and documents why only initial-viewport rows are safe. Tests: `tests/ui/sidebar_row_drag.e2e` — the workaround pins row order by positional text assertions on rows whose sidebar entities win over main-pane cards.
 
 
 **Minimal upstream fix.** A scope argument on both commands —
@@ -3437,7 +3437,7 @@ a named 1.0f whose only job is to undo the library. Hit-testing still uses the
 true outer rect, so the two now disagree by a pixel on every edge.
 
 
-**Hanabi reference.** `src/ecs/tab_colors.h::kRasterGrow` — names the 1px compensation for afterhours box raster growth. `src/ecs/tab_bar_unit.cpp` (`tabW - tab_colors::kRasterGrow`) — applies the width/height shrink and x/y translation compensation to tab boxes. Tests: `tests/ui/selected_view_fill.e2e` (`boxes rasterize one pixel bigger and one up-left than asked for`) — the scripted selected-fill test documents the same raster convention while pinning full-width geometry.
+**Hanabi reference.** `src/ecs/tab_colors.h::kRasterGrow` — names the 1px compensation for afterhours box raster growth. `src/ecs/tab_bar_unit.cpp` (`tabW - tab_colors::kRasterGrow`) — applies the width/height shrink and x/y translation compensation to tab boxes. Tests: `tests/ui/selected_view_fill.e2e` — the scripted selected-fill test documents the same raster convention while pinning full-width geometry.
 
 
 **Minimal upstream fix.** Rasterize a `w x h` box as `w x h` pixels at
@@ -3515,7 +3515,7 @@ side; this is the single-line path.
 design number in the source is now not the design number.
 
 
-**Hanabi reference.** `src/ecs/tab_bar_unit.cpp` (`const float kTextMarginPx = 5.0f`) — subtracts the private afterhours text inset from authored tab title padding. `src/ecs/sidebar_footer_geometry.h` (`kAhTextInset = 5.0f`) — centralizes the 5px label inset for footer label positioning. Tests: `tests/ui/row_title_starts_where_reference_starts.e2e` (`row_title x=23`) — pins the row-title element position that compensates for the private text inset. Measurement/gate: `docs/visual-parity/FRICTION_LOG.md` (`Text carries a hardcoded 5px margin`) — records the visual-parity measurement behind the app constants.
+**Hanabi reference.** `src/ecs/tab_bar_unit.cpp` (`const float kTextMarginPx = 5.0f`) — subtracts the private afterhours text inset from authored tab title padding. `src/ecs/sidebar_footer_geometry.h` (`kAhTextInset = 5.0f`) — centralizes the 5px label inset for footer label positioning. Tests: `tests/ui/row_title_starts_where_the_reference_starts.e2e` — pins the row-title element position that compensates for the private text inset. Measurement/gate: `docs/visual-parity/FRICTION_LOG.md` (`Text carries a hardcoded 5px margin`) — records the visual-parity measurement behind the app constants.
 
 
 **Minimal upstream fix.** Honour the element's own padding for text instead of
@@ -3958,7 +3958,7 @@ encodes the library's private constant (`kAhTextInset` in `sidebar_system.h`)
 in app code, so a change to `kInset` upstream silently moves hanabi's counts.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`LEFT, not Right — see kAhTextInset`) — sub-agent counts are left-aligned in a text-plus-inset slot to make their right edge flush. `src/ecs/sidebar_footer_status.h` (`slot sized to the text PLUS afterhours' hardcoded 5px label inset`) — the footer count uses the same left-aligned slot workaround. Tests: `tests/unit/test_footer_geometry.cpp` (`label_box_x(fs::kFooterPadX) == 5.0f`) — pins the 5px label-box compensation used for flush footer text.
+**Hanabi reference.** `src/ecs/sidebar_system.h` — sub-agent counts are left-aligned in a text-plus-inset slot to make their right edge flush. `src/ecs/sidebar_footer_status.h` (`slot sized to the text PLUS afterhours' hardcoded 5px label inset`) — the footer count uses the same left-aligned slot workaround. Tests: `tests/unit/test_footer_geometry.cpp` (`label_box_x(fs::kFooterPadX) == 5.0f`) — pins the 5px label-box compensation used for flush footer text.
 
 
 **Minimal upstream fix.** Honour a per-component inset/margin on
@@ -4147,7 +4147,7 @@ becomes a widget that exists only to be empty.
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The mechanism is still true, but the entry's statement that with_margin is no escape is contradicted by current source and by #109.
 
-**Hanabi reference.** `src/ecs/sidebar_chrome_unit.cpp` (`spacer_x(ctx, row.ent(), 7, kViewLabelGap)`) — smart-view labels still use a spacer rather than label padding for the measured gap. `scripts/check_label_padding.py` (`with_padding() on an element that has a label and no child`) — current audit tooling detects new label-padding no-ops. Tests: `tests/ui/row_title_starts_where_reference_starts.e2e` (`Margin moves the`) — guards the later margin-based correction to the same family of bug. Proof-patch decision: `vendor_patches/README.md` rejects #85/#277 because the 5px contract is duplicated across plain, wrapped, styled, ellipsis, immediate, batched, and text-input paths; honoring padding would move nine live labels.
+**Hanabi reference.** `src/ecs/sidebar_chrome_unit.cpp` (`spacer_x(ctx, row.ent(), 7, kViewLabelGap)`) — smart-view labels still use a spacer rather than label padding for the measured gap. `scripts/check_label_padding.py` (`with_padding() on an element that has a label and no child`) — current audit tooling detects new label-padding no-ops. Tests: `tests/ui/row_title_starts_where_the_reference_starts.e2e` — guards the later margin-based correction to the same family of bug. Proof-patch decision: `vendor_patches/README.md` rejects #85/#277 because the 5px contract is duplicated across plain, wrapped, styled, ellipsis, immediate, batched, and text-input paths; honoring padding would move nine live labels.
 
 
 **Minimal upstream fix.** Either honour `Padding` in `position_text_ex` — the
@@ -4297,7 +4297,7 @@ frames. This entry is the fuller statement of the same thing.)*
 
 
 
-**Hanabi reference.** `scripts/check_label_padding.py` (`afterhours_gaps.md #85, #91 and #109`) — current audit tooling treats #91 as part of the active label-padding family. `src/ecs/sidebar_system.h` (`private 5px text margin and ignores the element's padding entirely`) — current row-title source documents the label-as-non-child mechanism. Tests: `tests/ui/row_title_starts_where_reference_starts.e2e` (`afterhours_gaps.md #85, #91`) — pins the corrected title placement for the same label-layout family.
+**Hanabi reference.** `scripts/check_label_padding.py` (`afterhours_gaps.md #85, #91 and #109`) — current audit tooling treats #91 as part of the active label-padding family. `src/ecs/sidebar_system.h` (`private 5px text margin and ignores the element's padding entirely`) — current row-title source documents the label-as-non-child mechanism. Tests: `tests/ui/row_title_starts_where_the_reference_starts.e2e` — pins the corrected title placement for the same label-layout family.
 
 ---
 
@@ -4648,7 +4648,7 @@ row's hover state by hand, and it is wrong for exactly one frame after the
 pointer leaves.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`with_absolute_position( pixels(panelW - kCountRightPad - countW - kStarW)`) — positions the row star from a caller-computed leading-edge formula for the trailing edge. `src/ecs/sidebar_system.h` (`It paints its own 18px of row fill before the glyph`) — repaints the row background under the overlaid star because it is not integrated with the row fill. Tests: `tests/ui/tab_close_shows_on_an_unpinned_tab.e2e` (`test_tab_colors.cpp instead`) — documents that geometry around overlaid tab marks is pinned indirectly through extracted constants.
+**Hanabi reference.** `src/ecs/sidebar_system.h` (`with_absolute_position( pixels(panelW - kCountRightPad - countW - kStarW)`) — positions the row star from a caller-computed leading-edge formula for the trailing edge. `src/ecs/sidebar_system.h` — repaints the row background under the overlaid star because it is not integrated with the row fill. Tests: `tests/ui/tab_close_shows_on_an_unpinned_tab.e2e` (`test_tab_colors.cpp instead`) — documents that geometry around overlaid tab marks is pinned indirectly through extracted constants.
 
 
 **Minimal upstream fix.** An anchor on `ComponentConfig`:
@@ -4934,7 +4934,7 @@ state no screenshot test captures. The same fact — how wide is this bubble —
 is now written in three places and owned by none of them.
 
 
-**Hanabi reference.** `src/ecs/main_pane_system.h` (`message_actions(UIContext<InputAction>& ctx, Entity& host,`) — message action overlays take the host width as an explicit parameter. `src/ecs/main_pane_system.h` (`with_size(ComponentSize{pixels(hostW), pixels(kMsgActionsH)})`) — sizes the absolute Copy bar with a literal pixel width, not percent(). Tests: `tests/ui/message_copy_on_hover.e2e::Copy` — covers the shipped hover Copy affordance that uses the literal-width overlay.
+**Hanabi reference.** `src/ecs/main_pane_system.h` — message action overlays take the host width as an explicit parameter. `src/ecs/main_pane_system.h` — sizes the absolute Copy bar with a literal pixel width, not percent(). Tests: `tests/ui/message_copy_on_hover.e2e::Copy` — covers the shipped hover Copy affordance that uses the literal-width overlay.
 
 
 **Minimal upstream fix.** Let `Dim::Percent` on an absolute widget resolve
@@ -5173,7 +5173,7 @@ of the frame a supersampled capture measurably improves, 6.92% → 5.67% against
 `ref/01_home.png`.
 
 
-**Hanabi reference.** `src/ui/viewport.h` (`inline float px(float v)`) — provides the app-side logical-to-device scale wrapper for draw callbacks. `src/ecs/sidebar_system.h::hanabi::viewport::px(kDotR)` — row status marks wrap radii/strokes in viewport::px. Tests: `tests/ui/ui_scale_is_a_zoom_not_a_bigger_canvas.e2e` (`sidebar's live footer cluster scales with everything else`) — covers scaled footer/sidebar geometry under HANABI_UI_SCALE=2.
+**Hanabi reference.** `src/ui/viewport.h` (`inline float px(float v)`) — provides the app-side logical-to-device scale wrapper for draw callbacks. `src/ecs/sidebar_system.h::hanabi::viewport::px(kDotR)` — row status marks wrap radii/strokes in viewport::px. Tests: `tests/ui/ui_scale_is_a_zoom_not_a_bigger_canvas.e2e` — covers scaled footer/sidebar geometry under HANABI_UI_SCALE=2.
 
 
 **Minimal upstream fix.** Pass the resolved scale to the callback —
@@ -5599,7 +5599,7 @@ squarer than the reference's at every corner and nothing in the app can say so.
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The entry's 'none taken' workaround claim is stale: current source implemented the measured fill-height/radius correction and tests it.
 
-**Hanabi reference.** Current code: `src/ecs/sidebar_system.h` (`kSbViewRowH - kSbViewFillInset`) — current smart-view rows reduce fill height and give the missing pixels back as margin. `src/ecs/sidebar_system.h` (`kSbViewFillRadius /`) — current smart-view rows set measured rounded fill corners instead of leaving the squarer old fill. Tests: `tests/ui/selected_view_fill.e2e` (`assert_all_ui smart_item h=29`) — pins the corrected selected-row fill height. Measurement/gate: `tests/ui/selected_view_fill.e2e` (`corner radius of about 5`) — records the reference measurement used for the corrected source constants.
+**Hanabi reference.** Current code: `src/ecs/sidebar_system.h` — current smart-view rows reduce fill height and give the missing pixels back as margin. `src/ecs/sidebar_system.h` — current smart-view rows set measured rounded fill corners instead of leaving the squarer old fill. Tests: `tests/ui/selected_view_fill.e2e` (`assert_all_ui smart_item h=29`) — pins the corrected selected-row fill height. Measurement/gate: `tests/ui/selected_view_fill.e2e` — records the reference measurement used for the corrected source constants.
 
 
 **Minimal upstream fix.** A `with_background_inset(Padding)` on
@@ -5773,7 +5773,7 @@ element's own label is the thing meant to move — `tab_label`, `md_table_cell`,
 They are listed so the tenth round starts from the right hypothesis.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`static constexpr float kRowTitleLead = 1.0f`) — current source encodes the one-pixel title lead that fixes the row-title position. `src/ecs/sidebar_system.h` (`with_margin(Margin{.left = pixels(kRowTitleLead)})`) — applies the margin-based correction that #85's escape list had ruled out. Tests: `tests/ui/row_title_starts_where_reference_starts.e2e` (`assert_all_ui row_title x=23`) — pins the source margin correction and row glyph column separation. Measurement/gate: `tests/ui/row_title_starts_where_reference_starts.e2e` (`list 13.56% -> 11.82% structural`) — records the measured impact of the one-pixel row-title correction.
+**Hanabi reference.** `src/ecs/sidebar_system.h` (`static constexpr float kRowTitleLead = 1.0f`) — current source encodes the one-pixel title lead that fixes the row-title position. `src/ecs/sidebar_system.h` — applies the margin-based correction that #85's escape list had ruled out. Tests: `tests/ui/row_title_starts_where_the_reference_starts.e2e` — pins the source margin correction and row glyph column separation. Measurement/gate: `tests/ui/row_title_starts_where_the_reference_starts.e2e` — records the measured impact of the one-pixel row-title correction.
 
 
 **Minimal upstream fix.** #85 offers two and prefers the warning; after a
@@ -5940,7 +5940,7 @@ the half that can be verified.
 
 **POSTSCRIPT 2026-10-02 (lead lane): the `with_on_draw_bg` escape is now taken, and its bill is small.** The footer buttons had since grown to the full 28 pt band (`control::kMinHitTarget`), so the trade above flipped: the target was right and the hover fill covered all of it. Now each button paints no hover of its own (a clear `with_custom_hover_bg`) and draws its chip in `with_on_draw_bg`, 2 pt inside the target on both axes with a 4 pt corner -- the reference's `hoverHighlight(inset: 2, vertical: 2, cornerRadius: 4)` -- off `ctx.was_hot(id) || ctx.is_hot(id)` read while building (a frame stale at worst, invisible at hover speeds). Measured on the new capture: target 244..271 x 732..759, chip 246..269 x 734..757.
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`hoverHighlight(inset: 2, vertical: 2, cornerRadius: 4)`) — the footer buttons draw an inset hover chip inside a band-tall target. Tests: `scripts/screens.sh` (`07a_hover_footer_settings_dark`) — the forced-hover capture holds the chip's geometry in the screenshot baselines.
+**Hanabi reference.** `src/ecs/sidebar_system.h` — the footer buttons draw an inset hover chip inside a band-tall target. Tests: `scripts/screens.sh` (`07a_hover_footer_settings_dark`) — the forced-hover capture holds the chip's geometry in the screenshot baselines.
 
 
 **Minimal upstream fix.** An inset on the highlight —
@@ -6939,7 +6939,7 @@ would have sent the next person into the vendor.
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** Several quoted coordinates and the claim that click_text was only a proposed fix are stale. Current source has click_link for tracker links, while double/triple-clicking a text run still remains coordinate-based.
 
-**Hanabi reference.** `src/ecs/e2e_commands.h` (`click_link <id>`) — Hanabi added a custom command that clicks the renderer-derived rect for tracker links instead of a stale coordinate. `src/ui/link_detect.h` (`painted_rects()[id] = r`) — The renderer records link rects for the e2e-only click_link command. Tests: `tests/ui/tracker_links.e2e` (`click_link D948120`) — The tracker-link script no longer pins a coordinate.
+**Hanabi reference.** `src/ecs/e2e_commands.h` (`click_link <id>`) — Hanabi added a custom command that clicks the renderer-derived rect for tracker links instead of a stale coordinate. `src/ui/link_detect.h` — The renderer records link rects for the e2e-only click_link command. Tests: `tests/ui/tracker_links.e2e` (`click_link D948120`) — The tracker-link script no longer pins a coordinate.
 
 
 **Minimal upstream fix.** The one in #86 -- have the capture/e2e layer report
@@ -7087,7 +7087,7 @@ hanabi has to switch the whole thing off when a search snippet makes the rows
 uneven.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`RowWindow row_window(Entity& parent, int limit, bool uniformHeight) const`) — The sidebar implements its own scroll-window calculation from stale viewport/offset and overscan. `src/ecs/sidebar_system.h` (`render_row_spacer(UIContext<InputAction>& ctx, Entity& parent`) — Skipped rows are represented by spacer widgets to preserve content height. Tests: `scripts/scroll_gate.sh` (`level row_window() returns the whole list`) — The scroll gate has an intentional-failure arm for disabling row windowing. Measurement/gate: `scripts/scroll_gate.sh` (`20 sessions: 364 364 364`) — The gate records entity-count scaling for virtualized vs unwindowed lists.
+**Hanabi reference.** `src/ecs/sidebar_system.h` — The sidebar implements its own scroll-window calculation from stale viewport/offset and overscan. `src/ecs/sidebar_system.h` (`render_row_spacer(UIContext<InputAction>& ctx, Entity& parent`) — Skipped rows are represented by spacer widgets to preserve content height. Tests: `scripts/scroll_gate.sh` (`level row_window() returns the whole list`) — The scroll gate has an intentional-failure arm for disabling row windowing. Measurement/gate: `scripts/scroll_gate.sh` (`20 sessions: 364 364 364`) — The gate records entity-count scaling for virtualized vs unwindowed lists.
 
 
 **Minimal upstream fix.** A `HasVirtualList` component beside `HasScrollView`:
@@ -8637,7 +8637,7 @@ suppress the plain `TextBackspace` binding — the very one the workaround
 relies on to perform the delete.
 
 
-**Hanabi reference.** `src/ecs/text_edit_chords_system.h` (`st->selection_anchor = line_start`) — Hanabi implements Cmd+Backspace by selecting to line start and letting TextBackspace delete. `src/ecs/keyboard_focus.h::focused_text_field()` — The app locates the focused text_input/text_area state before applying its chord workaround. Tests: `tests/ui/composer_line_delete.e2e` (`expect_input_text composer_reply_input "three"`) — UI coverage proves Cmd+Backspace deletes to line start and survives the next frame.
+**Hanabi reference.** `src/ecs/text_edit_chords_system.h` — Hanabi implements Cmd+Backspace by selecting to line start and letting TextBackspace delete. `src/ecs/keyboard_focus.h::focused_text_field()` — The app locates the focused text_input/text_area state before applying its chord workaround. Tests: `tests/ui/composer_line_delete.e2e` (`expect_input_text composer_reply_input "three"`) — UI coverage proves Cmd+Backspace deletes to line start and survives the next frame.
 
 
 **Minimal upstream fix.** `TextDeleteToLineStart` (and its mirror
@@ -9081,7 +9081,7 @@ asserts, and it is the only way from outside to say WHICH element the ring is
 on.
 
 
-**Hanabi reference.** `src/input_mapping.h` (`bind(InputAction::WidgetNext, {keys::TAB});`) — Tab focus action is bound. `src/ecs/sidebar_system.h` (`HANABI_FOCUS_AUDIT=1`) — footer audit names focus-ring target. Tests: `tests/ui/tab_walks_the_focus_ring.e2e` (`expect_text "ring on Settings"`) — e2e proves ring walks.
+**Hanabi reference.** `src/input_mapping.h` (`bind(InputAction::WidgetNext, {keys::TAB});`) — Tab focus action is bound. `src/ecs/sidebar_system.h` (`HANABI_FOCUS_AUDIT=1`) — footer audit names focus-ring target. Tests: `tests/ui/tab_walks_the_focus_ring.e2e` — e2e proves ring walks.
 
 
 **Minimal upstream fix.** Two lines in `focus_ring_for`: if no binding can
@@ -9999,7 +9999,7 @@ computed and discarded, and every app that puts a text area inside its own
 chrome will do the same reach.
 
 
-**Hanabi reference.** `src/ecs/main_pane_system.h::layout_cache.line_count()` — composer reads widget row count. `src/ecs/main_pane_system.h` (`static float composer_field_h(size_t rows)`) — composer chrome sizes from row count. Tests: `tests/ui/composer_box_grows_with_the_draft.e2e` (`The composer box GROWS with the draft`) — e2e covers growth.
+**Hanabi reference.** `src/ecs/main_pane_system.h::layout_cache.line_count()` — composer reads widget row count. `src/ecs/main_pane_system.h` (`static float composer_field_h(size_t rows)`) — composer chrome sizes from row count. Tests: `tests/ui/composer_box_grows_with_the_draft.e2e` — e2e covers growth.
 
 
 **Minimal upstream fix.** Return it. Either a field on `ElementResult` (it is
@@ -10187,7 +10187,7 @@ transcript keeps passing, because scrolling the WRONG scroll view still returns
    passing forever. That is a smoke alarm, not a fix.
 
 
-**Hanabi reference.** `src/ecs/main_pane_system.h` (`static const std::string& scroll_name(int paneIndex)`) — pane scroll views get distinct names. `src/util/soak.h` (`AMBIGUOUS scroll target`) — driver warns on duplicates. Tests: `tests/ui/pane_split.e2e` (`assert_ui transcript_scroll_2 w=407`) — e2e verifies second scroll name.
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`static const std::string& scroll_name(int paneIndex)`) — pane scroll views get distinct names. `src/util/soak.h` (`AMBIGUOUS scroll target`) — driver warns on duplicates. Tests: `tests/ui/pane_split.e2e` — e2e verifies second scroll name.
 
 
 **Minimal upstream fix.** #147's -- a stable addressable handle from
@@ -10686,7 +10686,7 @@ CLASS: NOT A GAP (app-side)
 
 
 
-**Hanabi reference.** Negative result: `src/ui/find_highlight.h` (`afterhours::measure_text(font, s.c_str(), fontPx, kSpacing).x`) — find highlight still uses raw measure. `src/ecs/main_pane_system.h::afterhours::ui::measure_text_line` — other paths use cached helper. Measurement/gate: `docs/perf/TEXT.md` (`hanabi's own measuring still goes around the library's cache`) — app-side nature is documented.
+**Hanabi reference.** Negative result: `src/ui/find_highlight.h` — find highlight still uses raw measure. `src/ecs/main_pane_system.h::afterhours::ui::measure_text_line` — other paths use cached helper. Measurement/gate: `docs/perf/TEXT.md` (`hanabi's own measuring still goes around the library's cache`) — app-side nature is documented.
 
 ---
 
@@ -10813,7 +10813,7 @@ machine is doing — and it could not be gated on a shared box at all.
 
 
 
-**Hanabi reference.** Hanabi-owned performance finding: `src/search/session_corpus.h` (`inline constexpr std::size_t kDeepenPerFrame = 8;`) — search deepens corpus in slices. `src/ecs/session_search_system.h::corpus_.deepen(hanabi::search::kDeepenPerFrame` — UI uses bounded deepening. Tests: `tests/unit/test_session_index.cpp::test_opening_the_panel_reads_nothing_from_disk` — unit test pins zero reads on open. Measurement/gate: `docs/SEARCH.md` (`opening the panel | **370.5 ms**, 2000 disk reads | **0.2 ms**, 0 disk reads`) — before/after measurement.
+**Hanabi reference.** Hanabi-owned performance finding. The corpus this entry describes has since been replaced by `src/search/message_index.h` and `src/ecs/search_index_state.h`, which index in bounded slices off the frame. Tests: `tests/unit/test_search_index.cpp`. Measurement/gate: `docs/SEARCH.md` (`opening the panel | **370.5 ms**, 2000 disk reads | **0.2 ms**, 0 disk reads`) — before/after measurement.
 
 ---
 
@@ -10902,7 +10902,7 @@ is.
 
 
 
-**Hanabi reference.** Hanabi-owned performance finding: `src/ecs/sidebar_system.h` (`if (!uniformHeight) return w;`) — search rows disable row-window arithmetic. `src/ecs/sidebar_system.h` (`Presence = expanded.`) — Show N more uses expanded sentinel. `src/ecs/sidebar_system.h` (`app.collapsedFolders.insert(more_key(key, moreKeyScratch_));`) — click expands list. Tests: `tests/ui/sidebar_show_all_is_still_virtualized.e2e` (`"Show N more…" must not cost N rows.`) — test covers Show N more without query. Measurement/gate: `docs/perf/GATES.md` (`one they clicked "Show N more…" on, and that list cost 17.2 ms of CPU a frame`) — row-window regression cost.
+**Hanabi reference.** Hanabi-owned performance finding: `src/ecs/sidebar_system.h` — search rows disable row-window arithmetic. `src/ecs/sidebar_system.h` — Show N more uses expanded sentinel. `src/ecs/sidebar_system.h` — click expands list. Tests: `tests/ui/sidebar_show_all_is_still_virtualized.e2e` (`"Show N more…" must not cost N rows.`) — test covers Show N more without query. Measurement/gate: `docs/perf/GATES.md` (`one they clicked "Show N more…" on, and that list cost 17.2 ms of CPU a frame`) — row-window regression cost.
 
 ---
 
@@ -10936,7 +10936,7 @@ hours, and the risk is entirely in the accumulator's reset point.
 
 
 
-**Hanabi reference.** Hanabi-owned performance finding: `src/ecs/sidebar_system.h` (`shown += render_folder(ctx, scroll.ent(), 900000,`) — the catch-all is the RECENTS section now; it was headerless when this was written. `src/ecs/sidebar_system.h` (`The count in the header is still the true number`) — visible_limit rationale depends on header count. Measurement/gate: `docs/SEARCH.md` (`The sidebar truncates silently`) — docs record issue as open.
+**Hanabi reference.** Hanabi-owned performance finding: `src/ecs/sidebar_system.h` — the catch-all is the RECENTS section now; it was headerless when this was written. `src/ecs/sidebar_system.h` (`The count in the header is still the true number`) — visible_limit rationale depends on header count. Measurement/gate: `docs/SEARCH.md` (`The sidebar truncates silently`) — docs record issue as open.
 
 ---
 
@@ -10981,7 +10981,7 @@ docs/SEARCH.md S13.
 
 
 
-**Hanabi reference.** Hanabi-owned performance finding: `src/search/session_index.h` (`inline std::string snippet_around`) — first snippet cutter exists. `src/ui/snippet_text.h` (`inline std::string extract`) — second snippet cutter exists. Tests: `tests/unit/test_find_nav.cpp` (`CHECK(advance(1, 3, Step::None) == 0);`) — test asserts Step::None behavior.
+**Hanabi reference.** Hanabi-owned performance finding: `src/search/message_index.h` — the search index that replaced the first snippet cutter. `src/ui/snippet_text.h` (`inline std::string extract`) — second snippet cutter exists. Tests: `tests/unit/test_find_nav.cpp` (`CHECK(advance(1, 3, Step::None) == 0);`) — test asserts Step::None behavior.
 
 ---
 
@@ -11291,7 +11291,7 @@ here. Cost: exactly gap #232's complaint, one more time.
 
 **POSTSCRIPT 2026-10-02 (lead lane).** Hanabi now has its own assertion: `expect_scroll_y <name> <y>` reads the named scroll view's `scroll_offset.y` (to within a point) from the UI collection, skipping a retired copy that keeps the name. A proxy element's y still works where it was used; new scripts can ask for the offset itself.
 
-**Hanabi reference.** `src/ecs/e2e_commands.h` (`HandleExpectScrollYCommand`) — the app-side scroll-offset assertion; used by `tests/ui/each_digest_keeps_its_own_place.e2e`. `tests/ui/wheel_scrolls_the_transcript.e2e` (`assert_ui transcript_bottom_pad y=624`) — scroll offset is asserted through a named proxy element at the pinned position. `tests/ui/wheel_scrolls_the_transcript.e2e` (`assert_ui transcript_bottom_pad y=766`) — same proxy element verifies the scrolled position because assert_ui has no scroll_y property. Tests: `tests/ui/wheel_notch_distance_is_settable.e2e` (`assert_ui transcript_bottom_pad y=706`) — speed override test uses the same proxy-element workaround.
+**Hanabi reference.** `src/ecs/e2e_commands.h` (`HandleExpectScrollYCommand`) — the app-side scroll-offset assertion; used by `tests/ui/each_digest_keeps_its_own_place.e2e`. `tests/ui/wheel_scrolls_the_transcript.e2e` — scroll offset is asserted through a named proxy element at the pinned position. `tests/ui/wheel_scrolls_the_transcript.e2e` (`assert_ui transcript_bottom_pad y=766`) — same proxy element verifies the scrolled position because assert_ui has no scroll_y property. Tests: `tests/ui/wheel_notch_distance_is_settable.e2e` (`assert_ui transcript_bottom_pad y=706`) — speed override test uses the same proxy-element workaround.
 
 
 **Minimal upstream fix.** Two lines in `check_ui_property`:
@@ -12996,7 +12996,7 @@ CLASS: MISSING
 (`should_run`, `once`, iteration hooks, `after`) but no transition callback when
 a system stops being applicable (`vendor/afterhours/src/core/system.h:91-116`).
 
-**Hanabi reference.** `src/ecs/session_search_system.h::release_corpus` is called
+**Hanabi reference.** `src/ecs/search_index_state.h` owns the release the entry describes, called
 when the search panel becomes closed so its full-text corpus is released. The
 app has to remember `wasOpen_` solely to detect that transition.
 
@@ -15044,7 +15044,7 @@ CLASS: UI / FOOTGUN
 
 **What was wanted.** The same-step draw should present with the transaction while `[window inLiveResize]`, with the full sequence inside the library, and restore asynchronous presentation afterwards. Every part of the sequence matters: the flag alone, and the sequence without `waitUntilScheduled`, both wedged the drag in one-second stalls on sokol's in-flight semaphore, because no command buffer completes until a transaction nobody commits does. Failing that, expose the current command buffer and a live-resize hook so an app can do it without reaching into sokol's state.
 
-**Hanabi reference.** `src/sokol_impl.mm` (`metal_live_resize_frame_begin/capture/end`) is the workaround; it reads `_sg.mtl.cmd_buffer` in the sokol implementation translation unit. `src/resize_drive.mm` reports `LAYOUT` and `VISUAL`, and `docs/perf/RESIZE.md` has the runs.
+**Hanabi reference.** `src/sokol_impl.mm` is the workaround; it reads `_sg.mtl.cmd_buffer` in the sokol implementation translation unit. `src/resize_drive.mm` reports `LAYOUT` and `VISUAL`, and `docs/perf/RESIZE.md` has the runs.
 
 **Cost of the workaround.** Hanabi depends on a private sokol field and on the order of its own frame hooks around `begin_drawing` and `end_drawing`. That breaks at compile time if upstream moves the field, which is the right failure, but it isn't an API.
 
@@ -15156,7 +15156,7 @@ CLASS: UI / FOOTGUN
 
 **What was wanted.** The hash in unsigned arithmetic from the first multiplication: cast the coordinates, not the result. The bytes it produces stay the ones it produces today, since wrapping is what the hardware was already doing.
 
-**Hanabi reference.** `src/ui/smoke.h` (`hash2`) evaluates its own field rather than calling this, and its hash was moved to unsigned for the same reason when the sanitized build caught it.
+**Hanabi reference.** `src/ui/smoke.h` evaluates its own field rather than calling this, and its hash was moved to unsigned for the same reason when the sanitized build caught it.
 
 **Cost of the workaround.** None here, since nothing calls it. It's filed because a sanitized consumer who does call it gets an abort from a noise function, and the fix is one line.
 
@@ -15434,7 +15434,7 @@ CLASS: INPUT / MISSING
 
 **What was wanted.** The caller's padding honoured, with the window-share values as the default they already are. `with_caret(color, width)` and `with_selection_color(...)` on the config, or theme fields both widgets read. And a published result from the widget — glyph origin, line height, visual row count, the height it'll take — so an app drawing a hint, a ghost completion or a box around the field doesn't read private-by-convention state a frame late. #306 asked for the row count; the origin turned out to matter just as much.
 
-**Hanabi reference.** `src/ui/field_caret.h` (`area_glyph_origin_x`) recovers the origin from the built field, `src/ecs/main_pane_system.h` (`composer_field_pad`) resolves the widget's padding the way the widget will, and the same file keeps last frame's row count per pane so the box and the field can't disagree.
+**Hanabi reference.** `src/ui/field_caret.h` recovers the origin from the built field, `src/ecs/main_pane_system.h` (`composer_field_pad`) resolves the widget's padding the way the widget will, and the same file keeps last frame's row count per pane so the box and the field can't disagree.
 
 **Cost of the workaround.** The app mirrors the widget's padding arithmetic and its staleness, and both copies break silently if upstream changes a constant. The scripts catch it at two window sizes, which is the only reason it's safe.
 

@@ -134,7 +134,10 @@ check_scene() {  # name expect_audited(0|1) -> prints, returns 0/1
     interval=$(grep -oE 'cache\.interval_hit +[0-9]+' "$LOG" | awk '{print $2}'); interval=${interval:-0}
     misses=$(grep -oE 'cache\.msgrender_miss +[0-9]+' "$LOG" | awk '{print $2}'); misses=${misses:-0}
     local smoke_sync smoke_async cpu_p50
-    smoke_sync=$(grep -oE 'smoke\.sync_regen +[0-9]+' "$LOG" | awk '{print $2}')
+    # The smoke field is a shader now; the synchronous CPU field the gate
+    # was written against survives only as the one-frame fallback before
+    # the shader's first texture lands.
+    smoke_sync=$(grep -oE '(smoke\.sync_regen|backdrop\.gpu_cpu_fallback) +[0-9]+' "$LOG" | awk '{s+=$2} END {if (NR) print s}')
     smoke_async=$(grep -oE 'smoke\.async_regen +[0-9]+' "$LOG" | awk '{print $2}'); smoke_async=${smoke_async:-0}
     cpu_p50=$(field "$summary" cpu_p50)
     printf '  %-14s live_starts=%s live_ends=%s\n' liveness "$starts" "$ends"
@@ -183,7 +186,7 @@ check_scene() {  # name expect_audited(0|1) -> prints, returns 0/1
         [ "$interval" -ge 100 ] || { echo "  FAIL reuse: the fit interval served $interval hits on a fixture whose every assistant turn wraps"; fail=1; }
         [ "$misses" -lt "$interval" ] || { echo "  FAIL reuse: render-cache misses ($misses) are not under interval hits ($interval) -- wrapped messages are re-measuring per step"; fail=1; }
     fi
-    [ -n "$smoke_sync" ] || { echo "  FAIL smoke: no smoke.sync_regen counter -- the backdrop's cost wasn't measured"; fail=1; }
+    [ -n "$smoke_sync" ] || { echo "  FAIL smoke: no synchronous smoke counter -- the backdrop's cost wasn't measured"; fail=1; }
     if [ -n "$smoke_sync" ] && [ "$smoke_sync" -gt 2 ]; then echo "  FAIL smoke: $smoke_sync synchronous smoke textures in one drag -- the field is being re-evaluated on the frame thread"; fail=1; fi
     [ "$smoke_async" -le 6 ] || { echo "  FAIL smoke: $smoke_async async smoke requests in one drag -- the size isn't being allowed to settle"; fail=1; }
     if [ "$want_audited" = 0 ] && [ -n "$cpu_p50" ]; then
