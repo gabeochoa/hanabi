@@ -20,8 +20,8 @@ expect_text "The agent needs approval  ·  bash"
 # Live, and labelled: a disabled Approve draws its label through the
 # foreground pass with an empty text field, so a text assertion on the button
 # is an enablement assertion.
-assert_ui ask_submit text=OK
-assert_ui ask_decline text=No
+assert_ui ask_submit text=Approve
+assert_ui ask_decline text=Deny
 
 # Not the too-short card. At this size the body scrolls instead, and nothing
 # is cut: an approval is only approvable because everything in it is legible,

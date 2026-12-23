@@ -716,7 +716,7 @@ static void deliver_pending_notification(void) {
 // from a banner never pulls the reader out of whatever they were doing.
 static void register_notification_categories(UNUserNotificationCenter* center) {
     UNTextInputNotificationAction* reply = [UNTextInputNotificationAction
-        actionWithIdentifier:@"hanabi.reply"
+        actionWithIdentifier:category_identifier("reply")
                        title:@"Reply"
                      options:UNNotificationActionOptionNone
         textInputButtonTitle:@"Send"

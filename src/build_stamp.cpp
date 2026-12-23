@@ -18,7 +18,13 @@
 #define HANABI_STRINGIFY(x) HANABI_STRINGIFY_INNER(x)
 
 namespace hanabi {
-const char* build_stamp() { return HANABI_BUILD_STAMP_VALUE; }
+const char* build_stamp() {
+    // Settings prints this, so a frozen capture freezes it too.
+    if (const char* frozen = std::getenv("HANABI_DISPLAY_VERSION");
+        frozen && *frozen)
+        return "capture";
+    return HANABI_BUILD_STAMP_VALUE;
+}
 
 const char* build_mode() {
     return "hanabi-build-mode=opt=" HANABI_STRINGIFY(HANABI_BUILD_OPT_VALUE)

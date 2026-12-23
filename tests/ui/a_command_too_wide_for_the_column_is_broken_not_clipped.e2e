@@ -40,4 +40,4 @@ expect_ui_rows_join ask_approval_input "{\"command\":\"./scripts/release_batch.s
 assert_ui ask_approval_input_2 hidden=false
 expect_no_text "ledger.csv…"
 
-assert_ui ask_submit text=OK
+assert_ui ask_submit text=Approve

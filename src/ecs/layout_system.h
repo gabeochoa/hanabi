@@ -62,12 +62,14 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
             appForWidth != nullptr ? std::max(1, appForWidth->groupCount) : 1;
         const float expanded =
             expanded_sidebar_width(w, layout.sidebarWidth, groups);
-        // A window too narrow for the column plus a usable pane per group
-        // gets the rail, whatever the fold preference says. The column's
-        // 200 floor used to win that argument outright: at 340 wide it
-        // left an 84pt pane, and the ask card's buttons ran off the edge.
-        // The preference isn't touched, so widening brings the column back.
-        const float panesNeed = 240.0f * static_cast<float>(groups) +
+        // A window too narrow for the column plus the layout's own 140pt
+        // pane floor per group gets the rail, whatever the fold preference
+        // says. The column's 200 floor used to win that argument outright:
+        // at 340 wide it left an 84pt pane, and the ask card's buttons ran
+        // off the edge. Above that floor the reference keeps the column and
+        // squeezes the cells, so this doesn't touch a 700pt split. The
+        // preference isn't touched either, so widening brings it back.
+        const float panesNeed = 140.0f * static_cast<float>(groups) +
                                 8.0f * static_cast<float>(groups - 1);
         const bool tooNarrow = w - expanded - 24.0f < panesNeed;
         float target = layout.sidebarCollapsed || tooNarrow
