@@ -652,8 +652,7 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             case ExportClipboard:
                 if (const auto payload = hanabi::transcript_copy::export_clipboard_payload(
                         app.session_with_messages(keepId),
-                        app.find_summary(keepId) ? app.find_summary(keepId)->title
-                                                 : std::string_view{},
+                        app.find_summary(keepId),
                         keepId))
                     hanabi::clipboard::set_text(*payload);
                 break;

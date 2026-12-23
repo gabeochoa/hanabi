@@ -1487,8 +1487,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             case Action::ExportClipboard:
                 if (const auto payload = hanabi::transcript_copy::export_clipboard_payload(
                         app.session_with_messages(targetId),
-                        app.find_summary(targetId) ? app.find_summary(targetId)->title
-                                                   : std::string_view{},
+                        app.find_summary(targetId),
                         targetId))
                     hanabi::clipboard::set_text(*payload);
                 break;

@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../api/ask_history.h"
+#include "../api/create_title.h"
 #include "../api/element_rows.h"
 #include "../api/types.h"
 
@@ -117,6 +119,15 @@ inline std::string body_of(const api::Message& m) {
                       "\n\n" + m.text + "\n\n";
                 break;
             case api::EventKind::Element: out = api::elements::export_block(m); break;
+            case api::EventKind::Ask: {
+                out = "### **The agent asks**\n\n";
+                if (!m.text.empty()) out += m.text + "\n\n";
+                out += "*(" + api::ask_history::head(m.ask()) + ")*\n\n";
+                if (const std::string detail = api::ask_history::detail(m.ask());
+                    !detail.empty())
+                    out += detail + "\n\n";
+                break;
+            }
             case api::EventKind::ToolCall: out = "*" + tool_line(m) + "*\n\n"; break;
             case api::EventKind::Text:
             default:
@@ -131,6 +142,10 @@ inline std::string body_of(const api::Message& m) {
                 }
                 break;
         }
+    }
+    for (const api::Attachment& a : m.attachments) {
+        const std::string_view name = !a.name.empty() ? a.name : a.path;
+        if (!name.empty()) out += "*(attachment: " + std::string(name) + ")*\n\n";
     }
     if (!m.run_outcome.empty())
         out += "---\n\n*(turn " + m.run_outcome +
@@ -159,18 +174,35 @@ inline std::string copy_turn_payload(const std::vector<api::Message>& messages,
     return render_turn(messages, turn_around(messages, id));
 }
 
-inline constexpr std::string_view kCreatePlaceholderTitle = "New task";
-inline std::string_view usable_export_title(std::string_view t) {
-    while (!t.empty() && (t.front() == ' ' || t.front() == '\t' || t.front() == '\n')) t.remove_prefix(1);
-    while (!t.empty() && (t.back() == ' ' || t.back() == '\t' || t.back() == '\n')) t.remove_suffix(1);
-    if (t.empty() || t == kCreatePlaceholderTitle) return {};
+// A title the catalog resolved is already the reference's ladder -- human,
+// stored, subject, headline (api::create_title::named_title) -- except for
+// the two words that mean it found nothing. Export wants eight characters
+// of the id there, not "(untitled)", and a name a person typed wins even
+// when it's exactly the create placeholder.
+inline std::string_view usable_export_title(std::string_view t, bool human = false) {
+    while (!t.empty() && (t.front() == ' ' || t.front() == '\t' || t.front() == '\n' || t.front() == '\r')) t.remove_prefix(1);
+    while (!t.empty() && (t.back() == ' ' || t.back() == '\t' || t.back() == '\n' || t.back() == '\r')) t.remove_suffix(1);
+    if (t.empty()) return {};
+    if (!human && (t == api::create_title::kCreatePlaceholder || t == "New task" ||
+                   t == "(untitled)"))
+        return {};
     return t;
 }
 inline std::string export_title(std::string_view catalogTitle, std::string_view openTitle,
-                                std::string_view id) {
-    if (const auto t = usable_export_title(catalogTitle); !t.empty()) return std::string(t);
-    if (const auto t = usable_export_title(openTitle); !t.empty()) return std::string(t);
+                                std::string_view id, bool catalogHuman = false,
+                                bool openHuman = false) {
+    if (const auto t = usable_export_title(catalogTitle, catalogHuman); !t.empty())
+        return std::string(t);
+    if (const auto t = usable_export_title(openTitle, openHuman); !t.empty())
+        return std::string(t);
     return std::string(id.substr(0, 8));
+}
+inline std::string export_title(const api::SessionSummary* catalog,
+                                const api::SessionSummary* open, std::string_view id) {
+    return export_title(catalog ? catalog->title : std::string_view{},
+                        open ? open->title : std::string_view{}, id,
+                        catalog != nullptr && catalog->title_is_human,
+                        open != nullptr && open->title_is_human);
 }
 
 inline std::string render_transcript(const std::vector<api::Message>& messages,
@@ -183,11 +215,11 @@ inline std::string render_transcript(const std::vector<api::Message>& messages,
 }
 
 inline std::optional<std::string> export_clipboard_payload(const api::Session* attached,
-                                                           std::string_view catalogTitle,
+                                                           const api::SessionSummary* catalog,
                                                            std::string_view id) {
     if (attached == nullptr || attached->summary.id != id) return std::nullopt;
     return render_transcript(attached->messages,
-                             export_title(catalogTitle, attached->summary.title, id));
+                             export_title(catalog, &attached->summary, id));
 }
 
 }

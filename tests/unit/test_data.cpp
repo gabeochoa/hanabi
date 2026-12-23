@@ -2160,8 +2160,23 @@ static void test_export_title_is_the_catalog_title_else_eight_id_characters() {
     CHECK(tc::export_title("  ", "[P] open says", "t6") == "[P] open says");
     CHECK(tc::export_title("", "", "0123456789abcdef") == "01234567");
     CHECK(tc::export_title("New task", "New task", "abc-123") == "abc-123");
+    CHECK(tc::export_title("(untitled)", "(untitled)", "0123456789") == "01234567");
+    CHECK(tc::export_title("New session", "", "0123456789") == "01234567");
+    CHECK(tc::export_title("New session", "", "0123456789", true) == "New session");
+    CHECK(tc::export_title("(untitled)", "New session", "0123456789", false, true) == "New session");
     CHECK(tc::export_title("", "", "t6") == "t6");
     CHECK(tc::render_transcript({}, tc::export_title("", "", "0123456789ab")) == "# 01234567\n\n");
+    api::Message withFile = tc_msg("f1", api::Role::User, "see this");
+    withFile.attachments.push_back(api::Attachment{"", "notes.pdf", "application/pdf", "", 12});
+    withFile.attachments.push_back(api::Attachment{"", "voice.m4a", "audio/mp4", "", 34});
+    api::Message asked = tc_msg("q1", api::Role::System, "Which way?");
+    asked.kind = api::EventKind::Ask;
+    asked.ask_mut().action = "accept";
+    asked.ask_mut().answer = "Left";
+    CHECK(tc::body_of(asked) ==
+          "### **The agent asks**\n\nWhich way?\n\n*(Answered)*\n\nLeft\n\n");
+    CHECK(tc::body_of(withFile) ==
+          "### **You**\n\nsee this\n\n*(attachment: notes.pdf)*\n\n*(attachment: voice.m4a)*\n\n");
 }
 static void test_export_payload_is_absent_for_a_detached_target_even_with_cache_and_another_pane_live() {
     std::printf("test_export_payload_is_absent_for_a_detached_target_even_with_cache_and_another_pane_live\n");
@@ -2182,7 +2197,7 @@ static void test_export_payload_is_absent_for_a_detached_target_even_with_cache_
     app.panes[1].openSession = right;
     app.transcriptCache.put(right);
 
-    const auto before = tc::export_clipboard_payload(app.session_with_messages("t9"), "scheduler-tick", "t9");
+    const auto before = tc::export_clipboard_payload(app.session_with_messages("t9"), nullptr, "t9");
     CHECK(before.has_value());
     CHECK(*before == "# scheduler-tick\n\n### **Assistant**\n\nright body\n\n");
 
@@ -2191,10 +2206,10 @@ static void test_export_payload_is_absent_for_a_detached_target_even_with_cache_
     CHECK(app.panes[0].openSession && app.panes[0].openSession->summary.id == "t2");
     CHECK(app.session_with_messages("t9") == nullptr);
 
-    const auto after = tc::export_clipboard_payload(app.session_with_messages("t9"), "scheduler-tick", "t9");
+    const auto after = tc::export_clipboard_payload(app.session_with_messages("t9"), nullptr, "t9");
     CHECK(!after.has_value());
-    CHECK(!tc::export_clipboard_payload(app.session_with_messages("t2"), "scheduler-tick", "t9").has_value());
-    const auto other = tc::export_clipboard_payload(app.session_with_messages("t2"), "left thread", "t2");
+    CHECK(!tc::export_clipboard_payload(app.session_with_messages("t2"), nullptr, "t9").has_value());
+    const auto other = tc::export_clipboard_payload(app.session_with_messages("t2"), nullptr, "t2");
     CHECK(other.has_value() && other->find("left body") != std::string::npos &&
           other->find("right body") == std::string::npos);
 }

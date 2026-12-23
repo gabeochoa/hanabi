@@ -379,7 +379,7 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             const std::string id = conversation_on_screen(app);
             const api::SessionSummary* sum = app.find_summary(id);
             const auto payload = hanabi::transcript_copy::export_clipboard_payload(
-                app.session_with_messages(id), sum ? sum->title : std::string_view{}, id);
+                app.session_with_messages(id), sum, id);
             if (!payload) break;
             if (command == Command::CopyConversation) {
                 hanabi::clipboard::set_text(*payload);
@@ -392,8 +392,7 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
                 dest = test;
             } else if (!hanabi::links::headless()) {
                 const std::string name =
-                    hanabi::transcript_copy::export_title(
-                        sum ? sum->title : std::string_view{}, "", id) + ".md";
+                    hanabi::transcript_copy::export_title(sum, nullptr, id) + ".md";
                 char chosen[4096] = {};
                 if (!native_save_file(name.c_str(), chosen, sizeof chosen)) break;
                 dest = chosen;
