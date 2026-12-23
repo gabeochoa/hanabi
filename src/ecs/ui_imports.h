@@ -3,6 +3,7 @@
 // Shared UI type aliases for ECS system headers. Include at file scope.
 
 #include <afterhours/src/core/system.h>
+#include "../entity_lookup.h"
 #include "../input_mapping.h"
 #include "../rl.h"
 #include "../ui/div.h"
@@ -47,23 +48,16 @@ using hanabi::ui::button;
 using hanabi::ui::div;
 
 // Find the first singleton component of type T (optionally requiring more).
+// Membership, not a query: see entity_lookup.h for what the query cost.
 template <typename T, typename... Filters>
 inline T* find_singleton() {
-    auto q = EntityQuery({.force_merge = true})
-                 .template whereHasComponent<T, Filters...>();
-    auto results = q.gen();
-    if (results.empty()) return nullptr;
-    return &results[0].get().template get<T>();
+    return hanabi::first_component<T, Filters...>();
 }
 
 // Find the first entity carrying component T (optionally plus filters).
 template <typename T, typename... Filters>
 inline Entity* find_singleton_entity() {
-    auto q = EntityQuery({.force_merge = true})
-                 .template whereHasComponent<T, Filters...>();
-    auto results = q.gen();
-    if (results.empty()) return nullptr;
-    return &results[0].get();
+    return hanabi::first_entity_with<T, Filters...>();
 }
 
 }  // namespace ecs

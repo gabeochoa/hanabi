@@ -28,6 +28,7 @@
 #include <string>
 #include <vector>
 
+#include "../entity_lookup.h"
 #include "../keys.h"
 #include "../palette_rank.h"
 #include "../palette_rows.h"
@@ -653,10 +654,8 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             rows.push_back(std::move(r));
         }
         std::set<std::string> openTabs;
-        for (auto& ref : afterhours::EntityQuery({.force_merge = true})
-                             .whereHasComponent<Tab>()
-                             .gen())
-            openTabs.insert(ref.get().get<Tab>().sessionId);
+        for (const auto& ref : hanabi::entities_with<Tab>())
+            openTabs.insert(ref->get<Tab>().sessionId);
         model::VisibilityRules rules;
         rules.showHidden = Settings::get().get_show_hidden_sessions();
         rules.hidePattern = Settings::get().get_hide_sessions_matching();

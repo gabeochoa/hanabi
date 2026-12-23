@@ -30,6 +30,7 @@
 
 #include <afterhours/src/core/entity_helper.h>
 #include <afterhours/src/core/entity_query.h>
+#include "../entity_lookup.h"
 #include "../util/format.h"
 #include "surface_tabs.h"
 #include "../ui/design_tokens.h"
@@ -59,12 +60,7 @@ inline constexpr float kNewTabColumnW = theme::geometry::tabs::kNewTabColumn;
 // Graphics-free equivalent of ui_imports.h's find_singleton_entity<Tab,
 // ActiveTab>() — the render header keeps its own; this one has no UI deps.
 inline afterhours::Entity* active_tab_entity() {
-    auto results = afterhours::EntityQuery({.force_merge = true})
-                       .whereHasComponent<Tab>()
-                       .whereHasComponent<ActiveTab>()
-                       .gen();
-    if (results.empty()) return nullptr;
-    return &results[0].get();
+    return hanabi::first_entity_with<Tab, ActiveTab>();
 }
 
 // Defined with the rest of the bridge below; opening and closing need them.
@@ -193,12 +189,10 @@ inline afterhours::Entity* preview_tab_entity(const TabStripComponent& strip) {
     // Merge first, then look up: a tab created earlier in the same frame is not
     // in the entity map yet, and finding exactly that tab is what this is for.
     // active_tab_entity's query forces the same merge.
-    auto tabs = afterhours::EntityQuery({.force_merge = true})
-                    .whereHasComponent<Tab>()
-                    .gen();
+    const auto& tabs = hanabi::entities_with<Tab>();
     for (auto tabId : strip.tabOrder) {
-        for (auto& ref : tabs) {
-            afterhours::Entity& e = ref.get();
+        for (const auto& ref : tabs) {
+            afterhours::Entity& e = *ref;
             if (e.id == tabId && !e.get<Tab>().keptOpen) return &e;
         }
     }

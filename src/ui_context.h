@@ -3,6 +3,7 @@
 #include <afterhours/src/plugins/ui.h>
 #include <afterhours/src/plugins/window_manager.h>
 #include "rl.h"
+#include "entity_lookup.h"
 #include "input_mapping.h"
 
 namespace ui_imm {
@@ -23,13 +24,10 @@ inline void initUIContext(int screenWidth, int screenHeight) {
 
 // Get the root entity for parenting UI elements
 inline afterhours::Entity& getUIRootEntity() {
-    auto roots = afterhours::EntityQuery({.force_merge = true})
-                     .whereHasComponent<afterhours::ui::AutoLayoutRoot>()
-                     .gen();
-    if (roots.empty()) {
-        throw std::runtime_error("No UI root found");
-    }
-    return roots[0].get();
+    afterhours::Entity* root =
+        hanabi::first_entity_with<afterhours::ui::AutoLayoutRoot>();
+    if (root == nullptr) throw std::runtime_error("No UI root found");
+    return *root;
 }
 
 // The library's own systems, registered from ui_context.cpp and only there.

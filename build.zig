@@ -256,11 +256,12 @@ const tests = [_]TestSpec{
     .{ .name = "test_session_privacy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_session_privacy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_spotlight_catalog", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_spotlight_catalog.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_div_move", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_div_move.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_entity_lookup", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_entity_lookup.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_backend_endpoints", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_backend_endpoints.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_journal_real", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_journal_real.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
 };
 
-// The 72 the default `test` step runs, in the makefile's order: UNIT_TEST_EXES
+// The executables the default `test` step runs, in the makefile's order: UNIT_TEST_EXES
 // then test_e2e and test_perf. test_real, test_journal_real and
 // test_journal_local are reached by their own steps.
 const run_by_default = [_][]const u8{
@@ -474,6 +475,7 @@ const run_by_default = [_][]const u8{
     "test_control_state",
     "test_find_memo",
     "test_div_move",
+    "test_entity_lookup",
     "test_widget_key",
     "test_settings_catalog",
     "test_reply_quote",

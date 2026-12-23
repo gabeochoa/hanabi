@@ -2017,11 +2017,8 @@ static void app_frame_body() {
     frameSignals.window_exposure = (windowActivity & 2u) != 0;
     frameSignals.native_notification = nativeWake;
 
-    auto appQuery = afterhours::EntityQuery({.force_merge = true})
-                        .whereHasComponent<ecs::AppComponent>()
-                        .gen();
-    if (!appQuery.empty()) {
-        auto& app = appQuery[0].get().get<ecs::AppComponent>();
+    if (auto* appPtr = hanabi::first_component<ecs::AppComponent>()) {
+        auto& app = *appPtr;
         frameSignals.merge_from(hanabi::collect_app_frame_signals(app));
         static long long lastEventMs = 0;
         const long long eventMs = app.lastEventMs.load();
@@ -2265,11 +2262,8 @@ static void persist_app_state(bool onlyIfChanged = false) {
     static std::string lastPersisted;
     std::string signature;
     using namespace afterhours;
-    auto q = EntityQuery({.force_merge = true})
-                 .whereHasComponent<ecs::AppComponent>()
-                 .gen();
-    if (!q.empty()) {
-        auto& app = q[0].get().get<ecs::AppComponent>();
+    if (auto* appPtr = hanabi::first_component<ecs::AppComponent>()) {
+        auto& app = *appPtr;
         if (!app.pane().selectedId.empty())
             Settings::get().set_last_session(app.pane().selectedId);
         {
