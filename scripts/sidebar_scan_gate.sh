@@ -82,11 +82,16 @@ run_arm() {  # run_arm <sessions> <folders 0|1> <outfile> [settings-json]
         printf '%s\n' "$settings" \
             > "$home/Library/Application Support/hanabi/settings.json"
     else
-        printf '%s\n' '{"window_width":1180,"window_height":949,"open_tabs":[],"active_tab":"","theme":"dark","subagent_sidebar_open":false}' \
+        printf '%s\n' '{"window_width":1180,"window_height":949,"open_tabs":[],"active_tab":"","theme":"dark","subagent_sidebar_open":false,"session_grouping":"folder"}' \
             > "$home/Library/Application Support/hanabi/settings.json"
     fi
+    # The web folders the product groups by, not HANABI_FOLDER_DEMO: that
+    # knob stamps workspace paths on three rows, Space is the default
+    # grouping, and no section ever came of it -- arms A and B were the same
+    # run wearing different labels. Every arm groups by Folder (settings
+    # below); B and C seed the two web folders.
     local folderenv=()
-    [ "$folders" = "1" ] && folderenv=(HANABI_FOLDER_DEMO=1)
+    [ "$folders" = "1" ] && folderenv=(HANABI_MOCK_WEB_FOLDERS=1)
     env HOME="$home" HANABI_CACHE_DIR="$home/cache" \
         HANABI_CONFIG=/nonexistent/hanabi/sidebar-scan.json \
         HANABI_BACKEND=mock HANABI_WIN_W=1180 HANABI_WIN_H=949 \

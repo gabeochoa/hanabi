@@ -4228,6 +4228,9 @@ static int run_headless_screenshot(const std::string& path, int w, int h) {
             const auto& cards = hanabi::test_hooks::card_audit_counts();
             log_info("DigestCards: built={} matched={} first={}", cards.built,
                      cards.matched, cards.first);
+            const auto& rows = hanabi::test_hooks::row_audit_counts();
+            log_info("SidebarRows: built={} matched={} first={}", rows.built,
+                     rows.matched, rows.first);
         }
         if (split && !msU.empty()) {
             std::sort(msU.begin(), msU.end());

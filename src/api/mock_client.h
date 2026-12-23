@@ -6611,7 +6611,10 @@ class MockClient : public Client {
                     archivedCount >= 0 && count > 0
                         ? (static_cast<long long>(k + 1) * archivedCount / count >
                            static_cast<long long>(k) * archivedCount / count)
-                        : k % 100 < archivedPct;
+                        // Past the pinned band, never on it: both took
+                        // k % 100 < 10, so every archived row was also
+                        // pinned, and a pin wins -- Archived held nothing.
+                        : (k % 100 - pinnedPct + 100) % 100 < archivedPct;
                 if (archivedRow) {
                     s.summary.status = "archived";
                     s.summary.state = ThreadState::Archived;

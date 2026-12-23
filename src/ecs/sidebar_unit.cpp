@@ -576,6 +576,8 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     // label must not push the sidebar's column past its own height, which
     // is a layout warning every frame (gap #53) and a different render
     // than the one being tested.
+    hanabi::test_hooks::row_audit_counts() = {rowsRendered_, rowsMatched_,
+                                              rowsFirst_};
     if (hanabi::test_hooks::row_audit())
         div(ctx, mk(panel.ent(), 8),
             ComponentConfig{}

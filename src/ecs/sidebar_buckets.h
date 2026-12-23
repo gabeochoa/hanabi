@@ -561,7 +561,19 @@ class SidebarBuckets {
         if (cold != nullptr && cold->scan)
             merge_cold(*cold, options, parsed, searching, hooks, keep, keepKey,
                        facts_of, shelf_admits, wantChildren);
-        hanabi::prof::gauge("sidebar.folders", sections_.size());
+        // Folders are the keys the reader's list carries, and buckets are
+        // the folder sections this carve retained. The gauge used to print
+        // sections_.size() under the folders name -- four status sections
+        // read as four folders on an arm with none -- while buckets had no
+        // gauge at all, so the scan gate compared 0 against 4 and its
+        // fixture check passed on two identical runs.
+        hanabi::prof::gauge("sidebar.folders", options.folderKeys.size());
+        hanabi::prof::gauge(
+            "sidebar.buckets",
+            static_cast<std::size_t>(std::count_if(
+                sections_.begin(), sections_.end(), [](const ListSection& x) {
+                    return is_web_folder_section(x.key);
+                })));
         ++rebuilds_;
         return true;
     }

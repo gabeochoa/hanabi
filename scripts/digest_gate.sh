@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
-# scripts/digest_gate.sh — do the four digest screens build a viewport, or a
+# scripts/digest_gate.sh — do the four panels and Home build a viewport, or a
 # catalog? Runs inside `make test`.
+#
+# Blocked, Review, Pinned and Archived used to be main-pane digest screens;
+# they're sidebar panels that carve the list now, and HANABI_VIEW lights the
+# panel while Home stands beside it. This gate went on reading DigestCards for
+# all five arms, which meant it measured Home five times and called four of
+# them empty. The panels read SidebarRows (rows the carved list built against
+# rows it matched) and Home still reads its cards. The rehearsal numbers below
+# are the digest screens' history; the property is the same one.
 #
 # WHY A SEPARATE GATE. Three gates already measure this app's scaling and none
 # of them can see these four screens:
@@ -199,7 +207,12 @@ measure() {  # $1 = view, $2 = session count
     local view="$1" n="$2" w b m cards
     ( HANABI_VIEW="$view" HANABI_STRESS_SESSIONS="$n" \
           timeout "$RUN_TIMEOUT" "$EXE" --screenshot "$SHOT" >"$LOG" 2>&1 ) || true
-    cards="$(grep -E 'DigestCards:' "$LOG" | head -1)"
+    # Home's cards, or the panel's carved rows beside it.
+    if [ "$view" = "home" ]; then
+        cards="$(grep -E 'DigestCards:' "$LOG" | head -1)"
+    else
+        cards="$(grep -E 'SidebarRows:' "$LOG" | head -1)"
+    fi
     w="$(grep -Eo 'widgets=[0-9]+' "$LOG" | head -1 | cut -d= -f2)"
     b="$(printf '%s' "$cards" | grep -Eo 'built=[0-9]+' | cut -d= -f2)"
     m="$(printf '%s' "$cards" | grep -Eo 'matched=[0-9]+' | cut -d= -f2)"
@@ -217,7 +230,7 @@ measured_or_die() {  # $1 = session count, $2 = view, $3 = built, $4 = matched
     if [ -z "${3:-}" ] || [ -z "${4:-}" ] || \
        { [ "${3:-0}" = "0" ] && [ "${4:-0}" = "0" ]; }; then
         echo "" >&2
-        echo "  FAIL: no DigestCards line for '$2' at $1 sessions." >&2
+        echo "  FAIL: no card/row count line for '$2' at $1 sessions." >&2
         echo "        The app did not report card counts, so this gate has" >&2
         echo "        nothing to assert. That is a crash, a killed run, or a" >&2
         echo "        binary built without the counters -- never a pass." >&2
