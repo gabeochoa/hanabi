@@ -84,7 +84,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
             .with_debug_name("search_panel_head"));
     div(ctx, mk(head.ent(), 1),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(20), pixels(32)})
             .with_transparent_bg()
             .with_on_draw_fg([](RectangleType rc) {

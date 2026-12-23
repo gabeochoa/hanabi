@@ -283,7 +283,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("settings_title"));
         auto closeBtn = button(ctx, mk(titleRow.ent(), 2),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{
                     pixels(hanabi::control::kComfortableHitTarget),
                     pixels(hanabi::control::kComfortableHitTarget)})
@@ -668,7 +668,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const theme::Color trackC = on ? theme::Color{52,120,246,255} : theme::switch_off_track();
         auto btn = button(ctx, mk(parent, id),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(38), pixels(24)})
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::Color{0,0,0,0})
@@ -1668,7 +1668,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const bool open = openPicker_ == dbg;
         auto btn = button(ctx, mk(row.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(std::min(w, content_w())), pixels(26)})
                 .with_flex_direction(FlexDirection::Row)
                 .with_flex_wrap(FlexWrap::NoWrap)
@@ -1722,7 +1722,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                 const bool sel = i == cur;
                 auto item = button(ctx, mk(col.ent(), i + 1),
                     ComponentConfig{}
-                        
+
                         .with_size(ComponentSize{pixels(content_w()), pixels(36)})
                         .with_flex_direction(FlexDirection::Row)
                         .with_flex_wrap(FlexWrap::NoWrap)
@@ -2273,7 +2273,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             const bool sel = static_cast<int>(i) == cur;
             auto btn = button(ctx, mk(row.ent(), static_cast<int>(i) + 1),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(28), pixels(28)})
                     .with_transparent_bg()
                     .with_custom_hover_bg(theme::Color{0,0,0,0})

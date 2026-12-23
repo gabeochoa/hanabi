@@ -210,7 +210,7 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
     auto eater = button(
         ctx, mk(root, baseKey),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(ctx.screen_width),
                                      pixels(ctx.screen_height)})
             .with_absolute_position()
@@ -504,7 +504,7 @@ MenuResult native_menu_frame(Ctx& ctx, afterhours::Entity& root, int baseKey,
     // Ownership of the pointer while AppKit tracks: swallow, never decide.
     auto eater = button(ctx, mk(root, baseKey),
            ComponentConfig{}
-               
+
                .with_size(ComponentSize{pixels(ctx.screen_width), pixels(ctx.screen_height)})
                .with_absolute_position()
                .with_translate(0.0f, 0.0f)

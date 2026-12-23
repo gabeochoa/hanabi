@@ -222,7 +222,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("palette_head"));
         div(ctx, mk(head.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(20), pixels(28)})
                 .with_transparent_bg()
                 .with_on_draw_fg([](RectangleType rc) {
@@ -367,7 +367,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             const std::string glyph = glyph_for(r.kind);
             div(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(16), pixels(20)})
                     .with_transparent_bg()
                     .with_on_draw_fg([glyph, selected](RectangleType rc) {

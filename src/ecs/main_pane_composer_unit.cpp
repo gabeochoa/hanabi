@@ -1390,7 +1390,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     if (noticeHere && shelfCaption == notices.visible()) {
         auto dismiss = button(ctx, mk(captionBand.ent(), 20),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(16), pixels(16)})
                 .with_margin(Margin{.left = pixels(4)})
                 .with_transparent_bg()
@@ -2011,7 +2011,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     if (replyDraft.empty()) {
         div(ctx, mk(inputWrap.ent(), 2),
             ComponentConfig{}
-                
+
                 .with_size(
                     ComponentSize{percent(1.0f), pixels(kComposerHintH)})
                 .with_absolute_position()
@@ -2431,7 +2431,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             const std::string draftAt = replyDraft;
             div(ctx, mk(inputWrap.ent(), 3),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{percent(1.0f), pixels(composer_line_h() + 8.0f)})
                     .with_absolute_position()
                     .with_translate(0.0f, composerFieldTop)
@@ -3435,7 +3435,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             auto rowConfig =
                 hanabi::surface::option_row(menuW - 8.0f, kRowH, selected, 13,
                                             theme::surface())
-                    
+
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)
@@ -3509,7 +3509,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             auto row = button(
                 ctx, mk(menu.ent(), static_cast<int>(i)),
                 hanabi::surface::option_row(menuW - 8.0f, kRowH, selected, 13, theme::surface())
-                    
+
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_align_items(AlignItems::Center)

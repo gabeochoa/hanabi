@@ -239,7 +239,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             const float fill = p.percentComplete >= 0 ? trackW * static_cast<float>(p.percentComplete) / 100.0f : 0.0f;
             div(ctx, mk(bar.ent(), 1),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(trackW), pixels(8.0f)})
                     .with_margin(Margin{.right = pixels(10.0f)})
                     .with_custom_background(theme::panel_bg_2())

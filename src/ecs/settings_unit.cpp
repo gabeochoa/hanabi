@@ -378,7 +378,7 @@ void SettingsSystem::render_nav(UIContext<InputAction>& ctx, Entity& parent,
         const std::string rowText = info.label;
         const std::string rowIcon = info.icon;
         auto cfg = hanabi::ui::built_config(ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(rail ? 30.0f : navW - 12.0f),
                                          pixels(rail ? 26.0f : kNavRowH)})
                 .with_margin(Margin{.bottom = pixels(2), .left = pixels(6.0f)})

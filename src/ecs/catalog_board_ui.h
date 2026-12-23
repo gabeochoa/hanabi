@@ -148,7 +148,7 @@ inline bool empty_state(UIContext<InputAction>& ctx, Entity& parent, int id,
             .with_debug_name(dbg));
     div(ctx, mk(col.ent(), 1),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(46), pixels(46)})
             .with_custom_background(theme::chrome::raised())
             .with_roundness(0.5f)
@@ -322,7 +322,7 @@ inline bool thread_row(UIContext<InputAction>& ctx, Entity& parent, int id,
     const bool failed = s.tag == api::ThreadTag::Failed || s.status == "failed";
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(16), pixels(18)})
             .with_transparent_bg()
             .with_roundness(0.0f)

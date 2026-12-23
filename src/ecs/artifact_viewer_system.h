@@ -989,7 +989,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         const std::string path = p.path;
         div(ctx, mk(body, 2),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(w), pixels(h)})
                 .with_margin(Margin{.left = pixels(std::max(0.0f, (bodyW - w) * 0.5f))})
                 .with_transparent_bg()
@@ -1260,7 +1260,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                                                 std::to_string(index)));
             div(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(indent + 16.0f), pixels(kRowH)})
                     .with_transparent_bg()
                     .with_roundness(0.0f)
@@ -1708,7 +1708,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
             const float indent = kIndentPx * static_cast<float>(row.depth);
             div(ctx, mk(line.ent(), 1),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(indent + 14.0f), pixels(kRowH)})
                     .with_transparent_bg()
                     .with_roundness(0.0f)

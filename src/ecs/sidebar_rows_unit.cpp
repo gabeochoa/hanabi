@@ -54,7 +54,7 @@ void SidebarSystem::render_saved_views_row(UIContext<InputAction>& ctx, Entity& 
     }
     div(ctx, mk(drop.ent(), 1),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(16), pixels(18)})
             .with_transparent_bg()
             .with_on_draw_fg([plate](RectangleType rect) {
@@ -77,7 +77,7 @@ void SidebarSystem::render_saved_views_row(UIContext<InputAction>& ctx, Entity& 
     }
     div(ctx, mk(drop.ent(), 3),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(14), pixels(18)})
             .with_transparent_bg()
             .with_on_draw_fg([plate](RectangleType rect) {
@@ -107,7 +107,7 @@ void SidebarSystem::render_saved_views_row(UIContext<InputAction>& ctx, Entity& 
     }
     div(ctx, mk(filt.ent(), 1),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(20), pixels(28)})
             .with_transparent_bg()
             .with_on_draw_fg([](RectangleType rc) {
@@ -198,7 +198,7 @@ void SidebarSystem::render_resize_handle(UIContext<InputAction>& ctx, Entity& ui
     const float x = r.x + r.width - 5.0f;
     auto handle = button(ctx, mk(uiRoot, 995),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(5), pixels(r.height)})
             .with_absolute_position()
             .with_translate(x, r.y)
@@ -365,7 +365,7 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
     }
     div(ctx, mk(head.ent(), 1),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(16), pixels(18)})
             .with_transparent_bg()
             .with_roundness(0.0f)
@@ -389,7 +389,7 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
         const theme::Color swatch = kSwatches[hash % 8];
         div(ctx, mk(head.ent(), 3),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(8), pixels(8)})
                 .with_margin(Margin{.left = pixels(6)})
                 .with_custom_background(swatch)
@@ -1236,7 +1236,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         const theme::Color ink = troubled ? theme::status_blocked() : picked ? theme::accent() : theme::text_faint();
         auto box = div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(kGlyphW), pixels(20)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
@@ -1252,7 +1252,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         // somewhere its neighbours don't.
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(kGlyphW), pixels(20)})
                 .with_transparent_bg()
                 .with_font_size(FontSize::Small)
@@ -1275,7 +1275,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         // press there folds; a press anywhere else on the row opens.
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(kGlyphW), pixels(20)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
@@ -1402,7 +1402,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         const theme::Color mark = theme::accent_color(threadTheme.accent, theme::mode());
         div(ctx, mk(row.ent(), 98),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(model::kRowTrailingMarkW), pixels(18)})
                 .with_transparent_bg()
                 .with_on_draw_fg([mark](RectangleType rc) {
@@ -1415,7 +1415,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     if (marksFit && unread > 0)
         div(ctx, mk(row.ent(), 4),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(model::kRowUnreadDotW), pixels(18)})
                 .with_transparent_bg()
                 .with_on_draw_fg([](RectangleType rc) {
@@ -1427,7 +1427,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     const auto trailing_mark = [&](int mid, const char* icon, const char* dbg) {
         div(ctx, mk(row.ent(), mid),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(model::kRowTrailingMarkW), pixels(18)})
                 .with_transparent_bg()
                 .with_on_draw_fg([icon](RectangleType rc) {
@@ -1442,7 +1442,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         const std::string mid = s.id;
         auto bell = button(ctx, mk(row.ent(), 5),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(model::kRowTrailingMarkW), pixels(18)})
                 .with_transparent_bg()
                 .with_cursor(afterhours::ui::CursorType::Pointer)

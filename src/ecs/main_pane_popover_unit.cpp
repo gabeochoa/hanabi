@@ -1610,7 +1610,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
 
         auto x = button(ctx, mk(chip.ent(), 3),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{
                     pixels(hanabi::control::kComfortableHitTarget),
                     pixels(hanabi::control::kComfortableHitTarget)})

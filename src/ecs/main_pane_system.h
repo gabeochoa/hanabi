@@ -1794,7 +1794,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("sub_chip"));
         div(ctx, mk(chip.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(12), pixels(16)})
                 .with_transparent_bg()
                 .with_margin(Margin{.right = pixels(5)})
@@ -5455,7 +5455,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                              float x, float y, float h) {
         div(ctx, mk(anchor, 777001),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(2.0f), pixels(h)})
                 .with_absolute_position(std::max(0.0f, x), std::max(0.0f, y))
                 .with_transparent_bg()
@@ -6628,7 +6628,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("tool_count"));
         div(ctx, mk(badge.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(12), pixels(18)})
                 .with_transparent_bg()
                 .with_margin(Margin{.right = pixels(2)})
@@ -7388,7 +7388,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const auto rule = [&](int childId) {
             div(ctx, mk(row.ent(), childId),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(ruleW),
                                              pixels(kCompactionRowH)})
                     .with_transparent_bg()
@@ -7417,7 +7417,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (showGlyph)
             div(ctx, mk(group.ent(), 1),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(kCompactionGlyphW),
                                              pixels(kCompactionRowH)})
                     .with_transparent_bg()

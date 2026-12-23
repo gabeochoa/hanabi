@@ -371,7 +371,7 @@ struct Minimap {
         auto btn = button(
             ctx, mk(root, 38520),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(r.width), pixels(r.height)})
                 .with_absolute_position()
                 .with_translate(r.x, r.y)
@@ -444,7 +444,7 @@ struct Minimap {
         auto btn = button(
             ctx, mk(root, nextId++),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(r.width), pixels(r.height)})
                 .with_absolute_position()
                 .with_translate(r.x, r.y)

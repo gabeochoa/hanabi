@@ -518,7 +518,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
         if (!app->liveListSeen && app->listError.empty() && shown == 0) {
             auto spin = div(ctx, mk(scroll.ent(), 901),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(24), pixels(24)})
                     .with_margin(Margin{.left = pixels(8), .top = pixels(12)})
                     .with_transparent_bg()
@@ -704,7 +704,7 @@ void SidebarSystem::render_rail_search(UIContext<InputAction>& ctx, Entity& pare
         [](Entity&) {});
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(kRailIconSlot), pixels(22)})
             .with_transparent_bg()
             .with_roundness(0.0f)
@@ -786,7 +786,7 @@ void SidebarSystem::render_rail_dots(UIContext<InputAction>& ctx, Entity& parent
         if (!shown) return;
         auto btn = div(ctx, mk(slot.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{percent(1.0f), pixels(rail::kArrowSlotH)})
                 .with_transparent_bg()
                 .with_cursor(afterhours::ui::CursorType::Pointer)
@@ -836,7 +836,7 @@ void SidebarSystem::render_rail_dots(UIContext<InputAction>& ctx, Entity& parent
         const theme::Color tint = mark_color(sidebar_glyph(*s));
         auto dot = div(ctx, mk(view.ent(), static_cast<afterhours::EntityID>(i)),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{percent(1.0f), pixels(rail::kRowH)})
                 .with_transparent_bg()
                 .with_cursor(afterhours::ui::CursorType::Pointer)

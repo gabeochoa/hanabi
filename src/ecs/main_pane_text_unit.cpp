@@ -217,7 +217,7 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
         if (!picture.empty()) {
             const auto size = attachment_picture_size(picture, available);
             auto cfg = hanabi::ui::built_config(ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(size.w), pixels(size.h)})
                 .with_margin(Margin{.top = pixels(chip::kStackGap),
                                     .left = pixels(kLabelInsetX)})
@@ -271,7 +271,7 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
         hanabi::a11y::set_name(row.ent(), a.name);
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(chip::kIconW),
                                          pixels(chip::kIconW)})
                 .with_margin(Margin{.right = pixels(chip::kGap)})
@@ -920,7 +920,7 @@ void MainPaneSystem::render_link_strip(UIContext<InputAction>& ctx, Entity& pare
                 .with_debug_name("link_card_idrow"));
         div(ctx, mk(idRow.ent(), 4),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(10), pixels(10)})
                 .with_margin(Margin{.right = pixels(4)})
                 .with_transparent_bg()
@@ -970,7 +970,7 @@ void MainPaneSystem::render_link_strip(UIContext<InputAction>& ctx, Entity& pare
                     .with_debug_name(std::string(dbg) + "_pill"));
             div(ctx, mk(pill.ent(), 1),
                 ComponentConfig{}
-                    
+
                     .with_size(ComponentSize{pixels(8), pixels(8)})
                     .with_margin(Margin{.right = pixels(2)})
                     .with_transparent_bg()
@@ -1532,7 +1532,7 @@ void MainPaneSystem::render_chart_block(UIContext<InputAction>& ctx, Entity& par
     std::shared_ptr<const ChartEntry> held = entry;
     auto plot = div(ctx, mk(body.ent(), key++),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(innerW), pixels(chart_plot_h())})
             .with_margin(Margin{.bottom = pixels(kChartGap)})
             .with_transparent_bg()
@@ -1959,7 +1959,7 @@ void MainPaneSystem::render_thinking_indicator(UIContext<InputAction>& ctx, Enti
     // still speaks.
     div(ctx, mk(row.ent(), 1),
         ComponentConfig{}
-            
+
             .with_size(ComponentSize{pixels(kDotInk), pixels(kDotInk)})
             .with_transparent_bg()
             .with_margin(Margin{
@@ -2145,7 +2145,7 @@ void MainPaneSystem::render_md_image(UIContext<InputAction>& ctx, Entity& parent
         const float imgH = blockH - 12.0f;
         auto img = div(ctx, mk(parent, id),
             ComponentConfig{}
-                
+
                 .with_size(ComponentSize{pixels(textW), pixels(imgH)})
                 .with_margin(Margin{.top = pixels(6), .bottom = pixels(6)})
                 .with_transparent_bg()
