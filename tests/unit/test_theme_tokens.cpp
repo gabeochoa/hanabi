@@ -373,6 +373,34 @@ static void test_layers_over_a_backdrop_keep_their_alpha() {
         expect_rgb("pane header inside its draw", theme::header(), 0x26, 0x3F, 0x75);
     }
     expect_rgb("chrome again after the draw", theme::window_bg(), 0x11, 0x19, 0x23);
+    // Only a pane that differs from chrome needs its closures wrapped, and
+    // its closures share one capture rather than copying the tokens each.
+    {
+        theme::PaneScope same(theme::Mode::Dark, theme::kDefaultChoice);
+        if (theme::pane_palette_differs()) {
+            std::printf("FAIL a chrome pane claims to differ\n");
+            ++failures;
+        }
+    }
+    {
+        theme::PaneScope light(theme::Mode::Light, theme::kDefaultChoice, "win95");
+        const auto first = theme::shared_draw_palette();
+        if (!theme::pane_palette_differs() ||
+            theme::shared_draw_palette() != first) {
+            std::printf("FAIL a themed pane doesn't share its capture\n");
+            ++failures;
+        }
+        theme::PaneScope nested(theme::Mode::Light, theme::kDefaultChoice, "win95");
+        if (!theme::pane_palette_differs() ||
+            theme::shared_draw_palette() != first) {
+            std::printf("FAIL a nested same-palette pane loses the wrap\n");
+            ++failures;
+        }
+    }
+    if (theme::pane_palette_differs()) {
+        std::printf("FAIL the pane difference outlived its scope\n");
+        ++failures;
+    }
 }
 
 int main() {

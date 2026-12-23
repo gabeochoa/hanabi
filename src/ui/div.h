@@ -12,13 +12,15 @@ namespace hanabi::ui {
 // A component's draw closures, put back under the palette that built
 // them. See theme::DrawPalette: without this, every mark a themed pane
 // draws for itself takes the chrome colours, because the render pass
-// runs after the pane's scope has ended. Chrome components pay nothing
-// -- they're already under the palette the render pass will have.
+// runs after the pane's scope has ended. Chrome components pay nothing,
+// and so does a pane wearing the chrome palette -- both are already under
+// the palette the render pass will have. The scope marked every pane as a
+// pane, so the common thread used to copy a couple of kilobytes of tokens
+// and rebuild each closure to restore colours nothing had changed.
 inline void restore_pane_palette(afterhours::ui::imm::ComponentConfig& config) {
-    if (!theme::in_pane()) return;
+    if (!theme::in_pane() || !theme::pane_palette_differs()) return;
     if (!config.on_draw_bg && !config.on_draw_fg && !config.on_draw_over) return;
-    const auto palette =
-        std::make_shared<theme::DrawPalette>(theme::capture_draw_palette());
+    const auto palette = theme::shared_draw_palette();
     if (config.on_draw_bg) {
         auto draw = std::move(config.on_draw_bg);
         config.on_draw_bg = [palette, draw](RectangleType r) {

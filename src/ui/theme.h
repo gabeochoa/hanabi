@@ -39,6 +39,7 @@
 #include <bitset>
 #include <cmath>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -594,6 +595,17 @@ inline std::string g_last_light = "light";
 inline Tokens t = tokens_for("dark");
 inline Tokens g_chrome = tokens_for("dark");
 inline bool g_in_pane = false;
+// The palette a draw closure was built under, restored while it runs.
+// DrawScope below says why; the type lives here because a pane scope owns
+// the one shared capture its closures use.
+struct DrawPalette {
+    Mode mode;
+    std::string preset, accent;
+    Tokens tokens;
+};
+inline bool g_pane_palette_differs = false;
+inline std::shared_ptr<const DrawPalette> g_pane_draw_palette;
+
 
 inline const Tokens& chrome_tokens() { return g_chrome; }
 inline const Tokens& active_tokens() { return t; }
@@ -690,6 +702,7 @@ inline void set_hue(Color& dst, Color hue) {
 // and both choice keys — so an entry can't go stale, and a hit allocates
 // nothing.
 inline void apply_custom() {
+    g_pane_draw_palette.reset();  // the tokens are about to move
     const Swatch* accent = accent_swatch();
     if (accent == nullptr) {
         t = tokens_for(g_preset);
@@ -773,7 +786,8 @@ class PaneScope {
               const std::string& palette = "")
         : savedMode_(g_mode), savedPalette_(g_preset),
           savedAccent_(g_accent_choice), savedTokens_(t),
-          savedInPane_(g_in_pane),
+          savedInPane_(g_in_pane), savedDiffers_(g_pane_palette_differs),
+          savedDrawPalette_(g_pane_draw_palette),
           wantedPalette_(!palette.empty() && hanabi::theme_presets::find(palette)
                              ? palette
                              : m == g_mode ? g_preset
@@ -781,7 +795,13 @@ class PaneScope {
           active_(look_for_preset(wantedPalette_).mode != g_mode ||
                   accent != g_accent_choice || wantedPalette_ != g_preset) {
         g_in_pane = true;
+        // An inactive scope keeps its parent's palette, so it differs from
+        // chrome exactly when the parent does. An active one is treated as
+        // differing even when it lands back on chrome: wrapping is always
+        // correct, and that nesting is rare enough not to price.
+        g_pane_palette_differs = savedDiffers_ || active_;
         if (!active_) return;
+        g_pane_draw_palette.reset();
         (void)m;
         g_mode = look_for_preset(wantedPalette_).mode;
         g_preset = wantedPalette_;
@@ -791,6 +811,8 @@ class PaneScope {
     }
     ~PaneScope() {
         g_in_pane = savedInPane_;
+        g_pane_palette_differs = savedDiffers_;
+        g_pane_draw_palette = savedDrawPalette_;
         if (!active_) return;
         g_mode = savedMode_;
         g_preset = savedPalette_;
@@ -807,6 +829,8 @@ class PaneScope {
     std::string savedAccent_;
     Tokens savedTokens_;
     bool savedInPane_;
+    bool savedDiffers_;
+    std::shared_ptr<const DrawPalette> savedDrawPalette_;
     std::string wantedPalette_;
     bool active_;
 };
@@ -818,29 +842,38 @@ class PaneScope {
 // runs during the render pass, long after every scope has ended, and
 // anything it reads from theme:: then is the chrome palette -- a light
 // pane's chevrons, rails, header icons and composer glyphs all came out
-// dark beside its own light bubble. ui/div.h wraps every closure a pane
-// builds in one of these, which makes the fix the default rather than a
-// colour each call site has to remember to capture.
-struct DrawPalette {
-    Mode mode;
-    std::string preset, accent;
-    Tokens tokens;
-};
+// dark beside its own light bubble. ui/div.h wraps the closures a
+// differently themed pane builds in one of these, sharing the scope's one
+// capture, which makes the fix the default rather than a colour each call
+// site has to remember. A pane wearing the chrome palette needs no wrap.
 inline bool in_pane() { return g_in_pane; }
+inline bool pane_palette_differs() { return g_pane_palette_differs; }
 inline DrawPalette capture_draw_palette() {
     return {g_mode, g_preset, g_accent_choice, t};
+}
+// One capture for the whole pane scope, made when its first closure needs
+// it. A palette is a couple of kilobytes of resolved tokens, and capturing
+// it per widget was the largest byte traffic in a thread frame.
+inline std::shared_ptr<const DrawPalette> shared_draw_palette() {
+    if (!g_pane_draw_palette)
+        g_pane_draw_palette =
+            std::make_shared<const DrawPalette>(capture_draw_palette());
+    return g_pane_draw_palette;
 }
 class DrawScope {
    public:
     explicit DrawScope(const DrawPalette& palette)
         : savedMode_(g_mode), savedPreset_(g_preset),
           savedAccent_(g_accent_choice), savedTokens_(t),
-          savedInPane_(g_in_pane) {
+          savedInPane_(g_in_pane), savedDiffers_(g_pane_palette_differs),
+          savedDrawPalette_(g_pane_draw_palette) {
         g_mode = palette.mode;
         g_preset = palette.preset;
         g_accent_choice = palette.accent;
         t = palette.tokens;
         g_in_pane = true;
+        g_pane_palette_differs = true;
+        g_pane_draw_palette.reset();
     }
     ~DrawScope() {
         g_mode = savedMode_;
@@ -848,6 +881,8 @@ class DrawScope {
         g_accent_choice = savedAccent_;
         t = savedTokens_;
         g_in_pane = savedInPane_;
+        g_pane_palette_differs = savedDiffers_;
+        g_pane_draw_palette = savedDrawPalette_;
     }
     DrawScope(const DrawScope&) = delete;
     DrawScope& operator=(const DrawScope&) = delete;
@@ -857,6 +892,8 @@ class DrawScope {
     std::string savedPreset_, savedAccent_;
     Tokens savedTokens_;
     bool savedInPane_;
+    bool savedDiffers_;
+    std::shared_ptr<const DrawPalette> savedDrawPalette_;
 };
 
 inline const char* accent_label(const std::string& key) {
