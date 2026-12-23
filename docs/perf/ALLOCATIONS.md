@@ -391,6 +391,91 @@ which leaves that row at **~360**.
 
 ---
 
+## The December 2026 pass: the counters came back, and most of the rest is upstream
+
+The ceilings didn't move. Thread and narrow ask now pass, and every other arm
+is still red because the pinned library spends most of its frame before
+Hanabi's own code gets a say. That's worth keeping visible. Raising a ceiling
+to cover `contains_arabic` would also hide the next regression on this side.
+
+Measured on Aspen against main `2710cf12`, 600 frames an arm:
+
+| arm | before | after | ceiling | verdict |
+| --- | ---: | ---: | ---: | --- |
+| home20 | 1,761.0 | 1,206.0 | 670 | red |
+| home2000 | 1,880.0 | 1,304.0 | 730 | red |
+| tabs20 | 1,723.0 | 1,048.0 | 770 | red |
+| thread480 | 3,756.0 | 2,277.0 | 3,120 | green |
+| draft6 | 1,828.0 | 1,269.0 | 920 | red |
+| search2000 | 2,857.3 | 1,649.0 | 1,130 | red |
+| palette2000 | 1,985.0 | 1,395.0 | 780 | red |
+| askbig | 2,330.0 | 1,432.0 | 1,200 | red |
+| asknarrow | 1,823.0 | 1,063.0 | 1,200 | green |
+
+Start with the instrument, because it lied first. Site recording had been
+collecting startup and all 120 settle frames, then dividing the lot by the
+measured frames alone. A 300-frame Home profile read 3,007.8 allocations a
+frame while the gate read 1,880, and one-time catalog work looked like frame
+traffic. `prof::reset_sites()` now clears just the site table after settle.
+Phase counters stay put, since the gate's floors need to know whether a
+memoized catalog walk happened while settling.
+
+What Hanabi stopped doing:
+
+- Singleton reads use the entity collection's membership list instead of
+  building an `EntityQuery`. That's 300-350 allocations a frame off every arm,
+  and the unit test measures the lookup at zero over 500 calls against 2,500
+  for the query.
+- A pane wearing the chrome palette no longer restores a palette nothing
+  changed. A differently themed pane shares one capture instead of copying a
+  couple of kilobytes of tokens into every closure.
+- Markdown blocks, numeric runs, wrapped ask lines, and ordinary transcript
+  lines are views now. Settled search keeps its drawn ids and ranking instead
+  of rebuilding hash nodes for hits nothing unfolded.
+- Fluent `ComponentConfig` chains move into the widget. The routing checker
+  rejects self-assignments and named chains that aren't wrapped in
+  `built_config(...)`, because this one will otherwise creep back a call site
+  at a time.
+- Assistant hug widths sit in the render cache under the shown text itself.
+  Paint-only widgets dropped their space labels — 125 static sites — after
+  accessibility learned to read `IsDisabled` rather than inferring it from a
+  label.
+- Layout leaves, shares, and panes stay inline at ordinary sizes, workspace
+  sync compacts in place, pane recency splices its list node, and the ask card
+  reads its wrap memo by reference.
+
+Here's what's left, from fresh steady-state site profiles:
+
+| profile | total | Arabic decode | tab order | pseudo-localize | accessible name | other library | Hanabi/std at a Hanabi call |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Home, 2,000 | 1,304 | 548 | 365 | 106 | 53 | 86 | 146 |
+| 480-message thread | 2,276 | 854 | 529 | 150 | 51 | 127 | 565 |
+| Six-line draft | 1,269 | 558 | 357 | 80 | 40 | 83 | 151 |
+| Palette, 2,000 | 1,395 | 580 | 399 | 106 | 53 | 88 | 169 |
+
+Gaps #622 and #613 own the first three library columns: `contains_arabic`
+heap-decodes every label, `build_tab_order` builds a `std::set` of the UI tree
+every frame, and `apply_label` copies long labels through
+`pseudo_localize(..., None)` twice. On Home those three alone are 1,019 of
+1,304 allocations. Even a Hanabi that allocated nothing at all would miss the
+730 ceiling by a wide margin.
+
+The last column isn't pure ownership either. It counts allocations the public
+API makes unavoidable, like copying a real label or styled spans into a config.
+The thread's 565 is mostly that plus inline markdown parsing for visible rich
+lines — the span reserve alone was 36 calls and about 41 KB a frame — resolved
+runs, styled-label copies, and line hosts. Caching the parse doesn't obviously
+help, since copying spans, styles, visible text, and run strings out of a memo
+costs about what parsing costs. That needs a library config that can borrow or
+share spans before it's worth another pass.
+
+One trap for the next person: `reserve()` can cost more than it saves. Reserving
+22 extra bytes for an ask id pushed short ids out of the small-string buffer,
+and askbig went up 242 allocations a frame. Reserve only once you know the
+string won't stay short.
+
+---
+
 ## Traps this cost time to learn
 
 **`git stash` is per-REPOSITORY, not per-worktree.** Eighty worktrees share one
