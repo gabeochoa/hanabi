@@ -398,7 +398,7 @@ is still red because the pinned library spends most of its frame before
 Hanabi's own code gets a say. That's worth keeping visible. Raising a ceiling
 to cover `contains_arabic` would also hide the next regression on this side.
 
-Measured on Aspen against main `2710cf12`, 600 frames an arm:
+Measured against main `2710cf12`, 600 frames an arm:
 
 | arm | before | after | ceiling | verdict |
 | --- | ---: | ---: | ---: | --- |
