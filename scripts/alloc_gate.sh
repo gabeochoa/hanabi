@@ -252,7 +252,8 @@ esac
 run_arm() {
     local name=$1 sessions=$2 ceiling=$3 tabs=$4 active=$5
     local liveCounter="${ARM_LIVE_COUNTER:-}" liveFloor="${ARM_LIVE_FLOOR:-0}"
-    ARM_LIVE_COUNTER=""; ARM_LIVE_FLOOR=0
+    local liveTotal="${ARM_LIVE_TOTAL:-0}"
+    ARM_LIVE_COUNTER=""; ARM_LIVE_FLOOR=0; ARM_LIVE_TOTAL=0
     shift 5
     [ -z "$ONLY" ] || [ "$ONLY" = "$name" ] || return 0
     local h
@@ -315,6 +316,21 @@ J
         return
     fi
 
+    # Zero is not a measurement. A frame that drew anything allocated
+    # something, so 0.0 means the operator new counters are not in this
+    # binary -- which is what happened when main.cpp took a precompiled
+    # prelude that had already included prof.h, and every arm here read a
+    # perfect score for as long as it lasted.
+    if awk -v a="$allocs" 'BEGIN{exit !(a+0 <= 0)}'; then
+        printf '  %-11s %12s %10s %8s   NOT MEASURED — 0 allocations a frame\n' \
+            "$name" "$allocs" "$ceiling" "0%"
+        echo "        The counters are not in this binary (nm | grep __Znwm" >&2
+        echo "        should not read U). See src/util/alloc_counters.cpp." >&2
+        rm -rf "$h"
+        fail=1
+        return
+    fi
+
     local verdict pct
     pct=$(awk -v a="$allocs" -v c="$ceiling" 'BEGIN{printf "%.0f", 100*a/c}')
     verdict="ok"
@@ -324,11 +340,15 @@ J
     fi
 
     # The fixture check, BEFORE the number is believed. HANABI_PROF prints one
-    # counter row per label as `[prof] <label> <calls> <calls/f>`; the floor is
-    # on calls per frame.
+    # counter row per label as `[prof] <label> <calls> <calls/f>`, and
+    # ARM_LIVE_TOTAL=1 floors the TOTAL instead of the rate: the search and
+    # palette walks are memoized now, so a live query walks the catalog when
+    # it changes and reuses the answer between keystrokes. A per-frame floor
+    # called that fix a missing fixture. What the floor has to prove is that
+    # a catalog-sized walk happened at all.
     if [ -n "$liveCounter" ]; then
         local live
-        live=$(awk -v k="$liveCounter" '$2==k {print $4}' "$log" | tail -1)
+        live=$(awk -v k="$liveCounter" -v c="$([ "$liveTotal" = "1" ] && echo 3 || echo 4)" '$2==k {print $c}' "$log" | tail -1)
         if [ -z "$live" ] ||
            awk -v v="$live" -v f="$liveFloor" 'BEGIN{exit !(v+0 < f+0)}'; then
             printf '  %-11s %12s %10s %8s   NOT MEASURED — %s %s, floor %s/f\n' \
@@ -377,9 +397,9 @@ line six"
 # `sidebar.scan_visits` would NOT do: an empty query still rebuilds when the
 # catalog revision moves, so flooring that one passes over the empty room it
 # is supposed to catch.
-ARM_LIVE_COUNTER=sidebar.query_visits ARM_LIVE_FLOOR=1000 \
+ARM_LIVE_COUNTER=sidebar.query_visits ARM_LIVE_FLOOR=1000 ARM_LIVE_TOTAL=1 \
     run_arm search2000  2000 "$CEIL_SEARCH2000"  '[]' '""' HANABI_STRESS=search
-ARM_LIVE_COUNTER=palette.candidates ARM_LIVE_FLOOR=1000 \
+ARM_LIVE_COUNTER=palette.candidates ARM_LIVE_FLOOR=1000 ARM_LIVE_TOTAL=1 \
     run_arm palette2000 2000 "$CEIL_PALETTE2000" '[]' '""' HANABI_PALETTE_DEMO=zzq
 
 # The biggest form the first-party producer can emit, on screen and being

@@ -14831,6 +14831,8 @@ CLASS: GRAPHICS / WRONG
 
 **Hanabi reference.** No workaround in `src/main.cpp`; both costs are inside per-frame library systems. The gate stays knowingly red, now by much more.
 
+The instrument then died without saying so, which is worth its own line here. When main.cpp took a precompiled prelude, the prelude had already included `prof.h`, so the define in front of main.cpp's own include stopped producing the operator new counters and every arm read 0.0. They live in `src/util/alloc_counters.cpp` now, a unit with no prelude, and the gate refuses a zero. Measured again on 2026-12-22, after the profiler stopped copying its own table every frame (58 allocations of its own): home20 1761.0 against 670, home2000 1880.0 against 730, thread480 3734.0 against 3120, search2000 2857.3 against 1130, palette2000 1985.0 against 780. The site dump still puts `build_tab_order` near 500 calls a frame and `contains_arabic` across most of the rest, with #613's label copies beside them. Raising the ceilings to those numbers would make the gate green by forgetting what it was for, so they stay.
+
 CLASS: PERF / WRONG
 
 ### #623 — a translation unit that declares no backend silently becomes a raylib consumer

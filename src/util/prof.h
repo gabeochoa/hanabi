@@ -185,11 +185,23 @@ inline void segment(const char* label) {
     segment_start() = now;
 }
 
-using Snapshot = std::unordered_map<std::string, Entry>;
+// Pointers at the table's own keys, which an unordered_map keeps stable
+// across rehashes. Copying the map cost 58 allocations a frame in a soak --
+// the instrument showing up in its own allocation gate.
+using Snapshot = std::vector<std::pair<const std::string*, Entry>>;
 
 inline Snapshot snapshot() {
-    if (!enabled()) return {};
-    return table();
+    Snapshot out;
+    if (!enabled()) return out;
+    out.reserve(table().size());
+    for (const auto& [name, e] : table()) out.emplace_back(&name, e);
+    return out;
+}
+
+inline unsigned long long snapshot_calls(const Snapshot& s, const char* label) {
+    for (const auto& [name, e] : s)
+        if (*name == label) return e.calls;
+    return 0;
 }
 
 struct ZoneDelta {
@@ -203,7 +215,8 @@ inline std::vector<ZoneDelta> since(const Snapshot& before, std::size_t top) {
     if (!enabled()) return out;
     for (const auto& [name, e] : table()) {
         if (name == "FRAME (cpu)") continue;
-        const auto it = before.find(name);
+        const auto it = std::find_if(before.begin(), before.end(),
+                                     [&](const auto& x) { return x.first == &name; });
         const unsigned long long calls = e.calls - (it == before.end() ? 0 : it->second.calls);
         const unsigned long long nanos = e.nanos - (it == before.end() ? 0 : it->second.nanos);
         if (calls == 0 && nanos == 0) continue;
@@ -497,7 +510,7 @@ inline void report_allocation(const char* why, std::size_t n) {
 }  // namespace hanabi::prof
 
 // Define the global operator new / delete counters. EXACTLY ONE TU may do
-// this; main.cpp does.
+// this; util/alloc_counters.cpp does.
 #ifdef HANABI_PROF_DEFINE_ALLOC_COUNTERS
 #include <cstdlib>
 #include <new>

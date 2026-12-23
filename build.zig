@@ -488,6 +488,7 @@ const app_sources = [_][]const u8{
     "src/api/mock_client.cpp",
     "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
     "src/settings.cpp",             "src/ui/font_system.cpp",        "src/util/process.cpp",
+    "src/util/alloc_counters.cpp",
     "src/afterhours_files.cpp",     "src/ui_context.cpp",
     // The app's systems, a unit apiece where they're big and a unit per
     // neighbourhood where they aren't (ecs/system_units.h). main.cpp used to

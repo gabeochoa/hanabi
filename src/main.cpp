@@ -40,7 +40,6 @@
 #include "util/no_sigpipe.h"
 #include "util/draw_budget.h"
 #include "util/autorelease.h"
-#define HANABI_PROF_DEFINE_ALLOC_COUNTERS
 #include "util/prof.h"
 #include "frame_activity_collect.h"
 #include "api/mock_hooks.h"
@@ -1093,9 +1092,8 @@ static void record_idle_diagnostic(bool rendered, std::uint64_t nowUs) {
         hanabi::prof::alloc_count() - d.startAllocs;
     const auto counter = [&d](const char* label) {
         const auto now = hanabi::prof::table().find(label);
-        const auto then = d.countersAtStart.find(label);
         return (now == hanabi::prof::table().end() ? 0ULL : now->second.calls) -
-               (then == d.countersAtStart.end() ? 0ULL : then->second.calls);
+               hanabi::prof::snapshot_calls(d.countersAtStart, label);
     };
     const double processCpuMs =
         static_cast<double>(hanabi::prof::process_cpu_nanos() -
