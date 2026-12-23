@@ -13,21 +13,22 @@
 #include <cctype>
 #include <cmath>
 #include <string>
-#include <vector>
+#include <string_view>
 
 #include "../ui/transcript_metrics.h"
+#include "../util/small_vector.h"
 #include "text_halo.h"
 #include "ui_imports.h"
 
 namespace ecs::numeric_text {
 
 struct Run {
-    std::string text;
+    std::string_view text;
     bool number = false;
 };
 
-inline std::vector<Run> split(const std::string& text) {
-    std::vector<Run> runs;
+inline hanabi::SmallVector<Run, 8> split(std::string_view text) {
+    hanabi::SmallVector<Run, 8> runs;
     const auto digit = [](char c) {
         return std::isdigit(static_cast<unsigned char>(c)) != 0;
     };
@@ -75,7 +76,7 @@ inline float run_px(bool number, float pt, bool zoomed) {
                       : theme::type::mono_chrome_points(pt);
     return zoomed ? theme::type::text_points(pt) : theme::type::chrome_points(pt);
 }
-inline float width(const std::string& text, float pt, bool zoomed = false,
+inline float width(std::string_view text, float pt, bool zoomed = false,
                    afterhours::colors::FontWeight weight =
                        afterhours::colors::FontWeight::Regular) {
     float total = 0.0f;
@@ -90,13 +91,13 @@ inline float width(const std::string& text, float pt, bool zoomed = false,
 // before numbers where it can; a line that's all number simply clips at
 // the caller's box, as the one label it replaces did.
 inline void render(UIContext<InputAction>& ctx, Entity& parent,
-                   const std::string& text, float height, theme::Color ink,
+                   std::string_view text, float height, theme::Color ink,
                    float pt, bool zoomed = false,
                    afterhours::colors::FontWeight weight =
                        afterhours::colors::FontWeight::Regular,
                    float maxW = 0.0f, bool halo = false, int layer = -1) {
-    const std::vector<Run> runs = split(text);
-    std::vector<float> widths;
+    const auto runs = split(text);
+    hanabi::SmallVector<float, 8> widths;
     float total = 0.0f;
     for (const Run& run : runs) {
         widths.push_back(std::ceil(
@@ -120,8 +121,7 @@ inline void render(UIContext<InputAction>& ctx, Entity& parent,
     }
     for (std::size_t i = 0; i < runs.size(); ++i) {
         if (widths[i] <= 0.0f) continue;
-        ComponentConfig cfg = ComponentConfig{}
-                                  .with_label(runs[i].text)
+        ComponentConfig cfg = ComponentConfig(runs[i].text)
                                   .with_size(ComponentSize{pixels(widths[i]), pixels(height)})
                                   .with_text_inset(0.0f, 0.0f)
                                   .with_transparent_bg()

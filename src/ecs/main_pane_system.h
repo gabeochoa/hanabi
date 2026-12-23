@@ -1129,7 +1129,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         while (at <= in.size()) {
             const std::size_t nl = in.find('\n', at);
             const std::size_t end = nl == std::string::npos ? in.size() : nl;
-            out += md_visible(in.substr(at, end - at));
+            out += md_visible(std::string_view(in).substr(at, end - at));
             if (nl == std::string::npos) break;
             out += '\n';
             at = nl + 1;
@@ -1145,12 +1145,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // visible text is what BOTH measure and render use for wrap/height, so the
     // virtualization mirror stays exact (markers never affect layout).
     using InlineParse = hanabi::md::Spans;
-    static InlineParse md_to_spans(const std::string& line,
+    static InlineParse md_to_spans(std::string_view line,
                                    theme::Color ink = theme::text_primary()) {
         hanabi::prof::tick("text.md_spans");
         hanabi::prof::tick("text.md_bytes", line.size());
         const hanabi::md::Palette palette{ink, ink, ink, theme::message_link()};
-        if (line.find('$') != std::string::npos)
+        if (line.find('$') != std::string_view::npos)
             return hanabi::md::inline_spans(hanabi::inline_math::rewrite_line(line, prose_glyph_check()),
                                             palette);
         return hanabi::md::inline_spans(line, palette);
@@ -1177,7 +1177,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
     // Visible (marker-free) length of a line, for wrap/height math. MUST match
     // md_to_spans(line).visible.size() so measure and render agree.
-    static std::string md_visible(const std::string& line) {
+    static std::string md_visible(std::string_view line) {
         return md_to_spans(line).visible;
     }
     // Line-by-line: bullet markers -> "•", ordered "1." kept, hr -> dashes.
@@ -4840,7 +4840,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         size_t e = line.find_last_not_of(" \t");
         while (e > b && line[e] == '#') --e;
         while (e > b && (line[e] == ' ' || line[e] == '\t')) --e;
-        return md_to_spans(line.substr(b, e - b + 1));
+        return md_to_spans(std::string_view(line).substr(b, e - b + 1));
     }
     static std::string md_heading_text(const std::string& line) {
         return md_heading_parse(line).visible;
@@ -5020,7 +5020,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         while (at <= source.size()) {
             const std::size_t nl = source.find('\n', at);
             const std::size_t e = nl == std::string::npos ? source.size() : nl;
-            InlineParse lip = md_to_spans(source.substr(at, e - at));
+            InlineParse lip = md_to_spans(std::string_view(source).substr(at, e - at));
             for (auto& l : lip.links) {
                 l.off += out.visible.size();
                 out.links.push_back(l);

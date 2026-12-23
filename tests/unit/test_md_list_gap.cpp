@@ -40,6 +40,14 @@ int main() {
         CHECK(classify_block("> quoted").kind == BlockKind::Quote);
         CHECK(classify_block("> quoted").text == "quoted");
         CHECK(classify_block("---").kind == BlockKind::Rule);
+        CHECK(classify_block(" - - - ").kind == BlockKind::Rule);
+        CHECK(classify_block("***").kind == BlockKind::Rule);
+        CHECK(classify_block("___").kind == BlockKind::Rule);
+        CHECK(classify_block("\xe2\x80\x94\xe2\x80\x94\xe2\x80\x94").kind == BlockKind::Rule);
+        CHECK(classify_block("\xe2\x80\x94\xe2\x80\x94").kind == BlockKind::Prose);
+        CHECK(classify_block("--x--").kind == BlockKind::Prose);
+        CHECK(classify_block("").kind == BlockKind::Prose);
+        CHECK(classify_block("a long ordinary sentence that isn't a rule at all").text.size() > 22);
         CHECK(classify_block("\xe2\x80\xa2  item").kind == BlockKind::Bullet);
         CHECK(classify_block("  \xe2\x80\xa2  nested").level == 1);
         CHECK(classify_block("2. second").marker == "2.");

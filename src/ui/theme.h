@@ -1572,10 +1572,10 @@ inline Color on_fill(Color fill) {
 }
 
 inline float text_px(
-    const char* s, float px,
+    std::string_view s, float px,
     afterhours::colors::FontWeight weight =
         afterhours::colors::FontWeight::Regular) {
-    if (!s || !*s) return 0.0f;
+    if (s.empty()) return 0.0f;
     constexpr std::size_t kAdvanceEntries = 1024;
     static hanabi::text::TextKeyCache<float> memo(kAdvanceEntries);
     const float weightKey = static_cast<float>(static_cast<int>(weight));
@@ -1584,30 +1584,32 @@ inline float text_px(
         return *hit;
     }
     hanabi::prof::tick("text.text_px_uncached");
+    // Only a miss needs a C string for the backend; a hit views the text.
+    const std::string owned(s);
     float w = hanabi::atlas::check(
-        s, px, hanabi::fonts::measure_advance(s, px, weight));
+        s, px, hanabi::fonts::measure_advance(owned.c_str(), px, weight));
     if (w > 0.0f) {
         memo.put(s, px, weightKey, w);
         hanabi::prof::gauge("cache.advance_entries", memo.size());
         return w;
     }
-    return static_cast<float>(std::char_traits<char>::length(s)) * px * 0.5f;
+    return static_cast<float>(s.size()) * px * 0.5f;
 }
 inline float text_px(
-    const std::string& s, float px,
+    const char* s, float px,
     afterhours::colors::FontWeight weight =
         afterhours::colors::FontWeight::Regular) {
-    return text_px(s.c_str(), px, weight);
+    return s == nullptr ? 0.0f : text_px(std::string_view(s), px, weight);
 }
 
 // The advance of `s` in the MONO face at `px` -- for a fence chip that draws
 // its glyphs in "mono" and must hug them, not the UI face's version of them.
 // Memoised like text_px, keyed apart from it.
 inline float text_px_mono(
-    const char* s, float px,
+    std::string_view s, float px,
     afterhours::colors::FontWeight weight =
         afterhours::colors::FontWeight::Regular) {
-    if (!s || !*s) return 0.0f;
+    if (s.empty()) return 0.0f;
     constexpr std::size_t kEntries = 256;
     static hanabi::text::TextKeyCache<float> memo(kEntries);
     // Apart from every FontWeight key, and carrying the face's scale so a
@@ -1615,19 +1617,22 @@ inline float text_px_mono(
     const float kMonoKey = 1000.0f + hanabi::fonts::mono_point_scale() +
                            10.0f * static_cast<float>(static_cast<int>(weight));
     if (const float* hit = memo.find(s, px, kMonoKey)) return *hit;
+    const std::string owned(s);
     const float w = hanabi::atlas::check(
-        s, px, hanabi::fonts::measure_advance_in("mono", s, px, weight));
+        s, px,
+        hanabi::fonts::measure_advance_in("mono", owned.c_str(), px, weight));
     if (w > 0.0f) {
         memo.put(s, px, kMonoKey, w);
         return w;
     }
-    return static_cast<float>(std::char_traits<char>::length(s)) * px * 0.6f;
+    return static_cast<float>(s.size()) * px * 0.6f;
 }
 inline float text_px_mono(
-    const std::string& s, float px,
+    const char* s, float px,
     afterhours::colors::FontWeight weight =
         afterhours::colors::FontWeight::Regular) {
-    return text_px_mono(s.c_str(), px, weight);
+    return s == nullptr ? 0.0f
+                        : text_px_mono(std::string_view(s), px, weight);
 }
 
 // The one shared corner radius for chat surfaces (user prompt bubble + tool
