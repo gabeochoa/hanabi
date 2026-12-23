@@ -6,14 +6,15 @@
 # requestOpenTab itself, the runner wrote a settings file for scripts that
 # didn't declare one, and the closest native test started with t2 already
 # open. Here the only thing that opens a thread is a real NSEvent click on
-# a sidebar row, from Home, with an empty strip.
+# a sidebar row, from Home, over the welcome tour.
 #
 # settings: none
 # env: HANABI_E2E_WINDOWED=1
 wait_frames 60
 expect_open -
-expect_no_ui tab_active
-assert_ui tab_strip_surface hidden=false
+assert_ui tab_active hidden=false
+assert_ui welcome_card hidden=false
+expect_no_ui tab_strip_surface
 expect_text "Home"
 native_mode on
 

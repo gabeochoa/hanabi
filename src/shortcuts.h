@@ -111,6 +111,9 @@ enum class Command : int {
     // hands a board the palette lists by name hasn't earned.
     CatchUp,
     LiveAgents,
+    // Help > Welcome Tour. Unassigned: a tour somebody opens once
+    // hasn't earned a chord, and the palette lists it by name.
+    OpenWelcome,
     Count,
 };
 
@@ -613,6 +616,11 @@ inline constexpr std::array<Definition,
          "Live Agents\xe2\x80\xa6",
          "View",
          {},},
+        {Command::OpenWelcome,
+         "open_welcome",
+         "Welcome Tour",
+         "Help",
+         {},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty
@@ -622,7 +630,7 @@ inline constexpr bool unassigned_by_default(Command command) {
            command == Command::ReportBug || command == Command::SearchThreads ||
            command == Command::About || command == Command::ToggleCompanion ||
            command == Command::DockCompanion || command == Command::CatchUp ||
-           command == Command::LiveAgents;
+           command == Command::LiveAgents || command == Command::OpenWelcome;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;

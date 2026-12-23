@@ -649,7 +649,7 @@ inline constexpr std::array<Gap, 30> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log", "", "smart log nodes", Badge::NotBuilt},
     {"gap_windows", Pane::General, "Many open conversations",
      "Hanabi has one window.",
-     "many conversations restore windows preview quit close archived windows welcome tutorial zoom",
+     "many conversations restore windows preview quit close archived windows zoom",
      Badge::NotBuilt},
     {"gap_custom_theme", Pane::Appearance, "Custom theme", "",
      "custom theme colours editor", Badge::NotBuilt},

@@ -189,6 +189,7 @@ CLASS = {
     "window_height": ("ui_state", "window frame"),
     "sidebar_collapsed": ("ui_state", "sidebar collapse button"),
     "settings_pane": ("ui_state", "sheet reopens on its last pane"),
+    "seen_welcome": ("ui_state", "Help > Welcome Tour reopens it"),
     "selected_view": ("ui_state", "last-selected view"),
     "split_open": ("ui_state", "split controls"),
     "split_ratio": ("ui_state", "split drag"),

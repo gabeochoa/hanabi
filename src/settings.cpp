@@ -94,6 +94,7 @@ bool Settings::load_save_file() {
         settings_pane_ = j.value("settings_pane", settings_pane_);
         backend_endpoint_ = j.value("backend_endpoint", backend_endpoint_);
         restore_tabs_ = j.value("restore_tabs", restore_tabs_);
+        seen_welcome_ = j.value("seen_welcome", true);
         preview_tabs_ = j.value("preview_tabs", preview_tabs_);
         confirm_quit_ = j.value("confirm_quit", confirm_quit_);
         escape_stops_ = j.value("escape_stops", escape_stops_);
@@ -576,6 +577,7 @@ void Settings::write_save_file() {
     j["settings_pane"] = settings_pane_;
     if (!backend_endpoint_.empty()) j["backend_endpoint"] = backend_endpoint_;
     j["restore_tabs"] = restore_tabs_;
+    j["seen_welcome"] = seen_welcome_;
     j["preview_tabs"] = preview_tabs_;
     j["confirm_quit"] = confirm_quit_;
     j["escape_stops"] = escape_stops_;
@@ -1025,6 +1027,12 @@ void Settings::set_backend_endpoint(const std::string& id) {
 }
 
 bool Settings::get_restore_tabs() const { return restore_tabs_; }
+bool Settings::get_seen_welcome() const { return seen_welcome_; }
+void Settings::set_seen_welcome(bool seen) {
+    if (seen == seen_welcome_) return;
+    seen_welcome_ = seen;
+    if (auto_save_enabled) write_save_file();
+}
 void Settings::set_restore_tabs(bool on) {
     if (on == restore_tabs_) return;
     restore_tabs_ = on;

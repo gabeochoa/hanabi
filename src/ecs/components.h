@@ -211,6 +211,7 @@ struct Pane {
     // an empty-box Escape then hands the keyboard back instead of closing
     // something that was never opened.
     std::string newThreadReturnId;
+    int welcomePage = 0;  // this pane's place in the welcome tour
     std::optional<api::Session> openSession;
     model::TranscriptMutation transcriptMutation;
     // The same notes, kept in order for the layout ledger: several in one

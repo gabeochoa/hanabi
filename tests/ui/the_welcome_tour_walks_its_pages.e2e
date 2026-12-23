@@ -1,0 +1,38 @@
+# The Welcome surface used to say the pane wasn't built. Help > Welcome
+# Tour reaches it through the palette here, its pages keep their place
+# in the pane, and the last page starts real work instead of closing
+# over nothing.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+key CMD+K
+wait_frames 8
+type "Welcome Tour"
+wait_frames 8
+expect_text "Welcome Tour"
+key DOWN
+key ENTER
+wait_frames 10
+assert_ui welcome_card w=400 h=440
+expect_text "Welcome to Hanabi"
+expect_text "Cmd+K reaches any thread, setting or command"
+expect_no_ui welcome_back
+click_ui welcome_next
+wait_frames 6
+expect_text "Start the work"
+click_ui welcome_next
+wait_frames 6
+expect_text "Reach anything"
+click_ui welcome_back
+wait_frames 6
+expect_text "Start the work"
+click_ui welcome_next
+wait_frames 6
+click_ui welcome_next
+wait_frames 6
+expect_text "Watch the work"
+click_ui welcome_next
+wait_frames 6
+expect_text "Steer a run"
+assert_ui welcome_finish hidden=false
+click_ui welcome_finish
+wait_frames 10
+expect_no_ui welcome_card

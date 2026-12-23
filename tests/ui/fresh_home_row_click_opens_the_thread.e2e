@@ -1,15 +1,16 @@
 # A first launch in the headless suite, so the fresh-home case runs in
 # every gate and not only where a real window is allowed. The native twin
 # (native_fresh_home_row_click_opens_the_thread) posts real NSEvents; this
-# one holds the state itself: no settings file, nothing selected behind
-# Home, the strip naming the surface instead of sitting empty, and a row
+# one holds the state itself: no settings file, the welcome tour
+# open as the only tab, nothing selected behind it, and a row
 # click opening the thread it names.
 #
 # settings: none
 wait_frames 40
 expect_open -
-expect_no_ui tab_active
-assert_ui tab_strip_surface hidden=false
+assert_ui tab_active hidden=false
+assert_ui welcome_card hidden=false
+expect_no_ui tab_strip_surface
 expect_text "Home"
 mouse_move 140 600
 scroll_wheel 0 -10

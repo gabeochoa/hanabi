@@ -44,6 +44,8 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             *surface != model::Surface::Search &&
             app.listState != LoadState::Loaded)
             panel_placeholder(ctx, parent, app, pane.selectedId);
+        else if (surface == model::Surface::Welcome)
+            render_welcome_pane(ctx, parent, app, pane, paneW, paneH);
         else if (surface == model::Surface::Search)
             render_search_panel(ctx, parent, app, pane.selectedId, paneW, paneH);
         else if (surface == model::Surface::Spaces)

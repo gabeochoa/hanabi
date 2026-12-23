@@ -769,6 +769,9 @@ capture 174_durable_attachments_dark "$NOTABS_DARK" HANABI_TOKEN_FIXTURE_DEMO=1 
 capture 175_artifacts_library_dark "$ART_DARK" HANABI_ARTIFACT_DEMO=library HANABI_OPEN=t1 HANABI_VIEW=artifacts
 capture 176_artifacts_library_light "$ART_LIGHT" HANABI_ARTIFACT_DEMO=library HANABI_OPEN=t1 HANABI_VIEW=artifacts
 
+capture 177_welcome_tour_dark '{"window_width":1100,"window_height":760,"open_tabs":["hanabi:surface/welcome"],"active_tab":"hanabi:surface/welcome","theme":"dark"}'
+capture 178_welcome_tour_light '{"window_width":1100,"window_height":760,"open_tabs":["hanabi:surface/welcome"],"active_tab":"hanabi:surface/welcome","theme":"light"}'
+
 listing && exit 0
 
 echo

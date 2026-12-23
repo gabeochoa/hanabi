@@ -284,6 +284,11 @@ struct Settings {
     const std::string& get_backend_endpoint() const;
     void set_backend_endpoint(const std::string& id);  // auto-persists
     bool get_restore_tabs() const;
+    // False only when no settings file existed at load. An older file
+    // without the key reads as seen, so an upgrade never opens a tour
+    // over work somebody is already doing.
+    bool get_seen_welcome() const;
+    void set_seen_welcome(bool seen);  // auto-persists
     // One click on a row opens a preview tab the next click can reuse.
     // Off, every open is a kept tab. Default on.
     bool get_preview_tabs() const;
@@ -998,6 +1003,7 @@ struct Settings {
     std::string settings_pane_ = "general";
     std::string backend_endpoint_;
     bool restore_tabs_ = true;
+    bool seen_welcome_ = false;
     bool preview_tabs_ = true;
     bool confirm_quit_ = true;
     bool escape_stops_ = false;

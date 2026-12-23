@@ -371,6 +371,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // three different sentences, and none of them is a blank pane.
     static void panel_placeholder(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app,
                                   const std::string& id);
+    static void render_welcome_pane(UIContext<InputAction>& ctx, Entity& parent,
+                                    AppComponent& app, Pane& pane,
+                                    float paneW, float paneH);
 
     static void note(UIContext<InputAction>& ctx, Entity& parent,
                      const std::string& text, float paneW, Pane& pane);

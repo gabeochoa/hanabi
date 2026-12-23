@@ -980,6 +980,190 @@ void MainPaneSystem::panel_placeholder(UIContext<InputAction>& ctx, Entity& pare
     }
 }
 
+void MainPaneSystem::render_welcome_pane(UIContext<InputAction>& ctx, Entity& parent,
+                                         AppComponent& app, Pane& pane,
+                                         float paneW, float paneH) {
+    // The reference's first-launch card, measured off the mock capture:
+    // 400x440, centred in the pane, a mark over a title and a quiet
+    // subtitle, green checks, five dots and one filled button at the
+    // bottom right. The words are Hanabi's own, and every claim names
+    // something this build actually does -- there's no chat room or
+    // second window hiding in the tour.
+    struct Page {
+        const char* icon;
+        const char* title;
+        const char* subtitle;
+        std::array<const char*, 4> points;
+    };
+    static constexpr std::array<Page, 5> kPages{{
+        {"brand", "Welcome to Hanabi",
+         "A native Mac client for long-running conversations",
+         {"A tab for each conversation, or a split when two belong together",
+          "The sidebar counts the sub-agents still running",
+          "Cmd+K reaches any thread, setting or command",
+          "Drafts and tabs come back where you left them"}},
+        {"plus", "Start the work",
+         "A new conversation is one chord away",
+         {"Cmd+N opens a new conversation in this window",
+          "Pick the model, effort and harness before the first message",
+          "Attach files, or paste a screenshot straight into the composer",
+          "Name the thread now, or leave the name to the agent"}},
+        {"search", "Reach anything",
+         "The keyboard knows the way around",
+         {"Cmd+K searches threads, settings and commands together",
+          "Cmd+F finds a phrase inside the open conversation",
+          "Local search can find a half-remembered phrase offline",
+          "Every shortcut can be rebound in Settings"}},
+        {"subagents", "Watch the work",
+         "Long runs stay legible while they happen",
+         {"The sidebar groups work by what needs you, what's running and what's done",
+          "Tool calls fold into one line until you ask for the detail",
+          "Sub-agents keep their own rows, counts and transcripts",
+          "Notifications can say when a run is blocked, waiting or finished"}},
+        {"sliders", "Steer a run",
+         "You don't have to wait for a run to finish",
+         {"Send a correction while the agent is still working",
+          "Queue a follow-up for the end of the turn instead",
+          "Answer questions and approvals where they appear",
+          "Change the model or effort from the composer"}},
+    }};
+    pane.welcomePage = std::clamp(pane.welcomePage, 0, 4);
+    const int at = pane.welcomePage;
+    const Page& page = kPages[static_cast<std::size_t>(at)];
+    auto ground = div(ctx, mk(parent, 83),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(paneW), pixels(paneH)})
+            .with_custom_background(theme::panel_bg())
+            .with_roundness(0.0f)
+            .with_debug_name("welcome_pane"));
+    const float cardW = std::min(400.0f, std::max(240.0f, paneW - 32.0f));
+    const float cardH = std::min(440.0f, std::max(300.0f, paneH - 32.0f));
+    // A short pane keeps the title, points and controls; the mark is
+    // what gives up its room first.
+    const float markH = cardH >= 400.0f ? 72.0f : 28.0f;
+    auto card = div(ctx, mk(ground.ent(), 1),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(cardW), pixels(cardH)})
+            .with_absolute_position()
+            .with_translate((paneW - cardW) * 0.5f, (paneH - cardH) * 0.5f)
+            .with_custom_background(theme::canvas())
+            .with_border(theme::over_opacity(theme::text_secondary(),
+                                             theme::canvas(), 0.14),
+                         pixels(1.0f))
+            .with_corner_radius(12.0f)
+            .with_debug_name("welcome_card"));
+    Entity& c = card.ent();
+    div(ctx, mk(c, 1),
+        ComponentConfig{}
+            .with_label(" ")
+            .with_size(ComponentSize{pixels(cardW), pixels(markH)})
+            .with_absolute_position().with_translate(0.0f, 28.0f)
+            .with_transparent_bg().with_roundness(0.0f)
+            .with_on_draw_fg([icon = page.icon](RectangleType r) {
+                hanabi::icons::draw_at(icon, r.x + r.width * 0.5f,
+                                       r.y + r.height * 0.5f,
+                                       std::min(52.0f, r.height), theme::accent());
+            })
+            .with_debug_name("welcome_mark"));
+    const float titleY = 36.0f + markH;
+    div(ctx, mk(c, 2),
+        ComponentConfig{}
+            .with_label(page.title)
+            .with_size(ComponentSize{pixels(cardW - 48.0f), pixels(30)})
+            .with_absolute_position().with_translate(24.0f, titleY)
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::chrome_points(20.0f))
+            .with_font_weight(theme::type::EMPHASIS)
+            .with_alignment(TextAlignment::Center)
+            .with_roundness(0.0f).with_debug_name("welcome_title"));
+    div(ctx, mk(c, 3),
+        ComponentConfig{}
+            .with_label(page.subtitle)
+            .with_size(ComponentSize{pixels(cardW - 48.0f), pixels(24)})
+            .with_absolute_position().with_translate(24.0f, titleY + 32.0f)
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_secondary())
+            .with_font_size(theme::type::BODY)
+            .with_alignment(TextAlignment::Center)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f).with_debug_name("welcome_subtitle"));
+
+    const float pointsY = titleY + 76.0f;
+    const float pointsH = std::max(80.0f, cardH - pointsY - 86.0f);
+    const float rowH = pointsH / 4.0f;
+    for (int i = 0; i < 4; ++i) {
+        const float y = pointsY + rowH * static_cast<float>(i);
+        div(ctx, mk(c, 10 + i),
+            ComponentConfig{}
+                .with_label(" ")
+                .with_size(ComponentSize{pixels(18), pixels(18)})
+                .with_absolute_position().with_translate(42.0f, y + 1.0f)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_on_draw_fg([](RectangleType r) {
+                    const float cx = r.x + r.width * 0.5f;
+                    const float cy = r.y + r.height * 0.5f;
+                    afterhours::draw_circle_v({cx, cy}, 7.0f, theme::success());
+                    afterhours::draw_line_ex({cx - 3.0f, cy}, {cx - 1.0f, cy + 2.5f},
+                                             1.5f, theme::canvas());
+                    afterhours::draw_line_ex({cx - 1.0f, cy + 2.5f}, {cx + 3.5f, cy - 3.0f},
+                                             1.5f, theme::canvas());
+                })
+                .with_debug_name("welcome_check_" + std::to_string(i)));
+        div(ctx, mk(c, 20 + i),
+            ComponentConfig{}
+                .with_label(page.points[static_cast<std::size_t>(i)])
+                .with_size(ComponentSize{pixels(cardW - 104.0f), pixels(rowH)})
+                .with_absolute_position().with_translate(68.0f, y)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Wrap)
+                .with_roundness(0.0f)
+                .with_debug_name("welcome_point_" + std::to_string(i)));
+    }
+
+    div(ctx, mk(c, 30),
+        ComponentConfig{}
+            .with_label(" ")
+            .with_size(ComponentSize{pixels(cardW), pixels(12)})
+            .with_absolute_position().with_translate(0.0f, cardH - 72.0f)
+            .with_transparent_bg().with_roundness(0.0f)
+            .with_on_draw_fg([at](RectangleType r) {
+                for (int i = 0; i < 5; ++i) {
+                    theme::Color ink = theme::text_secondary();
+                    ink.a = static_cast<unsigned char>(ink.a * 0.45f);
+                    afterhours::draw_circle_v(
+                        {r.x + r.width * 0.5f + static_cast<float>(i - 2) * 14.0f,
+                         r.y + r.height * 0.5f},
+                        3.0f, i == at ? theme::accent() : ink);
+                }
+            })
+            .with_debug_name("welcome_dots"));
+    if (at > 0) {
+        auto back = button(ctx, mk(c, 31),
+            hanabi::surface::action_button(68.0f, false, 3)
+                .with_label("Back")
+                .with_size(ComponentSize{pixels(68), pixels(31)})
+                .with_absolute_position().with_translate(24.0f, cardH - 52.0f)
+                .with_debug_name("welcome_back"));
+        if (back) pane.welcomePage = at - 1;
+    }
+    const bool last = at == 4;
+    auto next = button(ctx, mk(c, 32),
+        hanabi::surface::action_button(last ? 124.0f : 68.0f, true, 3)
+            .with_label(last ? "Start a conversation" : "Next")
+            .with_size(ComponentSize{pixels(last ? 124.0f : 68.0f), pixels(31)})
+            .with_absolute_position()
+            .with_translate(cardW - 24.0f - (last ? 124.0f : 68.0f), cardH - 52.0f)
+            .with_debug_name(last ? "welcome_finish" : "welcome_next"));
+    if (next) {
+        if (last) app.requestNewThread = true;
+        else pane.welcomePage = at + 1;
+    }
+}
+
 void MainPaneSystem::note(UIContext<InputAction>& ctx, Entity& parent,
                  const std::string& text, float paneW, Pane& pane) {
     const float cardW = std::max(40.0f, paneW - 48.0f);

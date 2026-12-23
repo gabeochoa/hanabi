@@ -494,6 +494,10 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
                 app.boards.catchKeyboard = false;
             }
             break;
+        case Command::OpenWelcome:
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Welcome);
+            app.requestOpenTabKeep = true;
+            break;
         case Command::Count:
             break;
         default: {

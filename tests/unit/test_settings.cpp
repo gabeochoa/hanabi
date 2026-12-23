@@ -146,6 +146,18 @@ static void isolate_settings() {
     box.live = true;
 }
 
+static void test_only_a_fresh_install_has_not_seen_the_welcome() {
+    std::printf("test_only_a_fresh_install_has_not_seen_the_welcome\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(!s.get_seen_welcome());
+    // A file from before the tour existed counts as seen. Upgrading
+    // shouldn't open a tour over work already under way.
+    { std::ofstream out(s.get_settings_path()); out << "{}"; }
+    CHECK(s.load_save_file());
+    CHECK(s.get_seen_welcome());
+}
+
 static void test_settings_path_stays_inside_the_sandbox() {
     std::printf("test_settings_path_stays_inside_the_sandbox\n");
     isolate_settings();
@@ -1476,6 +1488,7 @@ static void test_pane_zoom_switches_and_path_round_trip() {
 
 int main() {
     std::printf("=== test_settings ===\n");
+    test_only_a_fresh_install_has_not_seen_the_welcome();
     test_settings_path_stays_inside_the_sandbox();
     test_wired_controls_change_value();
     test_mock_settings_write();

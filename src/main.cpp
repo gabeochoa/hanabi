@@ -647,6 +647,16 @@ static void setup_app_state() {
             }
         }
         app.layoutDocumentPending = true;
+        // A fresh install opens on the welcome tour. An older settings
+        // file without the key already read as seen, and a layout with
+        // tabs wins too: the tour never lands over work.
+        if (!Settings::get().get_seen_welcome() &&
+            !imported.result.document &&
+            !M::layout_has_tabs(app.layoutDocument)) {
+            Settings::get().set_seen_welcome(true);
+            app.requestOpenTab = M::surface_tab_id(M::Surface::Welcome);
+            app.requestOpenTabKeep = true;
+        }
         // Where the reader was standing in that layout. Trimmed against the
         // document on the first frame, so a path naming panes this layout
         // doesn't have lands on the nearest level that exists.

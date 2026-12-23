@@ -145,7 +145,8 @@ inline const std::vector<Menu>& menus() {
         out.push_back(std::move(window));
 
         out.push_back({"Help",
-                       {cmd(Command::OpenShortcuts), cmd(Command::CaptureIssue),
+                       {cmd(Command::OpenWelcome), cmd(Command::OpenShortcuts),
+                        cmd(Command::CaptureIssue),
                         cmd(Command::ReportBug)}});
         return out;
     }();
@@ -227,6 +228,7 @@ inline std::string_view purpose_of(Command c) {
         case C::OpenShortcuts:
         case C::ReportBug:
         case C::CaptureIssue:
+        case C::OpenWelcome:
             return "App & Help";
         default:
             return "navigation & View";
