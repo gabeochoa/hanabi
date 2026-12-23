@@ -3627,7 +3627,7 @@ void MainPaneSystem::find_bar(UIContext<InputAction>& ctx, Entity& parent,
     // a malformed operator makes the count meaningless, so it is the more
     // urgent of the two.
     const std::string_view note =
-        find_ops::bar_note(q, !app.pane().findQuery.empty(), app.pane().hasMoreOlder);
+        find_ops::bar_note(q, !pane.findQuery.empty(), pane.hasMoreOlder);
     if (!note.empty())
         div(ctx, mk(parent, 7501),
             ComponentConfig(note)
