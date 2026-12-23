@@ -85,6 +85,10 @@ ICONS = [
     ("keyboard",     "keyboard"),         # Shortcuts    (SF: keyboard)
     ("list_plus",    "list-plus"),        # Commands     (SF: text.badge.plus)
     ("info",         "info"),             # About        (SF: info.circle)        # attachments
+    # The model panel's navigation rows. Empty circles made every family
+    # and both settings rows read as radio buttons that weren't selected.
+    ("atom",         "atom"),             # GPT family
+    ("brain",        "brain"),            # Effort
 ]
 
 CELL = 32          # px per cell. Icons draw at ~14-16px logical (up to ~32px on

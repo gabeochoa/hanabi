@@ -12,7 +12,7 @@ inline constexpr int kSheetWidth  = 128;
 inline constexpr int kSheetHeight = 320;
 inline constexpr int kCell        = 32;
 
-inline constexpr std::array<AtlasEntry, 37> kAtlas = {{
+inline constexpr std::array<AtlasEntry, 39> kAtlas = {{
     {"brand", 0.f, 0.f, 32.f, 32.f},
     {"gear", 32.f, 0.f, 32.f, 32.f},
     {"plus", 64.f, 0.f, 32.f, 32.f},
@@ -50,6 +50,8 @@ inline constexpr std::array<AtlasEntry, 37> kAtlas = {{
     {"keyboard", 64.f, 256.f, 32.f, 32.f},
     {"list_plus", 96.f, 256.f, 32.f, 32.f},
     {"info", 0.f, 288.f, 32.f, 32.f},
+    {"atom", 32.f, 288.f, 32.f, 32.f},
+    {"brain", 64.f, 288.f, 32.f, 32.f},
 }};
 
 } // namespace hanabi::icons

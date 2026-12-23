@@ -17,7 +17,7 @@ struct InkEntry {
     int x, y, w, h;         // the ink box, in atlas pixels, inside the cell
 };
 
-inline constexpr std::array<InkEntry, 37> kInk = {{
+inline constexpr std::array<InkEntry, 39> kInk = {{
     {"brand", 32, 3, 3, 26, 26},
     {"gear", 32, 4, 3, 24, 26},
     {"plus", 32, 3, 3, 26, 26},
@@ -55,6 +55,8 @@ inline constexpr std::array<InkEntry, 37> kInk = {{
     {"keyboard", 32, 3, 6, 26, 21},
     {"list_plus", 32, 3, 6, 26, 21},
     {"info", 32, 3, 3, 26, 26},
+    {"atom", 32, 3, 3, 26, 26},
+    {"brain", 32, 3, 3, 26, 26},
 }};
 
 inline constexpr const InkEntry* ink_of(std::string_view name) {

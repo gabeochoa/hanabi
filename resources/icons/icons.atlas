@@ -38,3 +38,5 @@ cpu 32 256 32 32
 keyboard 64 256 32 32
 list_plus 96 256 32 32
 info 0 288 32 32
+atom 32 288 32 32
+brain 64 288 32 32

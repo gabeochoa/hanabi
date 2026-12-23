@@ -357,8 +357,25 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
             .with_size(ComponentSize{pixels(16),pixels(16)}).with_margin(Margin{.right=pixels(10)})
             .with_transparent_bg().with_on_draw_fg([back,title](RectangleType r){
                 if(back){ float cx=r.x+r.width*.5f,cy=r.y+r.height*.5f; afterhours::draw_line_ex({cx+2,cy-4},{cx-2,cy},1.4f,theme::text_secondary()); afterhours::draw_line_ex({cx-2,cy},{cx+2,cy+4},1.4f,theme::text_secondary()); return; }
-                if(title=="Automatic"){ hanabi::icons::draw_at("brand",r.x+r.width*.5f,r.y+r.height*.5f,13.0f,theme::accent()); return; }
-                afterhours::draw_ring(r.x+r.width*.5f,r.y+r.height*.5f,4.0f,5.0f,32,theme::text_faint());
+                const float cx=r.x+r.width*.5f, cy=r.y+r.height*.5f;
+                if(title=="Automatic"){ hanabi::icons::draw_at("brand",cx,cy,13.0f,theme::accent()); return; }
+                // A navigation row isn't a choice, so it doesn't wear a
+                // radio. The reference gives each family and both settings
+                // rows their own mark; empty circles made all five look
+                // like unselected models.
+                if(title=="Claude"){
+                    const float w=theme::text_px("AI",theme::type::NANO,theme::type::EMPHASIS);
+                    afterhours::draw_text("AI",cx-w*.5f,cy-theme::type::NANO*.5f,
+                                          theme::type::NANO,theme::text_secondary());
+                    return;
+                }
+                const char* icon = title=="GPT" ? "atom"
+                                 : title=="Aurora" ? "brand"
+                                 : title=="Gemini" ? "skills"
+                                 : title=="Effort" ? "brain"
+                                 : title=="Harness" ? "cpu" : "node";
+                if(!hanabi::icons::draw_at(icon,cx,cy,16.0f,theme::text_secondary()))
+                    afterhours::draw_ring(cx,cy,4.0f,5.0f,32,theme::text_faint());
             }).with_debug_name(name+"_mark"));
         auto words=div(ctx,mk(row.ent(),2),ComponentConfig{}
             .with_size(ComponentSize{pixels(innerW-42.0f),children()})
@@ -437,7 +454,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
                 .with_debug_name(name));
         row.ent().get<afterhours::ui::HasLabel>().set_text_inset(
             Vector2Type{kLabelX, 0.0f});
-        row.ent().get<afterhours::ui::HasLabel>().text_x_offset = kLabelX - 5.0f;
+        row.ent().get<afterhours::ui::HasLabel>().text_x_offset = 7.0f;  // inset and offset add; 30+25 put labels 18pt right of nav rows
         // The keyboard reaches a row: it is a focusable button in the
         // panel's subtree (focus inside the panel keeps it open), Tab walks
         // it, Enter presses it; a row that cannot act loses its listener
@@ -569,7 +586,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
                             afterhours::draw_line_ex({x+3,cy+3},{x+8,cy-4},1.5f,theme::accent());
                         }).with_debug_name(name));
                     row.ent().get<afterhours::ui::HasLabel>().set_text_inset(Vector2Type{kLabelX,0});
-                    row.ent().get<afterhours::ui::HasLabel>().text_x_offset=kLabelX-5.0f;
+                    row.ent().get<afterhours::ui::HasLabel>().text_x_offset=7.0f;
                     hanabi::ui::act_on_press(row,[&app,token]{
                         app.newThreadHarness=token;
                         app.modelMenuPage.clear();
@@ -596,7 +613,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
                         afterhours::draw_line_ex({x+3,cy+3},{x+8,cy-4},1.5f,theme::accent());
                     }).with_debug_name(tuning&&tuning->harness==h.harness?"harness_row":"harness_row_"+h.harness));
                 row.ent().get<afterhours::ui::HasLabel>().set_text_inset(Vector2Type{kLabelX,0});
-                row.ent().get<afterhours::ui::HasLabel>().text_x_offset=kLabelX-5.0f;
+                row.ent().get<afterhours::ui::HasLabel>().text_x_offset=7.0f;
             }
             if(!any){
                 auto row=div(ctx,mk(col,key++),ComponentConfig{}.with_label(harnessName)
