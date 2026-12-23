@@ -58,12 +58,68 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = sorted((ROOT / "src").rglob("*.h")) + sorted((ROOT / "src").rglob("*.cpp"))
 
-# A config chain: from `ComponentConfig{}` to the `with_debug_name(...)` that
-# ends it. Non-greedy, so nested chains stay separate.
-CHAIN = re.compile(
-    r"ComponentConfig\{\}(?P<body>.*?)\.with_debug_name\(\s*\"(?P<name>[^\"]*)\"",
-    re.S,
-)
+# A config chain: `ComponentConfig{}` and the fluent calls that follow it,
+# parsed call by call.
+#
+# This used to be one regex running to the next `.with_debug_name("...")`, and
+# that regex merged chains. A chain whose debug name is a variable, or a
+# ternary, has no string for it to stop on, so the match ran on into whatever
+# widget came next and charged that widget's name with this one's padding:
+# five of the seven hits that kept this gate red were that merge, including a
+# tab button's real child padding reported against its title label. Parsing
+# the calls also gives the label itself, which is what tells a container
+# (`.with_label(" ")`, children added below, padding that works) from a label.
+CALL = re.compile(r"\s*\.([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+
+
+def _skip_trivia(text: str, i: int) -> int:
+    while i < len(text):
+        if text[i].isspace():
+            i += 1
+        elif text.startswith("//", i):
+            end = text.find("\n", i)
+            i = len(text) if end < 0 else end + 1
+        elif text.startswith("/*", i):
+            end = text.find("*/", i)
+            i = len(text) if end < 0 else end + 2
+        else:
+            break
+    return i
+
+
+def _balanced(text: str, i: int) -> int:
+    """Offset just past the ) matching the ( at i-1, literals skipped."""
+    depth = 1
+    while i < len(text) and depth:
+        c = text[i]
+        if c in "\"'":
+            i += 1
+            while i < len(text) and text[i] != c:
+                i += 2 if text[i] == "\\" else 1
+            i += 1
+            continue
+        if text.startswith("//", i) or text.startswith("/*", i):
+            i = _skip_trivia(text, i)
+            continue
+        depth += (c in "([{") - (c in ")]}")
+        i += 1
+    return i
+
+
+def chains(text: str):
+    """(offset, {call name: [argument texts]}) per ComponentConfig{} chain."""
+    for m in re.finditer(r"ComponentConfig\{\}", text):
+        i, calls = m.end(), {}
+        while True:
+            call = CALL.match(text, _skip_trivia(text, i))
+            if not call:
+                break
+            end = _balanced(text, call.end())
+            calls.setdefault(call.group(1), []).append(text[call.end():end - 1])
+            i = end
+        yield m.start(), calls
+
+
 # The PADDING blocks in a chain, and then the horizontal fields inside one.
 #
 # Two regexes and not one, because one was wrong. It used to match
@@ -79,7 +135,7 @@ CHAIN = re.compile(
 # written `pixels(kRowTitlePad)` -- which is exactly how #109's was written --
 # must count. Only a literal zero is exempt (gap #76's deliberate no-op), and
 # that is now tested for rather than inferred from a failed parse.
-PAD_BLOCK = re.compile(r"\.with_padding\(\s*Padding\{(?P<pad>.*?)\}\s*\)", re.S)
+PAD_BLOCK = re.compile(r"Padding\{(?P<pad>.*)\}", re.S)
 H_PAD = re.compile(r"\.(?:left|right)\s*=\s*pixels\(\s*(?P<v>[^,}]+?)\s*\)")
 
 
@@ -94,30 +150,72 @@ def hits():
     out = []
     for path in SOURCES:
         text = path.read_text(errors="ignore")
-        for m in CHAIN.finditer(text):
-            body, name = m.group("body"), m.group("name")
-            if ".with_label(" not in body:
+        for offset, calls in chains(text):
+            labels = calls.get("with_label", [])
+            if not labels:
                 continue
-            # A chain that opens a container for children is not this defect.
-            if "div(ctx" in body or "button(ctx" in body:
+            # A blank label is a container's placeholder. Its children are
+            # added by the calls below it and its padding pushes them, which
+            # is the one thing padding is for.
+            if all(re.fullmatch(r'\s*"\s*"\s*', a) for a in labels):
                 continue
-            if "TextAlignment::Center" in body:
+            # An explicit text inset places the label; any padding beside
+            # it is for children the other state of the widget builds.
+            if "with_text_inset" in calls:
                 continue
-            pads = [v for blk in PAD_BLOCK.finditer(body)
+            if any("TextAlignment::Center" in a
+                   for a in calls.get("with_alignment", [])):
+                continue
+            pads = [v for arg in calls.get("with_padding", [])
+                    for blk in PAD_BLOCK.finditer(arg)
                     for v in H_PAD.findall(blk.group("pad"))]
             live = [v for v in pads if not _is_zero(v)]
             if not live:
                 continue
-            line = text[: m.start()].count("\n") + 1
-            out.append((path.relative_to(ROOT), line, name or "<unnamed>",
+            named = re.search(r'"([^"]*)"',
+                              (calls.get("with_debug_name") or [""])[0])
+            line = text[:offset].count("\n") + 1
+            out.append((path.relative_to(ROOT) if path.is_relative_to(ROOT) else path, line,
+                        named.group(1) if named else "<unnamed>",
                         ", ".join(live)))
     return out
 
 
+def selftest():
+    """A merged chain, a container and a real hit, planted."""
+    import tempfile
+    global SOURCES
+    kept = SOURCES
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "plant.cpp"
+        f.write_text(
+            'auto a = button(ctx, k, ComponentConfig{}.with_label(" ")'
+            '.with_padding(Padding{.left = pixels(14)})'
+            '.with_debug_name(dynamic));\n'
+            'div(ctx, k, ComponentConfig{}.with_label(title)'
+            '.with_padding(Padding{.left = pixels(0)})'
+            '.with_debug_name("title"));\n'
+            'div(ctx, k, ComponentConfig{}.with_label(words)'
+            '.with_padding(Padding{.left = pixels(8)})'
+            '.with_debug_name("real"));\n')
+        SOURCES = [f]
+        try:
+            got = [name for _, _, name, _ in hits()]
+        finally:
+            SOURCES = kept
+    if got != ["real"]:
+        raise SystemExit(f"check_label_padding selftest: planted {got}, "
+                         "expected ['real']")
+
+
 def main():
+    selftest()
     # Keyed by NAME, not by line: the baseline must survive the file moving
     # around it, or it becomes a merge conflict nobody reads.
-    found = {name: (path, line, pad) for path, line, name, pad in hits()}
+    # A list, not a dict by name: two unnamed hits shared one key, so the
+    # second only appeared once the first was fixed.
+    found_hits = hits()
+    found = {name for _, _, name, _ in found_hits}
 
     if "--update" in sys.argv:
         BASELINE.write_text("\n".join(sorted(found)) + "\n")
@@ -129,20 +227,19 @@ def main():
         known = {ln.strip() for ln in BASELINE.read_text().splitlines()
                  if ln.strip() and not ln.startswith("#")}
 
-    new = sorted(set(found) - known)
-    gone = sorted(known - set(found))
+    new = [h for h in found_hits if h[2] not in known]
+    gone = sorted(known - found)
 
     for name in gone:
         print(f"  FIXED   {name}  (in the baseline, no longer a hit)")
-    for name in new:
-        path, line, pad = found[name]
+    for path, line, name, pad in new:
         print(f"  NEW     {path}:{line}  {name}  ({pad})")
 
     if new:
         print(f"\n{len(new)} NEW label(s) set horizontal padding that does "
               f"nothing (afterhours_gaps.md #85/#91/#109).")
         print("Padding on a label is not applied -- a label is not a child.")
-        print("Use with_margin(): it moves the ELEMENT, and the element's rect "
+        print("Use with_text_inset(), or with_margin(): margin moves the ELEMENT, and the element's rect "
               "is what the text is drawn from.")
         print("If it is deliberate (zeroing to defeat gap #76, or a centred "
               "label), the checker already exempts those -- otherwise run "

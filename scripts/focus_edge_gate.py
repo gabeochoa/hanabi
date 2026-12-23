@@ -31,15 +31,25 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE = ROOT / "docs" / "screenshots" / "baselines"
 
 # screen -> the focused field's rect (x0, y0, x1, y1), inclusive.
+#
+# These are the fields a capture actually leaves focused. The old table named
+# the palette and the search modal at (294, 160, 805, 197), and both surfaces
+# have since been replaced on purpose: the palette's panel is the box, so its
+# field wears no edge of its own (palette_system.h passes focusEdge=false and
+# zeroes the ring, "the panel is the box"), and search is a tab whose demo
+# capture doesn't focus the field. Measuring a rectangle nothing draws any
+# more told nobody whether #375 was back, so the gate sat red saying "broken
+# or stubbed" about empty panel.
+#
+# Settings search is autofocused in every settings capture, at three widths,
+# and the Space settings name field is a second edged_text_input in a sheet.
+# Same wrapper, same clip risk, dark and light.
 SCREENS = {
-    "18b_palette_dark": (294, 160, 805, 197),
-    "18c_palette_light": (294, 160, 805, 197),
-    "18d_palette_empty_dark": (294, 160, 805, 197),
-    "18e_palette_empty_light": (294, 160, 805, 197),
-    "18f_search_dark": (294, 160, 805, 197),
-    "18g_search_light": (294, 160, 805, 197),
-    "18h_search_empty_dark": (294, 160, 805, 197),
-    "18i_search_empty_light": (294, 160, 805, 197),
+    "15_settings_dark": (304, 67, 497, 93),
+    "16_settings_light": (304, 67, 497, 93),
+    "35_settings_narrow_dark": (224, 67, 583, 93),
+    "15k_settings_split_dark": (224, 67, 391, 93),
+    "07o_space_settings_dark": (394, 162, 765, 199),
 }
 MIN_EDGE_COVERAGE = 0.90
 MIN_CONTRAST = 3.0
@@ -49,7 +59,10 @@ MIN_CONTRAST = 3.0
 # rings in two different blues, which is a defect that "some blue is present"
 # cannot see. Measured: the first wrapper fix produced (90,128,255) against
 # (0,122,204) in dark and (46,90,236) against (0,122,204) in light.
-ACCENT = {"dark": (0, 122, 204), "light": (0, 122, 204)}
+# ctx.theme.accent, which hanabi now points at its own stripe token
+# (src/ui/theme.h), so the library's edge arrives in the app's blue rather
+# than the library's (0, 122, 204) -- one colour a theme, still checked exact.
+ACCENT = {"dark": (105, 184, 230), "light": (39, 106, 139)}
 MAX_BAND_PX = 2
 
 
@@ -70,7 +83,9 @@ def contrast(a, b):
 
 def is_accent(px):
     r, g, b = px[:3]
-    return b > 140 and b - r > 60 and g > 80
+    # Either theme's accent, or another blue a second border might bring.
+    # The light accent is (39, 106, 139): a b > 140 floor called it absent.
+    return b > 100 and b - r > 50 and g > 70
 
 
 def band_of(pixels):
@@ -138,7 +153,7 @@ def check_screen(name, box):
         if sample is not None and tuple(sample) != want:
             problems.append(
                 f"{name}: {label} edge is rgb{tuple(sample)}, not the "
-                f"library's own focus accent rgb{want}"
+                f"theme's focus accent rgb{want}"
             )
         # Walk inward from the edge: one band, no second ring behind it.
         probe = probe_inward(p, label, box)

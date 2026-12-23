@@ -516,7 +516,11 @@ inline void render_roster_pane(UIContext<InputAction>& ctx, Entity& parent,
                     .with_font_size(theme::type::CHROME_BODY)
                     .with_font_weight(theme::type::EMPHASIS)
                     .with_alignment(TextAlignment::Left)
-                    .with_padding(Padding{.left = pixels(8)})
+                    // section()'s own 8pt child padding plus the label
+                    // inset its label then takes, so the toggle lines up
+                    // with the headings above it.
+                    .with_text_inset(8.0f + afterhours::ui::kTextInset,
+                                     afterhours::ui::kTextInset)
                     .with_cursor(afterhours::ui::CursorType::Pointer)
                     .with_click_activation(ClickActivationMode::Press)
                     .with_roundness(0.0f)

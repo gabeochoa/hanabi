@@ -876,11 +876,8 @@ void MainPaneSystem::render_ask_card(UIContext<InputAction>& ctx,
                     .with_custom_text_color(on ? theme::text_primary()
                                                : theme::text_secondary())
                     .with_font_size(ask_px())
-                    .with_padding(compactTabs
-                                      ? Padding{.top = pixels(0), .right = pixels(0),
-                                                .bottom = pixels(0), .left = pixels(0)}
-                                      : Padding{.top = pixels(0), .right = pixels(6),
-                                                .bottom = pixels(0), .left = pixels(6)})
+                    .with_text_inset(compactTabs ? 0.0f : 6.0f,
+                                     afterhours::ui::kTextInset)
                     .with_text_overflow(compactTabs ? TextOverflow::Clip
                                                     : TextOverflow::Ellipsis)
                     .with_corner_radius(6.0f)

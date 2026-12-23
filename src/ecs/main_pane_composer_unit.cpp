@@ -3409,7 +3409,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 ComponentConfig{}
                     .with_label(text)
                     .with_size(ComponentSize{pixels(menuW - 8.0f), pixels(20)})
-                    .with_padding(Padding{.left = pixels(8)})
+                    // The rows' command margin plus the inset that
+                    // command label then takes.
+                    .with_text_inset(hanabi::slash_row::kPad +
+                                         afterhours::ui::kTextInset,
+                                     afterhours::ui::kTextInset)
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())
                     .with_font_size(theme::type::MICRO)

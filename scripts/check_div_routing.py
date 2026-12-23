@@ -190,6 +190,66 @@ def routing_problems(sources: list[Source]) -> list[str]:
     return problems
 
 
+def _matching_open_paren(code: str, close: int) -> int:
+    depth = 0
+    for i in range(close, -1, -1):
+        if code[i] == ")":
+            depth += 1
+        elif code[i] == "(":
+            depth -= 1
+            if depth == 0:
+                return i
+    return -1
+
+
+def _repeatable_block(code: str, start: int) -> bool:
+    """Does this \"{\" open a loop or a lambda body?
+
+    Those are the blocks a second pass can come back through. An if/else
+    block is not one, and treating it as one was this checker's bug: a
+    config built in a loop iteration and handed to div in that iteration's
+    else branch is built fresh every pass, yet the old rule -- declared in
+    the innermost block or fail -- called two such sites (the queued-row
+    text and the table cell, both button-or-div) moved-from bugs.
+    """
+    before = code[:start].rstrip()
+    # A trailing return type sits between a lambda's parameters and its body.
+    tail = re.split(r"[;{}]", before)[-1]
+    if "->" in tail and re.search(r"\[[^\]]*\]\s*\(", tail):
+        return True
+    while True:
+        m = re.search(r"\b(const|mutable|noexcept|override|final)$", before)
+        if not m:
+            break
+        before = before[: m.start()].rstrip()
+    if re.search(r"\bdo$", before):
+        return True
+    if before.endswith("]"):
+        return True  # a lambda with no parameter list
+    if not before.endswith(")"):
+        return False
+    open_paren = _matching_open_paren(before, len(before) - 1)
+    if open_paren < 0:
+        return False
+    head = before[:open_paren].rstrip()
+    if head.endswith("]"):
+        return True  # a lambda
+    m = re.search(r"([A-Za-z_][A-Za-z0-9_]*)$", head)
+    return m is not None and m.group(1) in ("for", "while")
+
+
+def _block_chain(code: str, offset: int) -> list[int]:
+    chain = []
+    at = offset
+    while at > 0:
+        start = enclosing_block_start(code, at)
+        if start <= 0 or code[start] != "{":
+            break
+        chain.append(start)
+        at = start
+    return chain
+
+
 def reuse_problems(sources: list[Source]) -> list[str]:
     problems = []
     for src in sources:
@@ -205,22 +265,45 @@ def reuse_problems(sources: list[Source]) -> list[str]:
             config = args[2].strip()
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", config):
                 continue
-            start = enclosing_block_start(src.code, m.start())
-            declaration = re.search(
+            # The declaration whose block still contains this call, latest
+            # first. A name reused in a sibling function is a different
+            # variable, so "declared somewhere above" is not enough.
+            declaration = None
+            block_end = len(src.code)
+            for cand in re.finditer(
                 r"\b(?:auto|ComponentConfig)\b[^;{}]*?\b%s\b\s*="
                 % re.escape(config),
-                src.code[start : m.start()],
-            )
+                src.code[: m.start()],
+            ):
+                end = enclosing_block_end(src.code, cand.start())
+                if cand.start() < m.start() < end:
+                    declaration, block_end = cand, end
             if declaration is None:
                 problems.append(
-                    "%s: `%s` is declared outside the block that passes it to "
-                    "div — div MOVES it, so a second pass through this block "
-                    "hands over an emptied config" % (src.at(m.start()), config)
+                    "%s: `%s` has no declaration in any block containing "
+                    "this div — div MOVES it, so nothing here proves a "
+                    "second pass gets a fresh config"
+                    % (src.at(m.start()), config)
                 )
                 continue
-            end = enclosing_block_end(src.code, close)
-            after = src.code[close:end]
-            reuse = re.search(r"\b%s\b" % re.escape(config), after)
+            repeatable = [
+                b for b in _block_chain(src.code, m.start())
+                if _repeatable_block(src.code, b)
+            ]
+            if any(declaration.start() < b for b in repeatable):
+                problems.append(
+                    "%s: `%s` is declared outside the loop or lambda that "
+                    "passes it to div — div MOVES it, so a second pass "
+                    "hands over an emptied config"
+                    % (src.at(m.start()), config)
+                )
+                continue
+            # Reuse anywhere the variable is still in scope, not only in
+            # div's own block: a config moved in an else branch and read
+            # after the if is moved-from on that path, and the old
+            # innermost-block search could not see past the branch.
+            reuse = re.search(r"\b%s\b" % re.escape(config),
+                              src.code[close:block_end])
             if reuse is None:
                 continue
             problems.append(
@@ -230,6 +313,41 @@ def reuse_problems(sources: list[Source]) -> list[str]:
                 % (src.at(m.start()), config, src.at(close + reuse.start()))
             )
     return problems
+
+
+def reuse_selftest() -> None:
+    """The shapes the block rule has to tell apart, planted."""
+    def problems(body: str) -> list[str]:
+        return reuse_problems([Source("src/plant.h", body)])
+
+    fresh = "auto cfg = ComponentConfig{}.with_label(x);\n"
+    cases = [
+        ("a config outside a for loop",
+         fresh + "for (int i = 0; i < n; ++i) { div(ctx, mk(p, i), cfg); }", True),
+        ("a config outside a while loop",
+         fresh + "while (more()) { div(ctx, mk(p, 1), cfg); }", True),
+        ("a config outside a lambda",
+         fresh + "auto draw = [&](int i) { div(ctx, mk(p, i), cfg); };", True),
+        ("a config outside a trailing-return lambda",
+         fresh + "auto draw = [&]() -> bool { div(ctx, mk(p, 1), cfg); };", True),
+        ("reuse after an else branch",
+         "for (int i = 0; i < n; ++i) { " + fresh +
+         "if (a) { button(ctx, mk(p, i), cfg); } else { div(ctx, mk(p, i), cfg); }"
+         " sink(cfg); }", True),
+        ("button or div, built each iteration",
+         "for (int i = 0; i < n; ++i) { " + fresh +
+         "if (a) { button(ctx, mk(p, i), cfg); } else { div(ctx, mk(p, i), cfg); } }",
+         False),
+        ("a plain function-scope config",
+         "void f() { " + fresh + "div(ctx, mk(p, 1), cfg); }", False),
+    ]
+    for label, body, want in cases:
+        got = bool(problems(body))
+        if got != want:
+            raise SystemExit(
+                "check_div_routing selftest: %s: expected %s, got %s"
+                % (label, "a problem" if want else "clean",
+                   "a problem" if got else "clean"))
 
 
 def why_binding() -> None:
@@ -276,6 +394,7 @@ def why_reuse() -> None:
 
 
 def main() -> int:
+    reuse_selftest()
     sources = load_sources()
     by_rel = {src.rel: src for src in sources}
 

@@ -174,9 +174,7 @@ inline ComponentConfig SectionHeader(const std::string& label) {
     return ComponentConfig{}
         .with_label(label)
         .with_size(ComponentSize{percent(1.0f), h720(22)})
-        .with_padding(Padding{
-            .top = h720(3), .right = pixels(8),
-            .bottom = h720(3), .left = pixels(8)})
+        .with_text_inset(8.0f, afterhours::ui::kTextInset)
         .with_transparent_bg()
         .with_custom_text_color(theme::text_secondary())
         .with_font_size(theme::type::CAPTION)
@@ -290,11 +288,8 @@ inline ComponentConfig DialogMessage(const std::string& text) {
     return ComponentConfig{}
         .with_label(text)
         .with_size(ComponentSize{percent(1.0f), children()})
-        .with_padding(Padding{
-            .top = pixels(theme::control_tokens::kSheetSpacing),
-            .right = pixels(theme::control_tokens::kSheetPadding),
-            .bottom = pixels(theme::control_tokens::kSheetSpacing),
-            .left = pixels(theme::control_tokens::kSheetPadding)})
+        .with_text_inset(theme::control_tokens::kSheetPadding,
+                         theme::control_tokens::kSheetSpacing)
         .with_custom_text_color(theme::text_primary())
         .with_alignment(TextAlignment::Left);
 }

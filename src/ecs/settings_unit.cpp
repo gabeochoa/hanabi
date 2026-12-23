@@ -1155,6 +1155,9 @@ void SettingsSystem::render_global_rows(UIContext<InputAction>& ctx, Entity& out
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.left = pixels(6)})
+                // The padding pushes the keycaps; the label the other
+                // state draws needs the same 6pt as an inset.
+                .with_text_inset(6.0f, afterhours::ui::kTextInset)
                 .with_custom_background(armed ? theme::selected_bg()
                                               : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
                 .with_custom_hover_bg(
@@ -1306,6 +1309,9 @@ void SettingsSystem::render_shortcut_rows(UIContext<InputAction>& ctx, Entity& p
                 .with_flex_wrap(FlexWrap::NoWrap)
                 .with_align_items(AlignItems::Center)
                 .with_padding(Padding{.left = pixels(6)})
+                // The padding pushes the keycaps; the label the other
+                // state draws needs the same 6pt as an inset.
+                .with_text_inset(6.0f, afterhours::ui::kTextInset)
                 .with_custom_background(armed ? theme::selected_bg()
                                               : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
                 .with_custom_hover_bg(

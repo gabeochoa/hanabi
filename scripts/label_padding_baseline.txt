@@ -1,4 +1,2 @@
 fold_row_
-msg_time
 sb_no_results
-sb_show_more

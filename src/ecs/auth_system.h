@@ -229,8 +229,7 @@ struct AuthSystem : afterhours::System<UIContext<InputAction>> {
             ComponentConfig{}
                 .with_label(text)
                 .with_size(ComponentSize{percent(1.0f), pixels(h)})
-                .with_padding(Padding{.top = pixels(6), .left = pixels(12),
-                                      .bottom = pixels(6), .right = pixels(12)})
+                .with_text_inset(12.0f, 6.0f)
                 .with_custom_background(
                     danger ? hanabi::surface::destructive_surface()
                            : emphasized
