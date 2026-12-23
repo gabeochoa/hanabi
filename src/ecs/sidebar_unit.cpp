@@ -461,13 +461,17 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
                 : 0,
             app->rowOrder.count("archived") ? app->rowOrder["archived"]
                                             : std::vector<std::string>{});
-        buckets_.rebuild(app->sessionCatalogRevision, app->sessions, q, options,
-                         search_hooks(*app), keep, keepKey,
-                         &app->subagentSessions, &cold);
+        const bool carved = buckets_.rebuild(
+            app->sessionCatalogRevision, app->sessions, q, options,
+            search_hooks(*app), keep, keepKey, &app->subagentSessions, &cold);
         // The keyboard order is what is drawn, sections unfolded and
-        // all: a visible row cannot be missing from it.
-        app->searchDrawnIds.clear();
-        if (!q.empty()) {
+        // all: a visible row cannot be missing from it. It only moves
+        // when the carve does -- rebuilding its de-duplication set every
+        // frame was a hash node per hit for a list that hadn't changed.
+        if (q.empty()) app->searchDrawnIds.clear();
+        if (!q.empty() &&
+            (carved || (app->searchDrawnIds.empty() && buckets_.total_rows() > 0))) {
+            app->searchDrawnIds.clear();
             std::unordered_set<std::string_view> seen;
             seen.reserve(buckets_.total_rows());
             for (const auto& section : buckets_.sections())

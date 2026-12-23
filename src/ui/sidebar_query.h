@@ -55,6 +55,7 @@
 #include <vector>
 
 #include "../api/session_origin.h"
+#include "../util/small_vector.h"
 
 namespace hanabi::sidebar_query {
 
@@ -203,7 +204,7 @@ struct Query {
         std::string spaceGroup;  // "space:<person_id>", "" when unfiled
         std::string spaceName;
         bool spaceKnown = true;  // a cold Space walk fails open
-        std::vector<std::string> sectionLabels;  // Pinned, Recents, ...
+        hanabi::SmallVector<std::string, 4> sectionLabels;  // Pinned, ...
         bool needsMe = false;
         bool blocked = false;   // blocked or failed
         bool review = false;

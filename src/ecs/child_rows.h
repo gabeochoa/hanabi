@@ -184,15 +184,22 @@ inline void flatten_visible(
     out.clear();
     if (limit > static_cast<int>(members.size()))
         limit = static_cast<int>(members.size());
-    std::unordered_map<std::string_view, bool> memberIds;
-    memberIds.reserve(static_cast<std::size_t>(limit));
-    for (int i = 0; i < limit; ++i) memberIds.emplace(members[i]->id, true);
+    // The member set only answers "is this child already a member", so
+    // it's built when the first unfolded parent actually has children.
+    // A search unfolds nothing and used to pay a hash node per hit.
+    std::unordered_set<std::string_view> memberIds;
+    bool memberIdsReady = false;
     for (int i = 0; i < limit; ++i) {
         const api::SessionSummary* p = members[static_cast<std::size_t>(i)];
         out.push_back(VisibleRow{p, false, i});
         if (!children_shown(expanded, p->id)) continue;
         const auto* kids = index.find(p->id);
-        if (kids == nullptr) continue;
+        if (kids == nullptr || kids->empty()) continue;
+        if (!memberIdsReady) {
+            memberIdsReady = true;
+            memberIds.reserve(static_cast<std::size_t>(limit));
+            for (int k = 0; k < limit; ++k) memberIds.insert(members[k]->id);
+        }
         for (const api::SessionSummary* c : *kids) {
             if (memberIds.count(c->id)) continue;
             out.push_back(VisibleRow{c, true, i});

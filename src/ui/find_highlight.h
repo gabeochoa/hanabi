@@ -11,7 +11,7 @@
 // did, with the same inputs, and hope the two agree (afterhours_gaps.md #51).
 //
 // That is what this does. It is not a re-implementation: it calls afterhours'
-// OWN wrapping primitive (ui::detail::wrap_text_to_width) with its own measure
+// OWN wrapping primitive (ui::detail::wrap_ranges) with its own measure
 // function, so the break decisions are identical by construction rather than by
 // imitation. The remaining agreement is arithmetic copied from rendering.h:
 //
@@ -29,6 +29,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -163,24 +164,45 @@ inline void paint_bands(RectangleType rect, const std::string& text,
 
     const afterhours::Font font = fm->get_active_font();
     constexpr float kSpacing = 1.0f;  // 1 + letter_spacing, and body text has none
-    const auto measure = [&](const std::string& s) {
-        return hanabi::md::advance_with_globes(s, fontPx, [&](std::string_view v) { return hanabi::atlas::check(std::string(v), fontPx, afterhours::measure_text(font, std::string(v).c_str(), fontPx, kSpacing).x); });
+    const auto measure = [&](std::string_view s) {
+        return hanabi::md::advance_with_globes(s, fontPx, [&](std::string_view v) {
+            // The backend wants a C string. Ordinary label text fits on
+            // the stack; copying it twice per candidate, as this did, was
+            // most of a search frame's remaining Hanabi traffic.
+            char stack[512];
+            std::string heap;
+            const char* c = nullptr;
+            if (v.size() < sizeof stack) {
+                std::memcpy(stack, v.data(), v.size());
+                stack[v.size()] = '\0';
+                c = stack;
+            } else {
+                heap = v;
+                c = heap.c_str();
+            }
+            return hanabi::atlas::check(
+                v, fontPx,
+                afterhours::measure_text(font, c, fontPx, kSpacing).x);
+        });
     };
 
     const float maxW = rect.width - kWrapInset;
     if (maxW <= 0.0f) return;
     // Runs when the caller has them: a paragraph with code in it breaks
     // where the mono identifiers put the break, and plain text in the active
-    // face is a different paragraph.
-    std::vector<std::string> lines;
-    std::vector<size_t> runLineAt;
+    // face is a different paragraph. Either way the wrapper hands back byte
+    // ranges, so no line is copied out of the text it came from.
+    struct Range { size_t begin, end; };
+    std::vector<Range> lines;
     if (!runs.empty()) {
-        for (const auto line : run_text::wrap(text, runs, maxW, fontPx)) {
-            lines.push_back(text.substr(line.begin, line.end - line.begin));
-            runLineAt.push_back(line.begin);
-        }
+        for (const auto line : run_text::wrap(text, runs, maxW, fontPx))
+            lines.push_back({line.begin, line.end});
     } else {
-        lines = afterhours::ui::detail::wrap_text_to_width(text, maxW, measure);
+        for (const auto& line : afterhours::ui::detail::wrap_ranges(
+                 text, maxW, [&](size_t b, size_t e) {
+                     return measure(std::string_view(text).substr(b, e - b));
+                 }))
+            lines.push_back({line.begin, line.end});
     }
     const float lineH = pinnedLineH > 0.0f
                             ? pinnedLineH
@@ -193,30 +215,9 @@ inline void paint_bands(RectangleType rect, const std::string& text,
     // "6 failures" broken across two rendered lines is in neither of them,
     // while collect_matches — which scans the logical line — counts it. That
     // is a match no scroll can ever bring under a band, and it breaks the one
-    // rule the tally rests on (docs/SEARCH.md S12).
-    //
-    // The mapping is reconstructed rather than asked for, because the wrapper
-    // returns only the lines. It is exact rather than a guess, and the reason
-    // is a property of the wrapper worth naming: it breaks ONLY between
-    // whitespace-separated chunks, never inside a word (a word wider than the
-    // line gets a line to itself, uncut), and it never rewrites a byte —
-    // "hard-broken text round-trips byte for byte", text_selection.h. So each
-    // wrapped line is a contiguous substring of the original, in order, and
-    // find() from the previous line's end locates it. See afterhours_gaps.md
-    // #366 for the API that would make this stop being a reconstruction.
-    std::vector<size_t> lineAt = runLineAt;
-    lineAt.resize(lines.size(), 0);
-    for (size_t i = 0, from = 0; runs.empty() && i < lines.size(); ++i) {
-        if (lines[i].empty()) {
-            lineAt[i] = from;
-            continue;
-        }
-        const size_t at = text.find(lines[i], from);
-        if (at == std::string::npos) return;  // not our text; paint nothing
-        lineAt[i] = at;
-        from = at + lines[i].size();
-    }
-
+    // rule the tally rests on (docs/SEARCH.md S12). The ranges say where each
+    // line came from directly; this used to reconstruct that mapping by
+    // searching the text for copies of its own lines.
     for (size_t off : found) {
         const size_t end = off + query.size();
         // One tally per MATCH, one rectangle per line it lands on. A hit
@@ -225,18 +226,18 @@ inline void paint_bands(RectangleType rect, const std::string& text,
         // find bar for a reason that is not a defect.
         bool counted = false;
         for (size_t i = 0; i < lines.size(); ++i) {
-            const size_t lo = lineAt[i];
-            const size_t hi = lo + lines[i].size();
+            const size_t lo = lines[i].begin;
+            const size_t hi = lines[i].end;
             if (hi <= off || lo >= end) continue;
             const size_t a = off > lo ? off - lo : 0;
             const size_t b = (end < hi ? end : hi) - lo;
             if (b <= a) continue;
             const float before =
-                runs.empty() ? measure(lines[i].substr(0, a))
+                runs.empty() ? measure(std::string_view(text).substr(lo, a))
                              : run_text::measure_range(runs, lo, lo + a, fontPx);
             const float x0 = rect.x + kTextMarginX + before;
             const float w = runs.empty()
-                                ? measure(lines[i].substr(a, b - a))
+                                ? measure(std::string_view(text).substr(lo + a, b - a))
                                 : run_text::measure_range(runs, lo + a, lo + b, fontPx);
             if (w <= 0.0f) continue;
             // A one-line ellipsized label (a search snippet) shows only

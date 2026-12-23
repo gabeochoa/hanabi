@@ -539,23 +539,28 @@ class SidebarBuckets {
                 // Tiers once a hit, never inside the comparator: a tier
                 // reads message lines, and a sort asks its comparator
                 // n log n times.
-                std::unordered_map<std::string, int> tiers;
-                for (const auto& section : sections_)
+                // Beside the rows, not in a map keyed by a copied id: the
+                // tier is wanted once per section and nowhere else.
+                for (auto& section : sections_) {
+                    std::vector<std::pair<const api::SessionSummary*, int>> ranked;
+                    ranked.reserve(section.members.size());
                     for (const auto* row : section.members)
-                        tiers.emplace(row->id, hooks.tier(row->id, row->title, parsed));
-                for (auto& section : sections_)
+                        ranked.emplace_back(
+                            row, hooks.tier(row->id, row->title, parsed));
                     std::stable_sort(
-                        section.members.begin(), section.members.end(),
-                        [&](const api::SessionSummary* a,
-                            const api::SessionSummary* b) {
-                            const int ta = tiers[a->id];
-                            const int tb = tiers[b->id];
-                            if (ta != tb) return ta < tb;
+                        ranked.begin(), ranked.end(),
+                        [](const auto& x, const auto& y) {
+                            const auto* a = x.first;
+                            const auto* b = y.first;
+                            if (x.second != y.second) return x.second < y.second;
                             if (a->updated_at != b->updated_at)
                                 return a->updated_at > b->updated_at;
                             if (a->last_seq != b->last_seq) return a->last_seq > b->last_seq;
                             return a->id < b->id;
                         });
+                    for (std::size_t i = 0; i < ranked.size(); ++i)
+                        section.members[i] = ranked[i].first;
+                }
             }
         }
         if (cold != nullptr && cold->scan)
