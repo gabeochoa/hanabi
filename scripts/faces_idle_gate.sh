@@ -67,16 +67,12 @@ printf '  thread CPU:      %s ms/s  ceiling %s\n' "$CPU" "$MAX_CPU_MS_PER_SEC"
 printf '  allocations:     %s /s  ceiling %s\n' "$ALLOCS" "$MAX_ALLOCS_PER_SEC"
 printf '  IdleWhy:         %s\n' "$WHY"
 
-[ "$FRAMES" -le "$MAX_FRAMES" ] || FAIL=1
-awk -v value="$CPU" -v max="$MAX_CPU_MS_PER_SEC" 'BEGIN { exit !(value <= max) }' || FAIL=1
-awk -v value="$ALLOCS" -v max="$MAX_ALLOCS_PER_SEC" 'BEGIN { exit !(value <= max) }' || FAIL=1
+[ "$FRAMES" -le "$MAX_FRAMES" ] || { echo "  FAIL: $FRAMES frames, over $MAX_FRAMES" >&2; FAIL=1; }
+awk -v value="$CPU" -v max="$MAX_CPU_MS_PER_SEC" 'BEGIN { exit !(value <= max) }' || { echo "  FAIL: $CPU ms/s CPU, over $MAX_CPU_MS_PER_SEC" >&2; FAIL=1; }
+awk -v value="$ALLOCS" -v max="$MAX_ALLOCS_PER_SEC" 'BEGIN { exit !(value <= max) }' || { echo "  FAIL: $ALLOCS allocs/s, over $MAX_ALLOCS_PER_SEC (the same library traffic alloc-gate reports)" >&2; FAIL=1; }
 case "$WHY" in
-    *animation=*) FAIL=1 ;;
+    *animation=*) echo "  FAIL: a Faces face woke the frame loop" >&2; FAIL=1 ;;
 esac
-
-if [ "$FAIL" -ne 0 ]; then
-    echo "  FAIL: an Faces face woke the frame loop (want no animation IdleWhy entry)." >&2
-    exit 1
-fi
+[ "$FAIL" -eq 0 ] || exit 1
 
 echo "  PASS"
