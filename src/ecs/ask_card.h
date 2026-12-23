@@ -4,6 +4,7 @@
 #include <ctime>
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 #include <map>
 #include <set>
 #include <string>
@@ -389,6 +390,7 @@ struct RescuedDrafts {
 
 inline std::string metrics_key(const api::PendingAsk& ask) {
     std::string key = ask.id();
+    key.reserve(key.size() + ask.questions.size() * 24 + 8);
     key += '#';
     key += std::to_string(ask.questions.size());
     for (const auto& q : ask.questions) {
@@ -456,11 +458,20 @@ struct AskShown {
     bool has_draft = false;
 };
 
-inline std::size_t shown_index(const std::vector<AskShown>& asks) {
+template <typename Asks>
+inline std::size_t shown_index(const Asks& asks) {
     for (std::size_t i = 0; i < asks.size(); ++i)
         if (asks[i].chosen) return i;
     for (std::size_t i = 0; i < asks.size(); ++i)
         if (asks[i].has_draft) return i;
+    return 0;
+}
+
+inline std::size_t shown_index(std::initializer_list<AskShown> asks) {
+    std::size_t i = 0;
+    for (const AskShown& a : asks) { if (a.chosen) return i; ++i; }
+    i = 0;
+    for (const AskShown& a : asks) { if (a.has_draft) return i; ++i; }
     return 0;
 }
 

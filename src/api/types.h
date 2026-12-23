@@ -1105,8 +1105,15 @@ struct PendingAsk {
     std::vector<std::string> file_media_types;
 
     [[nodiscard]] std::string id() const {
-        return owner_session + "/" + child_session + "#" +
-               std::to_string(seq);
+        std::string out;
+        if (owner_session.size() + child_session.size() > 16)
+            out.reserve(owner_session.size() + child_session.size() + 22);
+        out += owner_session;
+        out += '/';
+        out += child_session;
+        out += '#';
+        out += std::to_string(seq);
+        return out;
     }
 
     [[nodiscard]] std::string answering_session() const {

@@ -48,6 +48,7 @@
 #include "../util/capture_clock.h"
 #include "../util/diff.h"
 #include "../util/format.h"
+#include "../util/small_vector.h"
 #include "../util/ellipsize.h"
 #include "../util/textscan.h"
 #include "../ui/harness_names.h"
@@ -2409,7 +2410,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                              const ecs::LineDrawState* drawn = nullptr);
 
     static void selectable_text(
-        UIContext<InputAction>& ctx, Entity& el, const std::string& text,
+        UIContext<InputAction>& ctx, Entity& el, std::string_view text,
         float fontPx, const hanabi::find_highlight::Leading& lead = {},
         const std::vector<hanabi::run_text::Run>& runs = {},
         float lineH = 0.0f, const std::string& face = {});
@@ -2840,8 +2841,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static std::size_t open_ask_index(const AppComponent& app) {
         const auto* asks = app.asks_for(ask_pane(app).openSession->summary.id);
         if (asks == nullptr || asks->empty()) return 0;
-        std::vector<hanabi::ask::AskShown> rows;
-        rows.reserve(asks->size());
+        hanabi::SmallVector<hanabi::ask::AskShown, 8> rows;
         for (const auto& a : *asks) {
             hanabi::ask::AskShown row;
             row.chosen = a.id() == app.askState.shownId;
@@ -2877,15 +2877,25 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         static api::PendingAsk view;
         static std::string viewKey;
         const int page = ask_page(app, *full);
-        std::string key = full->id() + "#" + std::to_string(page) + "/" +
-                          std::to_string(full->questions.size());
+        std::string key = full->id();
+        key.reserve(key.size() + full->message.size() + 64);
+        key += '#';
+        key += std::to_string(page);
+        key += '/';
+        key += std::to_string(full->questions.size());
         if (page < static_cast<int>(full->questions.size())) {
             const auto& q = full->questions[static_cast<std::size_t>(page)];
-            key += "|" + q.key + "|" + std::to_string(q.prompt.size()) + "|" +
-                   std::to_string(q.options.size()) + "|" +
-                   std::to_string(static_cast<int>(q.control));
+            key += '|';
+            key += q.key;
+            key += '|';
+            key += std::to_string(q.prompt.size());
+            key += '|';
+            key += std::to_string(q.options.size());
+            key += '|';
+            key += std::to_string(static_cast<int>(q.control));
         }
-        key += "|" + full->message;
+        key += '|';
+        key += full->message;
         if (key != viewKey) {
             view = hanabi::ask::page_view(*full, page);
             viewKey = std::move(key);
@@ -3068,23 +3078,21 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // from this count, so none of them can disagree with the glyphs.
     static int ask_input_lines(const api::PendingAsk& ask, float textW) {
         if (ask.kind != api::AskKind::Approval || ask.input.empty()) return 0;
-        std::vector<std::pair<std::size_t, std::size_t>> spans;
-        ask_wrap_spans(ask_input_text(ask), textW, spans);
+        const auto& spans = ask_wrap_spans(ask_input_text(ask), textW);
         return spans.empty() ? 1 : static_cast<int>(spans.size());
     }
 
-    static void ask_wrap_spans(
-        const std::string& text, float textW,
-        std::vector<std::pair<std::size_t, std::size_t>>& out) {
+    static const std::vector<std::pair<std::size_t, std::size_t>>&
+    ask_wrap_spans(const std::string& text, float textW) {
         using Spans = std::vector<std::pair<std::size_t, std::size_t>>;
         constexpr std::size_t kAskSpanEntries = 64;
         static hanabi::text::TextKeyCache<Spans> memo(kAskSpanEntries);
         if (const Spans* hit = memo.find(text, textW, ask_px())) {
             hanabi::prof::tick("cache.ask_spans_hit");
-            out = *hit;
-            return;
+            return *hit;
         }
         hanabi::prof::tick("cache.ask_spans_miss");
+        Spans out;
         hanabi::text::wrapped_line_spans(
             text, text_wrap_width(textW),
             [](const std::string& s) {
@@ -3094,34 +3102,33 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .x;
             },
             out);
-        memo.put(text, textW, ask_px(), out);
+        const Spans& kept = memo.put(text, textW, ask_px(), std::move(out));
         hanabi::prof::gauge("cache.ask_spans_entries", memo.size());
+        return kept;
     }
 
     static int ask_wrap_lines(const std::string& text, float textW) {
         if (text.empty()) return 1;
-        std::vector<std::pair<std::size_t, std::size_t>> spans;
-        ask_wrap_spans(text, textW, spans);
+        const auto& spans = ask_wrap_spans(text, textW);
         return spans.empty() ? 1 : static_cast<int>(spans.size());
     }
 
     static int ask_note_lines(const std::string& note, float textW) {
         if (note.empty()) return 1;
-        std::vector<std::pair<std::size_t, std::size_t>> spans;
-        ask_wrap_spans(note, textW, spans);
+        const auto& spans = ask_wrap_spans(note, textW);
         return hanabi::ask::note_lines(
             spans.empty() ? 1 : static_cast<int>(spans.size()),
             note.find("file question will be left unanswered") !=
                 std::string::npos);
     }
 
-    static std::string ask_wrapped_line(
+    static std::string_view ask_wrapped_line(
         const std::string& text,
         const std::vector<std::pair<std::size_t, std::size_t>>& spans,
         std::size_t index) {
-        if (index >= spans.size()) return std::string();
-        return text.substr(spans[index].first,
-                           spans[index].second - spans[index].first);
+        if (index >= spans.size()) return {};
+        return std::string_view(text).substr(
+            spans[index].first, spans[index].second - spans[index].first);
     }
 
     static const std::vector<hanabi::ask::QuestionMetrics>& ask_metrics(
@@ -3484,16 +3491,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             const std::string& name,
                             bool selectable = false, float gap = 0.0f) {
         if (lines <= 0) return;
-        std::vector<std::pair<std::size_t, std::size_t>> spans;
-        ask_wrap_spans(text, textW, spans);
+        const auto& spans = ask_wrap_spans(text, textW);
         for (int li = 0; li < lines; ++li) {
             const bool last = li == lines - 1;
             const bool cut = last && spans.size() > static_cast<size_t>(lines);
-            std::string line =
+            const std::string_view whole =
                 ask_wrapped_line(text, spans, static_cast<size_t>(li));
-            if (cut) line = hanabi::ask::with_ellipsis(line);
-            auto rowCfg = hanabi::ui::built_config(ComponentConfig{}
-                    .with_label(line)
+            std::string cutLine;
+            if (cut) cutLine = hanabi::ask::with_ellipsis(std::string(whole));
+            const std::string_view line = cut ? cutLine : whole;
+            auto rowCfg = hanabi::ui::built_config(ComponentConfig(line)
                     .with_size(ComponentSize{percent(1.0f), pixels(lineH)})
                     .with_transparent_bg()
                     .with_custom_text_color(ink)

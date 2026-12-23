@@ -3341,7 +3341,7 @@ void MainPaneSystem::link_hotspot(UIContext<InputAction>& ctx, Entity& el,
 }
 
 void MainPaneSystem::selectable_text(
-    UIContext<InputAction>& ctx, Entity& el, const std::string& text,
+    UIContext<InputAction>& ctx, Entity& el, std::string_view text,
     float fontPx, const hanabi::find_highlight::Leading& lead,
     const std::vector<hanabi::run_text::Run>& runs,
     float lineH, const std::string& face) {
@@ -3362,9 +3362,18 @@ void MainPaneSystem::selectable_text(
         afterhours::ui::CursorType::Text);
     if (!el.has<afterhours::ui::UIComponent>()) return;
     const RectangleType r = painted_rect(el);
-    hanabi::text_select::update(el.id, r, text, fontPx, ctx.mouse.pos.x,
-                                ctx.mouse.pos.y, ctx.mouse.left_down,
-                                ctx.mouse.just_pressed, lead, runs, lineH, face);
+    // The selection update reads text on a press or its own drag, and
+    // otherwise only checks the pointer against this rect. Don't copy
+    // every visible line on frames where neither can happen.
+    auto& selection = hanabi::text_select::state();
+    if (ctx.mouse.just_pressed ||
+        (selection.owner == el.id && selection.dragging)) {
+        const std::string owned(text);
+        hanabi::text_select::update(el.id, r, owned, fontPx, ctx.mouse.pos.x,
+                                    ctx.mouse.pos.y, ctx.mouse.left_down,
+                                    ctx.mouse.just_pressed, lead, runs, lineH,
+                                    face);
+    }
     // Test/screenshot only: adopt a pre-selected run the first time the
     // element that contains it renders. No-op unless HANABI_SELECT_DEMO is
     // set (see apply_test_knobs).
@@ -3374,7 +3383,7 @@ void MainPaneSystem::selectable_text(
         if (at != std::string::npos) {
             auto& st = hanabi::text_select::state();
             st.owner = el.id;
-            st.text = text;
+            st.text = std::string(text);
             st.fontPx = fontPx;
             st.anchor = at;
             st.cursor = at + sapp->selectDemo.size();
