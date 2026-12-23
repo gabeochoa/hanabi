@@ -164,10 +164,13 @@ def main():
     mock = read(MOCK)
     if f'"{DEMO_TAG}"' not in mock:
         fail(f"the mock no longer carries the {DEMO_TAG} demo row")
-    selftest(source, fixture)
+    # The real problems first. Running the selftest ahead of them hid every
+    # one behind "the real tree does not pass", which is how three tags
+    # classified twice stayed red without anyone seeing their names.
     problems = check(source, fixture)
     if problems:
         fail(*problems)
+    selftest(source, fixture)
     print("wire-event-vocabulary: OK "
           f"({len(fixture_tags(fixture))} shipped tags, each drawn, silent or unsupported)")
 

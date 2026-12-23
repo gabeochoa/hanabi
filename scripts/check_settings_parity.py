@@ -206,6 +206,10 @@ CLASS = {
     "acknowledged_blocked": ("ui_state", "dismissed blocked badges"),
     "expanded_parents": ("ui_state", "sidebar expansion"),
     "row_order": ("ui_state", "sidebar drag order"),
+    "artifacts_scope": ("ui_state", "the Artifacts pane's scope switch"),
+    "artifacts_sort": ("ui_state", "the Artifacts pane's sort menu"),
+    "artifacts_kinds": ("ui_state", "the Artifacts pane's kind filter"),
+    "launch_setups": ("ui_state", "saved launch setups, saved and removed in the options popover"),
     # --- per_thread: per-thread / per-turn state, set from rows + menus ---
     "starred": ("per_thread", "star toggles on rows"),
     "archived": ("per_thread", "archive actions on rows"),

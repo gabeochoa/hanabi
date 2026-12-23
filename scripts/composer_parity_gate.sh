@@ -53,7 +53,8 @@ KICKOFF_SETTERS="src/ecs/components.h|AppComponent::request_kickoff, the one set
 src/ecs/main_pane_composer_unit.cpp|the composer's own submit
 src/ecs/main_pane_unit.cpp|its slash router, in the frame that routes an early send
 src/ecs/e2e_commands.h|the scripted-UI harness, which drives the same submit
-src/main.cpp|HANABI_KICKOFF_DEMO, a screenshot hook"
+src/main.cpp|HANABI_KICKOFF_DEMO, a screenshot hook
+src/ecs/palette_system.h|the palette's Start row: the one setter with spendStaged=false, and welcomeSeed keeps the query if create fails"
 
 NEW_THREAD_SERVICERS="src/ecs/new_thread.h|the one place that decides what New Thread means"
 
@@ -166,6 +167,9 @@ auto staged = api::attachments::stage(path);
 EOF
     cat > "$dir/src/ecs/e2e_commands.h" <<'EOF'
 app->request_kickoff(ecs::model::snapshot_outgoing(text));
+EOF
+    cat > "$dir/src/ecs/palette_system.h" <<'EOF'
+app.request_kickoff(std::move(message), false);
 EOF
     cat > "$dir/src/ecs/new_thread.h" <<'EOF'
 app->requestNewThread = false;

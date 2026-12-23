@@ -2597,7 +2597,7 @@ bool is_unsupported_wire_event(const std::string& type) {
         "interaction.question_closed", "interaction.question_opened",
         "interaction.question_set_aside", "internet_level_changed",
         "lifecycle.budget_breached", "lifecycle.budget_restored",
-        "lifecycle.exec_boundary", "lifecycle.exec_requested", "lifecycle.rewind_boundary",
+        "lifecycle.exec_requested", "lifecycle.rewind_boundary",
         "lifecycle.session_retired", "tenant_changed", "voice_turn",
     };
     return kUnsupported.count(type) != 0;
@@ -2608,7 +2608,6 @@ bool is_silent_wire_event(const std::string& type) {
         "session_created", "options_changed", "session_renamed",
         "reply_target_configured", "fork_boundary", "epoch_change_started",
         "epoch_change_completed", "run_resumed", "input_applied",
-        "queued_input_dropped", "queued_input_edited",
         "model_call_started", "model_call_settled",
         "model_call_superseded", "model_call_fallback",
         "tool_approval_requested", "tool_approval_resolved",
