@@ -80,21 +80,97 @@ search rows show the shape.
 
 ## What remains
 
-Nothing measured is over 16 ms, but two costs are still visible. The
-settings setter that serialized and wrote the whole populated file in about
-1.4–1.7 ms of CPU now asks for a coalesced save instead. The loader makes
-one write after a burst goes quiet, with the oldest change still bounding
-the delay, while quit, a backend switch and every read of the file flush
-first. A focused `-O2` harness over this sweep's populated settings file
-measured a setter at 0.72–1.72 ms of thread CPU a call before, over five
-interleaved runs on a shared machine, and under a tenth of a microsecond
-after. A burst of 300 setters plus its one flush fell from 216–517 ms to
-0.8–1.6 ms, which is the flush itself; the write didn't get cheaper, it
-stopped riding the click. The palette rebuilds and ranks 3,525
-candidates for each new query, at about 3.9 ms in its system zone. Search-panel
-typing still runs two carves, Home and Archived, for about 3.5 ms of collect
-time. Returning to the mock also spends about 2.3 ms syncing the search index
-and about 1.1 ms after the frame.
+All three costs this section used to name are gone. The settings setter that
+serialized and wrote the whole populated file in about 1.4–1.7 ms of CPU now
+asks for a coalesced save instead. The loader makes one write after a burst
+goes quiet, with the oldest change still bounding the delay, while quit, a
+backend switch and every read of the file flush first. A focused `-O2` harness
+over this sweep's populated settings file measured a setter at 0.72–1.72 ms of
+thread CPU a call before, over five interleaved runs on a shared machine, and
+under a tenth of a microsecond after. A burst of 300 setters plus its one flush
+fell from 216–517 ms to 0.8–1.6 ms, which is the flush itself; the write didn't
+get cheaper, it stopped riding the click. Returning to the mock still spends
+time syncing the search index and after the frame.
+
+Typing got the same treatment, and the numbers below are the ones that prove it.
+
+### Typing stopped rebuilding the catalog
+
+The palette's cache key held the query, so every keystroke rescanned the cold
+archive, re-sorted the catalog, remade 3,772 rows and folded every title,
+keyword and detail again before it scored anything. It now prepares that
+corpus once for the revisions it came from — both catalogs and their cold
+generations, Spaces, shortcuts, visibility, and the small lists that publish
+no revision of their own, meaning enabled commands, open tabs and saved views
+whole. A new query scores the folded fields it already holds and copies out
+only the rows that survive. Closing the palette still drops the lot, because
+the archive's titles shouldn't outlive the panel that asked for them.
+
+The search panel carved Home and then Archived and deduped first-wins, on the
+theory that Archived might hold rows Home hadn't shown. With archived
+included and no cold page limit it can't. Home admits every row the Archived
+shelf admits, hot and cold, children included, and the second carve only
+re-enriched and re-scanned the archive to repeat rows Home already held.
+`model::search_hits` forces the two options that argument needs, so a caller
+can't quietly break it by passing a page limit.
+
+Counts are the proof here; CPU rides along because the interleaved pairs were
+stable enough to believe. Four before/after pairs of the popovers scene ran
+alternately on the same shared Mac, and the table takes the median whole step
+that did the work in each pair:
+
+| Control | Work before → after | Whole step | Allocations |
+|---|---|---:|---:|
+| `palette_open_cold` | 3,771 corpus rows → 3,772 | 3.65 → 4.29 ms | 37,564 → 45,503 |
+| `palette_type_broad` | 3,772 rows rebuilt → 0 | 4.98 → 2.53 ms | 63,332 → 6,217 |
+| `palette_type_more` | 3,772 rows rebuilt → 0 | 4.59 → 2.17 ms | 62,274 → 3,691 |
+| `palette_open_warm` | 3,771 corpus rows → 3,772 | 3.30 → 3.67 ms | 35,510 → 43,447 |
+| `search_panel_type` | 2 carves, 6,214 cold rows, 7,363 facts → 1, 3,107, 4,256 | 4.88 → 3.82 ms | 45,280 → 24,800 |
+
+In the palette's own zone typing went from 3.20 and 2.83 ms to 0.70 and
+0.48 ms, of which ranking itself is 0.56 and 0.37 ms. Search collect went
+from 3.45 ms over two calls to 2.22 ms over one, with the cold scan 2.59 to
+1.40 ms. The scene's counters say the same thing without a clock:
+`palette.candidates` 14,100 to 7,050 across four queries and two opens,
+`palette.corpus_rows` 15,086 to 7,544, `sidebar.query_visits` 998 to 499 and
+`sidebar.cold_visits` 9,321 to 6,214, that last pair including the one cold
+scan launch does either way.
+
+Opening got a little dearer, and that's the honest trade. The corpus folds
+three fields a row up front and the empty result copies its rows out of a
+corpus that now stays held, so an open pays roughly half a millisecond the old
+rebuild spread across every keystroke. One typed character earns it back
+several times over. The steady frame didn't move: `palette2000` and
+`search2000` read exactly their pre-fix allocation counts, red for the library
+reasons ALLOCATIONS.md already records.
+
+Neither change was allowed to move a result. `test_palette_ranking` keeps the
+old ranking as an oracle and compares whole rows, scores included, across
+empty and blank queries, scoped prefixes, terms, ties on title and source,
+caps, a typed link and the command the empty palette holds back; it also
+counts corpus builds while queries, a catalog revision and a tab list move.
+`test_sidebar_buckets` runs the old two-carve loop beside `search_hits` over
+every grouping and a fixture with hot and cold archived rows, pins in both
+halves, children, automations, hidden and snoozed rows, a duplicate id and an
+id the lookup doesn't know, under plain and operator queries. Both count
+tests were put back the old way once and went red on the count, not on the
+results, which is the point: the old code answered correctly and slowly.
+
+The sweep gates the counts now too, because both defects sit well under
+16 ms on a quiet machine. A palette corpus in a typing step fails, two
+collects or two cold scans in `search_panel_type` fail, and an open that built
+no corpus or a panel that never carved fails as a fixture that measured
+nothing. `--selftest` plants all four shapes; the pre-fix binary also failed
+the gate on its two search carves.
+
+What's left in typing is real work once. The palette still scores 3,772
+candidates a query, which is what an uncapped list owes a broad query, and
+the search panel's one carve still unpacks and enriches 3,107 cold rows and
+carves the hot pool twice inside itself, once for the before-query section
+totals and once for the hits. Caching those cold facts across queries would
+hold the archive in memory while a panel tab stands open, so it needs a memory
+argument first, not just a cache.
+>>>>>>> 674cc535 (Gate what a keystroke may rebuild)
 
 The first catalog after launch still has to judge each unique title against a
 custom pattern once. The sweep's settle frames warm that cache, as launch does
@@ -103,9 +179,10 @@ inside one frame.
 
 ## Gate and coverage limits
 
-`zig build click-sweep-gate` runs the known-bad first, then three sweep runs.
-The known-bad plants 24 ms of CPU after the frame; it put all 37 sidebar
-controls over the bar, with 24.1 ms in the post-frame column. The ordinary
+`zig build click-sweep-gate` runs the known-bads first, then three sweep runs.
+One plants 24 ms of CPU after the frame; it put all 37 sidebar
+controls over the bar, with 24.1 ms in the post-frame column. The others plant
+the keystroke counts above. The ordinary
 ceiling is 16 ms for every control, with no exceptions.
 
 This is a headless gate, so it uses drawn menus and doesn't measure AppKit

@@ -32,7 +32,10 @@ transcripts, and a 1709x1050 window. Mock only, private HOME per scene.
 --report prints the table and exits 0 whatever it says, which is how the
 before numbers were taken. Without it, a control over its ceiling fails.
 --selftest plants 24 ms of CPU after the frame and requires the gate to
-go red on it, with the cost in the post column.
+go red on it, with the cost in the post column. It also plants the two
+counts typing used to pay -- a palette corpus rebuilt for a keystroke and
+two search carves in one step -- because those costs sit well under the
+16 ms bar on a quiet machine and a clock alone would let them come back.
 """
 
 import argparse
@@ -243,6 +246,57 @@ def run_scene(scene, extra_env=None, keep_log=None):
                                  if "mock seed" in l), "")}
 
 
+def zone_calls(step, zone):
+    for part in step["zones"].split(","):
+        m = re.match(r"([\w.]+)=[\d.]+ms/(\d+)$", part)
+        if m and m.group(1) == zone:
+            return int(m.group(2))
+    return 0
+
+
+def count_failures(steps):
+    """The work a keystroke may do, in counts rather than milliseconds.
+
+    Typing into the palette scores a corpus the open already prepared, so
+    a corpus rebuild in a typing step is the old query-in-the-cache-key
+    defect back; the open has to show one, or an absent corpus in the
+    typing steps could just mean the palette never opened. Typing into
+    the search panel carves Home once -- a second collect in the step is
+    the Archived carve that could only repeat Home's rows. Zones print
+    the priciest 24, and a corpus rebuild or a carve at this fixture's
+    scale is always among them, which the selftest's shapes assume too.
+    """
+    failures = []
+    if "palette_open_cold" in steps:
+        if not any(zone_calls(s, "palette.corpus")
+                   for s in steps["palette_open_cold"]):
+            failures.append("palette_open_cold: no palette.corpus in any "
+                            "step, so the typing counts measured nothing")
+        for label in ("palette_type_broad", "palette_type_more"):
+            if label not in steps:
+                continue
+            if not any(zone_calls(s, "palette.rank") for s in steps[label]):
+                failures.append(f"{label}: no palette.rank in any step, so "
+                                "the typing counts measured nothing")
+            if any(zone_calls(s, "palette.corpus") for s in steps[label]):
+                failures.append(f"{label}: the palette rebuilt its corpus "
+                                "for a keystroke")
+    if "search_panel_type" in steps:
+        collects = [zone_calls(s, "sidebar.collect")
+                    for s in steps["search_panel_type"]]
+        cold = [zone_calls(s, "sidebar.cold_scan")
+                for s in steps["search_panel_type"]]
+        if max(collects, default=0) == 0:
+            failures.append("search_panel_type: no sidebar.collect in any "
+                            "step, so the carve count measured nothing")
+        elif max(collects) > 1 or max(cold, default=0) > 1:
+            failures.append(
+                f"search_panel_type: {max(collects)} carves and "
+                f"{max(cold, default=0)} cold scans in one step; typing "
+                "pays one of each")
+    return failures
+
+
 def summarise(runs):
     """label -> the median run's worst step, plus every run's worst CPU."""
     labels = []
@@ -281,6 +335,39 @@ def main():
         return 2
 
     if a.selftest:
+        # The counts as the sweep recorded them before the fixes, planted
+        # in steps shaped like the real ones. The gate has to reject each
+        # defect on its own and accept the shapes the fixes left.
+        step = lambda zones: {"zones": zones}
+        good = {
+            "palette_open_cold": [step("palette.corpus=1.90ms/1,palette.rank=0.12ms/1")],
+            "palette_type_broad": [step("palette.rank=0.54ms/1")],
+            "palette_type_more": [step("palette.rank=0.37ms/1")],
+            "search_panel_type": [step("sidebar.collect=2.07ms/1,sidebar.cold_scan=1.29ms/1")],
+        }
+        planted = [
+            ("a corpus rebuilt for a keystroke",
+             dict(good, palette_type_broad=[
+                 step("palette.corpus=1.90ms/1,palette.rank=0.54ms/1")])),
+            ("a palette that never built a corpus",
+             dict(good, palette_open_cold=[step("system.palette=0.06ms/1")])),
+            ("two carves for one search keystroke",
+             dict(good, search_panel_type=[
+                 step("sidebar.collect=3.27ms/2,sidebar.cold_scan=2.44ms/2")])),
+            ("a search panel that never carved",
+             dict(good, search_panel_type=[step("system.main_pane=0.30ms/1")])),
+        ]
+        if count_failures(good):
+            print(f"selftest FAILED: the count gate rejects the fixed "
+                  f"shapes: {count_failures(good)}", file=sys.stderr)
+            return 1
+        for name, shapes in planted:
+            if not count_failures(shapes):
+                print(f"selftest FAILED: the count gate accepts {name}",
+                      file=sys.stderr)
+                return 1
+        print("selftest: the count gate goes red on a keystroke's corpus "
+              "rebuild and on two carves, and on fixtures that did neither")
         run = run_scene("sidebar", {"HANABI_CLICK_SWEEP_PLANT_MS": "24"})
         table = summarise([run])
         if not table:
@@ -298,7 +385,7 @@ def main():
         return 0
 
     scenes = a.scene or sorted(p.stem for p in SCENES.glob("*.e2e"))
-    table, failures = {}, []
+    table, failures, all_steps = {}, [], {}
     for scene in scenes:
         runs = []
         for i in range(a.runs):
@@ -310,6 +397,9 @@ def main():
                 failures.extend("    " + e for e in run["errors"])
             if not run["steps"]:
                 failures.append(f"{scene}: measured no controls")
+        for run in runs:
+            for label, steps in run["steps"].items():
+                all_steps.setdefault(label, []).extend(steps)
         print(f"=== {scene}  {runs[0]['catalog'].strip()}")
         scene_table = summarise(runs)
         for label, v in scene_table.items():
@@ -327,6 +417,7 @@ def main():
     if a.json:
         Path(a.json).write_text(json.dumps(table, indent=1, sort_keys=True))
 
+    failures.extend(count_failures(all_steps))
     over = {k: v for k, v in table.items() if v["cpu"] > BAR_MS}
     print(f"\n{len(table)} controls, {len(over)} over {BAR_MS:.0f} ms"
           + ("" if not over else ": " + ", ".join(
