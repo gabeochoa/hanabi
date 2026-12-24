@@ -119,7 +119,7 @@ inline void step_conversation(AppComponent& app, int delta, bool unread_only) {
         if (s.parent_id.empty() && model::sidebar_visible(s, rules) &&
             !model::is_archived(s))
             rows.push_back(&s);
-    std::sort(rows.begin(), rows.end(), model::sidebar_before);
+    std::sort(rows.begin(), rows.end(), model::sidebar_before<>);
     if (rows.empty()) return;
     const std::string here = app.pane().selectedId;
     int at = -1;

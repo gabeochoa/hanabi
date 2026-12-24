@@ -313,18 +313,26 @@ struct SearchIndexState {
         generation_ = generation;
         synced_ = true;
         refused_ = api::disk_cache::known_sensitive_ids();
-        const auto consider = [&](const api::SessionSummary& s) {
-            if (api::session_modes_refuse_storage(s)) refused_.insert(s.id);
-            if (refused_.count(s.id)) {
-                index.erase(s.id);
+        const auto consider_preview = [&](std::string_view id,
+                                          std::string_view preview,
+                                          bool refuses) {
+            if (refuses) refused_.emplace(id);
+            if (!refused_.empty() && refused_.count(std::string(id))) {
+                index.erase(std::string(id));
                 return;
             }
-            if (s.preview.empty()) return;
-            const auto* doc = index.doc(s.id);
-            const std::uint64_t sig = std::hash<std::string>{}(s.preview);
-            if (doc != nullptr && (doc->content || preview_[s.id] == sig)) return;
-            preview_[s.id] = sig;
-            index.put(s.id, {{hanabi::search::LineKind::Preview, s.preview, ""}});
+            if (preview.empty()) return;
+            const auto* doc = index.doc(id);
+            const std::uint64_t sig = std::hash<std::string_view>{}(preview);
+            const std::string key(id);
+            if (doc != nullptr && (doc->content || preview_[key] == sig)) return;
+            preview_[key] = sig;
+            index.put(key, {{hanabi::search::LineKind::Preview,
+                             std::string(preview), ""}});
+        };
+        const auto consider = [&](const api::SessionSummary& s) {
+            consider_preview(s.id, s.preview,
+                             api::session_modes_refuse_storage(s));
         };
         {
             hanabi::prof::Scope _p("search_index.sync_previews");
@@ -344,8 +352,14 @@ struct SearchIndexState {
                 generation = store->generation();
                 if (store->base_generation() != base) {
                     base = store->base_generation();
-                    store->scan_base([&](const api::ColdCatalog::Entry& e) {
-                        consider(e.row);
+                    // A preview and a refusal are all this walk came
+                    // for, and both are on the probe; unpacking the
+                    // archive to read them was a launch frame's whole
+                    // search-index bill.
+                    store->scan_base_packed([&](std::string_view packed) {
+                        const auto row = api::catalog_packed::probe(packed);
+                        consider_preview(row.id, row.preview,
+                                         row.refuses_storage);
                     });
                 }
                 store->scan_overlay(

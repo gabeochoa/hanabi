@@ -60,6 +60,45 @@ inline model::ColdRows cold_rows(AppComponent& app, std::size_t limit,
         [&app](const std::function<void(const api::SessionSummary&)>& fn) {
             app.coldChildren.scan_rows(fn);
         };
+    cold.scanProbes = [&app](const std::function<void(
+                                 const api::catalog_packed::Probe&)>& fn) {
+        app.coldSessions.scan_packed([&](std::string_view packed) {
+            auto probe = api::catalog_packed::probe(packed);
+            // dress_cold's overlays that selection can read. The folder
+            // and the pause only matter once a row is kept, and hydrate
+            // dresses those; the Space and the creation time decide
+            // facts and order, so they ride on the probe.
+            std::string space;
+            if (!app.sessionSpace.empty() || !app.createdAt.empty()) {
+                const std::string id(probe.id);
+                if (const auto sp = app.sessionSpace.find(id);
+                    sp != app.sessionSpace.end()) {
+                    space = "space:" + sp->second;
+                    probe.space_group = space;
+                } else {
+                    probe.space_group = {};
+                }
+                if (const auto at = app.createdAt.find(id);
+                    at != app.createdAt.end())
+                    probe.created_at = at->second;
+            } else {
+                probe.space_group = {};
+            }
+            fn(probe);
+        });
+    };
+    cold.childScanProbes = [&app](const std::function<void(
+                                      const api::catalog_packed::Probe&)>& fn) {
+        app.coldChildren.scan_packed([&](std::string_view packed) {
+            fn(api::catalog_packed::probe(packed));
+        });
+    };
+    cold.hydrate = [&app](std::string_view id, bool child) {
+        auto row = child ? app.coldChildren.find(id)
+                         : app.coldSessions.find(id);
+        if (row && !child) app.dress_cold(*row);
+        return row;
+    };
     return cold;
 }
 
@@ -72,7 +111,7 @@ inline model::SearchHooks search_hooks(AppComponent& app) {
         std::to_string(Settings::get().read_revision()) + ":" +
         std::to_string(hanabi::sidebar_query::local_midnight(
             static_cast<std::int64_t>(std::time(nullptr)), 0));
-    hooks.content = [&app](const std::string& id,
+    hooks.content = [&app](std::string_view id,
                            const hanabi::sidebar_query::Query& q) {
         return app.searchIndex.index.matches(id, q);
     };
@@ -80,19 +119,23 @@ inline model::SearchHooks search_hooks(AppComponent& app) {
                         const hanabi::sidebar_query::Query& q) {
         return app.searchIndex.index.tier(id, title, q);
     };
-    hooks.enrich = [&app](const api::SessionSummary& s,
-                          hanabi::sidebar_query::Query::Facts& f) {
-        f.unread = !s.muted &&
+    const auto enrich = [&app](std::string_view id, bool muted,
+                               std::int64_t lastSeq,
+                               std::string_view spaceGroup,
+                               hanabi::sidebar_query::Query::Facts& f) {
+        f.unread = !muted &&
                    hanabi::read_cursor::unread_count(
-                       s.last_seq, Settings::get().get_read_seq(s.id)) > 0;
-        if (s.space_group.rfind("space:", 0) == 0)
-            if (const auto* sp = app.find_space(s.space_group.substr(6)))
+                       lastSeq,
+                       Settings::get().get_read_seq(std::string(id))) > 0;
+        if (spaceGroup.rfind("space:", 0) == 0)
+            if (const auto* sp =
+                    app.find_space(std::string(spaceGroup.substr(6))))
                 f.spaceName = sp->name;
         // A cold Space walk fails open rather than hiding every row a
         // space: query might have meant.
         f.spaceKnown = app.spacesRequested || !app.spaces.empty() ||
-                       s.space_group.empty();
-        if (const auto* doc = app.searchIndex.index.doc(s.id)) {
+                       spaceGroup.empty();
+        if (const auto* doc = app.searchIndex.index.doc(id)) {
             f.hasLink = doc->has_link;
             f.hasDiff = doc->has_diff;
             f.hasIssue = doc->has_issue;
@@ -105,6 +148,14 @@ inline model::SearchHooks search_hooks(AppComponent& app) {
             f.hasCode = false;
             f.hasStatus = false;
         }
+    };
+    hooks.enrich = [enrich](const api::SessionSummary& s,
+                            hanabi::sidebar_query::Query::Facts& f) {
+        enrich(s.id, s.muted, s.last_seq, s.space_group, f);
+    };
+    hooks.enrichProbe = [enrich](const api::catalog_packed::Probe& s,
+                                 hanabi::sidebar_query::Query::Facts& f) {
+        enrich(s.id, s.muted, s.last_seq, s.space_group, f);
     };
     return hooks;
 }

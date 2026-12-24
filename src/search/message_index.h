@@ -208,7 +208,7 @@ inline std::size_t find_word_start(std::string_view hay,
 // drops while typing, or a phrase would stop being exact on every keystroke
 // that grows its last word.
 inline bool has_phrase(std::string_view hay, const sidebar_query::Query& q) {
-    const std::string needle = sidebar_query::lowered_str(q.text);
+    const std::string& needle = q.lowered_text();
     if (needle.empty()) return false;
     for (std::size_t at = find_word_start(hay, needle);
          at != std::string_view::npos;
@@ -230,7 +230,7 @@ inline bool has_phrase(std::string_view hay, const sidebar_query::Query& q) {
 inline bool title_admits(std::string_view title, const sidebar_query::Query& q,
                          bool archived) {
     if (q.text.empty()) return true;
-    const std::string needle = sidebar_query::lowered_str(q.text);
+    const std::string& needle = q.lowered_text();
     if (find_word_start(title, needle) != std::string_view::npos) return true;
     return archived && needle.size() >= 4 &&
            find_ci(title, needle) != std::string_view::npos;
@@ -522,7 +522,7 @@ class MessageIndex {
         if (erase_doc(id)) ++version_;
     }
     [[nodiscard]] std::uint64_t version() const { return version_; }
-    [[nodiscard]] const IndexDoc* doc(const std::string& id) const {
+    [[nodiscard]] const IndexDoc* doc(std::string_view id) const {
         const auto it = docs_.find(id);
         return it == docs_.end() ? nullptr : &it->second;
     }
@@ -551,7 +551,7 @@ class MessageIndex {
     // prefix-match while typing. An empty term list matches nothing here,
     // because title admission is the other door and "everything" is not a
     // content hit.
-    [[nodiscard]] bool matches(const std::string& id,
+    [[nodiscard]] bool matches(std::string_view id,
                                const sidebar_query::Query& q) const {
         const IndexDoc* d = doc(id);
         if (d == nullptr || q.terms.empty()) return false;
@@ -586,7 +586,7 @@ class MessageIndex {
             // The postings already know whether the phrase's words are
             // here at all. A title-only hit shouldn't pay for its digest,
             // unless truncation dropped words the lines still carry.
-            const std::string needle = sidebar_query::lowered_str(q.text);
+            const std::string& needle = q.lowered_text();
             const bool one_word =
                 !needle.empty() &&
                 std::all_of(needle.begin(), needle.end(), [](unsigned char c) {
@@ -623,7 +623,7 @@ class MessageIndex {
                         return 1;
             }
         }
-        if (find_word_start(title, sidebar_query::lowered_str(q.text)) !=
+        if (find_word_start(title, q.lowered_text()) !=
             std::string_view::npos)
             return 2;
         return 3;
@@ -639,7 +639,7 @@ class MessageIndex {
         const IndexDoc* d = doc(id);
         if (d == nullptr || q.text.empty()) return std::nullopt;
         const std::string anchor =
-            q.terms.empty() ? sidebar_query::lowered_str(q.text) : q.terms.front();
+            q.terms.empty() ? q.lowered_text() : q.terms.front();
         int matching = 0;
         const IndexLine* best = nullptr;
         int best_score = 99;
@@ -658,7 +658,7 @@ class MessageIndex {
             if (score <= best_score) {
                 best_score = score;
                 best = &line;
-                best_at = whole ? find_ci(line.text, sidebar_query::lowered_str(q.text))
+                best_at = whole ? find_ci(line.text, q.lowered_text())
                                 : (word_at != std::string_view::npos ? word_at
                                                                      : anchor_at);
                 if (best_at == std::string_view::npos) best_at = 0;
@@ -942,7 +942,13 @@ class MessageIndex {
         return true;
     }
 
-    std::unordered_map<std::string, IndexDoc> docs_;
+    struct TextHash {
+        using is_transparent = void;
+        std::size_t operator()(std::string_view v) const {
+            return std::hash<std::string_view>{}(v);
+        }
+    };
+    std::unordered_map<std::string, IndexDoc, TextHash, std::equal_to<>> docs_;
     std::string arena_;
     std::vector<Word> words_;
     std::vector<std::uint32_t> table_;  // id + 1, power of two

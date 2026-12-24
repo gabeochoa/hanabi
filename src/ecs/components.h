@@ -524,10 +524,12 @@ struct AppComponent : public afterhours::BaseComponent {
     }
     template<typename Fn>
     void scan_cold(Fn&& fn) const {
-        coldSessions.scan_rows([&](const api::SessionSummary& held) {
-            api::SessionSummary s = held;
-            dress_cold(s);
-            fn(s);
+        // By value: the file half unpacks each row for this scan alone,
+        // and copying that summary again to dress it doubled the string
+        // allocations of every archive walk that still takes summaries.
+        coldSessions.scan([&](api::ColdCatalog::Entry e) {
+            dress_cold(e.row);
+            fn(e.row);
         });
     }
     // Move one archived row into its hot list, for a mutation or a

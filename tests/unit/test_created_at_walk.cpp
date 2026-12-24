@@ -50,17 +50,17 @@ static void test_oldest_first_orders_by_creation_unknown_last() {
         row("unknown_a", 1, 0),
         row("pinned", 50, 400, true),
     };
-    const auto oldest = order(rows, ecs::model::sidebar_oldest_before);
+    const auto oldest = order(rows, ecs::model::sidebar_oldest_before<>);
     const std::vector<std::string> want{"pinned", "old", "busy", "young",
                                         "unknown_a", "unknown_b"};
     CHECK(oldest == want);
     // The default order is untouched: pin, then newest activity.
-    const auto recent = order(rows, ecs::model::sidebar_before);
+    const auto recent = order(rows, ecs::model::sidebar_before<>);
     CHECK(recent.front() == "pinned");
     CHECK(recent[1] == "unknown_b");
     // Activity moving does not move a row in creation order.
     rows[0].updated_at = 1;
-    CHECK(order(rows, ecs::model::sidebar_oldest_before) == want);
+    CHECK(order(rows, ecs::model::sidebar_oldest_before<>) == want);
 }
 
 static void test_newest_created_reverses_oldest_whole() {
@@ -68,20 +68,20 @@ static void test_newest_created_reverses_oldest_whole() {
         row("busy", 900, 300), row("old", 100, 100), row("young", 200, 500),
         row("unknown_b", 999, 0), row("unknown_a", 1, 0), row("pinned", 50, 400, true),
     };
-    const auto newest = order(rows, ecs::model::sidebar_newest_created_before);
+    const auto newest = order(rows, ecs::model::sidebar_newest_created_before<>);
     // Pins keep their lift; everything else reverses, unknowns included.
     const std::vector<std::string> want{"pinned", "unknown_b", "unknown_a",
                                         "young", "busy", "old"};
     CHECK(newest == want);
-    CHECK(ecs::model::sidebar_order_for("newest") == ecs::model::sidebar_newest_created_before);
-    CHECK(ecs::model::sidebar_order_for("oldest") == ecs::model::sidebar_oldest_before);
-    CHECK(ecs::model::sidebar_order_for("activity") == ecs::model::sidebar_before);
-    CHECK(ecs::model::sidebar_order_for("") == ecs::model::sidebar_before);
+    CHECK(ecs::model::sidebar_order_for("newest") == ecs::model::sidebar_newest_created_before<>);
+    CHECK(ecs::model::sidebar_order_for("oldest") == ecs::model::sidebar_oldest_before<>);
+    CHECK(ecs::model::sidebar_order_for("activity") == ecs::model::sidebar_before<>);
+    CHECK(ecs::model::sidebar_order_for("") == ecs::model::sidebar_before<>);
 }
 
 static void test_ties_break_on_id() {
     std::vector<SessionSummary> rows{row("b", 1, 10), row("a", 2, 10), row("c", 3, 10)};
-    CHECK((order(rows, ecs::model::sidebar_oldest_before) ==
+    CHECK((order(rows, ecs::model::sidebar_oldest_before<>) ==
            std::vector<std::string>{"a", "b", "c"}));
 }
 

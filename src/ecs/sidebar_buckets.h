@@ -195,7 +195,8 @@ struct VisibilityRules {
     bool showAutomation = false;
 };
 
-inline bool is_hidden_session(const api::SessionSummary& s,
+template <typename Row>
+inline bool is_hidden_session(const Row& s,
                               const VisibilityRules& rules) {
     if (rules.showHidden) return false;
     return s.hidden || title_is_hidden(s.title, rules.hidePattern);
@@ -219,12 +220,14 @@ inline bool query_asks_for_automations(const hanabi::sidebar_query::Query& q) {
 // dots, and the alert path asks it about a thread's root before posting,
 // chiming or badging anything. Archived and snoozed aren't hidden in this
 // sense — they have panels of their own — so callers that care say so.
-inline bool sidebar_visible(const api::SessionSummary& s,
+template <typename Row>
+inline bool sidebar_visible(const Row& s,
                             const VisibilityRules& rules,
                             bool queryLiftsAutomations = false) {
     if (is_hidden_session(s, rules)) return false;
     if (!s.starred && !rules.showAutomation && !queryLiftsAutomations &&
-        api::is_automation_born(s))
+        api::origin::is_automation_born(s.origin_application, s.title,
+                                                 s.title_is_human))
         return false;
     return true;
 }
@@ -319,13 +322,29 @@ struct ColdRows {
     std::uint64_t childGeneration = 0;
     std::function<void(const std::function<void(const api::SessionSummary&)>&)>
         childScan;
+    // The same archive as probes, when the caller can offer it: views
+    // into the mapped file, with the app's own overlays (Space filing,
+    // a learned creation time) already on them. A carve without a saved
+    // view selects on these and hydrates only the rows it kept, because
+    // unpacking 76,000 summaries to show fifty -- or to reject nearly
+    // all of them on a keystroke -- was the archive's whole cost.
+    // `hydrate` answers one kept id, dressed the way the scan would
+    // have dressed it.
+    std::function<void(
+        const std::function<void(const api::catalog_packed::Probe&)>&)>
+        scanProbes;
+    std::function<void(
+        const std::function<void(const api::catalog_packed::Probe&)>&)>
+        childScanProbes;
+    std::function<std::optional<api::SessionSummary>(std::string_view, bool)>
+        hydrate;
 };
 
 // What the carve asks the message index and the app. One set of hooks, so
 // a test can drive the buckets with a real index and the sidebar passes
 // the shared one; nothing here opens a file.
 struct SearchHooks {
-    std::function<bool(const std::string&, const hanabi::sidebar_query::Query&)>
+    std::function<bool(std::string_view, const hanabi::sidebar_query::Query&)>
         content;
     std::function<int(const std::string&, const std::string&,
                       const hanabi::sidebar_query::Query&)>
@@ -334,6 +353,11 @@ struct SearchHooks {
     std::function<void(const api::SessionSummary&,
                        hanabi::sidebar_query::Query::Facts&)>
         enrich;
+    // The same facts for a packed probe, so an operator query doesn't
+    // have to unpack a row to learn whether it's unread.
+    std::function<void(const api::catalog_packed::Probe&,
+                       hanabi::sidebar_query::Query::Facts&)>
+        enrichProbe;
     // What content, enrichment and children were read from. Empty means
     // the caller publishes no revision, so a query cannot reuse a carve.
     std::string revision;
@@ -405,21 +429,30 @@ class SidebarBuckets {
             searching && children != nullptr &&
             (options.includeSubagents || parsed.asks_for_children());
 
-        const auto facts_of = [&](const api::SessionSummary& row) {
+        const auto facts_of = [&](const auto& row) {
             auto facts = search_facts(row);
-            if (hooks.enrich) hooks.enrich(row, facts);
+            if constexpr (std::is_same_v<std::decay_t<decltype(row)>,
+                                         api::catalog_packed::Probe>) {
+                if (hooks.enrichProbe) hooks.enrichProbe(row, facts);
+            } else if (hooks.enrich) {
+                hooks.enrich(row, facts);
+            }
             if (!facts.spaceName.empty())
                 facts.sectionLabels.push_back(facts.spaceName);
             else if (facts.spaceGroup.empty())
                 facts.sectionLabels.push_back("Personal");
             return facts;
         };
-        const auto shelf_admits = [&](const api::SessionSummary& row, bool child,
+        std::unordered_set<std::string_view> snoozedIds;
+        snoozedIds.reserve(options.snoozed.size());
+        for (const auto& id : options.snoozed) snoozedIds.insert(id);
+        const auto shelf_admits = [&](const auto& row, bool child,
                                       bool hidden) {
-            const bool automation = api::is_automation_born(row);
+            const bool automation = api::origin::is_automation_born(
+                row.origin_application, row.title, row.title_is_human);
             if (hidden) return false;
             const bool archived = is_archived(row);
-            const bool snoozed = options.snoozed.count(row.id) > 0;
+            const bool snoozed = snoozedIds.count(row.id) > 0;
             if (shelf == "snoozed") {
                 if (!snoozed || archived) return false;
             } else if (snoozed && !archived && !child) {
@@ -459,12 +492,14 @@ class SidebarBuckets {
                                  is_hidden_session(row, options.visibility)))
                     pool.push_back(&row);
 
-        // Facts only when a query or saved view can read them, and once a
-        // row when both the before-query carve and the query need them. An
-        // ordinary panel click used to enrich the whole pool and throw it
-        // away.
+        // Facts only for a row something will actually judge by them. A
+        // saved view judges the whole pool; a search judges only the
+        // rows its text already kept, and a plain-text search -- most
+        // keystrokes -- judges none, because admitsRow over no filters
+        // is true however the facts read. Enriching the pool first was
+        // most of a keystroke at catalog scale.
         std::vector<hanabi::sidebar_query::Query::Facts> poolFacts;
-        if (searching || keep) {
+        if (keep) {
             poolFacts.reserve(pool.size());
             for (const api::SessionSummary* row : pool)
                 poolFacts.push_back(facts_of(*row));
@@ -490,20 +525,26 @@ class SidebarBuckets {
         if (!searching && !keep) rows = pool;
         for (std::size_t i = 0; i < pool.size() && (searching || keep); ++i) {
             const api::SessionSummary* row = pool[i];
-            const auto& facts = poolFacts[i];
-            if (keep && !keep(*row, facts)) continue;
+            if (keep && !keep(*row, poolFacts[i])) continue;
             if (!searching) {
                 rows.push_back(row);
                 continue;
             }
-            if (!parsed.admitsRow(facts)) continue;
             // Content admission is a title hit or an index hit. Titles-only
-            // mode never asks the index.
+            // mode never asks the index. Text first, so the facts below
+            // are built for hits rather than for the catalog.
             const bool title =
                 hanabi::search::title_admits(row->title, parsed, is_archived(*row));
-            if (!title && !(options.searchContent && hooks.content &&
-                            hooks.content(row->id, parsed)))
+            if (!parsed.text.empty() && !title &&
+                !(options.searchContent && hooks.content &&
+                  hooks.content(row->id, parsed)))
                 continue;
+            if (!parsed.filters.empty()) {
+                const auto facts =
+                    keep ? poolFacts[i] : facts_of(*row);
+                if (!keep) hanabi::prof::tick("sidebar.query_facts");
+                if (!parsed.admitsRow(facts)) continue;
+            }
             rows.push_back(row);
         }
 
@@ -564,7 +605,7 @@ class SidebarBuckets {
                 }
             }
         }
-        if (cold != nullptr && cold->scan)
+        if (cold != nullptr && (cold->scan || cold->scanProbes))
             merge_cold(*cold, options, parsed, searching, hooks, keep, keepKey,
                        facts_of, shelf_admits, wantChildren);
         // Folders are the keys the reader's list carries, and buckets are
@@ -613,7 +654,7 @@ class SidebarBuckets {
                       });
             return;
         }
-        std::sort(rows.begin(), rows.end(), sidebar_before);
+        std::sort(rows.begin(), rows.end(), sidebar_before<>);
     }
 
     // "Needs you first" isn't the Needs you section: inside each bucket,
@@ -929,10 +970,102 @@ class SidebarBuckets {
             coldTotal_ = 0;
             coldBefore_ = 0;
             coldHidden_ = 0;
-            const std::unordered_set<std::string> pinned(cold.pinned.begin(),
-                                                         cold.pinned.end());
-            std::vector<api::SessionSummary> kept, pinnedRows;
+            std::unordered_set<std::string_view> pinned;
+            pinned.reserve(cold.pinned.size());
+            for (const auto& id : cold.pinned) pinned.insert(id);
             std::size_t coldVisits = 0, coldFacts = 0;
+            // The probe path: select on views into the mapped file and
+            // hydrate only what the section will hold. A saved view
+            // still takes the summary path below, because its keep
+            // function is written against summaries; filters, panels
+            // and search -- the jobs a person repeats -- don't.
+            if (!keep && cold.scanProbes && cold.hydrate) {
+                struct Candidate {
+                    std::string id;
+                    std::int64_t updated_at = 0;
+                    std::int64_t created_at = 0;
+                    bool starred = false;
+                    bool child = false;
+                };
+                const auto order =
+                    options.sortOrder == "oldest"
+                        ? sidebar_oldest_before<Candidate>
+                        : options.sortOrder == "newest"
+                              ? sidebar_newest_created_before<Candidate>
+                              : sidebar_before<Candidate>;
+                std::vector<Candidate> kept, pinnedRows;
+                const auto trim = [&](bool final) {
+                    if (cold.limit != 0 && kept.size() > cold.limit) {
+                        std::nth_element(
+                            kept.begin(),
+                            kept.begin() +
+                                static_cast<std::ptrdiff_t>(cold.limit),
+                            kept.end(),
+                            [&](const Candidate& a, const Candidate& b) {
+                                return order(&a, &b);
+                            });
+                        kept.resize(cold.limit);
+                    }
+                    if (final)
+                        std::sort(kept.begin(), kept.end(),
+                                  [&](const Candidate& a,
+                                      const Candidate& b) {
+                                      return order(&a, &b);
+                                  });
+                };
+                const auto take = [&](const api::catalog_packed::Probe& row,
+                                      bool child) {
+                    ++coldVisits;
+                    const bool hidden =
+                        is_hidden_session(row, options.visibility);
+                    if (hidden && !child) ++coldHidden_;
+                    if (!shelf_admits(row, child, hidden)) return;
+                    ++coldBefore_;
+                    if (searching) {
+                        if (!parsed.text.empty() &&
+                            !hanabi::search::title_admits(
+                                row.title, parsed, is_archived(row)) &&
+                            !(options.searchContent && hooks.content &&
+                              hooks.content(row.id, parsed)))
+                            return;
+                        if (!parsed.filters.empty()) {
+                            ++coldFacts;
+                            if (!parsed.admitsRow(facts_of(row))) return;
+                        }
+                    }
+                    ++coldTotal_;
+                    Candidate c{std::string(row.id), row.updated_at,
+                                row.created_at, row.starred, child};
+                    if (pinned.count(row.id) != 0 && !searching)
+                        pinnedRows.push_back(std::move(c));
+                    else {
+                        kept.push_back(std::move(c));
+                        if (cold.limit != 0 &&
+                            kept.size() > cold.limit + 1024)
+                            trim(false);
+                    }
+                };
+                cold.scanProbes([&](const api::catalog_packed::Probe& row) {
+                    take(row, false);
+                });
+                if (wantChildren && cold.childScanProbes)
+                    cold.childScanProbes(
+                        [&](const api::catalog_packed::Probe& row) {
+                            take(row, true);
+                        });
+                trim(true);
+                hanabi::prof::tick("sidebar.cold_visits", coldVisits);
+                hanabi::prof::tick("sidebar.query_facts", coldFacts);
+                hanabi::prof::tick("sidebar.cold_hydrated",
+                                   kept.size() + pinnedRows.size());
+                for (const auto& c : kept)
+                    if (auto row = cold.hydrate(c.id, c.child))
+                        coldRows_.push_back(std::move(*row));
+                for (const auto& c : pinnedRows)
+                    if (auto row = cold.hydrate(c.id, c.child))
+                        coldRows_.push_back(std::move(*row));
+            } else {
+            std::vector<api::SessionSummary> kept, pinnedRows;
             const auto order = sidebar_order_for(options.sortOrder);
             const auto trim = [&] {
                 std::sort(kept.begin(), kept.end(),
@@ -950,16 +1083,20 @@ class SidebarBuckets {
                 if (hidden && !child) ++coldHidden_;
                 if (!shelf_admits(row, child, hidden)) return;
                 std::optional<hanabi::sidebar_query::Query::Facts> facts;
-                if (searching || keep) { facts = facts_of(row); ++coldFacts; }
+                if (keep) { facts = facts_of(row); ++coldFacts; }
                 if (keep && !keep(row, *facts)) return;
                 ++coldBefore_;
                 if (searching) {
-                    if (!parsed.admitsRow(*facts)) return;
-                    const bool title = hanabi::search::title_admits(
-                        row.title, parsed, is_archived(row));
-                    if (!title && !(options.searchContent && hooks.content &&
-                                    hooks.content(row.id, parsed)))
+                    if (!parsed.text.empty() &&
+                        !hanabi::search::title_admits(row.title, parsed,
+                                                      is_archived(row)) &&
+                        !(options.searchContent && hooks.content &&
+                          hooks.content(row.id, parsed)))
                         return;
+                    if (!parsed.filters.empty()) {
+                        if (!facts) { facts = facts_of(row); ++coldFacts; }
+                        if (!parsed.admitsRow(*facts)) return;
+                    }
                 }
                 ++coldTotal_;
                 if (pinned.count(row.id) != 0 && !searching)
@@ -983,6 +1120,7 @@ class SidebarBuckets {
             hanabi::prof::tick("sidebar.query_facts", coldFacts);
             for (auto& row : kept) coldRows_.push_back(std::move(row));
             for (auto& row : pinnedRows) coldRows_.push_back(std::move(row));
+            }
         }
         hiddenCount_ += coldHidden_;
         if (coldTotal_ == 0 && !(searching && coldBefore_ > 0)) return;

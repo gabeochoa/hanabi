@@ -118,6 +118,15 @@ struct Span {
 
 struct Query {
     std::string text;  // the free words, unquoted, single-spaced
+    // The needle every row is searched for, lowered once. Title
+    // admission used to lower it again for every row of the catalog.
+    [[nodiscard]] const std::string& lowered_text() const {
+        if (lowered_for_ != text) {
+            lowered_for_ = text;
+            lowered_ = lowered_str(text);
+        }
+        return lowered_;
+    }
     // Content terms: alphanumeric runs of the free text. Interior
     // one-character terms drop (the index stores tokens of at least two
     // characters); a trailing one can still prefix-match while typing.
@@ -156,6 +165,8 @@ struct Query {
     std::vector<std::string> ignored;
     // Bare or trailing-partial operators the caret is still inside.
     std::vector<std::string> pending;
+    mutable std::string lowered_;
+    mutable std::string lowered_for_ = "\x1f";
 
     [[nodiscard]] bool empty() const {
         return text.empty() && filters.empty();

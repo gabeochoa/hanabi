@@ -12,9 +12,11 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
+#include "../api/catalog_packed.h"
 #include "../api/types.h"
 #include "../ui/sidebar_query.h"
 
@@ -298,7 +300,8 @@ inline bool sub_agents_live(const api::SessionSummary& s) {
 // a live run that once said "blocked" is not waiting on anyone now.
 enum class AttentionKind { None, Blocked, Failed, Review };
 
-inline AttentionKind attention_kind(const api::SessionSummary& s) {
+template <typename Row>
+inline AttentionKind attention_kind(const Row& s) {
     // A parked question wants the reader whether or not the run around it
     // is still going. It rides with Blocked, the way the boards already
     // put a really-asking row in Needs you.
@@ -319,17 +322,20 @@ inline AttentionKind attention_kind(const api::SessionSummary& s) {
     return AttentionKind::None;
 }
 
-inline bool needs_you(const api::SessionSummary& s) {
+template <typename Row>
+inline bool needs_you(const Row& s) {
     return attention_kind(s) != AttentionKind::None;
 }
 
-inline bool in_blocked_view(const api::SessionSummary& s) {
+template <typename Row>
+inline bool in_blocked_view(const Row& s) {
     // A failed thread rides with Blocked: it stopped and wants a person,
     // even though what it wants isn't a decision.
     const AttentionKind k = attention_kind(s);
     return k == AttentionKind::Blocked || k == AttentionKind::Failed;
 }
-inline bool in_review_view(const api::SessionSummary& s) {
+template <typename Row>
+inline bool in_review_view(const Row& s) {
     return attention_kind(s) == AttentionKind::Review;
 }
 inline bool in_starred_view(const api::SessionSummary& s) {
@@ -337,7 +343,8 @@ inline bool in_starred_view(const api::SessionSummary& s) {
 }
 // Archived-ness as the whole app should ask it: the user's machine-local
 // overlay when they have expressed one, the backend's own state otherwise.
-inline bool is_archived(const api::SessionSummary& s) {
+template <typename Row>
+inline bool is_archived(const Row& s) {
     // The server's own stamp counts as archived-ness the same way the state
     // word does, which is what makes a thread archived from the web or from
     // another Mac read as archived here. The local override still wins when
@@ -385,8 +392,9 @@ inline bool wakes_from_archive(const api::SessionSummary& before, const api::Ses
 // ordered and the tail is left arbitrary, so a partition that pulled starred
 // rows out of that tail would order them by nothing at all. A comparator is a
 // total order over the whole vector however far the sort runs.
-inline bool sidebar_before(const api::SessionSummary* a,
-                           const api::SessionSummary* b) {
+template <typename Row = api::SessionSummary>
+inline bool sidebar_before(const Row* a,
+                           const Row* b) {
     if (a->starred != b->starred) return a->starred;
     if (a->updated_at != b->updated_at) return a->updated_at > b->updated_at;
     return a->id < b->id;
@@ -399,8 +407,9 @@ inline bool sidebar_before(const api::SessionSummary* a,
 // or its agent finishing leaves its row where it was, and a new thread lands
 // at the bottom. Unknown ranks last because a row the walk has not reached
 // yet is unknown, not ancient.
-inline bool sidebar_oldest_before(const api::SessionSummary* a,
-                                  const api::SessionSummary* b) {
+template <typename Row = api::SessionSummary>
+inline bool sidebar_oldest_before(const Row* a,
+                                  const Row* b) {
     if (a->starred != b->starred) return a->starred;
     const bool ak = a->created_at > 0, bk = b->created_at > 0;
     if (ak != bk) return ak;
@@ -408,8 +417,9 @@ inline bool sidebar_oldest_before(const api::SessionSummary* a,
     return a->id < b->id;
 }
 
-inline bool sidebar_newest_created_before(const api::SessionSummary* a,
-                                          const api::SessionSummary* b) {
+template <typename Row = api::SessionSummary>
+inline bool sidebar_newest_created_before(const Row* a,
+                                          const Row* b) {
     // The reference reverses the whole oldest-first order rather than
     // re-sorting more cleanly, which puts missing creation stamps first
     // and reverses id ties. Pins are re-lifted by the carve after sorting,
@@ -423,9 +433,11 @@ inline bool sidebar_newest_created_before(const api::SessionSummary* a,
 
 using SidebarOrder = bool (*)(const api::SessionSummary*, const api::SessionSummary*);
 inline SidebarOrder sidebar_order_for(const std::string& order) {
-    if (order == "oldest") return sidebar_oldest_before;
-    if (order == "newest") return sidebar_newest_created_before;
-    return sidebar_before;
+    if (order == "oldest")
+        return sidebar_oldest_before<api::SessionSummary>;
+    if (order == "newest")
+        return sidebar_newest_created_before<api::SessionSummary>;
+    return sidebar_before<api::SessionSummary>;
 }
 
 // ---- Manual sidebar row order (drag-to-reorder) ---------------------------
@@ -512,8 +524,11 @@ inline std::vector<std::string> reorder_rows(
 // adds what only it knows (the Space's name, unread, the message index's
 // link facts). One builder, so the sidebar, a saved view and the search
 // panel cannot disagree about what is:running means.
-inline hanabi::sidebar_query::Query::Facts search_facts(
-    const api::SessionSummary& s) {
+// A summary or a packed probe: the archive's rows answer from views
+// into the mapped file, because building facts shouldn't be a reason
+// to unpack a row nobody kept.
+template <typename Row>
+inline hanabi::sidebar_query::Query::Facts search_facts(const Row& s) {
     hanabi::sidebar_query::Query::Facts f;
     f.updatedAt = s.updated_at;
     f.spaceGroup = s.space_group;
@@ -530,7 +545,10 @@ inline hanabi::sidebar_query::Query::Facts search_facts(
     f.attention = f.blocked ? "concerned" : f.review ? "review" : "";
     f.originWire = s.origin_application;
     f.hasChildren = s.sub_agent_count > 0;
-    f.hasNode = !s.attached_nodes.empty();
+    if constexpr (std::is_same_v<Row, api::catalog_packed::Probe>)
+        f.hasNode = s.attached_nodes > 0;
+    else
+        f.hasNode = !s.attached_nodes.empty();
     // state: is open server vocabulary. The row's own word wins when it
     // is one of the known ones; otherwise the classified state answers,
     // in the server's spelling rather than this client's enum names.

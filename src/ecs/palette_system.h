@@ -764,7 +764,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             cold.push_back(s);
             sessions.push_back(&cold.back());
         });
-        std::sort(sessions.begin(), sessions.end(), model::sidebar_before);
+        std::sort(sessions.begin(), sessions.end(), model::sidebar_before<>);
         hanabi::prof::tick("palette.candidates", sessions.size());
         for (const auto* s : sessions) {
             Row r;

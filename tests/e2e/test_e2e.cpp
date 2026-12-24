@@ -1644,14 +1644,14 @@ static void test_sidebar_pinned_rows_head_the_list() {
     d.updated_at = 100;
 
     std::vector<const api::SessionSummary*> rows{&a, &b, &c, &d};
-    std::sort(rows.begin(), rows.end(), ecs::model::sidebar_before);
+    std::sort(rows.begin(), rows.end(), ecs::model::sidebar_before<>);
     CHECK(rows[0]->id == "a");
     CHECK(rows[3]->id == "d");
 
     // The oldest thread, pinned, is first -- and the rest keep activity order
     // behind it.
     d.starred = true;
-    std::sort(rows.begin(), rows.end(), ecs::model::sidebar_before);
+    std::sort(rows.begin(), rows.end(), ecs::model::sidebar_before<>);
     CHECK(rows[0]->id == "d");
     CHECK(rows[1]->id == "a");
     CHECK(rows[2]->id == "b");
@@ -1660,7 +1660,7 @@ static void test_sidebar_pinned_rows_head_the_list() {
     // Two pins are in activity order among THEMSELVES, not in pin order: a pin
     // is a bookmark, and the shelf it makes is still a list of threads.
     b.starred = true;
-    std::sort(rows.begin(), rows.end(), ecs::model::sidebar_before);
+    std::sort(rows.begin(), rows.end(), ecs::model::sidebar_before<>);
     CHECK(rows[0]->id == "b");
     CHECK(rows[1]->id == "d");
     CHECK(rows[2]->id == "a");

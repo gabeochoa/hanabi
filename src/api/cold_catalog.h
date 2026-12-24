@@ -291,6 +291,24 @@ class ColdCatalog {
             off += kRecord + len;
         }
     }
+    // The file alone as packed bytes, for a base walk that wants a
+    // probe rather than a summary a row.
+    template<typename Fn>
+    void scan_base_packed(Fn&& fn) const {
+        const std::string_view d = data();
+        if (d.size() < kHeader) return;
+        const std::uint32_t index_at = get<std::uint32_t>(d, 8);
+        std::size_t off = kHeader;
+        while (off + kRecord <= index_at) {
+            const std::uint32_t len = packed_len(d, off);
+            const std::string_view packed = d.substr(off + kRecord, len);
+            if (overlay_.empty() ||
+                overlay_.find(catalog_packed::packed_id(packed)) ==
+                    overlay_.end())
+                fn(packed);
+            off += kRecord + len;
+        }
+    }
     template<typename Fn>
     void scan_overlay(Fn&& fn) const {
         for (const auto& [id, e] : overlay_)

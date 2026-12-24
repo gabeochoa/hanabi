@@ -119,12 +119,24 @@ inline std::string_view packed_id(std::string_view packed) {
 // point into the packed bytes, so they're good for exactly as long as
 // the caller holds them.
 struct Probe {
-    std::string_view id, title, parent_id;
+    std::string_view id, title, status, preview, folder, parent_id;
+    std::string_view origin_application, space_group;
     std::int64_t updated_at = 0;
+    std::int64_t last_seq = 0;
+    std::int64_t created_at = 0;
+    std::int64_t server_archived_at_ms = 0;
     std::int64_t last_event_unix_ms = 0;  // 0: the row carries none
+    ThreadState state = ThreadState::Unknown;
+    ThreadTag tag = ThreadTag::None;
+    int sub_agent_count = 0;
     int catalog_order = 0;
     std::uint32_t attached_nodes = 0;
+    std::optional<bool> archive_override;
+    bool starred = false;
+    bool muted = false;
+    bool title_is_human = false;
     bool hidden = false;
+    bool asking = false;
     bool refuses_storage = false;
 };
 
@@ -154,23 +166,36 @@ inline Probe probe(std::string_view packed) {
     Probe out;
     std::string_view s = packed;
     out.updated_at = detail::take<std::int64_t>(s);
-    (void)detail::take<std::int64_t>(s);  // last_seq
-    (void)detail::take<std::int64_t>(s);  // created_at
-    (void)detail::take<std::int64_t>(s);  // server_archived_at_ms
+    out.last_seq = detail::take<std::int64_t>(s);
+    out.created_at = detail::take<std::int64_t>(s);
+    out.server_archived_at_ms = detail::take<std::int64_t>(s);
     const std::int64_t event = detail::take<std::int64_t>(s);
     (void)detail::take<std::int64_t>(s);
     (void)detail::take<std::int64_t>(s);
-    for (int i = 0; i < 6; ++i) (void)detail::take<int>(s);
+    out.state = static_cast<ThreadState>(detail::take<int>(s));
+    out.tag = static_cast<ThreadTag>(detail::take<int>(s));
+    out.sub_agent_count = detail::take<int>(s);
+    for (int i = 0; i < 3; ++i) (void)detail::take<int>(s);
     out.catalog_order = detail::take<int>(s);
     const std::uint32_t flags = detail::take<std::uint32_t>(s);
     const auto bit = [&](int i) { return (flags >> i & 1u) != 0; };
     if (bit(12)) out.last_event_unix_ms = event;
+    out.starred = bit(0);
+    out.muted = bit(1);
+    out.title_is_human = bit(2);
     out.hidden = bit(6);
+    out.asking = bit(7);
+    if (bit(8)) out.archive_override = bit(9);
     out.id = detail::text_view(s);
     out.title = detail::text_view(s);
-    for (int i = 0; i < 3; ++i) (void)detail::text_view(s);
+    out.status = detail::text_view(s);
+    out.preview = detail::text_view(s);
+    out.folder = detail::text_view(s);
     out.parent_id = detail::text_view(s);
-    for (int i = 0; i < 7; ++i) (void)detail::text_view(s);
+    (void)detail::text_view(s);  // forked_from
+    out.origin_application = detail::text_view(s);
+    out.space_group = detail::text_view(s);
+    for (int i = 0; i < 4; ++i) (void)detail::text_view(s);
     out.attached_nodes = detail::take<std::uint32_t>(s);
     for (std::uint32_t i = 0; i < out.attached_nodes; ++i)
         (void)detail::text_view(s);

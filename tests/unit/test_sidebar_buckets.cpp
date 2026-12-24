@@ -222,7 +222,7 @@ int main() {
         index.put("idle", {{hs::LineKind::Agent, "the harbor lights are on", "m1"}});
         index.put("running", {{hs::LineKind::Tool, "grep lights then harbor", "m2"}});
         SearchHooks hooks;
-        hooks.content = [&](const std::string& id, const hanabi::sidebar_query::Query& q) {
+        hooks.content = [&](std::string_view id, const hanabi::sidebar_query::Query& q) {
             return index.matches(id, q);
         };
         hooks.tier = [&](const std::string& id, const std::string& title,
@@ -444,7 +444,7 @@ int main() {
         int enrichments = 0;
         SearchHooks hooks;
         hooks.revision = "index:1";
-        hooks.content = [&](const std::string& id,
+        hooks.content = [&](std::string_view id,
                             const hanabi::sidebar_query::Query& q) {
             return index.matches(id, q);
         };
@@ -454,6 +454,22 @@ int main() {
         };
         hooks.enrich = [&](const SessionSummary& s,
                            hanabi::sidebar_query::Query::Facts& f) {
+            ++enrichments;
+            f.unread = s.id.size() % 2 == 0;
+            if (s.space_group == "space:1") f.spaceName = "Harbor Space";
+            if (s.space_group == "space:2") f.spaceName = "Ledger Space";
+            if (const auto* doc = index.doc(s.id)) {
+                f.hasLink = doc->has_link;
+                f.hasDiff = doc->has_diff;
+                f.hasCode = doc->has_code;
+            } else {
+                f.hasLink = false;
+                f.hasDiff = false;
+                f.hasCode = false;
+            }
+        };
+        hooks.enrichProbe = [&](const api::catalog_packed::Probe& s,
+                                hanabi::sidebar_query::Query::Facts& f) {
             ++enrichments;
             f.unread = s.id.size() % 2 == 0;
             if (s.space_group == "space:1") f.spaceName = "Harbor Space";
@@ -560,6 +576,82 @@ int main() {
         shapes.back().shelf = "archived";
         shapes.back().includeArchived = false;
 
+        // The probe path against the summary path, same shapes and
+        // queries: selection on packed views, hydration of the kept
+        // rows only, and not one hit or page may differ.
+        {
+            std::vector<std::string> packedArchive, packedKids;
+            for (const auto& row : archive)
+                packedArchive.push_back(api::catalog_packed::pack(row));
+            for (const auto& row : oldKids)
+                packedKids.push_back(api::catalog_packed::pack(row));
+            const auto probe_rows = [&] {
+                ColdRows cold;
+                cold.generation = 4;
+                cold.childGeneration = 7;
+                cold.scanProbes = [&](const std::function<void(
+                                          const api::catalog_packed::Probe&)>& fn) {
+                    for (const auto& bytes : packedArchive)
+                        fn(api::catalog_packed::probe(bytes));
+                };
+                cold.childScanProbes =
+                    [&](const std::function<void(
+                            const api::catalog_packed::Probe&)>& fn) {
+                        for (const auto& bytes : packedKids)
+                            fn(api::catalog_packed::probe(bytes));
+                    };
+                cold.hydrate = [&](std::string_view id, bool child)
+                    -> std::optional<SessionSummary> {
+                    for (const auto& row : child ? oldKids : archive)
+                        if (row.id == id) return row;
+                    return std::nullopt;
+                };
+                return cold;
+            };
+            for (const auto& shape : shapes) {
+                // An ordinary page first: limit, pinned prefix, totals.
+                for (const char* sort : {"activity", "oldest", "newest"}) {
+                    ListOptions o = shape;
+                    o.shelf = "home";
+                    o.sortOrder = sort;
+                    int rs = 0, ks = 0;
+                    auto summaryCold = cold_rows(rs, ks);
+                    summaryCold.limit = 17;
+                    summaryCold.pinned = {"cold-3", "cold-40"};
+                    auto probeCold = probe_rows();
+                    probeCold.limit = 17;
+                    probeCold.pinned = {"cold-3", "cold-40"};
+                    SidebarBuckets want, got;
+                    want.rebuild(30, hot, "", o, hooks, {}, {}, &kids,
+                                 &summaryCold);
+                    got.rebuild(30, hot, "", o, hooks, {}, {}, &kids,
+                                &probeCold);
+                    CHECK(keys(got) == keys(want));
+                    for (const auto& key : keys(want)) {
+                        CHECK(ids(find(got, key)) == ids(find(want, key)));
+                        CHECK(find(got, key)->size() ==
+                              find(want, key)->size());
+                    }
+                    CHECK(got.hidden_count() == want.hidden_count());
+                }
+                for (const char* q : queries) {
+                    int rs = 0, ks = 0;
+                    auto summaryCold = cold_rows(rs, ks);
+                    auto probeCold = probe_rows();
+                    const auto want = search_hits(30, hot, q, shape, hooks,
+                                                  &kids, &summaryCold, lookup);
+                    const auto got = search_hits(30, hot, q, shape, hooks,
+                                                 &kids, &probeCold, lookup);
+                    if (hit_ids(got) != hit_ids(want)) {
+                        std::printf("FAIL: probe search_hits('%s') has %zu "
+                                    "hits, summaries have %zu\n",
+                                    q, got.size(), want.size());
+                        ++failures;
+                    }
+                }
+            }
+        }
+
         bool sawHits = false;
         for (const auto& shape : shapes)
             for (const char* q : queries) {
@@ -590,7 +682,17 @@ int main() {
         CHECK(hit_ids(hits) == hit_ids(want));
         CHECK(scans == 1 && childScans == 1);
         CHECK(legacyScans == 2 && legacyChildScans == 2);
-        CHECK(oneCarve > 0 && oneCarve < enrichments);
+        // Plain text judges no facts at all now, in either shape; an
+        // operator still shows the one carve enriching its hits once.
+        CHECK(oneCarve == 0 && enrichments == 0);
+        enrichments = 0;
+        auto cold2 = cold_rows(scans, childScans);
+        (void)search_hits(30, hot, "the quota is:unread", shapes[2], hooks,
+                          &kids, &cold2, lookup);
+        const int operatorOne = enrichments;
+        enrichments = 0;
+        (void)legacy("the quota is:unread", shapes[2]);
+        CHECK(operatorOne > 0 && operatorOne < enrichments);
         std::printf("search_hits: %d enrichments against the two carves' %d\n",
                     oneCarve, enrichments);
 
