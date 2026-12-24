@@ -236,7 +236,11 @@ def persisted_keys():
     m = re.search(r"void Settings::write_save_file.*?bool Settings::export_to",
                   src, re.S)
     assert m, "write_save_file not found"
-    return sorted(set(re.findall(r'j\["([a-z_0-9]+)"\]', m.group(0))))
+    # The big per-thread maps serialize straight to bytes (json_map)
+    # rather than through a JSON tree; they're persisted all the same.
+    return sorted(set(re.findall(r'j\["([a-z_0-9]+)"\]', m.group(0)))
+                  | set(re.findall(r'json_map\(bytes, "([a-z_0-9]+)"',
+                                   m.group(0))))
 
 
 def catalog_rows():
