@@ -646,6 +646,8 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
                                       bool isLive, int index,
                                       AppComponent::StreamPhase phase,
                                       bool rich) {
+    hanabi::prof::Scope _measured(isLive ? "transcript.live_measure"
+                                         : "transcript.measured");
     // A message's thread references are drawn by title, so a rename
     // changes what is measured: the drawn names ride in the key.
     const hanabi::mention::Titled refs = titled_refs_of(m);

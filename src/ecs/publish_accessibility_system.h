@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../a11y_bridge.h"
+#include "../util/prof.h"
 #include "../ui/accessibility.h"
 #include "components.h"
 #include "ui_imports.h"
@@ -30,6 +31,7 @@ struct AccessibilityActionSystem : afterhours::System<UIContext<InputAction>> {
 
 struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
+        hanabi::prof::Scope _p("a11y.publish");
         std::size_t signature = 1469598103934665603ULL;
         std::size_t seen = 0;
         const auto mix = [&signature](std::size_t v) {

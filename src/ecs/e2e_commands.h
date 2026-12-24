@@ -4696,6 +4696,54 @@ struct HandleReleaseStreamDemoCommand
     }
 };
 
+// stream_token <text...>: one text delta through the real stream queue.
+// The first one opens a turn on the focused pane's thread the way a send
+// does, minus the worker; the loader then drains, appends and renders
+// every delta itself. That is what lets a bench price a token arriving
+// into a long reply, which the mock cannot do -- its worker emits the
+// whole reply before the next frame drains it. \n in the text is a
+// newline, since a script line cannot carry one.
+struct HandleStreamTokenCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("stream_token")) return;
+        ecs::AppComponent* app = app_component();
+        if (app == nullptr || !app->pane().openSession) {
+            cmd.retry();
+            return;
+        }
+        if (!app->streamActive) {
+            app->streamActive = true;
+            app->streamSessionId = app->pane().openSession->summary.id;
+            app->streamPaneIndex = app->focusedPane;
+            app->streamPhase = ecs::AppComponent::StreamPhase::Thinking;
+            app->streamStartedAt = capture_clock::now();
+            app->streamBuffer.clear();
+            app->streamQueue =
+                std::make_shared<ecs::model::StreamQueue>();
+            app->streamTextDrained = 0;
+            app->streamHasText = false;
+            app->streamAccepted = true;
+            app->streamActivity.clear();
+            app->streamCollected.reset();
+            app->streamDemoHold = false;
+            app->streamUserId = "__stream_user__:bench";
+            app->streamLiveId = "__stream_live__:bench";
+            app->streamPendingMessage = {};
+            app->streamPendingMessage.text = "bench prompt";
+            app->pane().scrollBottomPending = app->streamSessionId;
+        }
+        std::string text = joined_args(cmd, 0);
+        for (std::size_t at = 0; (at = text.find("\\n", at)) != std::string::npos; ++at)
+            text.replace(at, 2, "\n");
+        app->streamQueue->push(
+            {ecs::model::StreamItem::Kind::Text, text, "", 0});
+        cmd.consume();
+    }
+};
+
 struct HandleInjectedInputWhileNativeCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     static bool is_injected_input(const afterhours::testing::PendingE2ECommand& cmd) {
@@ -7503,6 +7551,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleReleaseHaltObserveCommand>());
     sm.register_update_system(std::make_unique<HandleScrollTrackpadCommand>());
     sm.register_update_system(std::make_unique<HandleReleaseStreamDemoCommand>());
+    sm.register_update_system(std::make_unique<HandleStreamTokenCommand>());
     sm.register_update_system(std::make_unique<HandleClearMockJournalCommand>());
     sm.register_update_system(std::make_unique<HandleDropMemoryCacheCommand>());
     sm.register_update_system(std::make_unique<HandleExpectSoundCommand>());
