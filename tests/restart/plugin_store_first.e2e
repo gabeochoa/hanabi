@@ -1,0 +1,73 @@
+# First process of the plugin store proof (scripts/plugin_store_proof.py):
+# add a real local store by typing its address, search its catalog, read a
+# detail, consent to the permissions, mount the plugin in all three
+# placements, and save a note through the bridge. The settings this process
+# writes and the install record the store keeps are the next processes' input.
+#
+# settings: {"window_width":1300,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1}
+require_thread t2
+wait_frames 16
+click_ui sb_settings
+wait_frames 10
+click_ui settings_nav_store
+wait_frames 10
+expect_text "Hanabi ships with no store"
+click_ui settings_store_new_url
+wait_frames 4
+type "@STORE_URL@"
+wait_frames 6
+click_ui settings_store_add
+expect_text_drawn "Thread Notes" within=180
+expect_text "Focus Clock"
+expect_text "Hanabi Reference Store"
+capture_receipt settings_store_search_row
+wait_wall 2
+
+# Search narrows the catalog; clearing it brings the whole store back.
+click_ui settings_store_search
+wait_frames 4
+type "timer"
+wait_frames 8
+expect_text "Focus Clock"
+expect_no_text "Thread Notes"
+click_ui settings_store_search
+wait_frames 4
+key CMD+A
+key BACKSPACE
+wait_frames 8
+expect_text "Thread Notes"
+
+click_ui settings_store_plugin_0_thread-notes
+expect_text_drawn "deliberately small enough to read" within=180
+expect_text "What it may ask Hanabi for"
+capture_receipt settings_store_description
+wait_wall 2
+
+click_ui settings_store_install
+wait_frames 8
+expect_text "See the current thread"
+expect_text "Keep its own notes on this Mac"
+expect_text "Put text in your composer"
+# The panel is the one quiet default; the other two are chosen here.
+click_ui settings_store_consent_sidebar
+wait_frames 4
+click_ui settings_store_consent_picture_in_picture
+wait_frames 6
+capture_receipt settings_store_consent_install
+wait_wall 2
+click_ui settings_store_consent_install
+wait_frames 12
+expect_text "Thread Notes is installed"
+
+click_ui tab_t2
+wait_frames 16
+wait_wall 4
+expect_plugin sidebar thread-notes within=180
+expect_plugin panel thread-notes within=180
+expect_plugin picture_in_picture thread-notes within=180
+plugin_eval panel "document.getElementById('note').value='Check the shard budget before sending.';document.getElementById('save').click()"
+expect_plugin_storage thread-notes note:t2 "Check the shard budget before sending." within=180
+plugin_eval panel "document.getElementById('insert').click()"
+wait_frames 20
+capture_receipt plugin_panel
+wait_wall 3

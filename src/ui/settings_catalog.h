@@ -49,6 +49,7 @@ enum class Pane {
     Speech,
     Commands,  // Slash Commands
     Skills,
+    Store,
     Labs,
     Debug,
     AutoApprove,
@@ -76,7 +77,7 @@ struct PaneInfo {
     bool listed = true;
 };
 
-inline constexpr std::array<PaneInfo, 28> kPanes{{
+inline constexpr std::array<PaneInfo, 29> kPanes{{
     {Pane::General, Group::App, "General", "general",
      "Unattended work, and what comes back on restart", "gear"},
     {Pane::Appearance, Group::App, "Appearance", "appearance",
@@ -119,6 +120,8 @@ inline constexpr std::array<PaneInfo, 28> kPanes{{
      "What a slash in the composer can do here", "list_plus"},
     {Pane::Skills, Group::Extend, "Skills", "skills",
      "Personal and Space skills", "skills", false},
+    {Pane::Store, Group::Extend, "Store", "store",
+     "Plugins from stores you configure, and where they live", "folder_grid"},
     {Pane::Labs, Group::Extend, "Experiment Labs", "labs",
      "Switches for work that is still risky", "sliders"},
     {Pane::Debug, Group::Extend, "Debug", "debug",
@@ -152,7 +155,7 @@ struct Alias {
     const char* slug;
     Pane pane;
 };
-inline constexpr std::array<Alias, 17> kAliases{{
+inline constexpr std::array<Alias, 19> kAliases{{
     {"chat-behavior", Pane::Chat},
     {"ai-chats", Pane::Chat},
     {"storage-memory", Pane::Storage},
@@ -164,6 +167,8 @@ inline constexpr std::array<Alias, 17> kAliases{{
     {"custom_views", Pane::CustomViews},
     {"companion-mode", Pane::Companion},
     {"experiments", Pane::Labs},
+    {"plugins", Pane::Store},
+    {"plugin-store", Pane::Store},
     {"experiment-labs", Pane::Labs},
     {"sync-import-export", Pane::Sync},
     {"import-export", Pane::Sync},
@@ -276,7 +281,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 136> kRows{{
+inline constexpr std::array<Row, 139> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -597,6 +602,15 @@ inline constexpr std::array<Row, 136> kRows{{
     {"templates", Pane::Commands, "Templates",
      "saved templates template snippet prompt reuse slash composer menu text",
      Origin::Device, "Templates"},
+    {"store_catalog", Pane::Store, "Browse plugins",
+     "store plugin plugins catalog browse install web app extension search",
+     Origin::FromServer, "Plugins"},
+    {"store_installed", Pane::Store, "Installed plugins",
+     "installed plugins placement sidebar panel picture in picture pip remove uninstall consent permissions",
+     Origin::Device, "Plugins"},
+    {"store_urls", Pane::Store, "Plugin stores",
+     "store url address add remove configure sync installs token settings.json",
+     Origin::Device, "Stores"},
     {"send_chords", Pane::Labs, "Send chords",
      "experiment chords return modifier queue send now steer flip keycaps hover hint",
      Origin::Device, "Hanabi experiments"},

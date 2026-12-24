@@ -45,7 +45,7 @@ NSWindow* main_window() {
     // The Metal window by what it holds, never by focus: the floating plugin
     // panel can be key, and mounting the sidebar inside it would be a bad day.
     for (NSWindow* w in [NSApp windows])
-        if ([[[w contentView] className] isEqualToString:@"MTKView"]) return w;
+        if ([[w contentView] isKindOfClass:NSClassFromString(@"MTKView")]) return w;
     return nil;
 }
 
@@ -88,6 +88,20 @@ void send_context(View& view, bool force = false) {
     const std::string script =
         "window.dispatchEvent(new CustomEvent('hanabi:context',{detail:" + payload + "}));";
     [view.web evaluateJavaScript:ns(script) completionHandler:nil];
+}
+
+// The same plugin in another placement hears about a write. Three mounts of
+// Thread Notes showing three different notes would be the bridge's fault, not
+// the plugin's, and storage is the one thing they genuinely share.
+void send_storage(const View& from, const std::string& key,
+                  const std::optional<std::string>& value) {
+    const std::string payload =
+        json{{"key", key}, {"value", value ? json(*value) : json(nullptr)}}.dump();
+    const std::string script =
+        "window.dispatchEvent(new CustomEvent('hanabi:storage',{detail:" + payload + "}));";
+    for (View& view : host().views)
+        if (&view != &from && view.mount.key == from.mount.key && view.web != nil)
+            [view.web evaluateJavaScript:ns(script) completionHandler:nil];
 }
 
 json failure(const char* code, const std::string& message) {
@@ -135,12 +149,16 @@ json invoke(View& view, const std::string& method, const json& params) {
         return success(value ? json(*value) : json(nullptr));
     }
     if (method == "storage.set") {
-        const std::string why = storage_set(view.mount.key, text_param(params, "key", 1024),
-                                            text_param(params, "value", 1u << 20));
+        const std::string key = text_param(params, "key", 1024);
+        const std::string value = text_param(params, "value", 1u << 20);
+        const std::string why = storage_set(view.mount.key, key, value);
+        if (why.empty()) send_storage(view, key, value);
         return why.empty() ? success() : failure("storage_refused", why);
     }
     if (method == "storage.remove") {
-        storage_remove(view.mount.key, text_param(params, "key", 256));
+        const std::string key = text_param(params, "key", 256);
+        storage_remove(view.mount.key, key);
+        send_storage(view, key, std::nullopt);
         return success();
     }
     if (method == "storage.keys") return success(storage_keys(view.mount.key));

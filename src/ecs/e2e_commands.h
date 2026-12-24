@@ -125,6 +125,8 @@
 #include "pane_state.h"
 #include "transcript_reconcile.h"
 #include "../ui/status_mark.h"
+#include "../plugins/native_plugins.h"
+#include "../plugins/plugin_host.h"
 
 extern "C" void metal_graphics_census(void);
 extern "C" void metal_draw_buffer_sizes(int* vertices, int* commands);
@@ -7491,9 +7493,11 @@ struct HandleExpectLiveInputTextCommand
 #include "pane_zoom_commands.h"
 #include "tab_fuzz_commands.h"
 #include "soak_commands.h"
+#include "plugin_commands.h"
 
 inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleUiKindCommands>());
+    sm.register_update_system(std::make_unique<HandlePluginCommands>());
     sm.register_update_system(std::make_unique<HandleExpectLiveInputTextCommand>());
     sm.register_update_system(std::make_unique<HandlePerfWindowCommand>());
     sm.register_update_system(std::make_unique<HandleWatchInkCommand>());

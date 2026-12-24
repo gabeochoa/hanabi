@@ -145,6 +145,9 @@ CLASS = {
     "open_items_in": ("settings", "open_items_in"),
     "tasks_in_companion": ("settings", "tasks_in_companion"),
     "companions_json": ("ui_state", "one Companion per conversation: its tabs and posture"),
+    "store_urls": ("settings", "store_urls"),
+    "plugin_installs_json": ("settings", "store_installed"),
+    "plugin_storage_json": ("settings", "store_installed"),
     "composer_templates": ("settings", "templates"),
     "shortcuts": ("settings", "command_chords"),
     "shortcuts_off": ("settings", "command_chords"),
@@ -252,7 +255,8 @@ def catalog_rows():
 
 # Rows a pane draws as a block rather than through render_row. Named here
 # rather than inferred, so adding one is a claim somebody makes on purpose.
-EXTRAS = {"global_chords", "command_chords", "inbox_triage"}
+EXTRAS = {"global_chords", "command_chords", "inbox_triage",
+          "store_catalog", "store_installed", "store_urls"}
 
 
 def dispatched_rows():

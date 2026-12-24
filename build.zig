@@ -504,11 +504,11 @@ const app_sources = [_][]const u8{
     // most of a clean build and all of an incremental one.
     "src/ecs/main_pane_unit.cpp",   "src/ecs/sidebar_unit.cpp",      "src/ecs/settings_unit.cpp",
     "src/ecs/loader_unit.cpp",      "src/ecs/tab_bar_unit.cpp",      "src/ecs/command_unit.cpp",
-    "src/ecs/companion_unit.cpp",   "src/ecs/overlay_unit.cpp",      "src/ecs/input_unit.cpp",
+    "src/ecs/companion_unit.cpp", "src/ecs/plugin_unit.cpp", "src/ecs/overlay_unit.cpp",      "src/ecs/input_unit.cpp",
     "src/ecs/artifact_unit.cpp",    "src/ecs/memory_unit.cpp",
     "src/ecs/main_pane_popover_unit.cpp", "src/ecs/main_pane_composer_unit.cpp",
     "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
-    "src/ecs/settings_rows_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
+    "src/ecs/settings_rows_unit.cpp", "src/ecs/settings_store_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
     "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp",
     "src/ecs/element_unit.cpp",
     // The scripted commands. Empty without the e2e define, so a shipping
@@ -564,12 +564,12 @@ const e2e_sources = [_][]const u8{
     "src/pinch_bridge.mm", "src/return_keys.mm",
     "src/ui_context.cpp",            "src/ecs/main_pane_unit.cpp", "src/ecs/sidebar_unit.cpp",
     "src/ecs/settings_unit.cpp",     "src/ecs/loader_unit.cpp",    "src/ecs/tab_bar_unit.cpp",
-    "src/ecs/command_unit.cpp",      "src/ecs/companion_unit.cpp", "src/ecs/overlay_unit.cpp",
+    "src/ecs/command_unit.cpp", "src/ecs/plugin_unit.cpp", "src/ecs/companion_unit.cpp", "src/ecs/overlay_unit.cpp",
     "src/ecs/input_unit.cpp",        "src/ecs/e2e_unit.cpp",        "src/ecs/element_unit.cpp",
     "src/ecs/artifact_unit.cpp",     "src/ecs/memory_unit.cpp",
     "src/ecs/main_pane_popover_unit.cpp", "src/ecs/main_pane_composer_unit.cpp",
     "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
-    "src/ecs/settings_rows_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
+    "src/ecs/settings_rows_unit.cpp", "src/ecs/settings_store_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
     "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp",
 };
 
@@ -901,6 +901,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "harness-gate", .desc = "The harness's own tests", .cmds = &.{&.{ "bash", "scripts/harness_gate.sh" }}, .after = need_ui },
         .{ .name = "tab-persistence-gate", .desc = "Tabs survive a restart", .cmds = &.{&.{ "bash", "scripts/tab_persistence_gate.sh" }}, .after = need_ui },
         .{ .name = "saved-view-restart-gate", .desc = "A saved view survives a restart (two processes, one settings file)", .cmds = &.{&.{ "bash", "scripts/saved_view_restart.sh" }}, .after = need_ui },
+        .{ .name = "plugin-store-gate", .desc = "The plugin store end to end in real windows: add the reference store, search, consent, mount all three placements, restart, then sync into a fresh home (opens windows)", .cmds = &.{&.{ "python3", "scripts/plugin_store_proof.py" }}, .after = need_ui },
         .{ .name = "pane-zoom-restart-gate", .desc = "Pane zoom survives a restart (two processes, one layout and one settings file)", .cmds = &.{&.{ "bash", "scripts/pane_zoom_restart.sh" }}, .after = need_ui },
         .{ .name = "verify-vendor-patches", .desc = "Prove each vendor proof patch is absent from the pin and applies to it", .cmds = &.{&.{ "python3", "scripts/verify_vendor_patches.py" }}, .after = null },
         .{ .name = "chime-gate", .desc = "Run-finished cue", .cmds = &.{&.{ "bash", "scripts/chime_gate.sh" }}, .after = need_app },

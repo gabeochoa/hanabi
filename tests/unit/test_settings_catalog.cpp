@@ -115,8 +115,8 @@ static void test_every_pane_has_a_row_unless_it_says_otherwise() {
         }
     }
     // The whole registry, and the part of it a reader is offered.
-    CHECK(cat::kPaneCount == 28);
-    CHECK(cat::listed_count() == 21);
+    CHECK(cat::kPaneCount == 29);
+    CHECK(cat::listed_count() == 22);
     CHECK(cat::pane_at(0) == Pane::General);
     CHECK(cat::pane_at(static_cast<int>(cat::listed_count()) - 1) == Pane::Sync);
     for (size_t i = 0; i < cat::listed_count(); ++i)

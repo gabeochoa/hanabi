@@ -1,0 +1,16 @@
+# Second process: the same home the first process wrote, nothing seeded.
+# The plugin mounts everywhere it was left and its note is still there.
+require_thread t2
+wait_frames 16
+wait_wall 4
+expect_plugin sidebar thread-notes within=180
+expect_plugin panel thread-notes within=180
+expect_plugin picture_in_picture thread-notes within=180
+expect_plugin_storage thread-notes note:t2 "Check the shard budget before sending." within=180
+capture_receipt plugin_panel
+wait_wall 3
+click_ui sb_settings
+wait_frames 10
+click_ui settings_nav_store
+expect_text_drawn "Installed" within=180
+expect_text "Thread Notes"

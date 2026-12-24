@@ -395,7 +395,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static bool row_is_extra(std::string_view id) {
-        return id == "global_chords" || id == "command_chords" || id == "inbox_triage";
+        return id == "global_chords" || id == "command_chords" || id == "inbox_triage" ||
+               id == "store_catalog" || id == "store_installed" || id == "store_urls";
     }
 
     static bool row_available(std::string_view id) {
@@ -803,8 +804,14 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_shortcut_reset(UIContext<InputAction>& ctx, Entity& parent,
                                AppComponent& app);
 
+    void render_store_pane(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app);
+
     void render_pane_extras(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, cat::Pane pane) {
+        if (pane == cat::Pane::Store) {
+            render_store_pane(ctx, parent, app);
+            return;
+        }
         if (pane == cat::Pane::Shortcuts) {
             render_global_rows(ctx, parent, app);
             render_shortcut_rows(ctx, parent, app);

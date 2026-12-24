@@ -14,6 +14,7 @@
 #include "ecs/ui_clock.h"
 #include "settings.h"
 #include "backdrop_activity.h"
+#include "plugins/plugin_host.h"
 #include "frame_activity.h"
 
 namespace hanabi {
@@ -103,6 +104,10 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
     s.streaming = app.streamQueue && app.streamQueue->pending() > 0;
     s.caret = s.caret || (app.streamActive && app.streamHasText);
     s.pending_future = s.pending_future || app.artifactFetchPending;
+    // A store fetch in flight earns the periodic cadence, and its answer
+    // wakes a frame at once. With no store configured neither is ever true.
+    s.pending_future = s.pending_future || plugins::pending();
+    s.async_ready = s.async_ready || plugins::ready();
     // THINKING (iss-xxxx) never wakes a frame: the thinking indicator is a
     // wall-clock dot + elapsed timer, so it renders correctly on frames
     // drawn for another reason (input, streaming, the 2 fps idle pulse),

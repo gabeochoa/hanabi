@@ -3600,6 +3600,12 @@ struct LayoutComponent : public afterhours::BaseComponent {
     Rect main;      // transcript / smart-view content (below the tab strip)
     Rect composer;  // chat input strip, pinned at the main pane's floor
     Rect composerCapsule;  // iss-xxxx: detached capsule inside `composer`
+    // Room a plugin placement holds, carved out of the sidebar and the
+    // workspace rather than painted over them. Zero when nothing is mounted
+    // there, which is every window that never configured a store. Picture
+    // in picture has no rect here: it is its own floating panel.
+    Rect pluginSidebar;
+    Rect pluginPanel;
 
     // Sidebar collapse model. `collapsed` picks the thin rail width; the
     // animated width is `sidebarAnimWidth`, tweened toward the target each

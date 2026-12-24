@@ -482,6 +482,10 @@ void consent_install(const std::string& key) {
     held->store_name = store != nullptr ? store->name() : url;
     held->manifest = manifest;
     held->placements = s.consent_placements;
+    std::sort(held->placements.begin(), held->placements.end(),
+              [](st::Placement a, st::Placement b) {
+                  return static_cast<int>(a) < static_cast<int>(b);
+              });
     held->consented_permissions = manifest.permissions;
     held->updated_at_ms = now_ms();
     held->deleted = false;

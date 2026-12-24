@@ -34,11 +34,12 @@
   }
   textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
   textarea::placeholder { color: var(--muted); }
-  .row { display: flex; gap: 8px; align-items: center; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   button {
     appearance: none; border: 1px solid var(--line); border-radius: 8px;
     background: var(--panel); color: var(--ink); padding: 6px 12px;
     font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer;
+    white-space: nowrap;
   }
   button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent); border-color: transparent; color: #fff; }
@@ -115,6 +116,12 @@ function report(error) { $("status").textContent = error.message || String(error
 
 if (window.hanabi) {
   hanabi.on("context", (context) => show(context).catch(report));
+  hanabi.on("storage", ({key, value}) => {
+    if (thread && key === "note:" + thread.id) {
+      $("note").value = value || "";
+      $("status").textContent = value ? "Saved note loaded" : "";
+    }
+  });
   hanabi.context().then(show).catch(report);
 } else {
   $("thread").textContent = "Open this plugin in Hanabi to keep thread notes.";

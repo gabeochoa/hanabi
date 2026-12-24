@@ -7,6 +7,7 @@
 #include "../ui/background.h"
 #include "composer_capsule.h"
 #include "../settings.h"
+#include "../plugins/plugin_host.h"
 
 namespace ecs {
 
@@ -139,9 +140,36 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
                           std::max(0.0f, h - sidebarY - kInset)};
         if (!layout.sidebarShown) layout.sidebar = {0, 0, 0, 0};
 
+        // Plugins take room, they don't borrow it. The sidebar placement
+        // stands under the thread list and the panel beside the workspace,
+        // and each gives the room back when the window is too small to hold
+        // both it and a readable conversation -- the placement stays
+        // switched on, so widening the window brings it back.
+        layout.pluginSidebar = {};
+        layout.pluginPanel = {};
+        if (app != nullptr) {
+            hanabi::plugins::ensure_loaded(app->backendSettings.stores);
+            namespace st = api::store;
+            if (hanabi::plugins::active(st::Placement::Sidebar) != nullptr &&
+                layout.sidebarShown && !folded && h >= 520.0f) {
+                const float pluginH = std::clamp(h * 0.30f, 180.0f, 264.0f);
+                layout.sidebar.height -= pluginH + kInset;
+                layout.pluginSidebar = {layout.sidebar.x,
+                                        layout.sidebar.y + layout.sidebar.height + kInset,
+                                        sidebarW, pluginH};
+            }
+        }
+
         const float mainX = layout.sidebarShown ? kInset + sidebarW + kInset
                                                 : kInset;
-        const float mainW = std::max(0.0f, w - mainX - kInset);
+        float mainW = std::max(0.0f, w - mainX - kInset);
+        if (app != nullptr &&
+            hanabi::plugins::active(api::store::Placement::Panel) != nullptr &&
+            mainW - 328.0f >= 520.0f) {
+            mainW -= 328.0f;
+            layout.pluginPanel = {mainX + mainW + kInset, layout.dragBandH, 320.0f,
+                                  std::max(0.0f, h - layout.dragBandH - kInset)};
+        }
         layout.workspace = {mainX, layout.dragBandH, mainW,
                             std::max(0.0f, h - layout.dragBandH - kInset)};
         layout.tabStrip = {mainX, layout.dragBandH, mainW, stripH};

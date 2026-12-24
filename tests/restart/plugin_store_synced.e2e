@@ -1,0 +1,12 @@
+# Third process, a fresh home: install sync is the only way this Mac can know
+# about the plugin, its consent, or its placements.
+#
+# settings: {"window_width":1300,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1}
+require_thread t2
+wait_frames 16
+wait_wall 4
+expect_plugin sidebar thread-notes within=180
+expect_plugin panel thread-notes within=180
+expect_plugin picture_in_picture thread-notes within=180
+capture_receipt plugin_panel
+wait_wall 3

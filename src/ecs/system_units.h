@@ -62,6 +62,8 @@ std::unique_ptr<afterhours::SystemBase> make_palette_system();
 std::unique_ptr<afterhours::SystemBase> make_inbox_triage_system();
 std::unique_ptr<afterhours::SystemBase> make_bulk_select_system();
 std::unique_ptr<afterhours::SystemBase> make_catalog_board_panels_system();
+// plugin_unit.cpp
+std::unique_ptr<afterhours::SystemBase> make_plugin_system();
 // companion_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_companion_system();
 std::unique_ptr<afterhours::SystemBase> make_companion_container_system();
