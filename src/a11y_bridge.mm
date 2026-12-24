@@ -6,6 +6,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "a11y_bridge.h"
@@ -128,51 +129,127 @@ NSView* content_view() {
 
 }  // namespace
 
+// The elements AppKit already holds, by entity. A scroll, a resize drag
+// or a streaming token moves frames every frame, and the publish used to
+// answer that by allocating a fresh NSAccessibilityElement, two
+// NSStrings and two hash maps per widget per frame -- about 0.4 ms of a
+// 4 ms scroll frame, all of it describing the same controls in new
+// places. An element now lives as long as its entity stays on screen;
+// a publish updates the fields that moved and rebuilds the parent tree
+// only when the structure itself did.
+struct Retained {
+    HanabiA11yElement* element = nil;  // owned
+    std::string name, role, parent;
+    NSRect frame = NSZeroRect;
+    int flags = -1;
+    unsigned long long seen = 0;
+};
+std::unordered_map<unsigned long long, Retained>& retained() {
+    static std::unordered_map<unsigned long long, Retained> all;
+    return all;
+}
+unsigned long long& publish_generation() {
+    static unsigned long long n = 0;
+    return n;
+}
+std::vector<std::pair<unsigned long long, std::string>>& last_structure() {
+    static std::vector<std::pair<unsigned long long, std::string>> s;
+    return s;
+}
+NSView*& last_view() {
+    static NSView* v = nil;
+    return v;
+}
+
 void native_a11y_publish(const NativeA11yNode* nodes, size_t count) {
     @autoreleasepool {
         if (g_all == nil) g_all = [[NSMutableArray alloc] init];
         if (g_roots == nil) g_roots = [[NSMutableArray alloc] init];
-        [g_all removeAllObjects];
-        [g_roots removeAllObjects];
-
         NSView* view = content_view();
         const CGFloat viewH = view != nil ? view.bounds.size.height : 0.0;
-
-        std::unordered_map<std::string, HanabiA11yElement*> byName;
-        std::vector<std::string> parents;
-        parents.reserve(count);
-        unsigned long long synthetic = 1ULL << 62;
+        const unsigned long long generation = ++publish_generation();
+        auto& keep = retained();
+        std::vector<std::pair<unsigned long long, std::string>> structure;
+        structure.reserve(count);
+        std::vector<HanabiA11yElement*> order;
+        order.reserve(count);
 
         for (size_t i = 0; i < count; ++i) {
             const NativeA11yNode& n = nodes[i];
             if (n.name == nullptr || *n.name == '\0') continue;
-            HanabiA11yElement* e =
-                [[[HanabiA11yElement alloc] init] autorelease];
-            e.hanabiName = [NSString stringWithUTF8String:n.name];
-            e.hanabiRole = n.role != nullptr
-                               ? [NSString stringWithUTF8String:n.role]
-                               : @"";
-            e.hanabiEnabled = n.enabled != 0;
-            e.hanabiSelected = n.selected != 0;
-            e.hanabiHasSubmenu = n.has_submenu != 0;
-            e.hanabiExpanded = n.expanded != 0;
-            e.hanabiEntity = n.entity != 0 ? n.entity : ++synthetic;
-            e.hanabiPressable = action_for(n.role) != nil;
-
-            [e setAccessibilityLabel:e.hanabiName];
-            [e setAccessibilityRole:role_for(n.role)];
-            [e setAccessibilityFocused:(n.focused != 0)];
-            [e setAccessibilityFrameInParentSpace:
-                    NSMakeRect(n.x, viewH - n.y - n.height, n.width, n.height)];
-            [g_all addObject:e];
-            byName[std::string(n.name)] = e;
-            parents.emplace_back(n.parent == nullptr ? "" : n.parent);
+            // A node with no entity (a test, a synthetic row) keeps the
+            // slot it was published in.
+            const unsigned long long entity =
+                n.entity != 0 ? n.entity
+                              : (1ULL << 62) + static_cast<unsigned long long>(i) + 1;
+            const char* role = n.role != nullptr ? n.role : "";
+            const char* parent = n.parent != nullptr ? n.parent : "";
+            Retained& r = keep[entity];
+            r.seen = generation;
+            if (r.element == nil) {
+                r.element = [[HanabiA11yElement alloc] init];
+                r.flags = -1;
+                r.frame = NSMakeRect(-1, -1, -1, -1);
+            }
+            HanabiA11yElement* e = r.element;
+            if (r.name != n.name) {
+                r.name = n.name;
+                e.hanabiName = [NSString stringWithUTF8String:n.name];
+                [e setAccessibilityLabel:e.hanabiName];
+            }
+            if (r.role != role) {
+                r.role = role;
+                e.hanabiRole = [NSString stringWithUTF8String:role];
+                [e setAccessibilityRole:role_for(role)];
+                e.hanabiPressable = action_for(role) != nil;
+            }
+            r.parent = parent;
+            e.hanabiEntity = entity;
+            const int flags = (n.enabled ? 1 : 0) | (n.selected ? 2 : 0) |
+                              (n.has_submenu ? 4 : 0) | (n.expanded ? 8 : 0) |
+                              (n.focused ? 16 : 0);
+            if (r.flags != flags) {
+                r.flags = flags;
+                e.hanabiEnabled = n.enabled != 0;
+                e.hanabiSelected = n.selected != 0;
+                e.hanabiHasSubmenu = n.has_submenu != 0;
+                e.hanabiExpanded = n.expanded != 0;
+                [e setAccessibilityFocused:(n.focused != 0)];
+            }
+            const NSRect frame =
+                NSMakeRect(n.x, viewH - n.y - n.height, n.width, n.height);
+            if (!NSEqualRects(r.frame, frame)) {
+                r.frame = frame;
+                [e setAccessibilityFrameInParentSpace:frame];
+            }
+            structure.emplace_back(entity, parent);
+            order.push_back(e);
         }
+        // What left the screen leaves the table, so a recycled entity id
+        // can never inherit a stranger's element a frame later than the
+        // publish that dropped it.
+        for (auto it = keep.begin(); it != keep.end();)
+            if (it->second.seen != generation) {
+                [it->second.element release];
+                it = keep.erase(it);
+            } else
+                ++it;
 
+        if (structure == last_structure() && view == last_view()) return;
+        last_structure() = structure;
+        last_view() = view;
+        [g_all removeAllObjects];
+        [g_roots removeAllObjects];
+        std::unordered_map<std::string, HanabiA11yElement*> byName;
+        for (size_t i = 0; i < order.size(); ++i) {
+            [g_all addObject:order[i]];
+            [order[i] setAccessibilityChildren:nil];
+            byName[keep[structure[i].first].name] = order[i];
+        }
         std::unordered_map<std::string, NSMutableArray*> kids;
-        for (size_t i = 0; i < parents.size(); ++i) {
-            HanabiA11yElement* e = g_all[i];
-            const std::string& parent = parents[i];
+        for (size_t i = 0; i < order.size(); ++i) {
+            HanabiA11yElement* e = order[i];
+            const std::string& parent = structure[i].second;
             auto found = parent.empty() ? byName.end() : byName.find(parent);
             if (found == byName.end()) {
                 if (view != nil) [e setAccessibilityParent:view];
@@ -189,7 +266,6 @@ void native_a11y_publish(const NativeA11yNode* nodes, size_t count) {
             if (found != byName.end())
                 [found->second setAccessibilityChildren:list];
         }
-
         if (view != nil) [view setAccessibilityChildren:g_roots];
     }
 }

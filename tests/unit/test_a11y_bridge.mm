@@ -296,6 +296,48 @@ static void check_press_action_dispatch() {
     }
 }
 
+static void check_a_moving_frame_keeps_its_element() {
+    NativeA11yNode nodes[2] = {};
+    nodes[0].name = "Archive";
+    nodes[0].role = "button";
+    nodes[0].parent = "";
+    nodes[0].entity = 5150;
+    nodes[0].x = 10; nodes[0].y = 20; nodes[0].width = 80;
+    nodes[0].height = 24; nodes[0].enabled = 1;
+    nodes[1] = nodes[0];
+    nodes[1].name = "Rename";
+    nodes[1].entity = 5151;
+    nodes[1].y = 50;
+    native_a11y_publish(nodes, 2);
+    NSView* view = [[[NSApp windows] firstObject] contentView];
+    id before = nil;
+    for (id child in [view accessibilityChildren])
+        if ([[child accessibilityLabel] isEqualToString:@"Archive"])
+            before = child;
+    CHECK(before != nil);
+    // A scroll: the same controls, new places, one renamed and dimmed.
+    nodes[0].y = 120;
+    nodes[0].name = "Archive thread";
+    nodes[0].enabled = 0;
+    nodes[1].y = 150;
+    native_a11y_publish(nodes, 2);
+    id after = nil;
+    for (id child in [view accessibilityChildren])
+        if ([[child accessibilityLabel] isEqualToString:@"Archive thread"])
+            after = child;
+    CHECK(after == before);
+    CHECK(after != nil && ![after isAccessibilityEnabled]);
+    if (after != nil) {
+        const NSRect f = [after accessibilityFrameInParentSpace];
+        CHECK(f.origin.y == [view bounds].size.height - 120 - 24);
+    }
+    // Leaving the screen drops the element rather than lending it to a
+    // recycled entity id later.
+    native_a11y_publish(nodes + 1, 1);
+    CHECK(native_a11y_published_count() == 1);
+    CHECK(describe("Archive thread").empty());
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -303,6 +345,7 @@ int main() {
         check_real_arrow_flags_are_not_a_chord();
         check_bridge_publishes_semantics();
         check_press_action_dispatch();
+        check_a_moving_frame_keeps_its_element();
     }
     if (failures != 0) {
         std::printf("a11y bridge: %d FAILURES\n", failures);
