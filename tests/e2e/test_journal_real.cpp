@@ -59,6 +59,7 @@ static const char* kind_word(api::EventKind k) {
         case api::EventKind::Element: return "Element";
         case api::EventKind::RunOutcome: return "RunOutcome";
         case api::EventKind::Ask: return "Ask";
+        case api::EventKind::ForkBoundary: return "ForkBoundary";
     }
     return "?";
 }
