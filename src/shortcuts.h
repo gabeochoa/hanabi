@@ -114,6 +114,11 @@ enum class Command : int {
     // Help > Welcome Tour. Unassigned: a tour somebody opens once
     // hasn't earned a chord, and the palette lists it by name.
     OpenWelcome,
+    // View > Toggle Web Panel. Unassigned, and disabled outright until the
+    // local file names a panel, so the palette doesn't offer a page nobody
+    // configured. One command rather than one per panel: these are an enum,
+    // and the reader's links aren't.
+    ToggleWebPanel,
     Count,
 };
 
@@ -621,6 +626,11 @@ inline constexpr std::array<Definition,
          "Welcome Tour",
          "Help",
          {},},
+        {Command::ToggleWebPanel,
+         "toggle_web_panel",
+         "Toggle Web Panel",
+         "View",
+         {},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty
@@ -630,7 +640,8 @@ inline constexpr bool unassigned_by_default(Command command) {
            command == Command::ReportBug || command == Command::SearchThreads ||
            command == Command::About || command == Command::ToggleCompanion ||
            command == Command::DockCompanion || command == Command::CatchUp ||
-           command == Command::LiveAgents || command == Command::OpenWelcome;
+           command == Command::LiveAgents || command == Command::OpenWelcome ||
+           command == Command::ToggleWebPanel;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;

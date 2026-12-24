@@ -3,6 +3,7 @@
 
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
+#include <CommonCrypto/CommonDigest.h>
 
 #include <algorithm>
 #include <cmath>
@@ -26,8 +27,18 @@ struct View {
     std::string context_sent;
 };
 
+// A window a web panel's page opened for itself. A sign-in popup expects
+// its opener to still be there when it comes back, so folding it into the
+// panel would break exactly the flow the panel exists for.
+struct Popup {
+    WKWebView* web = nil;
+    NSPanel* panel = nil;
+    std::string key;  // the mount that opened it
+};
+
 struct Host {
     std::vector<View> views;
+    std::vector<Popup> popups;
     std::vector<Action> actions;
     Context context;
     bool context_known = false;
@@ -55,6 +66,55 @@ std::string string_of(NSString* value) {
 }
 NSString* ns(const std::string& value) { return [NSString stringWithUTF8String:value.c_str()]; }
 
+bool web_scheme(NSURL* url) {
+    NSString* scheme = url.scheme.lowercaseString;
+    return [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"];
+}
+
+// Scheme, host and path. A sign-in callback carries its code in the query,
+// and nothing that prints a mounted panel -- a proof command, a log line --
+// gets to see it.
+std::string redacted_url(NSURL* url) {
+    if (url == nil || url.host == nil) return {};
+    std::string out = string_of(url.scheme) + "://" + string_of(url.host);
+    if (url.port != nil) out += ":" + std::to_string(url.port.intValue);
+    const std::string path = string_of(url.path);
+    return out + (path.empty() ? "/" : path);
+}
+
+Popup* popup_for(WKWebView* web) {
+    for (Popup& popup : host().popups)
+        if (popup.web == web) return &popup;
+    return nullptr;
+}
+
+void close_popup(WKWebView* web) {
+    auto& popups = host().popups;
+    for (std::size_t i = 0; i < popups.size(); ++i) {
+        if (popups[i].web != web) continue;
+        [popups[i].web stopLoading];
+        popups[i].web.navigationDelegate = nil;
+        popups[i].web.UIDelegate = nil;
+        [popups[i].panel orderOut:nil];
+        popups[i].panel.delegate = nil;
+        popups[i].panel.contentView = nil;
+        popups.erase(popups.begin() + static_cast<long>(i));
+        return;
+    }
+}
+
+// Hiding a view doesn't resign first responder. Without this, opening the
+// palette while a page holds the keyboard leaves every keystroke going
+// into a page nobody can see, and the palette looks deaf.
+void hand_keyboard_back(WKWebView* web) {
+    NSWindow* window = web.window;
+    if (window == nil) return;
+    NSResponder* first = window.firstResponder;
+    if ([first isKindOfClass:[NSView class]] &&
+        ([(NSView*)first isDescendantOf:web] || first == web))
+        [window makeFirstResponder:window.contentView];
+}
+
 bool granted(const View& view, const char* permission) {
     return std::find(view.mount.permissions.begin(), view.mount.permissions.end(), permission) !=
            view.mount.permissions.end();
@@ -81,7 +141,7 @@ json context_json(const View& view) {
 }
 
 void send_context(View& view, bool force = false) {
-    if (view.web == nil) return;
+    if (view.web == nil || view.mount.web_panel) return;
     const std::string payload = context_json(view).dump();
     if (!force && payload == view.context_sent) return;
     view.context_sent = payload;
@@ -237,7 +297,7 @@ NSString* bridge_script() {
 }  // namespace
 }  // namespace hanabi::plugins::native
 
-@interface HanabiPluginDelegate : NSObject <WKNavigationDelegate, WKUIDelegate,
+@interface HanabiPluginDelegate : NSObject <WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate,
                                             WKScriptMessageHandlerWithReply, NSWindowDelegate>
 @end
 
@@ -290,6 +350,20 @@ NSString* bridge_script() {
     using namespace hanabi::plugins::native;
     View* view = [self viewFor:web];
     const std::string url = string_of(action.request.URL.absoluteString);
+    if ((view != nullptr && view->mount.web_panel) || popup_for(web) != nullptr) {
+        // The reader's own page goes where its sign-in sends it, which the
+        // proof measured at four other origins before the login form would
+        // even render. Schemes are the line that stays: a page doesn't get
+        // to hand this program a file or another app's address.
+        if (url == "about:blank" || web_scheme(action.request.URL)) {
+            decisionHandler(action.shouldPerformDownload
+                                ? WKNavigationActionPolicyDownload
+                                : WKNavigationActionPolicyAllow);
+        } else {
+            decisionHandler(WKNavigationActionPolicyCancel);
+        }
+        return;
+    }
     if (view == nullptr || url.empty() || url == "about:blank") {
         decisionHandler(WKNavigationActionPolicyAllow);
         return;
@@ -309,14 +383,145 @@ NSString* bridge_script() {
     createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
                forNavigationAction:(WKNavigationAction*)action
                     windowFeatures:(WKWindowFeatures*)features {
-    (void)configuration;
-    (void)features;
     using namespace hanabi::plugins::native;
     View* view = [self viewFor:web];
-    const std::string url = string_of(action.request.URL.absoluteString);
-    if (view != nullptr && granted(*view, "links.open") && url.rfind("https://", 0) == 0)
-        host().actions.push_back({"open_external", view->mount.key, url});
-    return nil;  // a plugin doesn't get to open windows of its own
+    const bool panel = (view != nullptr && view->mount.web_panel) ||
+                       popup_for(web) != nullptr;
+    if (!panel) {
+        (void)configuration;
+        (void)features;
+        const std::string url = string_of(action.request.URL.absoluteString);
+        if (view != nullptr && granted(*view, "links.open") && url.rfind("https://", 0) == 0)
+            host().actions.push_back({"open_external", view->mount.key, url});
+        return nil;  // a plugin doesn't get to open windows of its own
+    }
+    if (!web_scheme(action.request.URL) &&
+        ![action.request.URL.absoluteString isEqualToString:@"about:blank"])
+        return nil;
+    // The configuration WebKit hands over carries the opener and the same
+    // data store, so it's used as it is. Building a fresh one here is how a
+    // sign-in popup loses the session it just made.
+    const CGFloat w = features.width != nil ? std::clamp(features.width.doubleValue, 360.0, 1100.0) : 720;
+    const CGFloat h = features.height != nil ? std::clamp(features.height.doubleValue, 300.0, 900.0) : 640;
+    WKWebView* child = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, w, h)
+                                          configuration:configuration];
+    child.navigationDelegate = self;
+    child.UIDelegate = self;
+    child.allowsBackForwardNavigationGestures = YES;
+    NSPanel* window = [[NSPanel alloc]
+        initWithContentRect:NSMakeRect(0, 0, w, h)
+                  styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                            NSWindowStyleMaskResizable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    window.title = view != nullptr ? ns(view->mount.name) : @"";
+    window.delegate = self;
+    window.releasedWhenClosed = NO;
+    window.contentView = child;
+    [window center];
+    host().popups.push_back(
+        {child, window, view != nullptr ? view->mount.key : popup_for(web)->key});
+    [window makeKeyAndOrderFront:nil];
+    return child;
+}
+
+- (void)webViewDidClose:(WKWebView*)web {
+    hanabi::plugins::native::close_popup(web);
+}
+
+// A page that can't ask a question or take a file isn't a browser window,
+// it's a picture of one. These are the ordinary sheets, and only a web
+// panel or a popup it opened can raise one.
+- (BOOL)mayPresent:(WKWebView*)web {
+    using namespace hanabi::plugins::native;
+    View* view = [self viewFor:web];
+    return (view != nullptr && view->mount.web_panel) || popup_for(web) != nullptr;
+}
+
+- (void)webView:(WKWebView*)web
+    runJavaScriptAlertPanelWithMessage:(NSString*)message
+                      initiatedByFrame:(WKFrameInfo*)frame
+                     completionHandler:(void (^)(void))completionHandler {
+    (void)frame;
+    if (![self mayPresent:web] || web.window == nil) { completionHandler(); return; }
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = message;
+    [alert addButtonWithTitle:@"OK"];
+    [alert beginSheetModalForWindow:web.window
+                  completionHandler:^(NSModalResponse) { completionHandler(); }];
+}
+
+- (void)webView:(WKWebView*)web
+    runJavaScriptConfirmPanelWithMessage:(NSString*)message
+                        initiatedByFrame:(WKFrameInfo*)frame
+                       completionHandler:(void (^)(BOOL))completionHandler {
+    (void)frame;
+    if (![self mayPresent:web] || web.window == nil) { completionHandler(NO); return; }
+    NSAlert* alert = [[NSAlert alloc] init];
+    alert.messageText = message;
+    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert beginSheetModalForWindow:web.window
+                  completionHandler:^(NSModalResponse answer) {
+                    completionHandler(answer == NSAlertFirstButtonReturn);
+                  }];
+}
+
+- (void)webView:(WKWebView*)web
+    runOpenPanelWithParameters:(WKOpenPanelParameters*)parameters
+              initiatedByFrame:(WKFrameInfo*)frame
+             completionHandler:(void (^)(NSArray<NSURL*>*))completionHandler {
+    (void)frame;
+    if (![self mayPresent:web] || web.window == nil) { completionHandler(nil); return; }
+    NSOpenPanel* panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = YES;
+    panel.canChooseDirectories = parameters.allowsDirectories;
+    panel.allowsMultipleSelection = parameters.allowsMultipleSelection;
+    [panel beginSheetModalForWindow:web.window
+                  completionHandler:^(NSModalResponse answer) {
+                    completionHandler(answer == NSModalResponseOK ? panel.URLs : nil);
+                  }];
+}
+
+- (void)webView:(WKWebView*)web
+    decidePolicyForNavigationResponse:(WKNavigationResponse*)response
+                      decisionHandler:(void (^)(WKNavigationResponsePolicy))decisionHandler {
+    decisionHandler([self mayPresent:web] && !response.canShowMIMEType
+                        ? WKNavigationResponsePolicyDownload
+                        : WKNavigationResponsePolicyAllow);
+}
+
+- (void)webView:(WKWebView*)web navigationAction:(WKNavigationAction*)action
+    didBecomeDownload:(WKDownload*)download {
+    (void)web; (void)action;
+    download.delegate = self;
+}
+
+- (void)webView:(WKWebView*)web navigationResponse:(WKNavigationResponse*)response
+    didBecomeDownload:(WKDownload*)download {
+    (void)web; (void)response;
+    download.delegate = self;
+}
+
+- (void)download:(WKDownload*)download
+    decideDestinationUsingResponse:(NSURLResponse*)response
+                 suggestedFilename:(NSString*)filename
+                 completionHandler:(void (^)(NSURL*))completionHandler {
+    (void)download; (void)response;
+    NSURL* downloads = [[NSFileManager defaultManager]
+        URLsForDirectory:NSDownloadsDirectory inDomains:NSUserDomainMask].firstObject;
+    if (downloads == nil || filename.length == 0) { completionHandler(nil); return; }
+    // The page names the file, so it doesn't get to name a path.
+    NSString* bare = filename.lastPathComponent;
+    NSURL* destination = [downloads URLByAppendingPathComponent:bare];
+    for (int n = 2; [[NSFileManager defaultManager] fileExistsAtPath:destination.path]; ++n) {
+        NSString* stem = bare.stringByDeletingPathExtension;
+        NSString* ext = bare.pathExtension;
+        NSString* name = ext.length ? [NSString stringWithFormat:@"%@ %d.%@", stem, n, ext]
+                                     : [NSString stringWithFormat:@"%@ %d", stem, n];
+        destination = [downloads URLByAppendingPathComponent:name];
+    }
+    completionHandler(destination);
 }
 
 - (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation {
@@ -349,6 +554,11 @@ NSString* bridge_script() {
 
 - (BOOL)windowShouldClose:(NSWindow*)window {
     using namespace hanabi::plugins::native;
+    for (auto& popup : host().popups)
+        if (popup.panel == window) {
+            close_popup(popup.web);
+            return NO;  // already ordered out, and its delegates are gone
+        }
     for (auto& view : host().views)
         if (view.panel == window) {
             host().pip_frame = window.frame;
@@ -367,8 +577,43 @@ HanabiPluginDelegate* delegate() {
     return held;
 }
 
+// One cookie jar per panel id, derived rather than stored, so nothing has
+// to remember an identifier anywhere and a panel keeps its login across
+// launches. Keyed on the id and not the address: repointing a panel at
+// another page shouldn't hand that page the first one's cookies, and the
+// reader who edits a link hasn't asked to sign in again either. Changing
+// the salt signs everybody out.
+WKWebsiteDataStore* panel_data_store(const std::string& id) {
+    if (@available(macOS 14.0, *)) {
+        const std::string seed = "hanabi-web-panel:" + id;
+        unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+        CC_SHA256(seed.data(), static_cast<CC_LONG>(seed.size()), digest);
+        digest[6] = static_cast<unsigned char>((digest[6] & 0x0f) | 0x50);
+        digest[8] = static_cast<unsigned char>((digest[8] & 0x3f) | 0x80);
+        NSUUID* identifier = [[NSUUID alloc] initWithUUIDBytes:digest];
+        return [WKWebsiteDataStore dataStoreForIdentifier:identifier];
+    }
+    // Before macOS 14 there is one persistent store or none. A login that
+    // shares a jar still beats a login that doesn't survive the afternoon.
+    return [WKWebsiteDataStore defaultDataStore];
+}
+
 WKWebView* make_web_view(const Mount& mount) {
     WKWebViewConfiguration* config = [[WKWebViewConfiguration alloc] init];
+    if (mount.web_panel) {
+        config.websiteDataStore = panel_data_store(mount.plugin_id);
+        config.preferences.javaScriptCanOpenWindowsAutomatically = YES;
+        // No user content controller of ours. The page sees a stock WebKit
+        // and nothing else, which is the entire security story here.
+        WKWebView* web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+        web.navigationDelegate = delegate();
+        web.UIDelegate = delegate();
+        web.allowsBackForwardNavigationGestures = YES;
+        [web setAccessibilityLabel:ns(mount.name)];
+        NSURL* url = [NSURL URLWithString:ns(mount.entry_url)];
+        if (url != nil) [web loadRequest:[NSURLRequest requestWithURL:url]];
+        return web;
+    }
     // Nothing a plugin page stores in the web view survives it. Persistence
     // is the bridge's storage, which the reader can clear by uninstalling.
     config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
@@ -393,6 +638,11 @@ WKWebView* make_web_view(const Mount& mount) {
 }
 
 void retire(View& view) {
+    // A popup whose panel just closed has no opener left to come back to.
+    for (std::size_t i = host().popups.size(); i > 0; --i)
+        if (host().popups[i - 1].key == view.mount.key)
+            close_popup(host().popups[i - 1].web);
+    hand_keyboard_back(view.web);
     [view.web stopLoading];
     [view.web removeFromSuperview];
     view.web.navigationDelegate = nil;
@@ -433,7 +683,8 @@ NSPanel* make_panel(NSWindow* main, const Mount& mount) {
 
 bool same_identity(const Mount& a, const Mount& b) {
     return a.key == b.key && a.version == b.version && a.entry_url == b.entry_url &&
-           a.placement == b.placement && a.permissions == b.permissions;
+           a.placement == b.placement && a.permissions == b.permissions &&
+           a.web_panel == b.web_panel && a.plugin_id == b.plugin_id;
 }
 
 }  // namespace
@@ -488,7 +739,9 @@ void sync(const std::vector<Mount>& mounts, float viewport_w, float viewport_h,
                                             bounds.size.height - (mount.y + mount.h) * scale_y,
                                             mount.w * scale_x, mount.h * scale_y);
             if (!NSEqualRects(frame, view->web.frame)) view->web.frame = frame;
-            view->web.hidden = !visible || mount.w <= 0 || mount.h <= 0;
+            const bool hidden = !visible || mount.w <= 0 || mount.h <= 0;
+            if (hidden && !view->web.hidden) hand_keyboard_back(view->web);
+            view->web.hidden = hidden;
             if (view->web.superview != [main contentView])
                 [[main contentView] addSubview:view->web];
         }
@@ -509,8 +762,10 @@ std::vector<Mounted> mounted() {
         Mounted m;
         m.key = view.mount.key;
         m.placement = st::placement_id(view.mount.placement);
-        m.url = string_of(view.web.URL.absoluteString);
-        if (m.url.empty()) m.url = view.mount.entry_url;
+        m.url = view.mount.web_panel ? redacted_url(view.web.URL)
+                                     : string_of(view.web.URL.absoluteString);
+        if (m.url.empty() && !view.mount.web_panel) m.url = view.mount.entry_url;
+        if (m.url.empty()) m.url = redacted_url([NSURL URLWithString:ns(view.mount.entry_url)]);
         m.error = view.error;
         m.loaded = view.loaded;
         m.visible = view.panel != nil ? view.panel.visible : !view.web.hidden;
@@ -522,6 +777,9 @@ std::vector<Mounted> mounted() {
         m.y = frame.origin.y;
         m.w = frame.size.width;
         m.h = frame.size.height;
+        m.web_panel = view.mount.web_panel;
+        m.can_back = view.web.canGoBack;
+        m.can_forward = view.web.canGoForward;
         out.push_back(std::move(m));
     }
     return out;
@@ -529,11 +787,46 @@ std::vector<Mounted> mounted() {
 
 bool evaluate(const std::string& placement, const std::string& script) {
     for (View& view : host().views)
-        if (placement == st::placement_id(view.mount.placement)) {
+        if (!view.mount.web_panel &&
+            placement == st::placement_id(view.mount.placement)) {
             [view.web evaluateJavaScript:ns(script) completionHandler:nil];
             return true;
         }
     return false;
 }
 
+void command(const std::string& key, const std::string& what) {
+    for (View& view : host().views) {
+        if (view.mount.key != key || !view.mount.web_panel || view.web == nil) continue;
+        if (what == "back") {
+            if (view.web.canGoBack) [view.web goBack];
+        } else if (what == "forward") {
+            if (view.web.canGoForward) [view.web goForward];
+        } else if (what == "reload") {
+            [view.web reload];
+        } else if (what == "home") {
+            // The address the reader configured. A sign-in that stranded
+            // them somewhere odd shouldn't cost them an edit to a file.
+            NSURL* url = [NSURL URLWithString:ns(view.mount.entry_url)];
+            if (url != nil) [view.web loadRequest:[NSURLRequest requestWithURL:url]];
+        }
+        return;
+    }
+}
+
 }  // namespace hanabi::plugins::native
+
+// The pointer-edge monitor in sokol_impl.mm and the pinch bridge ask this
+// before they latch anything. An extern "C" seam keeps the store contract
+// and its JSON out of the file that compiles Sokol. Coordinates are window
+// base points, the spelling an NSEvent already carries.
+extern "C" int hanabi_web_view_at(long window_number, double x, double y) {
+    using namespace hanabi::plugins::native;
+    for (const View& view : host().views) {
+        if (view.web == nil || view.web.hidden || view.web.window == nil) continue;
+        if (static_cast<long>(view.web.window.windowNumber) != window_number) continue;
+        const NSRect frame = [view.web.superview convertRect:view.web.frame toView:nil];
+        if (NSPointInRect(NSMakePoint(x, y), frame)) return 1;
+    }
+    return 0;
+}

@@ -60,6 +60,46 @@ bool endpoint_id(const std::string& s) {
     });
 }
 
+// A page a web panel may open. The store validator can't answer this one,
+// because it refuses fragments and a shared link often carries one. What
+// stays refused: credentials in the address, anything that isn't https
+// (plain http on this Mac excepted, for a local page), and characters no
+// address contains.
+bool web_panel_url(const std::string& url) {
+    if (url.empty() || url.size() > 2048) return false;
+    for (unsigned char c : url)
+        if (c <= ' ' || c == '\\' || c == '"' || c == '<' || c == '>') return false;
+    const std::size_t scheme_end = url.find("://");
+    if (scheme_end == std::string::npos) return false;
+    const std::string scheme = url.substr(0, scheme_end);
+    if (scheme != "https" && scheme != "http") return false;
+    const std::size_t host_start = scheme_end + 3;
+    const std::size_t path_start = url.find_first_of("/?#", host_start);
+    const std::string authority =
+        url.substr(host_start, (path_start == std::string::npos ? url.size()
+                                                                  : path_start) -
+                                   host_start);
+    if (authority.empty() || authority.find('@') != std::string::npos) return false;
+    std::string host = authority;
+    if (!authority.empty() && authority.front() == '[') {
+        const std::size_t close = authority.find(']');
+        if (close == std::string::npos) return false;
+        host = authority.substr(0, close + 1);
+        if (close + 1 < authority.size() &&
+            (authority[close + 1] != ':' || !bare_host("h" + authority.substr(close + 1))))
+            return false;
+    } else {
+        if (!bare_host(authority)) return false;
+        host = authority.substr(0, authority.rfind(':'));
+    }
+    if (host.empty()) return false;
+    std::string lower = host;
+    for (char& c : lower) c = static_cast<char>(std::tolower((unsigned char)c));
+    const bool loopback = lower == "localhost" || lower == "[::1]" ||
+                          lower.rfind("127.", 0) == 0;
+    return scheme == "https" || loopback;
+}
+
 std::string where(const std::string& path, const std::string& what) {
     return ".settings.json: " + what + " (" + path + ")";
 }
@@ -151,6 +191,12 @@ const BackendEndpoint* BackendSettings::find(const std::string& id) const {
     return nullptr;
 }
 
+const WebPanel* BackendSettings::web_panel(const std::string& id) const {
+    for (const WebPanel& panel : web_panels)
+        if (panel.id == id) return &panel;
+    return nullptr;
+}
+
 std::vector<fs::path> backend_settings_candidates(
     const fs::path& cwd, const fs::path& executable_parent,
     const std::string& explicit_path) {
@@ -189,7 +235,8 @@ BackendSettings parse_backend_settings(const std::string& text,
     for (const auto& [key, value] : root.items()) {
         (void)value;
         if (unknownKey.empty() && key != "default_endpoint" && key != "endpoints" &&
-            key != "layout_file" && key != "stores" && key != "theme" &&
+            key != "layout_file" && key != "stores" && key != "web_panels" &&
+            key != "theme" &&
             key != "background_kind" && key != "shader_preset" &&
             key != "text_scale" && key != "icon_theme" &&
             key != "per_thread_themes")
@@ -273,6 +320,81 @@ BackendSettings parse_backend_settings(const std::string& text,
             }
         }
     }
+    // Web panels, read with the appearance and for the same reason: a row
+    // that doesn't make sense drops on its own, and the backend the reader
+    // configured keeps working. No sentence repeats a value. An address can
+    // carry a shared link's whatever-it-is, and an error is exactly the
+    // text somebody pastes into a bug report.
+    if (root.contains("web_panels")) {
+        const auto refuse = [&](const std::string& what) {
+            if (out.web_panels_error.empty())
+                out.web_panels_error = where(path, what);
+        };
+        const json& rows = root.at("web_panels");
+        if (!rows.is_array() || rows.size() > 32) {
+            refuse("\"web_panels\" must be an array of at most 32 panels; "
+                   "no panel is open");
+        } else {
+            std::set<std::string> seen;
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                const json& row = rows.at(i);
+                const std::string at = "web_panels[" + std::to_string(i) + "]";
+                const auto drop = [&](const std::string& what) {
+                    refuse(at + " " + what + "; that panel isn't open, and "
+                           "the rest of the file still applies");
+                };
+                if (!row.is_object()) { drop("must be an object"); continue; }
+                bool unknown = false;
+                for (const auto& [key, value] : row.items()) {
+                    (void)value;
+                    if (key != "id" && key != "name" && key != "url" &&
+                        key != "placement" && key != "width")
+                        unknown = true;
+                }
+                if (unknown) { drop("has a key this build doesn't know"); continue; }
+                WebPanel panel;
+                const auto text = [&](const char* key, std::string& dst) {
+                    if (!row.contains(key)) return true;
+                    if (!row.at(key).is_string()) return false;
+                    dst = row.at(key).get<std::string>();
+                    return true;
+                };
+                if (!text("id", panel.id) || !text("name", panel.name) ||
+                    !text("url", panel.url) || !text("placement", panel.placement)) {
+                    drop("has a field that isn't a string"); continue;
+                }
+                if (row.contains("width")) {
+                    if (!row.at("width").is_number_integer()) {
+                        drop("has a width that isn't a whole number of points");
+                        continue;
+                    }
+                    panel.width = row.at("width").get<int>();
+                }
+                if (!endpoint_id(panel.id)) {
+                    drop("needs an id of letters, digits, dots, underscores "
+                         "or dashes"); continue;
+                }
+                if (!seen.insert(panel.id).second) {
+                    drop("shares an id with a panel above it"); continue;
+                }
+                if (panel.name.empty() || panel.name.size() > 120) {
+                    drop("needs a name to put in its header"); continue;
+                }
+                if (!web_panel_url(panel.url)) {
+                    drop("needs an https:// address, or http:// on this Mac, "
+                         "with no credentials in it"); continue;
+                }
+                if (panel.placement != "panel") {
+                    drop("names a placement this build doesn't hold; a panel "
+                         "takes \"panel\""); continue;
+                }
+                if (panel.width < 480 || panel.width > 1400) {
+                    drop("has a width outside 480 to 1400 points"); continue;
+                }
+                out.web_panels.push_back(std::move(panel));
+            }
+        }
+    }
     if (!unknownKey.empty())
         return fail("unknown top-level key \"" + unknownKey + "\"");
     // Plugin stores. A bad row refuses the file the way a bad endpoint does,
@@ -309,7 +431,19 @@ BackendSettings parse_backend_settings(const std::string& text,
             out.stores.push_back(std::move(store));
         }
     }
-    if (!root.contains("endpoints") || !root.at("endpoints").is_array())
+    // No endpoints at all is a file somebody wrote for the layout, the look
+    // or a web panel. It doesn't describe a backend, so it doesn't replace
+    // one either: the mock and the environment stay where they were, which
+    // is what lets a fresh clone gain a panel without losing its sample
+    // data. Naming a default for endpoints that aren't there is still a
+    // mistake worth saying out loud.
+    if (!root.contains("endpoints")) {
+        if (root.contains("default_endpoint"))
+            return fail("\"default_endpoint\" names an endpoint, but the "
+                        "file doesn't describe any");
+        return out;
+    }
+    if (!root.at("endpoints").is_array())
         return fail("\"endpoints\" must be an array");
     if (root.at("endpoints").empty())
         return fail("\"endpoints\" is empty; name at least one endpoint, or "

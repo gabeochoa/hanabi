@@ -81,7 +81,16 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
 
         auto barConfig = hanabi::surface::menu(barW, barH, 20);
         barConfig.with_absolute_position()
-            .with_translate((sw - barW) * 0.5f, y)
+            // Centred on the conversation, not the window: a web view always
+            // stands above the Metal in its rect, so a toast centred on a
+            // window with a wide panel open is a toast nobody reads.
+            .with_translate(
+                layout != nullptr && layout->webPanel.width > 0.0f &&
+                        !layout->webPanelCovers
+                    ? layout->workspace.x +
+                          std::max(0.0f, (layout->workspace.width - barW) * 0.5f)
+                    : (sw - barW) * 0.5f,
+                y)
             .with_flex_direction(FlexDirection::Row)
             .with_align_items(AlignItems::Center)
             .with_padding(Padding{.top = pixels(8), .left = pixels(12),

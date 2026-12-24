@@ -205,6 +205,50 @@ int main() {
     CHECK(with_stores.stores[0].url == "https://example.com/store");
     CHECK(with_stores.stores[0].token == "local-only" && with_stores.stores[1].token.empty());
 
+    // A web panel on its own is a whole settings file. That's what lets a
+    // fresh clone open a page beside the sample data, and it's why the
+    // parser doesn't demand a backend nobody described. A shared link's
+    // fragment and query survive, because they're often the link.
+    const auto panel_only = parse_backend_settings(
+        R"({"web_panels":[{"id":"notes","name":"Notes",)"
+        R"("url":"https://notes.example.com/spaces/abc?view=threads#latest"}]})",
+        "p");
+    CHECK(panel_only.error.empty() && panel_only.web_panels_error.empty());
+    CHECK(panel_only.endpoints.empty() && panel_only.web_panels.size() == 1);
+    CHECK(panel_only.web_panels[0].width == 920 &&
+          panel_only.web_panels[0].placement == "panel");
+    CHECK(panel_only.web_panels[0].url.find("#latest") != std::string::npos);
+    CHECK(panel_only.web_panel("notes") != nullptr &&
+          panel_only.web_panel("gone") == nullptr);
+    const auto local_panel = parse_backend_settings(
+        R"({"web_panels":[{"id":"dev","name":"Dev","url":"http://127.0.0.1:8792/a",)"
+        R"("width":640}],)"
+        R"("endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
+        "p");
+    CHECK(local_panel.error.empty() && local_panel.web_panels.size() == 1 &&
+          local_panel.web_panels[0].width == 640);
+
+    // A bad panel row drops that row. The backend the reader configured
+    // keeps working, the good panels keep opening, and no sentence repeats
+    // the address that was wrong.
+    const auto mixed = parse_backend_settings(
+        R"({"web_panels":[)"
+        R"({"id":"clear","name":"Clear","url":"http://secret.example.com/"},)"
+        R"({"id":"notes","name":"Notes","url":"https://notes.example.com/"},)"
+        R"({"id":"notes","name":"Again","url":"https://again.example.com/"},)"
+        R"({"id":"creds","name":"Creds","url":"https://user:secret@x.example.com/"},)"
+        R"({"id":"wide","name":"Wide","url":"https://x.example.com/","width":4000},)"
+        R"({"id":"odd","name":"Odd","url":"https://x.example.com/","placement":"dock"},)"
+        R"({"id":"scheme","name":"Scheme","url":"file:///etc/hosts"}],)"
+        R"("endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
+        "p");
+    CHECK(mixed.error.empty() && mixed.endpoints.size() == 1);
+    CHECK(mixed.web_panels.size() == 1 && mixed.web_panels[0].id == "notes");
+    CHECK(!mixed.web_panels_error.empty() &&
+          mixed.web_panels_error.find("secret") == std::string::npos);
+    // A default for endpoints that aren't there is still a mistake.
+    CHECK(!parse_backend_settings(R"({"default_endpoint":"a"})", "p").error.empty());
+
     // Every malformed shape says what's wrong, and none repeats a value
     // that could be a host, an id or a token.
     const char* bad_files[] = {

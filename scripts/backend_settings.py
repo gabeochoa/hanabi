@@ -70,8 +70,12 @@ def validate(path):
         return None, "the top level must be an object"
     # Appearance keys pass through unjudged: the app drops a bad one on
     # its own and says so, so refusing a launch over a theme name here
-    # would be stricter than the program this is a preflight for.
-    if set(root) - {"default_endpoint", "endpoints", "layout_file", "theme",
+    # would be stricter than the program this is a preflight for. Stores
+    # and web panels pass through for their own reasons -- this preflight
+    # decides whether a live launch has a socket to talk to, and neither
+    # a catalog nor somebody's link is part of that answer.
+    if set(root) - {"default_endpoint", "endpoints", "layout_file", "stores",
+                    "web_panels", "theme",
                     "background_kind", "shader_preset", "text_scale",
                     "icon_theme", "per_thread_themes"}:
         return None, "the top level has an unknown key"

@@ -86,6 +86,21 @@ struct StoreEndpoint {
     std::string token;
 };
 
+// A web page the reader wants beside their conversations: their mail, a
+// dashboard, a link somebody shared with them. The address is theirs, which
+// is why it lives in this gitignored file and nowhere else -- the program
+// knows how to hold a web view open, and it doesn't know or need to know
+// whose page is in it. Unlike a plugin, a panel gets no bridge and no
+// injected script. It's a browser window with its own login, and that's
+// the whole contract.
+struct WebPanel {
+    std::string id;
+    std::string name;
+    std::string url;
+    std::string placement = "panel";  // the one spelling, for now
+    int width = 920;                   // points; the layout adapts around it
+};
+
 struct BackendSettings {
     bool present = false;
     std::string path;
@@ -93,6 +108,11 @@ struct BackendSettings {
     std::string default_endpoint;
     std::vector<BackendEndpoint> endpoints;
     std::vector<StoreEndpoint> stores;
+    std::vector<WebPanel> web_panels;
+    // A bad panel row drops that row and says so here, the way a bad look
+    // does. Refusing the file would cost the reader their backend over a
+    // typo in a bookmark.
+    std::string web_panels_error;  // plain, value-free, first one only
     // A layout document to import read-only at startup, as the reader wrote
     // it (`~` still in it). The path is theirs entirely; nothing here knows
     // where another program keeps its state. It survives a refusal elsewhere
@@ -108,6 +128,7 @@ struct BackendSettings {
     std::string appearance_error;  // plain, value-free, first one only
 
     [[nodiscard]] const BackendEndpoint* find(const std::string& id) const;
+    [[nodiscard]] const WebPanel* web_panel(const std::string& id) const;
 };
 
 // Candidate files in the exact order the loader tries them:

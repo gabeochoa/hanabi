@@ -193,6 +193,7 @@ CLASS = {
     "window_width": ("ui_state", "window frame"),
     "window_height": ("ui_state", "window frame"),
     "sidebar_collapsed": ("ui_state", "sidebar collapse button"),
+    "web_panel": ("ui_state", "View > Toggle Web Panel and the panel's own close button"),
     "settings_pane": ("ui_state", "sheet reopens on its last pane"),
     "seen_welcome": ("ui_state", "Help > Welcome Tour reopens it"),
     "selected_view": ("ui_state", "last-selected view"),

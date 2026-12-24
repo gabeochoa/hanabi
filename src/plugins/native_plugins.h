@@ -9,6 +9,15 @@
 // because that is the only honest meaning the words have on a desktop. No
 // plugin code runs in this process, no plugin sees another's storage, and a
 // page can ask for nothing its consent page didn't name.
+//
+// A web panel rides the same host and shares none of that contract. It's a
+// page the reader named in their own local file, so it keeps its login
+// between launches, follows redirects wherever they lead, and opens the
+// popups a sign-in expects. What it never gets is the bridge: no injected
+// script, no message handler, no context, and nothing in this program
+// evaluates a script in it. The two kinds differ in exactly the places a
+// consented plugin and somebody's own browser window should differ, and
+// `web_panel` on the mount is how every one of those places tells.
 
 #include <cstdint>
 #include <string>
@@ -28,6 +37,7 @@ struct Mount {
     api::store::Placement placement = api::store::Placement::Panel;
     std::vector<std::string> permissions;  // the consented grant, not the manifest's ask
     float x = 0, y = 0, w = 0, h = 0;     // content points; picture in picture ignores them
+    bool web_panel = false;                // the reader's page, not a plugin
 };
 
 struct Context {
@@ -56,6 +66,9 @@ struct Mounted {
     std::uint64_t bridge_calls = 0;
     long window_number = 0;
     double x = 0, y = 0, w = 0, h = 0;
+    bool web_panel = false;
+    bool can_back = false;
+    bool can_forward = false;
 };
 
 // Make the native views match `mounts`. Cheap when nothing moved: identities
@@ -68,6 +81,13 @@ std::vector<Action> take_actions();
 std::vector<Mounted> mounted();
 // Run a script in one placement's page. The scripted windowed proof uses it
 // to press the sample plugin's own Save button; nothing in the app does.
+// Plugins only, by construction: a web panel is somebody's signed-in page,
+// and a proof command that could run a script in it would be a worse bug
+// than the one it was proving.
 bool evaluate(const std::string& placement, const std::string& script);
+// The web panel header's buttons: "back", "forward", "reload" or "home",
+// addressed by mount key. A plugin mount ignores them, because a plugin's
+// navigation belongs to its consent page.
+void command(const std::string& key, const std::string& what);
 
 }  // namespace hanabi::plugins::native

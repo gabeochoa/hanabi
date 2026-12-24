@@ -386,7 +386,31 @@ static void setup_app_state() {
     // Settings, never sample data dressed as the backend it named.
     app.backendBaseConfig = cfg;
     app.backendSettings = backend_settings_once();
-    const bool endpointFile = app.backendSettings.present;
+    // A file that only names a layout, a look or a web panel doesn't
+    // describe a backend, so it doesn't replace one. A file that tried to
+    // and got it wrong still does, error and all.
+    const bool endpointFile =
+        app.backendSettings.present &&
+        (!app.backendSettings.endpoints.empty() ||
+         !app.backendSettings.error.empty());
+    if (!app.backendSettings.web_panels_error.empty())
+        std::fprintf(stderr, "[settings] %s\n",
+                     app.backendSettings.web_panels_error.c_str());
+    // Which web panel this launch opens. HANABI_WEB_PANEL names one outright
+    // ("off" opens none), which is how a make target can land somebody on
+    // the page they asked for; without it, the panel they left open is the
+    // panel they get back. An id the file no longer holds opens nothing
+    // rather than somebody else's link.
+    {
+        const char* asked = std::getenv("HANABI_WEB_PANEL");
+        const std::string want = asked != nullptr && *asked != '\0'
+                                     ? asked
+                                     : Settings::get().get_web_panel();
+        if (want != "off" && app.backendSettings.web_panel(want) != nullptr)
+            app.webPanelOpen = want;
+        if (asked != nullptr && *asked != '\0')
+            Settings::get().set_web_panel(app.webPanelOpen);
+    }
     if (!endpointFile) {
         if (auto env = api::environment_endpoint(cfg))
             app.backendSettings.endpoints.push_back(std::move(*env));

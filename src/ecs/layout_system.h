@@ -147,6 +147,8 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
         // switched on, so widening the window brings it back.
         layout.pluginSidebar = {};
         layout.pluginPanel = {};
+        layout.webPanel = {};
+        layout.webPanelCovers = false;
         if (app != nullptr) {
             hanabi::plugins::ensure_loaded(app->backendSettings.stores);
             namespace st = api::store;
@@ -163,9 +165,34 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
         const float mainX = layout.sidebarShown ? kInset + sidebarW + kInset
                                                 : kInset;
         float mainW = std::max(0.0f, w - mainX - kInset);
-        if (app != nullptr &&
-            hanabi::plugins::active(api::store::Placement::Panel) != nullptr &&
-            mainW - 328.0f >= 520.0f) {
+        const api::WebPanel* page =
+            app != nullptr ? app->backendSettings.web_panel(app->webPanelOpen)
+                           : nullptr;
+        if (page != nullptr && mainW > 0.0f) {
+            // The reader's panel takes the slot while it's open, and the
+            // plugin panel stands down rather than squeezing in beside it.
+            // A plugin gives its room back when the window is too small; a
+            // page somebody opened on purpose doesn't vanish for being
+            // opened in a small window, so it covers the workspace there
+            // and stands beside it when there's room for both.
+            constexpr float kReadable = 440.0f;
+            const float want = std::min(static_cast<float>(page->width), mainW);
+            const float panelH = std::max(0.0f, h - layout.dragBandH - kInset);
+            if (mainW - want - kInset >= kReadable) {
+                mainW -= want + kInset;
+                layout.webPanel = {mainX + mainW + kInset, layout.dragBandH,
+                                   want, panelH};
+            } else {
+                // Under the tab strip, not behind it. The strip keeps the
+                // whole workspace width here, and a panel whose close
+                // button sits under a tab is a panel nobody can close.
+                layout.webPanel = {mainX, layout.dragBandH + stripH, mainW,
+                                   std::max(0.0f, panelH - stripH)};
+                layout.webPanelCovers = true;
+            }
+        } else if (app != nullptr &&
+                   hanabi::plugins::active(api::store::Placement::Panel) != nullptr &&
+                   mainW - 328.0f >= 520.0f) {
             mainW -= 328.0f;
             layout.pluginPanel = {mainX + mainW + kInset, layout.dragBandH, 320.0f,
                                   std::max(0.0f, h - layout.dragBandH - kInset)};

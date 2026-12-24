@@ -461,6 +461,10 @@ struct AppComponent : public afterhours::BaseComponent {
     // Where a work-tracker id in a message points (from config
     // tracker_base_url / env HANABI_TRACKER_BASE_URL). Empty => ids in the
     // transcript are prose, not links.
+    // The web panel that's open, by its id in the local file, or empty.
+    // The address itself stays in backendSettings: a surface that needs to
+    // know whether a panel is up doesn't need to know where it points.
+    std::string webPanelOpen;
     std::string trackerBaseUrl;
     std::string codeBaseUrl;
 
@@ -3624,6 +3628,15 @@ struct LayoutComponent : public afterhours::BaseComponent {
     // in picture has no rect here: it is its own floating panel.
     Rect pluginSidebar;
     Rect pluginPanel;
+    // The reader's web panel. Wide, because a signed-in page carries its
+    // own list beside its own content and a plugin's 320 points would show
+    // one of them. `webPanelCovers` says the window couldn't hold the panel
+    // and a readable conversation at once, so the panel stands over the
+    // workspace instead of beside it -- the workspace keeps the rects it
+    // always had, because carving it to nothing would take the tab strip
+    // and the composer down with it.
+    Rect webPanel;
+    bool webPanelCovers = false;
 
     // Sidebar collapse model. `collapsed` picks the thin rail width; the
     // animated width is `sidebarAnimWidth`, tweened toward the target each
