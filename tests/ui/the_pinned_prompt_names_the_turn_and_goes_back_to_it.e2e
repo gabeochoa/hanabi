@@ -1,0 +1,49 @@
+# Pin prompt at top, driven the way a reader would. The long reply opens
+# at its end with the ask far above the viewport; off by default, nothing
+# covers the transcript. Switching it on in Settings puts that prompt in a
+# strip at the top, and pressing the strip returns to the prompt itself --
+# at which point the strip leaves, because repeating a prompt that's on
+# screen would just be a second header.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","fold_long_messages":false}
+# env: HANABI_LONGMSG_DEMO=1 HANABI_OPEN=rlong
+
+require_thread rlong
+wait_frames 16
+expect_text "Signed off by the migration owner."
+expect_no_ui sticky_prompt
+
+click_ui sb_settings
+wait_frames 10
+expect_focused settings_search
+type "pin prompt"
+wait_frames 8
+expect_text "Pin prompt at top"
+click_ui settings_result_0
+wait_frames 8
+click_ui settings_pin_prompt_at_top
+wait_frames 6
+click_ui tab_rlong
+wait_frames 16
+expect_open rlong
+
+assert_ui sticky_prompt hidden=false
+expect_text "Prompt  ·  give me the whole checklist"
+expect_text "Signed off by the migration owner."
+
+# Find sits under the strip rather than on it.
+key CMD+F
+wait_frames 12
+type "Step 55"
+wait_frames 12
+assert_ui sticky_prompt hidden=false
+assert_ui find_bar hidden=false
+key ESCAPE
+wait_frames 8
+expect_no_ui find_bar
+
+click_ui sticky_prompt
+wait_frames 16
+expect_no_ui sticky_prompt
+expect_text "give me the whole checklist"
+expect_text "Every step, in order:"

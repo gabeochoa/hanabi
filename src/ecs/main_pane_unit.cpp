@@ -3462,6 +3462,56 @@ std::vector<std::string> MainPaneSystem::paintable_lines(const api::Message& m,
     return out;
 }
 
+float MainPaneSystem::sticky_prompt_strip(UIContext<InputAction>& ctx,
+                                          Entity& parent, AppComponent& app,
+                                          Pane& pane,
+                                          const model::TranscriptLedger& led,
+                                          float ledgerOriginY, float scrollY,
+                                          float listTop, float gutter,
+                                          float colW) {
+    if (!Settings::get().get_pin_prompt_at_top() || led.rows() == 0 ||
+        colW < 80.0f)
+        return 0.0f;
+    const float top = scrollY - ledgerOriginY;
+    const model::StickyPrompt* prompt =
+        pane.stickyPromptMemo.governing(led.visible_row_at(top));
+    if (prompt == nullptr || prompt->row >= led.rows()) return 0.0f;
+    // The prompt itself is still on screen, at least in part. A strip
+    // repeating it would be a second header for a thing the reader can
+    // already see, so the strip only exists in the gap it fills.
+    if (led.geom(prompt->row).hidden ||
+        led.top_of(prompt->row) + led.geom(prompt->row).total() > top + 0.5f)
+        return 0.0f;
+
+    constexpr float kStripH = 32.0f;
+    const int paneIndex = pane_index(app, pane);
+    const std::string suffix =
+        paneIndex == 0 ? "" : "_" + std::to_string(paneIndex + 1);
+    const std::string label = "Prompt  \xc2\xb7  " + prompt->label;
+    auto strip = button(ctx, mk(parent, 7490),
+        ComponentConfig{}.with_label(label)
+            .with_size(ComponentSize{pixels(colW), pixels(kStripH)})
+            .with_absolute_position()
+            .with_translate(gutter, listTop + 6.0f)
+            .with_text_inset(10.0f, 0.0f)
+            .with_custom_background(theme::header())
+            .with_custom_hover_bg(theme::hover_over(theme::header()))
+            .with_border(theme::border(), pixels(1.0f))
+            .with_corner_radius(hanabi::surface::kMenuCorner)
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::chrome_points(theme::type::CHROME_BODY_PT))
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_click_activation(ClickActivationMode::Press)
+            .with_render_layer(8)
+            .with_debug_name("sticky_prompt" + suffix));
+    hanabi::a11y::set_name(strip.ent(),
+                           "Go to this turn's prompt: " + prompt->label);
+    if (strip) pane.stickyScrollPending = *prompt;
+    return kStripH + 6.0f;
+}
+
 void MainPaneSystem::find_bar(UIContext<InputAction>& ctx, Entity& parent,
               AppComponent& app, Pane& pane, float paneW, int matchCount,
               const find_ops::Query& q, float topOffset) {

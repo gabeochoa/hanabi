@@ -144,6 +144,7 @@ bool Settings::load_save_file_from_disk() {
         pane_ring_strength_ = hanabi::clamp_pane_ring_strength_percent(
             j.value("pane_ring_strength", pane_ring_strength_));
         load_earlier_automatically_ = j.value("load_earlier_automatically", load_earlier_automatically_);
+        pin_prompt_at_top_ = j.value("pin_prompt_at_top", pin_prompt_at_top_);
         jump_to_latest_ = j.value("jump_to_latest", jump_to_latest_);
         show_minimap_ = j.value("show_minimap", show_minimap_);
         minimap_hidden_marks_ =
@@ -635,6 +636,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     if (!pane_zoom_path_.empty()) j["pane_zoom_path"] = pane_zoom_path_;
     j["pane_ring_strength"] = pane_ring_strength_;
     j["load_earlier_automatically"] = load_earlier_automatically_;
+    j["pin_prompt_at_top"] = pin_prompt_at_top_;
     j["jump_to_latest"] = jump_to_latest_;
     j["show_minimap"] = show_minimap_;
     j["minimap_hidden_marks"] = minimap_hidden_marks_;
@@ -1330,6 +1332,13 @@ void Settings::set_load_earlier_automatically(bool on) {
     if (on == load_earlier_automatically_) return;
     load_earlier_automatically_ = on;
     request_save();
+}
+
+bool Settings::get_pin_prompt_at_top() const { return pin_prompt_at_top_; }
+void Settings::set_pin_prompt_at_top(bool on) {
+    if (on == pin_prompt_at_top_) return;
+    pin_prompt_at_top_ = on;
+    if (auto_save_enabled) write_save_file();
 }
 
 bool Settings::get_jump_to_latest() const { return jump_to_latest_; }

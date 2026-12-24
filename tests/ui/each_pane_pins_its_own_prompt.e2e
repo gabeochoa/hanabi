@@ -1,0 +1,22 @@
+# The strip belongs to a pane, not the window. The left pane sits at the
+# end of a long reply whose ask has scrolled away, so it carries the strip;
+# the short thread on the right still shows everything it has, so it
+# doesn't. Going back to the left prompt leaves the right pane where it was.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rlong","t9"],"active_tab":"rlong","split_open":true,"split_ratio":0.5,"split_panes":["rlong","t9"],"split_focused_pane":0,"theme":"dark","fold_long_messages":false,"pin_prompt_at_top":true}
+# env: HANABI_LONGMSG_DEMO=1 HANABI_OPEN=rlong HANABI_SPLIT=t9
+
+require_thread rlong
+require_thread t9
+wait_frames 20
+expect_panes rlong t9 0
+assert_ui sticky_prompt hidden=false
+expect_no_ui sticky_prompt_2
+expect_text "Kicked 41 pending items."
+
+click_ui sticky_prompt
+wait_frames 16
+expect_no_ui sticky_prompt
+expect_no_ui sticky_prompt_2
+expect_text "give me the whole checklist"
+expect_text "Kicked 41 pending items."

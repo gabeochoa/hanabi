@@ -671,6 +671,23 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
                             (compactingHere ? compaction_row_height() : 0.0f));
         led.set_slack_above(ledgerOriginY);
     }
+    // Pin prompt at top keeps its prompts beside the ledger and reads the
+    // same mutation log, so a streamed token visits its own row and a
+    // quiet frame visits none (sticky_prompt.h). Off, it isn't synced at
+    // all; switching it on later finds a stale revision and rebuilds then.
+    if (Settings::get().get_pin_prompt_at_top()) {
+        const auto before = pane.stickyPromptMemo.stats();
+        pane.stickyPromptMemo.sync(pane.openSession->summary.id, msgs,
+                                   pane.transcriptMutationLog);
+        const auto after = pane.stickyPromptMemo.stats();
+        hanabi::prof::tick("sticky_prompt.builds",
+                           after.builds - before.builds);
+        hanabi::prof::tick("sticky_prompt.rows_visited",
+                           after.rows_visited - before.rows_visited);
+        hanabi::prof::tick("sticky_prompt.hits", after.hits - before.hits);
+    } else {
+        pane.stickyScrollPending.reset();
+    }
     // A prepend the loader armed an anchor for: the ledger's anchor holds
     // the reader's row by id through the shift, so there is nothing to
     // add to the offset; the flag is consumed so the load-older trigger
@@ -708,6 +725,30 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             s_scrollOverride = true;
         }
         pane.findScrollPending = false;
+    }
+
+    // Back to the prompt the strip named. The press held its id, so a
+    // mutation in between either still finds that prompt in the memo or
+    // drops the jump; it never lands on whatever took the old index.
+    if (pane.stickyScrollPending) {
+        const model::StickyPrompt want = *pane.stickyScrollPending;
+        pane.stickyScrollPending.reset();
+        std::optional<std::size_t> target;
+        if (want.row < msgs.size() &&
+            (want.id.empty() || msgs[want.row].id == want.id ||
+             msgs[want.row].local_id == want.id))
+            target = want.row;
+        else if (!want.id.empty())
+            for (const model::StickyPrompt& p :
+                 pane.stickyPromptMemo.prompts())
+                if (p.id == want.id) target = p.row;
+        if (target && *target < msgs.size()) {
+            anchor.id = id_of(*target);
+            anchor.row = *target;
+            anchor.offset = -8.0f;
+            anchor.bottom = false;
+            s_scrollOverride = true;
+        }
     }
 
     // ---- Open-at-bottom + stay-pinned model -----------------------
@@ -1206,9 +1247,19 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
                               ledgerOriginY + led.pinned_bottom_top(viewH));
     }
 
+    // The rail and the jump button may have moved the view this frame, so
+    // the strip reads the offset they left rather than the one layout
+    // derived before them.
+    const float stripScrollY =
+        scroll.ent().has<afterhours::ui::HasScrollView>()
+            ? scroll.ent().get<afterhours::ui::HasScrollView>().scroll_offset.y
+            : scrollY;
+    const float stickyH = sticky_prompt_strip(
+        ctx, parent, app, pane, led, ledgerOriginY, stripScrollY, listTop,
+        gutter, colW);
     if (pane.findOpen)
         find_bar(ctx, parent, app, pane, paneW, pane.findCount, findQ,
-                 refusalH);
+                 refusalH + stickyH);
     // Park where this view ended up, after the rail and the jump button
     // have had their say, so a tab switch or a shifted cell can seed
     // from the reader's row rather than from a neighbour's pixels.

@@ -419,6 +419,12 @@ struct Settings {
     // when the reader asks. Default on.
     bool get_load_earlier_automatically() const;
     void set_load_earlier_automatically(bool on);  // auto-persists
+    // Keep the prompt for the turn under the viewport at the top of the
+    // pane, once the prompt itself has scrolled away. Default off: the
+    // strip covers a line of transcript, and nobody asked for that until
+    // they switch it on.
+    bool get_pin_prompt_at_top() const;
+    void set_pin_prompt_at_top(bool on);  // auto-persists
     bool get_jump_to_latest() const;
     void set_jump_to_latest(bool on);  // auto-persists
     bool get_show_minimap() const;
@@ -1065,6 +1071,7 @@ struct Settings {
     std::string pane_zoom_path_;
     int pane_ring_strength_ = hanabi::kPaneRingStrengthDefaultPercent;
     bool load_earlier_automatically_ = true;
+    bool pin_prompt_at_top_ = false;
     bool jump_to_latest_ = true;
     bool show_minimap_ = true;
     std::string minimap_hidden_marks_;

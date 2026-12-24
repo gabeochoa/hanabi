@@ -64,6 +64,7 @@
 #include "search_index_state.h"
 #include "warm_state.h"
 #include "transcript_ledger.h"
+#include "sticky_prompt.h"
 #include "stream_queue.h"
 
 #include "surface_tabs.h"
@@ -340,6 +341,7 @@ struct Pane {
         emptyTailHistoryId.clear();
         anchorPending.clear();
         anchorPrevMsgCount = 0;
+        stickyScrollPending.reset();
     }
 
     template<typename T>
@@ -428,6 +430,13 @@ struct Pane {
     std::string lastTranscriptThread;
     std::uint64_t transcriptVersion = 1;
     hanabi::find_memo::Memo findMemo;
+    // Pin prompt at top, per pane for the same reason find is: two panes
+    // are two places in possibly two conversations, and each strip has to
+    // name the turn under its own viewport. The pending jump carries the
+    // row and id the reader pressed, so a mutation between the press and
+    // the next layout can't send them to whatever took that index.
+    model::StickyPromptMemo stickyPromptMemo;
+    std::optional<model::StickyPrompt> stickyScrollPending;
 
     void note_transcript_change() { note_transcript_reset(); }
 

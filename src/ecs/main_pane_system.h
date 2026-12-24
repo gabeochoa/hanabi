@@ -2555,6 +2555,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                   AppComponent& app, Pane& pane, float paneW, int matchCount,
                   const find_ops::Query& q, float topOffset = 0.0f);
 
+    // The prompt for the turn under the viewport, once that prompt has
+    // scrolled away. Returns the room it took at the top, so find can sit
+    // under it instead of on it.
+    float sticky_prompt_strip(UIContext<InputAction>& ctx, Entity& parent,
+                              AppComponent& app, Pane& pane,
+                              const model::TranscriptLedger& led,
+                              float ledgerOriginY, float scrollY,
+                              float listTop, float gutter, float colW);
+
     static theme::PaneScope pane_theme_scope(const std::string& sessionId) {
         const hanabi::session_theme::Resolved r = hanabi::session_theme::resolve(
             hanabi::session_theme::parse(Settings::get().get_session_theme(sessionId)),

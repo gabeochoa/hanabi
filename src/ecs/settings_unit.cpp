@@ -1044,6 +1044,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                                "settings_double_click_tab_handle_zoom",
                                Settings::get().get_double_click_tab_handle_zoom(),
                                [](bool v) { Settings::get().set_double_click_tab_handle_zoom(v); });
+    else if (id == "pin_prompt_at_top")
+        render_notify_kind_row(ctx, parent, 65, "pin_prompt_at_top",
+                               "settings_pin_prompt_at_top", Settings::get().get_pin_prompt_at_top(),
+                               [](bool v) { Settings::get().set_pin_prompt_at_top(v); });
     else if (id == "pane_ring_strength") render_ring_strength_row(ctx, parent, app);
     else if (id == "transcript_cache_threads") render_cache_count_row(ctx, parent, app, true);
     else if (id == "transcript_cache_messages") render_cache_count_row(ctx, parent, app, false);
@@ -1079,6 +1083,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "escape_stops") help = "Off, Esc clears the composer.";
     else if (id == "native_diffs") help = "Off, diffs open in your browser.";
     else if (id == "jump_latest") help = "Only if you left at the bottom.";
+    else if (id == "pin_prompt_at_top")
+        help = "The prompt for the turn you're reading, once it scrolls away. Press it to go back.";
     else if (id == "apply_mode") help = "Interrupt ends the current run.";
     else if (id == "preview_tabs")
         help = "Opening a conversation again makes its tab permanent.";
