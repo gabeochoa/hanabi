@@ -8,9 +8,10 @@ machine, so they now fill the cores. Output still prints in the order
 the executables were named, because interleaved test output is
 unreadable and a failure should look the same every run.
 
-test_perf is the exception. It asserts CPU ceilings, and a ceiling
-measured while fifteen other tests compete for the machine isn't the
-measurement it claims to be, so it runs alone at the end.
+The timing tests are the exception. test_perf and
+test_background_budget assert CPU ceilings, and a ceiling measured while
+fifteen other tests compete for the machine isn't the measurement it
+claims to be, so they run alone at the end.
 """
 
 import concurrent.futures
@@ -31,8 +32,9 @@ def run_one(path):
 
 def main(argv):
     started = time.monotonic()
-    parallel = [a for a in argv if Path(a).name != "test_perf"]
-    alone = [a for a in argv if Path(a).name == "test_perf"]
+    timing = {"test_perf", "test_background_budget"}
+    parallel = [a for a in argv if Path(a).name not in timing]
+    alone = [a for a in argv if Path(a).name in timing]
     jobs = int(os.environ.get("HANABI_UNIT_JOBS", "0") or 0)
     if jobs <= 0:
         jobs = min(os.cpu_count() or 4, 16)
