@@ -1,0 +1,41 @@
+{
+  "store": {
+    "api_version": 1,
+    "id": "hanabi-reference",
+    "name": "Hanabi Reference Store",
+    "description": "Two small plugins that exercise the whole store and host contract locally.",
+    "capabilities": { "install_sync": true }
+  },
+  "plugins": [
+    {
+      "api_version": 1,
+      "id": "thread-notes",
+      "name": "Thread Notes",
+      "version": "1.0.0",
+      "summary": "A private note for the thread you are reading.",
+      "description": "Thread Notes keeps one note per thread on this Mac. It follows the thread in front of you, matches Hanabi's theme, and can put the note in your composer when you ask it to. It never sees your messages and it never sends anything.\n\nThe sample is deliberately small enough to read in one sitting: one HTML file, the host bridge, and no build step.",
+      "author": "Hanabi examples",
+      "license": "MIT",
+      "entry_url": "plugins/thread-notes/",
+      "placements": ["sidebar", "panel", "picture_in_picture"],
+      "permissions": ["thread.read", "theme.read", "storage", "composer.insert", "ui.toast"],
+      "tags": ["notes", "writing", "threads"],
+      "updated_at": 1798000000
+    },
+    {
+      "api_version": 1,
+      "id": "focus-clock",
+      "name": "Focus Clock",
+      "version": "1.0.0",
+      "summary": "A quiet twenty-five minute timer beside your work.",
+      "description": "Focus Clock is the smaller sample. It asks for your theme and permission to show one short message when the timer finishes, and it keeps nothing at all.",
+      "author": "Hanabi examples",
+      "license": "MIT",
+      "entry_url": "plugins/focus-clock/",
+      "placements": ["panel", "picture_in_picture"],
+      "permissions": ["theme.read", "ui.toast"],
+      "tags": ["timer", "focus", "clock"],
+      "updated_at": 1798000000
+    }
+  ]
+}

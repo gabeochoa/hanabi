@@ -42,3 +42,6 @@ test-failures/
 
 __pycache__/
 .makefile.local
+
+# The reference store keeps install records beside itself
+tools/reference_store/.state.json

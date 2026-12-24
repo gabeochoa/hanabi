@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thread Notes</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #1c1e24; --panel: #252830; --ink: #f2f3f5; --muted: #a8adb8;
+    --accent: #6ea8fe; --line: rgba(255,255,255,.12);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  header { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  h1 { font-size: 15px; margin: 0; letter-spacing: -.01em; }
+  .where {
+    margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap;
+    border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px;
+  }
+  #thread {
+    color: var(--muted); font-size: 12px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+  }
+  textarea {
+    flex: 1; min-height: 72px; resize: none; width: 100%;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 10px; padding: 11px 12px; font: inherit; outline: none;
+  }
+  textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+  textarea::placeholder { color: var(--muted); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  button {
+    appearance: none; border: 1px solid var(--line); border-radius: 8px;
+    background: var(--panel); color: var(--ink); padding: 6px 12px;
+    font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, sans-serif; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: transparent; color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { color: var(--muted); font-size: 12px; margin-left: auto; text-align: right; }
+</style>
+</head>
+<body>
+<header><h1>Thread Notes</h1><span class="where" id="where">plugin</span></header>
+<div id="thread">Asking Hanabi what's in front of you…</div>
+<textarea id="note" placeholder="A private note for this thread" aria-label="Note for this thread"></textarea>
+<div class="row">
+  <button class="primary" id="save">Save</button>
+  <button id="insert">Put in composer</button>
+  <span id="status"></span>
+</div>
+
+<script>
+"use strict";
+// The whole sample. Hanabi injects `hanabi` before this page runs; opened in
+// an ordinary browser there is no host, so the page says so instead of
+// pretending a note went somewhere.
+const $ = (id) => document.getElementById(id);
+let thread = null;
+let loadedFor = null;
+
+function applyTheme(theme) {
+  if (!theme) return;
+  const root = document.documentElement;
+  root.style.colorScheme = theme.dark ? "dark" : "light";
+  for (const [name, value] of Object.entries(theme.colors || {}))
+    root.style.setProperty("--" + name, value);
+}
+
+async function show(context) {
+  applyTheme(context.theme);
+  $("where").textContent = context.placement.replaceAll("_", " ");
+  thread = context.thread || null;
+  if (!thread) {
+    $("thread").textContent = "No thread in front of you";
+    $("note").disabled = $("save").disabled = $("insert").disabled = true;
+    $("note").value = "";
+    loadedFor = null;
+    return;
+  }
+  $("thread").textContent = thread.title || "Untitled thread";
+  $("thread").title = thread.title || "";
+  $("note").disabled = $("save").disabled = $("insert").disabled = false;
+  if (loadedFor === thread.id) return;   // a theme change shouldn't eat typing
+  loadedFor = thread.id;
+  $("note").value = (await hanabi.storage.get("note:" + thread.id)) || "";
+  $("status").textContent = $("note").value ? "Saved note loaded" : "";
+}
+
+async function save() {
+  if (!thread) return;
+  const text = $("note").value;
+  if (text) await hanabi.storage.set("note:" + thread.id, text);
+  else await hanabi.storage.remove("note:" + thread.id);
+  $("status").textContent = text ? "Saved on this Mac" : "Note cleared";
+  await hanabi.toast(text ? "Thread note saved" : "Thread note cleared");
+}
+
+$("save").addEventListener("click", () => save().catch(report));
+$("insert").addEventListener("click", async () => {
+  try {
+    const text = $("note").value.trim();
+    if (!text) { $("status").textContent = "Nothing to put there yet"; return; }
+    await hanabi.composer.insertText(text);
+    $("status").textContent = "In your composer, unsent";
+  } catch (error) { report(error); }
+});
+function report(error) { $("status").textContent = error.message || String(error); }
+
+if (window.hanabi) {
+  hanabi.on("context", (context) => show(context).catch(report));
+  hanabi.context().then(show).catch(report);
+} else {
+  $("thread").textContent = "Open this plugin in Hanabi to keep thread notes.";
+  $("note").disabled = $("save").disabled = $("insert").disabled = true;
+}
+</script>
+</body>
+</html>

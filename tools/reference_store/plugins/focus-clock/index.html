@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus Clock</title>
+<style>
+  :root { color-scheme: dark; --bg:#1c1e24; --panel:#252830; --ink:#f2f3f5;
+          --muted:#a8adb8; --accent:#6ea8fe; --line:rgba(255,255,255,.12); }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; padding:20px; background:var(--bg); color:var(--ink);
+         font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;
+         display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+  h1 { font-size:13px; font-weight:600; color:var(--muted); margin:0; text-transform:uppercase; letter-spacing:.08em; }
+  #time { font-size:56px; font-weight:250; letter-spacing:-.04em; font-variant-numeric:tabular-nums; }
+  .row { display:flex; gap:8px; }
+  button { appearance:none; border:1px solid var(--line); border-radius:8px; background:var(--panel);
+           color:var(--ink); padding:6px 14px; font:500 13px -apple-system,sans-serif; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:transparent; color:#fff; }
+  #status { color:var(--muted); font-size:12px; min-height:1em; }
+</style>
+</head>
+<body>
+<h1>Focus Clock</h1><div id="time">25:00</div>
+<div class="row"><button class="primary" id="toggle">Start</button><button id="reset">Reset</button></div>
+<div id="status"></div>
+<script>
+"use strict";
+const total = 25 * 60;
+let left = total, timer = null, endsAt = 0;
+const $ = (id) => document.getElementById(id);
+function draw() {
+  $("time").textContent = String(Math.floor(left / 60)).padStart(2, "0") + ":" +
+                          String(left % 60).padStart(2, "0");
+  $("toggle").textContent = timer ? "Pause" : (left < total && left > 0 ? "Resume" : "Start");
+}
+function stop() { clearInterval(timer); timer = null; }
+$("toggle").addEventListener("click", () => {
+  if (timer) { left = Math.max(0, Math.round((endsAt - Date.now()) / 1000)); stop(); }
+  else {
+    if (left <= 0) left = total;
+    endsAt = Date.now() + left * 1000;
+    timer = setInterval(async () => {
+      left = Math.max(0, Math.round((endsAt - Date.now()) / 1000));
+      if (left === 0) {
+        stop(); $("status").textContent = "Done. Take a breath.";
+        if (window.hanabi) await hanabi.toast("Focus Clock finished").catch(() => {});
+      }
+      draw();
+    }, 250);
+  }
+  draw();
+});
+$("reset").addEventListener("click", () => { stop(); left = total; $("status").textContent = ""; draw(); });
+function theme(context) {
+  if (!context.theme) return;
+  document.documentElement.style.colorScheme = context.theme.dark ? "dark" : "light";
+  for (const [name, value] of Object.entries(context.theme.colors || {}))
+    document.documentElement.style.setProperty("--" + name, value);
+}
+if (window.hanabi) { hanabi.on("context", theme); hanabi.context().then(theme).catch(() => {}); }
+draw();
+</script>
+</body>
+</html>
