@@ -75,9 +75,10 @@
 # It also PRINTS the timing percentiles (app frame CPU/wall, inter-frame gap,
 # resize-step gap) for the log; only the smoke ceiling above is gated.
 #
-# Planted control: HANABI_RESIZE_SYNC_DRAW=0 turns off the same-step draw and
-# sizes_skipped goes to 7-24 per 170 steps on this machine (three runs each
-# arm); `--selftest` runs that arm and requires the gate to FAIL on it.
+# Planted control: `--selftest` runs a real arm, then zeroes its same-step
+# draw count and requires the gate to FAIL on it. The framework owns that draw
+# now and offers no switch to turn it off, so pretending an environment
+# variable still plants the regression would only test whether anyone noticed.
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -221,13 +222,18 @@ echo "  $EXE"
 echo "  pattern $PATTERN (net zero: settles at 1100x760)"
 
 if [ "$selftest" = 1 ]; then
-    echo "  selftest: the same-step draw OFF must fail progression"
-    # Caught by the same-step count, which the planted arm zeroes every run.
-    # (Until 2026-10-02 the selftest leaned on "sizes never painted", a race
-    # that cheap frames stopped losing; three tries at a 1 ms mouse still
-    # missed under the gate's load.)
-    run_scene typical t2 HANABI_RESIZE_SYNC_DRAW=0
-    if check_scene "typical, sync draw off (planted)" 0; then
+    echo "  selftest: a log with no same-step draws must fail progression"
+    # Caught by the same-step count. A real run supplies every other field,
+    # so the only defect in the planted log is the one being tested.
+    run_scene typical t2
+    summary=$(grep -m1 '\[resize-drive\] SUMMARY' "$LOG" || true)
+    syncd=$(field "$summary" sync_draws)
+    if [ -z "$syncd" ] || [ "$syncd" -eq 0 ]; then
+        echo "  selftest FAIL: the real arm had no same-step draws to plant against"
+        rm -rf "$SCENE_HOME"; exit 1
+    fi
+    sed -i '' -E 's/sync_draws=[0-9]+/sync_draws=0/' "$LOG"
+    if check_scene "typical, sync draws zeroed (planted)" 0; then
         echo "  selftest FAIL: the planted regression passed the gate"; rm -rf "$SCENE_HOME"; exit 1
     fi
     rm -rf "$SCENE_HOME"
