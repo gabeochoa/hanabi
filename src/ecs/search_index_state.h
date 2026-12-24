@@ -89,6 +89,10 @@ inline std::vector<hanabi::search::IndexLine> disk_index_lines(const std::string
 }
 
 struct SearchIndexState {
+    explicit SearchIndexState(
+        std::size_t byteBudget = hanabi::search::kMaxIndexBytes)
+        : index(byteBudget) {}
+
     // Set on first drive rather than in a constructor: AppComponent is
     // linked into tests that don't carry the disk cache.
     void ensure_provider() {
@@ -137,6 +141,43 @@ struct SearchIndexState {
         return {};
     }
 
+    // The reader's ceiling, applied live. Shrinking evicts in the index
+    // itself and keeps the feeder's marks, so the evicted digests
+    // aren't read straight back just to be refused. Growing has to
+    // forget what the feeder learned while the index was full, or the
+    // room stays empty. A conversation the ceiling refused was still
+    // marked loaded, and one evicted by a shrink kept its mark too,
+    // so the queue would never offer either again until its digest
+    // moved. Dropping the marks for everything the index doesn't hold
+    // as content, then asking for a fresh sync, puts them back in
+    // launch order on the bounded worker reads. The same reasoning
+    // clears the cold generations: archived previews a shrink evicted
+    // won't return from a scan that thinks it already ran.
+    void set_byte_budget(std::size_t bytes) {
+        if (bytes == index.byte_budget()) return;
+        const bool growing = bytes > index.byte_budget();
+        index.set_byte_budget(bytes);
+        if (!growing) return;
+        const auto held_as_content = [&](const std::string& id) {
+            const auto* doc = index.doc(id);
+            return doc != nullptr && doc->content;
+        };
+        std::erase_if(loaded_, [&](const auto& e) {
+            return !held_as_content(e.first);
+        });
+        std::erase_if(held_, [&](const auto& e) {
+            return !held_as_content(e.first);
+        });
+        std::erase_if(preview_, [&](const auto& e) {
+            return index.doc(e.first) == nullptr;
+        });
+        queue_.clear();
+        cursor_ = 0;
+        synced_ = false;
+        coldGeneration_ = coldBaseGeneration_ = 0;
+        coldChildGeneration_ = coldChildBaseGeneration_ = 0;
+    }
+
     void drive(
         const std::vector<api::SessionSummary>& sessions,
         const std::vector<api::SessionSummary>& children,
@@ -149,8 +190,9 @@ struct SearchIndexState {
         const api::ColdCatalog* coldChildren = nullptr) {
         ensure_provider();
         const std::uint64_t generation = api::disk_cache::content_generation();
-        if (revision != revision_ || child_revision != child_revision_ ||
-            (!reading() && generation != generation_ && synced_)) {
+        if (!synced_ || revision != revision_ ||
+            child_revision != child_revision_ ||
+            (!reading() && generation != generation_)) {
             hanabi::prof::Scope _p("search_index.sync");
             sync(sessions, children, revision, child_revision, open, generation, cold, lookup, coldChildren);
         }

@@ -168,6 +168,66 @@ int main() {
         CHECK(!huge.matches("huge", sq::parse("toolword0", now)));
     }
 
+    // A smaller ceiling applied live keeps the conversations admitted
+    // first, evicts the rest, and gives the dictionary back with them.
+    // Each doc here carries its own vocabulary on purpose: an eviction
+    // that left the words behind would stay over the bound, or would
+    // have to evict everything to meet it.
+    {
+        hs::MessageIndex sized(4u * 1024 * 1024);
+        const auto words = [](const char* stem, int n) {
+            std::string text;
+            for (int i = 0; i < n; ++i) text += stem + std::to_string(i) + " ";
+            return text;
+        };
+        CHECK(sized.put_prepared(hs::MessageIndex::prepare(
+            "recent", {{hs::LineKind::Agent, words("harborword", 2000), ""}},
+            true)));
+        // Room for this doc and the dictionary its words need, priced
+        // whole. Admission charged the table as it grew, so the bound
+        // carries the table's final size too.
+        const std::size_t oneDoc = sized.accounted_bytes() + 32u * 1024;
+        CHECK(sized.put_prepared(hs::MessageIndex::prepare(
+            "older", {{hs::LineKind::Agent, words("ledgerword", 2000), ""}},
+            true)));
+        CHECK(sized.put_prepared(hs::MessageIndex::prepare(
+            "late", {{hs::LineKind::Agent, words("exportword", 2000), ""}},
+            true)));
+        CHECK(sized.content_docs() == 3);
+        CHECK(sized.vocabulary() == 6000);
+        sized.set_byte_budget(oneDoc);
+        CHECK(sized.byte_budget() == oneDoc);
+        CHECK(sized.accounted_bytes() <= oneDoc);
+        CHECK(sized.at_ceiling());
+        CHECK(sized.content_docs() == 1);
+        CHECK(sized.doc("recent") != nullptr);
+        CHECK(sized.doc("older") == nullptr);
+        CHECK(sized.doc("late") == nullptr);
+        CHECK(sized.vocabulary() == 2000);
+        // The kept doc still answers exact and prefix queries, which
+        // is the remapped postings and the rebuilt prefix view.
+        CHECK(sized.matches("recent", sq::parse("harborword1999", now)));
+        CHECK(sized.matches("recent", sq::parse("harborwor", now)));
+        CHECK(!sized.matches("recent", sq::parse("ledgerword1", now)));
+        // The same ceiling again is no change at all, and a larger one
+        // clears the full flag and admits again.
+        const std::uint64_t version = sized.version();
+        sized.set_byte_budget(oneDoc);
+        CHECK(sized.version() == version);
+        sized.set_byte_budget(4u * 1024 * 1024);
+        CHECK(!sized.at_ceiling());
+        CHECK(sized.put_prepared(hs::MessageIndex::prepare(
+            "older", {{hs::LineKind::Agent, words("ledgerword", 2000), ""}},
+            true)));
+        CHECK(sized.matches("older", sq::parse("ledgerword7", now)));
+        // A ceiling no doc fits empties the index rather than leaving
+        // it over the bound.
+        sized.set_byte_budget(1024);
+        CHECK(sized.size() == 0);
+        CHECK(sized.accounted_bytes() == 0);
+        CHECK(sized.vocabulary() == 0);
+    }
+
     // Spilled lines: the postings match without the text, and ranking
     // and quoting bring the lines back through the provider. The same
     // word in many conversations is one dictionary entry, not one string

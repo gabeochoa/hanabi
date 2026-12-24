@@ -19,6 +19,7 @@ namespace ecs {
 
 inline void drive_search_index(AppComponent& app) {
     hanabi::prof::Scope _p("sidebar.search_index");
+    app.sync_message_index_limit();
     std::unordered_set<std::string> open;
     std::vector<const api::Session*> held;
     std::unordered_set<std::string> heldIds;

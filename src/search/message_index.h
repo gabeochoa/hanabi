@@ -25,8 +25,8 @@
 // at least two characters with non-ASCII words staying whole, one session
 // contributes at most 20,000 distinct tokens with prose first (a huge
 // thread may lose tool-output words, and the truncation is counted), and
-// the in-memory index stops adding conversations at its ceiling while
-// already-indexed ones keep updating. Sensitive sessions never enter:
+// the in-memory index stops adding conversations at the reader's ceiling
+// while already-indexed ones keep updating. Sensitive sessions never enter:
 // the service that feeds this refuses them before a line exists, and
 // `erase` is how a later refusal removes one.
 //
@@ -68,6 +68,7 @@
 #include <utility>
 #include <vector>
 
+#include "../message_index_limits.h"
 #include "../ui/sidebar_query.h"
 
 namespace hanabi::search {
@@ -101,8 +102,12 @@ struct IndexLine {
 
 inline constexpr std::size_t kMaxTokensPerSession = 20000;
 inline constexpr std::size_t kMaxIndexedSessions = 20000;
-// Accounted bytes, not text bytes: see accounted_of below.
-inline constexpr std::size_t kMaxIndexBytes = 96u * 1024 * 1024;
+// Accounted bytes, not text bytes: see accounted_of below. The reader
+// can choose another ceiling (message_index_limits.h); this is the one
+// an index nobody has sized starts with, and it is exactly the fixed
+// ceiling the index had before the choice existed.
+inline constexpr std::size_t kMaxIndexBytes =
+    static_cast<std::size_t>(hanabi::message_index_limits::kDefaultBytes);
 inline constexpr std::size_t kMaxLineBytesPerSession = 1024u * 1024;
 inline constexpr std::size_t kMaxLineBytes = 64u * 1024;
 inline constexpr std::size_t kMaxPreviewBytes = 4u * 1024;
@@ -448,6 +453,71 @@ class MessageIndex {
         return true;
     }
 
+    [[nodiscard]] std::size_t byte_budget() const { return byte_budget_; }
+
+    // A new ceiling, applied to the index the reader already has.
+    // Growing only raises the bound and clears the full flag; the
+    // feeder is what brings conversations back. Shrinking keeps the
+    // longest prefix of the admission order that fits, because that
+    // order is open and recent first and the conversations admitted
+    // last are the ones a smaller index should lose.
+    //
+    // The dictionary has to shrink with it. Words are normally never
+    // removed, since an evicted doc's words are usually another doc's
+    // too, but at a smaller ceiling that kindness would defeat the
+    // choice: the accounted bytes could stay over the bound with no
+    // documents left, or keep a vocabulary nobody can search. So the
+    // prefix is priced with the dictionary its own words need, and
+    // compaction rebuilds the arena and table from those words alone.
+    void set_byte_budget(std::size_t bytes) {
+        if (bytes == byte_budget_) return;
+        const bool growing = bytes > byte_budget_;
+        byte_budget_ = bytes;
+        ++version_;
+        if (total_ <= bytes) {
+            if (growing) ceiling_ = false;
+            return;
+        }
+        std::vector<char> used(words_.size(), 0);
+        std::size_t docBytes = 0, wordCount = 0, arenaBytes = 0, keep = 0;
+        for (const std::string& id : order_) {
+            const auto at = docs_.find(id);
+            if (at == docs_.end()) break;
+            const IndexDoc& doc = at->second;
+            std::size_t fresh = 0, freshBytes = 0;
+            for (const std::uint32_t token : doc.tokens)
+                if (!used[token >> 2]) {
+                    ++fresh;
+                    freshBytes += words_[token >> 2].length;
+                }
+            if (docBytes + doc.accounted_bytes +
+                    dictionary_accounted(wordCount + fresh,
+                                         arenaBytes + freshBytes) >
+                bytes)
+                break;
+            for (const std::uint32_t token : doc.tokens) used[token >> 2] = 1;
+            docBytes += doc.accounted_bytes;
+            wordCount += fresh;
+            arenaBytes += freshBytes;
+            ++keep;
+        }
+        const bool evicted = keep < order_.size();
+        for (std::size_t i = keep; i < order_.size(); ++i) {
+            docs_.erase(order_[i]);
+            line_cache_.erase(order_[i]);
+        }
+        order_.resize(keep);
+        line_order_.erase(
+            std::remove_if(line_order_.begin(), line_order_.end(),
+                           [&](const std::string& id) {
+                               return docs_.find(id) == docs_.end();
+                           }),
+            line_order_.end());
+        compact_dictionary(used);
+        total_ = docBytes + dictionary_accounted(words_.size(), arena_.size());
+        ceiling_ = evicted;
+    }
+
     void erase(const std::string& id) {
         if (erase_doc(id)) ++version_;
     }
@@ -706,6 +776,19 @@ class MessageIndex {
         return n;
     }
 
+    // The table an incrementally grown dictionary of this many words
+    // ends with, and what the whole dictionary is charged at that size.
+    static std::size_t table_size_for(std::size_t words) {
+        if (words == 0) return 0;
+        std::size_t size = 1024;
+        while (words * 10 >= size * 7) size *= 2;
+        return size;
+    }
+    static std::size_t dictionary_accounted(std::size_t words,
+                                            std::size_t arenaBytes) {
+        return words * 24 + arenaBytes + table_size_for(words) * sizeof(std::uint32_t);
+    }
+
     // ---- The token dictionary -------------------------------------------
     //
     // One arena of word bytes, an offset and length a word, and an open
@@ -808,6 +891,42 @@ class MessageIndex {
         }
         line_order_.push_back(id);
         return line_cache_.emplace(id, std::move(lines)).first->second;
+    }
+
+    // Rebuild the arena, words and table from the words the kept docs
+    // still use, remapping every posting. The prefix view is derived,
+    // so it goes rather than being remapped too.
+    void compact_dictionary(const std::vector<char>& used) {
+        std::vector<std::uint32_t> remap(words_.size(), 0);
+        std::string arena;
+        std::vector<Word> words;
+        for (std::size_t old = 0; old < words_.size(); ++old) {
+            if (!used[old]) continue;
+            remap[old] = static_cast<std::uint32_t>(words.size());
+            const std::string_view text = word_text(static_cast<std::uint32_t>(old));
+            words.push_back({static_cast<std::uint32_t>(arena.size()),
+                             static_cast<std::uint32_t>(text.size())});
+            arena += text;
+        }
+        words_ = std::move(words);
+        arena_ = std::move(arena);
+        words_.shrink_to_fit();
+        arena_.shrink_to_fit();
+        table_.assign(table_size_for(words_.size()), 0);
+        for (std::uint32_t id = 0; id < words_.size(); ++id) {
+            std::size_t at = word_hash(word_text(id)) & (table_.size() - 1);
+            while (table_[at] != 0) at = (at + 1) & (table_.size() - 1);
+            table_[at] = id + 1;
+        }
+        for (auto& [id, doc] : docs_) {
+            (void)id;
+            for (std::uint32_t& token : doc.tokens)
+                token = (remap[token >> 2] << 2) | (token & 3);
+            std::sort(doc.tokens.begin(), doc.tokens.end());
+        }
+        sorted_words_.clear();
+        sorted_words_.shrink_to_fit();
+        prefix_cache_.clear();
     }
 
     bool erase_doc(const std::string& id) {

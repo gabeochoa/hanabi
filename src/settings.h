@@ -4,6 +4,7 @@
 
 #include "appearance_overrides.h"
 #include "shortcuts.h"
+#include "message_index_limits.h"
 #include "transcript_cache_limits.h"
 #include "global_hotkeys.h"
 #include "ui/session_sound.h"
@@ -583,6 +584,13 @@ struct Settings {
     int get_transcript_cache_messages() const;
     void set_transcript_cache_messages(int messages);  // auto-persists
 
+    // The message index ceiling in accounted bytes, one of the choices
+    // in message_index_limits.h. The feeder applies it to the live
+    // index, so a smaller choice evicts at once and a larger one reads
+    // conversations back in launch order.
+    std::uint64_t get_message_index_bytes() const;
+    void set_message_index_bytes(std::uint64_t bytes);  // auto-persists
+
     // Starred session ids (Phase I star toggle). Persisted so a user's stars
     // survive relaunch — otherwise a star flipped in the sidebar is lost on the
     // next launch (it lived only in the in-memory SessionSummary). The set is
@@ -1094,6 +1102,8 @@ struct Settings {
     int transcript_cache_threads_ = hanabi::transcript_cache_limits::kDefaultThreads;
     int transcript_cache_messages_ =
         hanabi::transcript_cache_limits::kDefaultMessages;
+    std::uint64_t message_index_bytes_ =
+        hanabi::message_index_limits::kDefaultBytes;
     std::vector<std::string> starred_ids_;
     std::map<std::string, bool> archived_;
     std::vector<std::string> muted_ids_;

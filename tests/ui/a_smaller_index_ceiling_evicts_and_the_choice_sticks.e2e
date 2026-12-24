@@ -1,0 +1,24 @@
+# Maximum index size is a real ceiling, not a label: twenty megabytes
+# of seeded conversations, a 16 MB choice that evicts the late ones
+# at once, and the same choice after a reload.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 8
+seed_search_index 20
+click_ui sb_settings
+wait_frames 8
+type "maximum index size"
+wait_frames 8
+expect_text "Maximum index size"
+click_ui settings_result_0
+wait_frames 10
+expect_text "Searchable in memory"
+expect_text "Maximum index size"
+click_ui settings_message_index_size_0
+wait_frames 8
+expect_search_index_ceiling 16 index-seed-0 index-seed-19
+reload_settings
+wait_frames 8
+expect_search_index_ceiling 16 index-seed-0 index-seed-19
+click_ui settings_message_index_size_3
+wait_frames 8
+expect_search_index_ceiling 192 index-seed-0 -

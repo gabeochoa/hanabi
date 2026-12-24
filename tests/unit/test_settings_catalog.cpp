@@ -177,6 +177,9 @@ static void test_gaps_admit_what_is_missing() {
     CHECK(speech[0].gap != nullptr);
     const auto hidden = cat::search("hidden sessions");
     CHECK(!hidden.empty() && hidden[0].row != nullptr);  // built now
+    const auto index = cat::search("maximum index size");
+    CHECK(!index.empty() && index[0].row != nullptr &&
+          std::string_view(index[0].row->id) == "message_index_size");
     // "server" is the question the origin marks exist for.
     bool sawAccount = false;
     for (const auto& h : cat::search("server"))

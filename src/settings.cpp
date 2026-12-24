@@ -220,6 +220,9 @@ bool Settings::load_save_file_from_disk() {
         transcript_cache_messages_ = hanabi::transcript_cache_limits::clamp_messages(
             j.value("transcript_cache_messages",
                     hanabi::transcript_cache_limits::kDefaultMessages));
+        message_index_bytes_ = hanabi::message_index_limits::normalize(
+            j.value("message_index_bytes",
+                    hanabi::message_index_limits::kDefaultBytes));
         yap_level_ = j.value("yap_level", yap_level_);
         auto_archive_days_ = j.value("auto_archive_days", auto_archive_days_);
         notification_sound_ =
@@ -670,6 +673,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["cache_cap_bytes"] = cache_cap_bytes_;
     j["transcript_cache_threads"] = transcript_cache_threads_;
     j["transcript_cache_messages"] = transcript_cache_messages_;
+    j["message_index_bytes"] = message_index_bytes_;
     j["yap_level"] = yap_level_;
     j["auto_archive_days"] = auto_archive_days_;
     j["notification_sound"] = notification_sound_;
@@ -1602,6 +1606,16 @@ void Settings::set_transcript_cache_messages(int messages) {
     const int clamped = hanabi::transcript_cache_limits::clamp_messages(messages);
     if (clamped == transcript_cache_messages_) return;
     transcript_cache_messages_ = clamped;
+    request_save();
+}
+
+std::uint64_t Settings::get_message_index_bytes() const {
+    return message_index_bytes_;
+}
+void Settings::set_message_index_bytes(std::uint64_t bytes) {
+    const std::uint64_t choice = hanabi::message_index_limits::normalize(bytes);
+    if (choice == message_index_bytes_) return;
+    message_index_bytes_ = choice;
     request_save();
 }
 

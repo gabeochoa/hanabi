@@ -1616,6 +1616,31 @@ static void test_a_burst_of_settings_changes_writes_the_file_once() {
     CHECK(s.load_save_file());
 }
 
+// The index ceiling defaults to the one the index always had, the
+// choices round-trip, and a number nobody offered doesn't invent one.
+static void test_message_index_size_round_trips() {
+    std::printf("test_message_index_size_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load(R"({})");
+    CHECK(s.get_message_index_bytes() == 96ull * 1024 * 1024);
+    for (const std::uint64_t choice : hanabi::message_index_limits::kChoices) {
+        s.set_message_index_bytes(choice);
+        CHECK(s.load_save_file());
+        CHECK(s.get_message_index_bytes() == choice);
+    }
+    load(R"({"message_index_bytes":12345})");
+    CHECK(s.get_message_index_bytes() == 96ull * 1024 * 1024);
+    load(R"({})");
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_only_a_fresh_install_has_not_seen_the_welcome();
@@ -1660,6 +1685,7 @@ int main() {
     test_labs_choices_live_in_the_experiments_map();
     test_pane_zoom_switches_and_path_round_trip();
     test_a_burst_of_settings_changes_writes_the_file_once();
+    test_message_index_size_round_trips();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();

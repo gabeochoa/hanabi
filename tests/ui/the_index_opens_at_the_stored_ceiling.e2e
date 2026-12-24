@@ -1,0 +1,6 @@
+# A stored 16 MB choice sizes the index at launch, before Settings
+# is ever opened.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","message_index_bytes":16777216}
+wait_frames 8
+seed_search_index 10
+expect_search_index_ceiling 16 index-seed-0 -

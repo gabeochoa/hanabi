@@ -135,6 +135,7 @@ CLASS = {
     "cache_cap_bytes": ("settings", "disk_cap"),
     "transcript_cache_threads": ("settings", "transcript_cache_threads"),
     "transcript_cache_messages": ("settings", "transcript_cache_messages"),
+    "message_index_bytes": ("settings", "message_index_size"),
     "auto_archive_days": ("settings", "auto_archive"),
     "memory_backend": ("settings", "memory_backend"),
     "default_model": ("settings", "default_model"),

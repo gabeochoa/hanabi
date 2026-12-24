@@ -837,6 +837,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                                [](bool v) { Settings::get().set_search_panel_live(v); });
     else if (id == "hide_matching") render_hide_matching_row(ctx, parent, app);
     else if (id == "search_index") render_search_index_row(ctx, parent, app);
+    else if (id == "message_index_size") render_message_index_size_row(ctx, parent, app);
     else if (id == "show_hidden")
         render_notify_kind_row(ctx, parent, 8, "Show hidden sessions",
                                "settings_show_hidden", Settings::get().get_show_hidden_sessions(),

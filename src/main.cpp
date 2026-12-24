@@ -361,6 +361,7 @@ static void setup_app_state() {
     // still say System in Settings after a relaunch on a light Mac.
     app.themeChoice = Settings::get().get_theme();
     app.sync_transcript_cache_limits();
+    app.sync_message_index_limit();
     if (!appearanceError.empty())
         app.raise_toast("Some of the appearance in .settings.json didn't "
                         "apply: " + appearanceError,

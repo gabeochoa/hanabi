@@ -5004,6 +5004,78 @@ struct HandleExpectSettingsBurstCommand
     }
 };
 
+// `seed_search_index <docs>`: resident conversations of about a
+// megabyte each, admitted in order, so a script can watch a smaller
+// ceiling evict the late ones. The mock catalog's own index is far
+// under every choice the row offers, and a control that only ever
+// relabels an empty index hasn't been tested. Lines carry one word and
+// padding to the line cap: accounted bytes are what the ceiling reads,
+// and tokenising megabytes of repeated prose would only slow the script.
+struct HandleSeedSearchIndexCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("seed_search_index")) return;
+        ecs::AppComponent* app = app_component();
+        if (app == nullptr || !cmd.has_args(1)) {
+            cmd.fail("seed_search_index requires <docs>");
+            return;
+        }
+        const int docs = std::atoi(cmd.arg(0).c_str());
+        for (int i = 0; i < docs; ++i) {
+            std::vector<hanabi::search::IndexLine> lines;
+            for (int line = 0; line < 16; ++line) {
+                std::string text = "seedword" + std::to_string(i);
+                text.resize(63000, ' ');
+                lines.push_back(
+                    {hanabi::search::LineKind::Agent, std::move(text), ""});
+            }
+            if (!app->searchIndex.index.put("index-seed-" + std::to_string(i),
+                                            std::move(lines))) {
+                cmd.fail(std::format("seed_search_index: doc {} was refused", i));
+                return;
+            }
+        }
+        cmd.consume();
+    }
+};
+
+// `expect_search_index_ceiling <mb> <kept id> <gone id>`: the stored
+// choice, the live budget and the accounted bytes all say the same
+// number, with the kept conversation in and the evicted one out. A gone
+// id of "-" skips that half, for the grow arm.
+struct HandleExpectSearchIndexCeilingCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_search_index_ceiling"))
+            return;
+        ecs::AppComponent* app = app_component();
+        if (app == nullptr || !cmd.has_args(3)) {
+            cmd.fail("expect_search_index_ceiling requires <mb> <kept> <gone>");
+            return;
+        }
+        const std::uint64_t mb =
+            static_cast<std::uint64_t>(std::atoi(cmd.arg(0).c_str())) << 20;
+        const auto& index = app->searchIndex.index;
+        const bool gone = cmd.arg(2) == "-" || index.doc(cmd.arg(2)) == nullptr;
+        if (Settings::get().get_message_index_bytes() != mb ||
+            index.byte_budget() != mb || index.accounted_bytes() > mb ||
+            index.doc(cmd.arg(1)) == nullptr || !gone) {
+            cmd.fail(std::format(
+                "expect_search_index_ceiling: stored {} budget {} "
+                "accounted {} docs {}, wanted {} with {} in and {} out",
+                Settings::get().get_message_index_bytes(), index.byte_budget(),
+                index.accounted_bytes(), index.size(), mb, cmd.arg(1),
+                cmd.arg(2)));
+            return;
+        }
+        cmd.consume();
+    }
+};
+
 struct HandleOutboxRestoreAgainCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -7380,6 +7452,8 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleOutboxRestoreAgainCommand>());
     sm.register_update_system(std::make_unique<HandleReloadSettingsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectSettingsBurstCommand>());
+    sm.register_update_system(std::make_unique<HandleSeedSearchIndexCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectSearchIndexCeilingCommand>());
     sm.register_update_system(std::make_unique<HandleExpectToastCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxAttachmentCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxRetryCountCommand>());

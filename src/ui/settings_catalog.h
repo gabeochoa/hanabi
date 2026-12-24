@@ -276,7 +276,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 134> kRows{{
+inline constexpr std::array<Row, 135> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -467,6 +467,9 @@ inline constexpr std::array<Row, 134> kRows{{
     {"search_index", Pane::Search, "Searchable in memory",
      "index memory searchable conversations size truncated full", Origin::Device,
      "Search index", true},
+    {"message_index_size", Pane::Search, "Maximum index size",
+     "index memory maximum size ceiling limit searchable bytes",
+     Origin::Device, "Search index"},
     {"disk_usage", Pane::Storage, "On disk",
      "disk cache storage space bytes clear wipe usage", Origin::Device, "Disk"},
     {"disk_cap", Pane::Storage, "Maximum on disk",
@@ -645,7 +648,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 30> kGaps{{
+inline constexpr std::array<Gap, 29> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log", "", "smart log nodes", Badge::NotBuilt},
     {"gap_windows", Pane::General, "Many open conversations",
      "Hanabi has one window.",
@@ -684,9 +687,6 @@ inline constexpr std::array<Gap, 30> kGaps{{
      Badge::NotBuilt},
     {"gap_views_editor", Pane::CustomViews, "Pack shelves and chat views", "",
      "custom view pack shelf chat spaces agent tree", Badge::NotBuilt},
-    {"gap_message_index", Pane::Search, "Maximum index size",
-     "The index has a fixed ceiling.",
-     "index memory maximum size", Badge::NotBuilt},
     {"gap_memory_budgets", Pane::Storage, "Memory budgets in bytes",
      "Counts are above; byte budgets aren't measured yet.",
      "memory budget keep at most bytes retained total", Badge::NotBuilt},

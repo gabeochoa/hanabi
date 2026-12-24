@@ -2834,6 +2834,32 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             help_line(ctx, parent, 889, coverage, "settings_search_index_coverage");
     }
 
+    void render_message_index_size_row(UIContext<InputAction>& ctx,
+                                       Entity& parent, AppComponent& app) {
+        namespace limits = hanabi::message_index_limits;
+        row_name(ctx, parent, 890, "Maximum index size",
+                 "settings_message_index_size_label");
+        const std::uint64_t current = Settings::get().get_message_index_bytes();
+        std::vector<std::string> labels;
+        int selected = 0;
+        for (std::size_t i = 0; i < limits::kChoices.size(); ++i) {
+            labels.push_back(std::to_string(limits::kChoices[i] >> 20) + " MB");
+            if (limits::kChoices[i] == current) selected = static_cast<int>(i);
+        }
+        real_segmented(ctx, parent, 891, labels, selected,
+                       "settings_message_index_size", [&app](int i) {
+                           Settings::get().set_message_index_bytes(
+                               hanabi::message_index_limits::kChoices[
+                                   static_cast<std::size_t>(i)]);
+                           // The row above this one should answer the
+                           // click, not the next search drive.
+                           app.sync_message_index_limit();
+                       });
+        help_line(ctx, parent, 892,
+                  "Open and recent conversations keep the room.",
+                  "settings_message_index_size_help");
+    }
+
 
     void render_ring_strength_row(UIContext<InputAction>& ctx, Entity& parent,
                                   AppComponent& app) {

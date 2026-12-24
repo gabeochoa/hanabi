@@ -788,6 +788,15 @@ struct AppComponent : public afterhours::BaseComponent {
             Settings::get().get_transcript_cache_messages());
     }
 
+    // The same road for the message index ceiling. Setup calls it
+    // before the first drive, and the shared drive calls it each frame,
+    // so Settings, an import and a reload all reach the live index
+    // without any of them owning the feeder.
+    void sync_message_index_limit() {
+        searchIndex.set_byte_budget(static_cast<std::size_t>(
+            Settings::get().get_message_index_bytes()));
+    }
+
     void clear_transcript_cache() {
         transcriptCache.clear();
         for (auto& pane : panes) pane.supersede_disk_read();
