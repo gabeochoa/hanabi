@@ -656,13 +656,27 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
     };
     const bool raw = !isLive && raw_message(m, index);
     if (raw) rich = false;
+    // The live row caches like any other, under its own key. It used to
+    // bypass the cache on the theory that its body changes every frame;
+    // it doesn't. Tokens arrive a few times a second and the display
+    // draws sixty, and measured() runs three times a frame for the one
+    // row -- twice to size it, once to draw it -- so a long reply was
+    // stripped, live-shaped and re-measured whole three times a frame
+    // whether or not a word had landed. The cache already hashes the
+    // source, so a token is one miss and the frames between tokens are
+    // hits. The key says live, because the live body holds back
+    // half-written tables and fences and the settled row must never be
+    // served that answer, and it says whether a tool row stands under
+    // the words, because that row is in the height.
     const std::string key =
         (m.id.empty() ? ("i" + std::to_string(index)) : m.id) +
-        (raw ? "|raw" : rich ? "|r" : "|f") + zoom_key() +
+        (raw ? "|raw" : rich ? "|r" : "|f") +
+        (isLive ? (live_activity(m).empty() ? "|live" : "|live+tool") : "") +
+        zoom_key() +
         (refs.signature.empty() ? std::string() : "|t" + refs.signature);
     const std::size_t staleWas =
         hanabi::prof::enabled() ? render_cache().stale() : 0;
-    if (!isLive) {
+    {
         const std::size_t naturalWas = render_cache().natural();
         if (const auto* hit = render_cache().get(key, textW,
                                                  text_wrap_width(textW),
@@ -690,13 +704,20 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
                 std::string body = strip_inline_md(drawn_source());
                 const std::string source = body;
                 if (!rich && !raw) body = strip_inline_markers(body);
-                const int lines = count_lines(body, textW);
-                const float h =
-                    rich ? rich_body_h(body, textW)
+                if (isLive && rich) body = hanabi::md_live::live_body(body);
+                int lines = count_lines(body, textW);
+                float h =
+                    rich ? rich_body_h(body, textW, isLive)
                     : raw ? flat_body_h(body, textW)
                           : prose_h(count_styled_lines(parse_flat_body(source),
                                                        textW)) +
                                 2.0f * kBodyPad;
+                if (isLive && body.empty()) {
+                    lines = 1;
+                    h = body_text_h(1);
+                } else if (isLive && !live_activity(m).empty()) {
+                    h += kStreamActivityGap + body_text_h(1);
+                }
                 hanabi::prof::tick("cache.natural_audited");
                 if (lines != hit->line_count || h != hit->height) {
                     hanabi::prof::tick("cache.natural_mismatch");
@@ -772,11 +793,6 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
                          : std::max(natural_advance_flat(r.body),
                                     flat_runs_advance(parse_flat_body(flatSource)));
         r.unwrapped = text_wrap_width(textW) >= r.natural_advance;
-    }
-    if (isLive) {
-        static ecs::model::MsgRender liveSlot;
-        liveSlot = std::move(r);
-        return liveSlot;
     }
     const ecs::model::MsgRender& out = render_cache().put(key, m.text, std::move(r));
     hanabi::prof::gauge("cache.msgrender_entries",

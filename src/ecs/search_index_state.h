@@ -168,6 +168,9 @@ struct SearchIndexState {
         std::erase_if(held_, [&](const auto& e) {
             return !held_as_content(e.first);
         });
+        std::erase_if(heldAt_, [&](const auto& e) {
+            return !held_as_content(e.first);
+        });
         std::erase_if(preview_, [&](const auto& e) {
             return index.doc(e.first) == nullptr;
         });
@@ -217,6 +220,18 @@ struct SearchIndexState {
         // transcript a job, so a busy worker never queues a backlog of
         // snapshots that are stale before they run -- the signature stays
         // unrecorded and the next quiet frame takes the newest copy.
+        //
+        // A thread that just reindexed waits out a short window before
+        // it may again. Streaming was the pathological case: every token
+        // moved the signature, so the frame copied every message of a
+        // 3,800-message thread into index lines and a worker
+        // re-tokenised the lot, a few times a second, for a search
+        // nobody was running. The first change still lands at once --
+        // opening a thread, a live row arriving -- and a burst then
+        // costs one reindex per window instead of one a token, with the
+        // newest copy taken when the window closes. The idle pulse
+        // draws twice a second, so a deferred copy can't wait for
+        // input that never comes.
         {
             hanabi::prof::Scope _pheld("search_index.held");
             for (const api::Session* s : held) {
@@ -229,10 +244,17 @@ struct SearchIndexState {
                 std::uint64_t sig = s->messages.size() * 1315423911u;
                 if (!s->messages.empty()) {
                     const api::Message& last = s->messages.back();
-                    sig ^= std::hash<std::string>{}(last.id + last.text);
+                    sig ^= std::hash<std::string>{}(last.id) +
+                           std::hash<std::string>{}(last.text) * 1099511628211u;
                 }
                 if (held_[s->summary.id] == sig && sig != 0) continue;
+                const auto now = std::chrono::steady_clock::now();
+                if (const auto at = heldAt_.find(s->summary.id);
+                    at != heldAt_.end() &&
+                    now - at->second < kHeldReindexWindow)
+                    continue;
                 held_[s->summary.id] = sig;
+                heldAt_[s->summary.id] = now;
                 hanabi::prof::tick("search_index.held_reindex");
                 hanabi::prof::tick("search_index.held_messages", s->messages.size());
                 auto lines = index_lines_of(*s);
@@ -446,6 +468,10 @@ struct SearchIndexState {
     std::unordered_map<std::string, std::int64_t> loaded_;
     std::unordered_map<std::string, std::uint64_t> preview_;
     std::unordered_map<std::string, std::uint64_t> held_;
+    std::unordered_map<std::string, std::chrono::steady_clock::time_point>
+        heldAt_;
+    static constexpr auto kHeldReindexWindow =
+        std::chrono::milliseconds(750);
     std::optional<std::unordered_set<std::string>> transcripts_;
     std::uint64_t transcripts_generation_ = 0;
     std::uint64_t coldGeneration_ = 0;

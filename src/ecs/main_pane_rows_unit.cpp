@@ -1889,8 +1889,6 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
             // parts (thinking_parts).
             textW = std::min(laneTextW,
                              thinking_parts(app, activity).textW);
-        } else if (isLive) {
-            textW = asst_hug_text_w(shown, laneTextW);
         } else {
             // The reader's bubble has memoized its hug for a long time; a
             // reply re-parsed every line of itself every frame to learn
@@ -1898,7 +1896,8 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
             // thread reference or a fold can't be served the old answer.
             const std::string hugKey =
                 (m.id.empty() ? ("i" + std::to_string(index)) : m.id) +
-                (folded ? "|ahugf" : "|ahug") + zoom_key();
+                (isLive ? "|ahuglive" : folded ? "|ahugf" : "|ahug") +
+                zoom_key();
             if (const auto w = render_cache().hug(hugKey, laneTextW, 0.0f, shown))
                 textW = w->text_w;
             else {
