@@ -276,7 +276,7 @@ namespace ecs {
 // the pitch pass is the caller that walks the whole list. The returned
 // reference is the cache's, so a caller reads it now rather than
 // holding it across work that could evict it.
-inline const std::string& plain_preview(const std::string& raw) {
+inline const std::string& plain_preview(std::string_view raw) {
     static constexpr std::size_t kPreviewEntries = 2048;
     static hanabi::text::TextKeyCache<std::string> memo(kPreviewEntries);
     if (const std::string* hit = memo.find(raw, 0.0f, 0.0f)) {
@@ -285,7 +285,7 @@ inline const std::string& plain_preview(const std::string& raw) {
     }
     hanabi::prof::tick("cache.preview_miss");
     return memo.put(raw, 0.0f, 0.0f,
-                    preview_detail::build_plain_preview(raw));
+                    preview_detail::build_plain_preview(std::string(raw)));
 }
 
 }  // namespace ecs

@@ -129,20 +129,20 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             return;
         }
 
-        const std::vector<hanabi::palette::Row>& rows = ranked(*app);
+        const std::vector<hanabi::palette::RankedRow>& rows = ranked(*app);
         // Selection follows identity; the index is derived each frame.
         int index = 0;
         for (std::size_t i = 0; i < rows.size(); ++i)
-            if (rows[i].id == app->paletteCursorId) index = static_cast<int>(i);
+            if (rows[i].row->id == app->paletteCursorId) index = static_cast<int>(i);
         if (app->arrow == ArrowIntent::Palette && !rows.empty()) {
             index = std::clamp(index + app->arrowDelta, 0,
                                static_cast<int>(rows.size()) - 1);
-            app->paletteCursorId = rows[static_cast<std::size_t>(index)].id;
+            app->paletteCursorId = rows[static_cast<std::size_t>(index)].row->id;
             centerPending_ = true;
         }
         app->paletteIndex = index;
         if (app->activate == ActivateIntent::Palette && !rows.empty()) {
-            const auto row = rows[static_cast<std::size_t>(index)];
+            const auto row = *rows[static_cast<std::size_t>(index)].row;
             run(row, *app, layout);
             return;
         }
@@ -347,7 +347,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("palette_empty"));
         }
         for (std::size_t i = first; i < last; ++i) {
-            const auto& r = rows[i];
+            const auto& r = *rows[i].row;
             const bool selected = static_cast<int>(i) == index;
             auto row = div(ctx, mk(list.ent(), 100 + static_cast<int>(i - first)),
                 ComponentConfig{}
@@ -655,7 +655,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         std::string trackerBaseUrl;
         bool operator==(const ResultKey&) const = default;
     };
-    const std::vector<hanabi::palette::Row>& ranked(AppComponent& app) {
+    const std::vector<hanabi::palette::RankedRow>& ranked(AppComponent& app) {
         const CorpusKey key = corpus_key(app);
         const auto& candidates = corpus_.get(key, [&] {
             hanabi::prof::Scope _corpus("palette.corpus");
@@ -671,7 +671,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
 
     // The synthetic rows are the query's own, so they are made here rather
     // than held in the corpus.
-    static std::vector<hanabi::palette::Row> rank_query(
+    std::vector<hanabi::palette::RankedRow> rank_query(
         const std::vector<hanabi::palette::Candidate>& candidates,
         AppComponent& app) {
         using namespace hanabi::palette;
@@ -679,7 +679,8 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::tick("palette.queries");
         const bool typed =
             app.paletteQuery.find_first_not_of(" \t") != std::string::npos;
-        std::optional<Row> start;
+        start_.reset();
+        link_.reset();
         {
             Row r;
             r.kind = Kind::NewSession;
@@ -688,9 +689,8 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                             : "New conversation";
             r.detail = typed ? "Hanabi" : "";
             r.source = -1;
-            start = r;
+            start_ = r;
         }
-        std::optional<Row> link;
         if (const auto typedLink = typed_link(app.paletteQuery);
             typedLink && !app.trackerBaseUrl.empty()) {
             Row r;
@@ -704,12 +704,15 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             r.title = "Open " + name;
             r.detail = url;
             r.source = -2;
-            link = r;
+            link_ = r;
         }
-        return rank_prepared(candidates, app.paletteQuery, start, link);
+        return rank_prepared_refs(candidates, app.paletteQuery,
+                                  start_ ? &*start_ : nullptr,
+                                  link_ ? &*link_ : nullptr);
     }
 
-    static std::string status_detail(const api::SessionSummary& s) {
+    template <typename Row>
+    static std::string status_detail(const Row& s) {
         if (model::is_archived(s)) return "archived";
         if (model::in_blocked_view(s)) return "blocked";
         if (model::in_review_view(s)) return "waiting on you";
@@ -754,64 +757,99 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         rules.showHidden = key.showHidden;
         rules.hidePattern = key.hidePattern;
         rules.showAutomation = key.showAutomation;
-        std::vector<const api::SessionSummary*> sessions;
-        for (const auto& s : app.sessions)
-            if (!s.title.empty() && model::sidebar_visible(s, rules))
-                sessions.push_back(&s);
-        std::deque<api::SessionSummary> cold;
-        app.scan_cold([&](const api::SessionSummary& s) {
+        // Sessions as the rows they'll become, plus the three facts the
+        // order reads. The archived half comes off packed probes: an
+        // open used to unpack and copy the whole archive to learn its
+        // titles, which at the real catalog is most of what ⌘K cost.
+        struct CorpusSession {
+            std::string id;
+            std::int64_t updated_at = 0;
+            std::int64_t created_at = 0;
+            bool starred = false;
+            Row row;
+        };
+        std::vector<CorpusSession> sessions;
+        sessions.reserve(app.catalog_size());
+        const auto take_session = [&](const auto& s) {
             if (s.title.empty() || !model::sidebar_visible(s, rules)) return;
-            cold.push_back(s);
-            sessions.push_back(&cold.back());
+            CorpusSession c;
+            c.id = s.id;
+            c.updated_at = s.updated_at;
+            c.created_at = s.created_at;
+            c.starred = s.starred;
+            const bool tab = openTabs.count(c.id) > 0;
+            c.row.kind = tab ? Kind::Tab : Kind::Thread;
+            c.row.id = (tab ? "tab:" : "thread:") + c.id;
+            c.row.title = std::string(
+                model::display_title_without_hide_prefix(s.title));
+            c.row.detail = status_detail(s);
+            sessions.push_back(std::move(c));
+        };
+        for (const auto& s : app.sessions) take_session(s);
+        app.coldSessions.scan_packed([&](std::string_view packed) {
+            take_session(api::catalog_packed::probe(packed));
         });
-        std::sort(sessions.begin(), sessions.end(), model::sidebar_before<>);
+        std::sort(sessions.begin(), sessions.end(),
+                  [](const CorpusSession& a, const CorpusSession& b) {
+                      return model::sidebar_before(&a, &b);
+                  });
         hanabi::prof::tick("palette.candidates", sessions.size());
-        for (const auto* s : sessions) {
-            Row r;
-            const bool tab = openTabs.count(s->id) > 0;
-            r.kind = tab ? Kind::Tab : Kind::Thread;
-            r.id = (tab ? "tab:" : "thread:") + s->id;
-            r.title = std::string(model::display_title_without_hide_prefix(s->title));
-            r.detail = status_detail(*s);
-            r.source = source++;
-            add(std::move(r));
+        for (auto& s : sessions) {
+            s.row.source = source++;
+            add(std::move(s.row));
         }
         {
             // Children in catalog order, both halves. The archived half
             // only joins while the sub-agent list is open, which is the
             // same condition that admitted a child at all; an open tab
             // comes back by name instead of by scan.
-            std::deque<api::SessionSummary> coldKids;
-            std::vector<const api::SessionSummary*> kids;
-            for (const auto& s : app.subagentSessions) kids.push_back(&s);
+            struct CorpusKid {
+                int catalog_order = 0;
+                Row row;
+            };
+            std::vector<CorpusKid> kids;
+            const auto take_kid = [&](const auto& s) {
+                const bool tab = openTabs.count(std::string(s.id)) > 0;
+                if (!key.subagentSidebarOpen && !tab) return;
+                if (s.title.empty() || model::is_hidden_session(s, rules))
+                    return;
+                CorpusKid k;
+                k.catalog_order = s.catalog_order;
+                k.row.kind = tab ? Kind::Tab : Kind::Child;
+                k.row.id = (tab ? "tab:" : "child:") + std::string(s.id);
+                k.row.title = s.title;
+                const auto* parent = app.find_summary(std::string(s.parent_id));
+                k.row.detail = "Sub-agent of " +
+                               (parent != nullptr ? parent->title
+                                                  : std::string("a thread"));
+                kids.push_back(std::move(k));
+            };
+            // Catalog order decides, so the rows are made first and the
+            // source stamped after the sort, as before.
+            std::vector<std::pair<int, std::size_t>> order;
+            const auto collect = [&](const auto& s) {
+                const std::size_t before = kids.size();
+                take_kid(s);
+                if (kids.size() != before)
+                    order.emplace_back(s.catalog_order, before);
+            };
+            for (const auto& s : app.subagentSessions) collect(s);
             if (key.subagentSidebarOpen)
-                app.coldChildren.scan_rows([&](const api::SessionSummary& row) {
-                    coldKids.push_back(row);
-                    kids.push_back(&coldKids.back());
+                app.coldChildren.scan_packed([&](std::string_view packed) {
+                    collect(api::catalog_packed::probe(packed));
                 });
             else
                 for (const std::string& id : openTabs)
-                    if (const auto row = app.coldChildren.find(id)) {
-                        coldKids.push_back(*row);
-                        kids.push_back(&coldKids.back());
-                    }
-            std::sort(kids.begin(), kids.end(), [](const auto* a, const auto* b) {
-                return a->catalog_order < b->catalog_order;
-            });
-            for (const auto* kid : kids) {
-                const auto& s = *kid;
-                const bool tab = openTabs.count(s.id) > 0;
-                if (!key.subagentSidebarOpen && !tab) continue;
-                if (s.title.empty() || model::is_hidden_session(s, rules)) continue;
-                Row r;
-                r.kind = tab ? Kind::Tab : Kind::Child;
-                r.id = (tab ? "tab:" : "child:") + s.id;
-                r.title = s.title;
-                const auto* parent = app.find_summary(s.parent_id);
-                r.detail = "Sub-agent of " +
-                           (parent != nullptr ? parent->title : std::string("a thread"));
-                r.source = source++;
-                add(std::move(r));
+                    if (const auto row = app.coldChildren.find(id))
+                        collect(*row);
+            std::stable_sort(order.begin(), order.end(),
+                             [](const auto& a, const auto& b) {
+                                 return a.first < b.first;
+                             });
+            for (const auto& [at, i] : order) {
+                (void)at;
+                kids[i].row.source = source++;
+                add(std::move(kids[i].row));
             }
         }
         namespace cat = hanabi::settings_catalog;
@@ -937,7 +975,9 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
     int focusFrames_ = 0;
     hanabi::palette::Corpus<CorpusKey> corpus_;
     std::optional<ResultKey> cacheKey_;
-    std::vector<hanabi::palette::Row> cache_;
+    std::vector<hanabi::palette::RankedRow> cache_;
+    // The synthetics the ranked references may point at.
+    std::optional<hanabi::palette::Row> start_, link_;
 };
 
 }  // namespace ecs

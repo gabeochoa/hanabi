@@ -35,7 +35,9 @@
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -197,11 +199,30 @@ inline std::optional<double> fuzzy_score(std::string_view title_raw,
 // for the one command the empty palette leaves out because its synthetic
 // New conversation row already says it; the corpus holds the command
 // either way, and ranking decides by the query in front of it.
+// Which bytes a field holds, as two words. A fuzzy match needs every
+// query byte somewhere in the title, and a keywords or detail match
+// needs the whole query inside it, so a candidate missing one byte
+// can't score however the walks would have gone. Most of a catalog is
+// that candidate on most keystrokes, and two ANDs say so where two
+// walks over the title used to.
+using ByteMask = std::array<std::uint64_t, 2>;
+inline ByteMask byte_mask(std::string_view text) {
+    ByteMask mask{0, 0};
+    for (const unsigned char c : text)
+        if (c != ' ' && c < 128) mask[c >> 6] |= 1ULL << (c & 63);
+    return mask;
+}
+inline bool mask_covers(const ByteMask& field, const ByteMask& query) {
+    return (field[0] & query[0]) == query[0] &&
+           (field[1] & query[1]) == query[1];
+}
+
 struct Candidate {
     Row row;
     std::string folded_title;
     std::string folded_keywords;
     std::string folded_detail;
+    ByteMask title_mask{0, 0};
     bool typed_only = false;
 };
 inline Candidate prepare(Row row, bool typed_only = false) {
@@ -209,6 +230,7 @@ inline Candidate prepare(Row row, bool typed_only = false) {
     c.folded_title = folded(row.title);
     c.folded_keywords = folded(row.keywords);
     c.folded_detail = folded(row.detail);
+    c.title_mask = byte_mask(c.folded_title);
     c.row = std::move(row);
     c.typed_only = typed_only;
     return c;
@@ -250,10 +272,12 @@ class Corpus {
     std::size_t rebuilds_ = 0;
 };
 
-inline std::optional<double> candidate_score(const Candidate& c,
-                                             std::string_view folded_query) {
-    std::optional<double> best =
-        fuzzy_score_folded(c.folded_title, folded_query);
+inline std::optional<double> candidate_score(
+    const Candidate& c, std::string_view folded_query,
+    const ByteMask& query_mask) {
+    std::optional<double> best;
+    if (mask_covers(c.title_mask, query_mask))
+        best = fuzzy_score_folded(c.folded_title, folded_query);
     for (const std::string* extra : {&c.folded_keywords, &c.folded_detail}) {
         if (extra->empty() ||
             std::string_view(*extra).find(folded_query) == std::string_view::npos)
@@ -269,7 +293,8 @@ inline std::optional<double> candidate_score(const Candidate& c,
 }
 
 inline std::optional<double> row_score(const Row& row, std::string_view query) {
-    return candidate_score(prepare(row), folded(query));
+    const std::string q = folded(query);
+    return candidate_score(prepare(row), q, byte_mask(q));
 }
 
 // A session the query strongly names: 3+ folded characters and a whole,
@@ -314,12 +339,17 @@ inline bool in_scope(Kind k, const std::string& prefix) {
 // The whole order, from every corpus in source order. `start` is the
 // synthetic row (New conversation empty, Start session typed) or nothing
 // for a scoped query; `link` is a typed diff/task row when there is one.
-// Only the rows that survive are copied out, with their score; everything
-// the query rejected stayed a pointer in a vector.
-inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
-                                      std::string_view raw,
-                                      std::optional<Row> start,
-                                      std::optional<Row> link = std::nullopt) {
+// The answer as references: the corpus owns the rows and outlives the
+// query, and the synthetics are the caller's. Copying every surviving
+// row -- strings and all -- was a keystroke's second catalog walk, and
+// a broad query survives most of the catalog.
+struct RankedRow {
+    const Row* row;
+    double score = 0;
+};
+inline std::vector<RankedRow> rank_prepared_refs(
+    const std::vector<Candidate>& candidates, std::string_view raw,
+    const Row* start, const Row* link = nullptr) {
     const Scoped scoped = scoped_query(raw);
     const std::string query = [&] {
         std::string q = scoped.query;
@@ -353,17 +383,17 @@ inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
                                              kind_bias(b->row.kind), b);
                          });
         if (!scoped.prefix.empty() && kept.size() > 60) kept.resize(60);
-        std::vector<Row> rows;
+        std::vector<RankedRow> rows;
         rows.reserve(kept.size() + 1);
-        if (scoped.prefix.empty() && start) rows.push_back(*start);
-        for (const Candidate* c : kept) {
-            rows.push_back(c->row);
-            rows.back().score = kind_bias(c->row.kind);
-        }
+        if (scoped.prefix.empty() && start != nullptr)
+            rows.push_back({start, start->score});
+        for (const Candidate* c : kept)
+            rows.push_back({&c->row, kind_bias(c->row.kind)});
         return rows;
     }
 
     const std::string folded_query = folded(query);
+    const ByteMask query_mask = byte_mask(folded_query);
     struct Matched {
         const Candidate* candidate;
         double score;
@@ -373,20 +403,19 @@ inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
     matched.reserve(candidates.size());
     for (const Candidate& c : candidates)
         if (admits(c))
-            if (const auto score = candidate_score(c, folded_query))
+            if (const auto score = candidate_score(c, folded_query, query_mask))
                 matched.push_back({&c, *score});
     std::stable_sort(matched.begin(), matched.end(),
                      [&](const Matched& a, const Matched& b) {
                          return by_score(a.score, a.candidate, b.score,
                                          b.candidate);
                      });
-    const auto copy = [](std::vector<Row>& out, const Matched& m) {
-        out.push_back(m.candidate->row);
-        out.back().score = m.score;
+    const auto copy = [](std::vector<RankedRow>& out, const Matched& m) {
+        out.push_back({&m.candidate->row, m.score});
     };
     if (!scoped.prefix.empty()) {
         if (matched.size() > 60) matched.resize(60);
-        std::vector<Row> out;
+        std::vector<RankedRow> out;
         out.reserve(matched.size());
         for (const Matched& m : matched) copy(out, m);
         return out;
@@ -407,13 +436,13 @@ inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
         return 3;
     };
     for (Matched& m : matched) m.band = band(*m.candidate);
-    std::vector<Row> out;
+    std::vector<RankedRow> out;
     out.reserve(matched.size() + 2);
-    if (link) out.push_back(*link);
+    if (link != nullptr) out.push_back({link, link->score});
     for (int want = 0; want < 3; ++want)
         for (const Matched& m : matched)
             if (m.band == want) copy(out, m);
-    if (start) out.push_back(*start);
+    if (start != nullptr) out.push_back({start, start->score});
     // Everything else ranked, each everything-kind capped at five on a
     // plain query of two or more characters.
     std::vector<std::pair<Kind, int>> counts;
@@ -432,6 +461,21 @@ inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
             if (++n > 5) continue;
         }
         copy(out, m);
+    }
+    return out;
+}
+
+// Owned rows, for tests and the one-shot callers.
+inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
+                                      std::string_view raw,
+                                      std::optional<Row> start,
+                                      std::optional<Row> link = std::nullopt) {
+    std::vector<Row> out;
+    for (const RankedRow& r : rank_prepared_refs(
+             candidates, raw, start ? &*start : nullptr,
+             link ? &*link : nullptr)) {
+        out.push_back(*r.row);
+        out.back().score = r.score;
     }
     return out;
 }
