@@ -66,6 +66,20 @@ companion, and a conformance checklist. The local mock server in
 [`tools/mock_server/`](tools/mock_server/) is a useful first target because it
 exercises the real HTTP adapter offline.
 
+## Plugins and stores
+
+Hanabi ships with no store and no plugins of its own. Point Settings → Store
+at a store you trust and it can browse that catalog, show you what a plugin
+asks for before anything installs, and mount the plugin in the sidebar, in a
+panel, or in picture in picture. A plugin is a web page with a small bridge
+to the app, and it can only use what you granted.
+
+The local reference store in [`tools/reference_store/`](tools/reference_store/)
+runs the whole thing offline, Thread Notes included.
+[`docs/STORE_API.md`](docs/STORE_API.md) is the contract for serving a store,
+and [`docs/PLUGIN_API.md`](docs/PLUGIN_API.md) covers the page side: manifest,
+placements, bridge, permissions, and lifecycle.
+
 ## Develop
 
 ```bash
