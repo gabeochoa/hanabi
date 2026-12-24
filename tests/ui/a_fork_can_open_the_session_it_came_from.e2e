@@ -1,0 +1,34 @@
+# A fork's row menu can open the session it came from. The catalog has
+# carried the provenance for a long time and nothing drew it, so a fork was a
+# dead end once its source's tab closed -- which is what this script does
+# before asking. A session that is not a fork gets no row at all.
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 12
+right_click_ui chat_row_id_t2
+wait_frames 8
+expect_text "Fork Session"
+expect_no_ui row_menu_open_fork_source
+click_ui row_menu_fork
+wait_frames 40
+require_thread fork1
+expect_open fork1
+# Archive the source and close its tab, so opening it again cannot pass by
+# merely focusing a tab that was there all along, and so the row has to work
+# for a source the list no longer shows.
+right_click_ui tab_t2
+wait_frames 8
+click_ui tab_menu_archive_close
+wait_frames 16
+expect_tab t2 absent
+expect_open fork1
+right_click_ui chat_row_id_fork1
+wait_frames 8
+expect_text "Open Fork Source"
+expect_ui_rel row_menu_fork above row_menu_open_fork_source
+click_ui row_menu_open_fork_source
+wait_frames 24
+expect_open t2
+expect_tab fork1 kept
+expect_text "Reconcile this cycle's orchard harvest against the ledger"

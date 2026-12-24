@@ -913,6 +913,18 @@ inline bool session_modes_refuse_storage(const SessionSummary& s) {
            (s.control_modes.has_value() && !s.control_modes->empty());
 }
 
+// The session this one was forked from, or "" when it wasn't a fork. A row
+// naming itself is a server shape this build can't act on, so it reads the
+// same as no provenance rather than offering a door back into the room
+// you're already in. The source need not be in the catalog -- archived, a
+// child, or older than the page that came back -- because opening a named
+// session was already allowed to outrun the list, and the pane says why
+// when it can't show one.
+inline const std::string& fork_source_of(const SessionSummary& s) {
+    static const std::string none;
+    return s.forked_from.str() == s.id ? none : s.forked_from.str();
+}
+
 // A sub-agent (child worker) running under a session. The transcript's
 // sub-agent panel renders these in full; the sidebar renders only their COUNT
 // (see SessionSummary::sub_agent_count), never the sub-agents themselves.

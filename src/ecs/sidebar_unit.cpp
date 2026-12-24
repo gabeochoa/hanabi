@@ -1100,6 +1100,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         OpenSplit,
         Rename,
         Fork,
+        OpenForkSource,
         Copy,
         Share,
         Pin,
@@ -1157,6 +1158,17 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         !(app.client && app.client->supports_rename()));
     add("Fork Session", "row_menu_fork", Action::Fork, "fork",
         !(app.client && app.client->supports_fork()));
+    // The way back. The catalog carries a fork's provenance and nothing
+    // drew it, so a fork whose source's tab had closed was a dead end --
+    // the reader had to remember a title and go searching. Absent rather
+    // than dimmed on a session that isn't a fork, the way the combined
+    // archive row is absent once archived. No catalog lookup for the
+    // source's title, and none to decide whether to offer it: the source
+    // may be archived or unlisted, and opening a named session already
+    // outruns the list.
+    if (!api::fork_source_of(*target).empty())
+        add("Open Fork Source", "row_menu_open_fork_source",
+            Action::OpenForkSource, "open_fork_source");
     divider("row_menu_divider_rename");
     const bool webBase = model::has_web_base(app.webBaseUrl);
     {
@@ -1450,6 +1462,21 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                     app.requestForkPane = app.focusedPane;
                 }
                 break;
+            case Action::OpenForkSource: {
+                // Read at click time off the row the pick resolved against,
+                // then an ordinary open: an existing tab is focused, a
+                // closed one comes back the way a sidebar click brings it.
+                const api::SessionSummary* fork = app.find_summary(targetId);
+                const std::string source =
+                    fork != nullptr ? api::fork_source_of(*fork) : std::string();
+                if (!source.empty()) {
+                    app.requestOpenTab = source;
+                    app.requestOpenTabPane = app.focusedPane;
+                    app.requestOpenTabKeep = false;
+                    app.requestOpenTabPin = false;
+                }
+                break;
+            }
             case Action::Copy:
                 if (pickedAction == "copy_title") {
                     hanabi::clipboard::set_text(target->title);

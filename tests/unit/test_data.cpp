@@ -909,6 +909,7 @@ static void test_mock_forks_and_subagent_catalog() {
         CHECK(destination.ok);
         if (destination.ok) {
             CHECK(destination.value.summary.forked_from == "t2");
+            CHECK(api::fork_source_of(destination.value.summary) == "t2");
             CHECK(destination.value.summary.title == "BTW: why did it refuse?");
             CHECK(destination.value.messages.size() == sourceMessages + 2);
             CHECK(destination.value.messages.front().kind ==
@@ -939,6 +940,16 @@ static void test_mock_forks_and_subagent_catalog() {
         CHECK(destination.value.summary.title ==
               sourceBefore.value.summary.title);
     }
+
+    // No provenance and a row naming itself both read as "not a fork", so
+    // the row menu offers no door in either case.
+    if (sourceAfter.ok) CHECK(api::fork_source_of(sourceAfter.value.summary).empty());
+    api::SessionSummary self;
+    self.id = "s1";
+    self.forked_from = "s1";
+    CHECK(api::fork_source_of(self).empty());
+    self.forked_from = "s0";
+    CHECK(api::fork_source_of(self) == "s0");
 
     const auto children = mock.list_subagents(2);
     CHECK(children.ok);
