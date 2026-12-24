@@ -3522,13 +3522,12 @@ void MainPaneSystem::find_bar(UIContext<InputAction>& ctx, Entity& parent,
                                   ? hanabi::find_nav::Step::Prev
                                   : hanabi::find_nav::Step::Next);
 
-    // "3 of 12", or "no matches" once something has been typed.
-    std::string tally;
-    if (!pane.findQuery.empty())
-        tally = matchCount == 0
-                    ? std::string("no matches")
-                    : (std::to_string(pane.findIndex + 1) + " of " +
-                       std::to_string(matchCount));
+    // "3 of 12" over the rows this pane holds. A zero says "none loaded"
+    // while older history is still behind them and "no matches" only once
+    // the thread is whole (find_operators.h).
+    const std::string tally = find_ops::tally_label(
+        q, !pane.findQuery.empty(), pane.findIndex, matchCount,
+        pane.hasMoreOlder);
     auto tallyRow = div(
         ctx, mk(bar.ent(), 2),
         ComponentConfig{}
@@ -3617,29 +3616,91 @@ void MainPaneSystem::find_bar(UIContext<InputAction>& ctx, Entity& parent,
     // and the tally another. Say so instead, under the bar so the row's
     // fixed width is untouched.
     //
-    // The same slot carries the other thing the bar cannot say in 74px:
-    // that the thread is WINDOWED. Opening a thread fetches its newest 40
-    // messages (LoaderSystem::kMessagesWindow) and older ones arrive on
-    // demand, so "no matches" over a 480-message thread meant "not in the
-    // 40 we have" and read as "not in this conversation" (docs/SEARCH.md
-    // S9). The tally is honest about the thread it can see; this says how
-    // much of the thread that is. The hint wins the slot when both apply —
-    // a malformed operator makes the count meaningless, so it is the more
-    // urgent of the two.
-    const std::string_view note =
-        find_ops::bar_note(q, !pane.findQuery.empty(), pane.hasMoreOlder);
-    if (!note.empty())
+    // The same slot carries what the tally can't: the history behind the
+    // loaded rows wasn't searched, whether the count above found some of
+    // the query or none of it (docs/SEARCH.md S9). That caveat used to be
+    // a faint line the reader could do nothing with from here -- the
+    // control that settles it sits at the top of the transcript, which is
+    // exactly where somebody mid-search isn't. The panel borrows that
+    // control's own request instead of growing a second paging path, so
+    // the anchor, the failure banner and the one-fetch-at-a-time rule are
+    // the transcript's, unchanged. While the page is in flight the panel
+    // says so and offers nothing to press twice.
+    float underBarH = 0.0f;
+    const float underBarY = 52.0f + topOffset + kBarH + 4.0f;
+    if (q.invalid) {
+        underBarH = 16.0f;
         div(ctx, mk(parent, 7501),
-            ComponentConfig(note)
+            ComponentConfig(find_ops::kHint)
                 .with_size(ComponentSize{pixels(kBarW), pixels(16)})
                 .with_absolute_position()
-                .with_translate(bx, 52.0f + kBarH + 4.0f)
+                .with_translate(bx, underBarY)
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::chrome_points(theme::type::CHROME_BODY_PT))
                 .with_alignment(TextAlignment::Left)
                 .with_render_layer(9)
                 .with_debug_name("find_hint"));
+    } else if (const auto history = find_ops::history_note(
+                   q, pane.hasMoreOlder,
+                   pane.loadingOlder || pane.requestLoadOlder);
+               history != find_ops::History::None) {
+        constexpr float kPanelH = 32.0f;
+        constexpr float kLoadW = 92.0f;
+        underBarH = kPanelH;
+        auto panel = div(ctx, mk(parent, 7501),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(kBarW), pixels(kPanelH)})
+                .with_absolute_position()
+                .with_translate(bx, underBarY)
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.right = pixels(6),
+                                      .left = pixels(10)})
+                .with_custom_background(theme::panel_bg())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(hanabi::surface::kMenuCorner)
+                .with_render_layer(9)
+                .with_debug_name("find_elsewhere"));
+        const bool paging = history == find_ops::History::Loading;
+        const char* note = paging ? find_ops::kLoadingHistoryNote
+                                  : find_ops::kElsewhereNote;
+        auto text = div(ctx, mk(panel.ent(), 1),
+            ComponentConfig{}
+                .with_label(note)
+                .with_size(ComponentSize{
+                    pixels(kBarW - 16.0f - (paging ? 0.0f : kLoadW + 6.0f)),
+                    pixels(16)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::chrome_points(theme::type::CHROME_BODY_PT))
+                .with_alignment(TextAlignment::Left)
+                .with_render_layer(9)
+                .with_roundness(0.0f)
+                .with_debug_name("find_elsewhere_text"));
+        hanabi::a11y::set_name(text.ent(), note, hanabi::a11y::Role::None);
+        if (!paging) {
+            auto load = button(ctx, mk(panel.ent(), 2),
+                ComponentConfig{}.with_label("Load earlier")
+                    .with_size(ComponentSize{pixels(kLoadW), pixels(24)})
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_text_inset(0.0f, 0.0f)
+                    .with_custom_background(theme::panel_bg_2())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                    .with_custom_text_color(theme::message_link())
+                    .with_font_size(theme::type::chrome_points(theme::type::CHROME_BODY_PT))
+                    .with_alignment(TextAlignment::Center)
+                    .with_corner_radius(hanabi::surface::kControlCorner)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_render_layer(9)
+                    .with_debug_name("find_load_earlier"));
+            hanabi::a11y::set_name(load.ent(), "Load earlier messages");
+            if (load) pane.requestLoadOlder = true;
+        }
+    }
 
     // Test-only (HANABI_FIND_AUDIT=1): the previous frame's painted bands,
     // so a script can assert the tally against the highlighting instead of
@@ -3651,7 +3712,7 @@ void MainPaneSystem::find_bar(UIContext<InputAction>& ctx, Entity& parent,
                 .with_label("bands " + std::to_string(bands))
                 .with_size(ComponentSize{pixels(kBarW), pixels(16)})
                 .with_absolute_position()
-                .with_translate(bx, 52.0f + kBarH + 22.0f)
+                .with_translate(bx, underBarY + underBarH + 2.0f)
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_faint())
                 .with_font_size(theme::type::chrome_points(theme::type::CHROME_BODY_PT))

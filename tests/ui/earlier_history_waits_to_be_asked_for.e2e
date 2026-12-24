@@ -1,6 +1,5 @@
 # Loading earlier history automatically off, over the long fixture whose
-# window leaves most of the thread unloaded. find_says_the_thread_is_windowed
-# needs HANABI_NO_OLDER_PREFETCH to hold that state; this script sets no such
+# window leaves most of the thread unloaded. This script sets no prefetch
 # hook, so the settings file is the only thing keeping the history where it
 # is. The resting row is still there, and it still works.
 #

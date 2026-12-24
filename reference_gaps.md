@@ -618,14 +618,22 @@ Two tags the platform shipped after the reference's contract (`clients/rust/gene
 **Where in reference:** `TranscriptFindBar.swift` + `TranscriptFind.swift` search logic
 
 **Hanabi today:** ALREADY BUILT (`src/ui/find_highlight.h`, `main_pane_system.h`,
-three e2e scripts under `tests/ui/find_*.e2e`). Cmd+F opens a bar, counts
+e2e scripts under `tests/ui/find_*.e2e`). Cmd+F opens a bar, counts
 matches and paints a band behind every one; next/previous scroll the match into
-view. **Not a gap.** What is genuinely missing beside the reference app's: the "Elsewhere"
-indicator for matches in history that has not been paged in.
+view. The Elsewhere state arrived 2026-12-24 in the honest form this client can
+back: while the pane's paging flag says older history exists, a searchable query
+gets an "Elsewhere? Older history not searched" panel with the transcript's own
+Load earlier control, and a zero reads "none loaded" rather than "no matches"
+(a whole thread keeps the plain words). The question mark is the delta that
+remains. Nothing local can count paintable matches in the unloaded part -- the
+message index tokenizes raw text under a per-session budget, and a disk copy
+carries no snapshot position that proves it's a current superset -- so the bar
+never claims a match is elsewhere; loading the history is what answers.
 
-**Importance:** n/a — done.
+**Importance:** n/a for the basic feature; the exact Elsewhere count would need
+a source that can speak for unloaded rows.
 
-**Size:** n/a. The "Elsewhere" hint alone would be small.
+**Size:** n/a.
 
 ### 2. Find operators (is:, has:, state:, harness:, tag:)
 **What it does:** Find bar supports search operators: `is:thinking` (search only thinking rows), `has:tool` (only rows with tools), `state:running` (by status), etc. Mix with plain text: `python is:tool` (python in tool rows).

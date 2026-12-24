@@ -412,17 +412,27 @@ is. #369 carries the repo's own figure for the unvirtualized path.
   *"More matches — keep typing to narrow"* when the seventh came back. A true
   total was rejected: it means scanning every body to the end, every frame,
   over a corpus that can be tens of megabytes.
-- **Cmd+F never says the transcript is windowed** — FIXED. Opening a thread
-  fetches its newest 40 messages (`LoaderSystem::kMessagesWindow`), so "no
-  matches" on a 480-message thread meant "not in the 40 we have" and read as
-  "you never said that". `find_ops::bar_note` puts *"Older messages not
-  loaded"* in the slot the operator hint uses; the hint wins when both apply,
-  because a query the parser could not read makes the tally meaningless.
-  Tested as a pure function, not a script: the transcript's own load-older
-  PREFETCH fires while the UI harness settles and pulls the whole fixture in,
-  so by the time a script can assert anything there is nothing left unloaded.
-  The negative case — a whole thread stays quiet —
-  is `find_is_quiet_on_a_whole_thread.e2e`.
+- **Cmd+F never says the transcript is windowed** — FIXED, then finished
+  2026-12-24. Opening a thread fetches its newest 40 messages
+  (`LoaderSystem::kMessagesWindow`), so "no matches" on a long thread meant
+  "not in the 40 we have" and read as "you never said that". The first fix put
+  a faint caveat under a tally that still said the cleaner lie, and gave the
+  reader nothing to do with it from the bar. Now the tally itself says
+  *"none loaded"* while `hasMoreOlder` holds, an *"Elsewhere? Older history
+  not searched"* panel carries the transcript's own Load earlier request
+  (loading state included, no second paging path), and a whole thread keeps
+  *"no matches"* with no panel. The question mark matters: the message index
+  tokenizes raw text -- tool rows, thinking, per-session truncation -- where
+  find counts paintable lines under operators, and a disk transcript carries
+  no snapshot position proving it's a current superset, so neither can count
+  what the unloaded part holds. The operator hint still wins the slot, because
+  a query the parser couldn't read searched nothing anywhere. The state reads
+  two paging flags beside the memoized collector, so a frame pays O(1) for it.
+  Scripted for real now -- the reader's setting holds the fixture windowed, so
+  the old note that the prefetch made the positive case unscriptable is stale:
+  `find_says_the_thread_is_windowed.e2e` (loaded match),
+  `find_elsewhere_loads_the_history_it_could_not_search.e2e` (the match was
+  unloaded, the press finds it), `find_is_quiet_on_a_whole_thread.e2e`.
 - **The sidebar truncates silently** — STILL OPEN. `visible_limit`'s
   justification is *"the count in the header is still the true number of
   matches"* — but the catch-all group is headerless, so there is no header and

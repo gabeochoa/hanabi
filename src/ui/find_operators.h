@@ -51,10 +51,19 @@ inline constexpr const char* kHint =
 
 // Shown under the find bar when the thread on screen is only the newest slice
 // of itself. Opening a thread fetches its last 40 messages
-// (LoaderSystem::kMessagesWindow) and older ones arrive when you scroll back,
-// so "no matches" over a 480-message thread meant "not in the 40 we have" and
-// read as "you never said that" (docs/SEARCH.md S9).
-inline constexpr const char* kWindowedNote = "Older messages not loaded";
+// (LoaderSystem::kMessagesWindow) and older ones arrive on demand, so "no
+// matches" over a long thread meant "not in the 40 we have" and read as "you
+// never said that" (docs/SEARCH.md S9). The question mark is load-bearing:
+// the pane's paging flag proves older history exists, and nothing the client
+// holds can say whether this query is in it. The local index can't -- it
+// tokenizes raw message text (tool rows and thinking included, truncated per
+// session) where find counts only paintable lines under the query's
+// operators, so its yes might light nothing and its no might only mean the
+// budget ran out. Loading the history is the one honest way to answer.
+inline constexpr const char* kElsewhereNote =
+    "Elsewhere? Older history not searched";
+inline constexpr const char* kLoadingHistoryNote =
+    "Loading older history\xe2\x80\xa6";
 
 enum class Filter {
     Role,       // the row's own role
@@ -206,23 +215,36 @@ inline bool row_matches(const api::Session& s, size_t i, const Query& q) {
     return true;
 }
 
-// Which of the two lives in the one slot under the bar, or nothing.
+// What the bar may claim about the history behind the loaded rows.
 //
-// They compete: the bar is 332px wide and there is room for one line. The
-// malformed-operator hint wins, because a query the parser could not read
-// makes the tally meaningless — "no matches" from a bad operator is a
-// different kind of wrong from "no matches so far", and the reader has to fix
-// the query before the other caveat is even worth reading.
-//
-// Pure, and tested as such (tests/e2e/test_e2e.cpp), because the positive case
-// cannot be scripted: the transcript's own load-older PREFETCH fires while the
-// UI harness settles and pulls the whole fixture in, so by the time a script
-// can assert anything there is nothing left unloaded to warn about.
-inline std::string_view bar_note(const Query& q, bool queryTyped,
-                                 bool hasMoreOlder) {
-    if (q.invalid) return kHint;
-    if (queryTyped && hasMoreOlder) return kWindowedNote;
-    return std::string_view();
+// `hasMoreOlder` and the in-flight flag are the whole input, so a frame
+// answers this in O(1) beside the memoized collector rather than walking
+// the transcript again. Only a query find actually searched earns the
+// caveat: a malformed operator makes the tally meaningless (its hint keeps
+// the slot under the bar, because the reader has to fix the query before
+// any other caveat is worth reading), and an operator with no plain text
+// searched nothing anywhere, loaded or not.
+enum class History { None, Unsearched, Loading };
+
+inline History history_note(const Query& q, bool hasMoreOlder, bool paging) {
+    if (q.invalid || q.text.empty() || !hasMoreOlder) return History::None;
+    return paging ? History::Loading : History::Unsearched;
+}
+
+// The tally itself. A zero over a windowed thread is "none loaded", never
+// "no matches" -- the caveat under the bar shouldn't have to out-argue a
+// cleaner lie inside it, and a reader who only glances at the count still
+// gets the honest version. A whole thread keeps the plain words. Counts
+// are the loaded rows' either way, which is what the note below says.
+inline std::string tally_label(const Query& q, bool queryTyped, int index,
+                               int matchCount, bool hasMoreOlder) {
+    if (!queryTyped) return {};
+    if (matchCount > 0)
+        return std::to_string(index + 1) + " of " +
+               std::to_string(matchCount);
+    if (history_note(q, hasMoreOlder, false) != History::None)
+        return "none loaded";
+    return "no matches";
 }
 
 }  // namespace hanabi::find_ops

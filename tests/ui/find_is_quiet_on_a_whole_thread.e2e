@@ -1,16 +1,16 @@
-# The control for find_says_the_thread_is_windowed.e2e.
+# The control for the Elsewhere panel.
 #
-# A thread that arrived whole has nothing to admit, so the line under the bar
-# must not appear — otherwise the warning is decoration and stops meaning
-# anything on the thread that needs it. t2 is four messages; the fetch window
-# is forty.
-#
-# NOTE: expect_no_text takes a BARE single word — see afterhours_gaps.md upstream 2d6f23d.
+# A thread that arrived whole has nothing to admit, so its zero keeps the
+# plain words and no panel appears -- otherwise the caveat is decoration and
+# stops meaning anything on the thread that needs it. t2 is four messages;
+# the fetch window is forty.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
-
-require_thread t2
 # env: HANABI_FIND_DEMO=kestrel
 
+require_thread t2
+wait_frames 8
+
 expect_text "no matches"
-expect_no_text Older
+expect_no_ui find_elsewhere
+expect_no_text Elsewhere

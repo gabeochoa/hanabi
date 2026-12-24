@@ -1,0 +1,25 @@
+# The match is real and it isn't loaded. "#0:" appears only in the long
+# fixture's first turn, far behind the newest-40 window the pane opened on,
+# so the tally has to say "none loaded" rather than "no matches" -- the
+# client knows older history exists and knows nothing about what's in it.
+# Pressing the panel's control runs the transcript's own load-older path;
+# afterwards the same query counts the match and the caveat is gone, which
+# is also what proves the first state wasn't just cautious wording over an
+# empty thread.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","load_earlier_automatically":false}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig HANABI_FIND_DEMO='#0:'
+
+require_thread rbig
+wait_frames 25
+
+expect_text "none loaded"
+expect_no_text "no matches"
+expect_text "Elsewhere? Older history not searched"
+
+click_ui find_load_earlier
+wait_frames 30
+
+expect_text "1 of 1"
+expect_no_ui find_elsewhere
+expect_no_ui find_load_earlier

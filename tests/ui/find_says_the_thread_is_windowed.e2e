@@ -1,7 +1,16 @@
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
-# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig HANABI_FIND_DEMO=the HANABI_NO_OLDER_PREFETCH=1
+# A loaded match doesn't make the count the thread's. The long fixture opens
+# on its newest 40 messages, and the reader's own setting keeps the rest
+# where it is; "#39:" is only in the newest turn, so find has a real match
+# to count and older history it still hasn't searched. The panel has to say
+# both, or "1 of 1" closes a question the loaded rows can't.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","load_earlier_automatically":false}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig HANABI_FIND_DEMO='#39:'
 
 require_thread rbig
 wait_frames 25
 
-expect_text "Older messages not loaded"
+expect_text "1 of 1"
+assert_ui find_elsewhere hidden=false
+expect_text "Elsewhere? Older history not searched"
+assert_ui find_load_earlier hidden=false

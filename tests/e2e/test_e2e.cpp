@@ -1822,47 +1822,54 @@ static size_t rows_kept(const api::Session& s, const std::string& query) {
     return kept;
 }
 
-// The one line under the find bar, and which of the two things it says.
+// What find may claim while older history is still behind the loaded rows.
 //
-// Two competing facts, one 332px slot: a malformed operator, and a transcript
-// that is only its newest 40 messages. "No matches" means something different
-// under each. Pure, and tested here rather than in the scripted suite because
-// the positive case cannot be scripted -- the transcript's load-older PREFETCH
-// fires while the UI harness settles and pulls the whole 480-message fixture
-// in, so by the time a script can assert anything there is nothing left
-// unloaded to warn about. docs/SEARCH.md S9.
+// The pane's paging flags are the whole input, because they're the whole
+// knowledge: the local index tokenizes raw text under a per-session budget,
+// so it can neither promise a paintable match in the unloaded part nor rule
+// one out. The scripted halves are find_elsewhere_*.e2e -- the prefetch hook
+// and the reader's own setting both hold the fixture windowed now, which is
+// why this no longer has to carry the positive case alone.
 static void test_the_find_bar_says_when_the_thread_is_windowed() {
     std::printf("test_the_find_bar_says_when_the_thread_is_windowed\n");
-    using hanabi::find_ops::bar_note;
-    using hanabi::find_ops::kHint;
-    using hanabi::find_ops::kWindowedNote;
+    using hanabi::find_ops::History;
+    using hanabi::find_ops::history_note;
+    using hanabi::find_ops::tally_label;
     const auto q = [](const char* text) {
         return hanabi::find_ops::parse(text);
     };
 
-    // Nothing typed: nothing to caveat, however windowed the thread is.
-    CHECK(bar_note(q(""), false, true).empty());
-    CHECK(bar_note(q(""), false, false).empty());
+    // Nothing searched, nothing to caveat, however windowed the thread is.
+    CHECK(history_note(q(""), true, false) == History::None);
+    CHECK(history_note(q("has:tool"), true, false) == History::None);
+    CHECK(tally_label(q(""), false, 0, 0, true).empty());
 
-    // A whole thread says nothing. This is the control that keeps the warning
-    // from becoming decoration.
-    CHECK(bar_note(q("kestrel"), true, false).empty());
+    // A whole thread keeps the plain words. This is the control that keeps
+    // the caveat from becoming decoration.
+    CHECK(history_note(q("kestrel"), false, false) == History::None);
+    CHECK(tally_label(q("kestrel"), true, 0, 0, false) == "no matches");
 
-    // A windowed one says so.
-    CHECK(bar_note(q("kestrel"), true, true) == kWindowedNote);
+    // A windowed one says the history wasn't searched, and its zero
+    // doesn't claim more than the loaded rows can back.
+    CHECK(history_note(q("kestrel"), true, false) == History::Unsearched);
+    CHECK(history_note(q("kestrel"), true, true) == History::Loading);
+    CHECK(tally_label(q("kestrel"), true, 0, 0, true) == "none loaded");
+    // Loaded matches keep their count; the note under the bar is what says
+    // the count isn't the thread's yet.
+    CHECK(tally_label(q("kestrel"), true, 0, 3, true) == "1 of 3");
 
-    // A malformed operator wins the slot: a query the parser could not read
-    // makes the tally meaningless, so it has to be fixed before the other
-    // caveat is worth reading.
-    CHECK(bar_note(q("is:penguin"), true, true) == kHint);
-    CHECK(bar_note(q("is:penguin"), true, false) == kHint);
-    CHECK(bar_note(q("is:"), true, true) == kHint);
+    // A malformed operator earns no caveat: find searched nothing, and the
+    // hint under the bar owns the slot until the query reads.
+    CHECK(history_note(q("is:penguin"), true, false) == History::None);
+    CHECK(tally_label(q("is:penguin"), true, 0, 0, true) == "no matches");
 
-    // A WELL-FORMED operator over a windowed thread is the case that reported
-    // a bare zero from two directions at once.
-    CHECK(bar_note(q("is:user retry"), true, true) == kWindowedNote);
+    // A well-formed operator over a windowed thread is the case that
+    // reported a bare zero from two directions at once.
+    CHECK(history_note(q("is:user retry"), true, false) ==
+          History::Unsearched);
+    CHECK(tally_label(q("is:user retry"), true, 0, 0, true) ==
+          "none loaded");
 }
-
 static void test_find_operators() {
     std::printf("test_find_operators\n");
     api::MockClient m;
