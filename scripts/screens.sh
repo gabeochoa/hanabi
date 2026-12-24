@@ -283,6 +283,7 @@ SET_COMMANDS_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"acti
 SET_COMPOSER_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"composer"}'
 SET_SIDEBAR_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"sidebar"}'
 SET_PERMISSIONS_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"permissions"}'
+SET_STORE_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"store"}'
 SET_LABS_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"labs"}'
 SET_DEBUG_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"debug"}'
 SET_SYNC_DARK='{"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"sync"}'
@@ -390,6 +391,7 @@ capture 15v_settings_companion_dark   "$SET_COMPANION_DARK"   HANABI_TEST_OVERLA
 capture 15w_settings_search_dark      "$SET_SEARCH_DARK"      HANABI_TEST_OVERLAY=settings
 capture 15x_settings_views_dark       "$SET_VIEWS_DARK"       HANABI_TEST_OVERLAY=settings
 capture 15y_settings_appearance_09    "$SET_09_DARK"          HANABI_TEST_OVERLAY=settings
+capture 15z_settings_store_dark       "$SET_STORE_DARK"       HANABI_TEST_OVERLAY=settings
 capture_sized 15k_settings_split_dark "600 x 500" "$SET_SPLIT_DARK" HANABI_WIN_W=600 HANABI_WIN_H=500 HANABI_TEST_OVERLAY=settings HANABI_OPEN=t2 HANABI_SPLIT=t6
 capture_sized 15l_settings_split_applied_dark "760 x 620" "$SET_SPLIT_AFTER_DARK" HANABI_WIN_W=760 HANABI_WIN_H=620 HANABI_OPEN=t2 HANABI_SPLIT=t6
 capture 17_newtask_dark    "$NOTABS_DARK"  HANABI_TEST_OVERLAY=composer
