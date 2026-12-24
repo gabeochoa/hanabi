@@ -195,6 +195,7 @@ inline bool system_convention(std::string_view selector) {
 template <typename Enabled>
 std::vector<Command> palette_commands(Enabled enabled) {
     std::vector<Command> out;
+    out.reserve(128);  // the palette asks this every frame it stands open
     for (const Menu& m : menus())
         for (const Item& i : m.items)
             if (i.kind == Item::Kind::Command && enabled(i.command))

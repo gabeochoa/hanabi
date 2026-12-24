@@ -22,6 +22,7 @@
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <set>
@@ -111,10 +112,11 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         if (!app->paletteOpen) {
             // The palette's rows name the whole archive while it's open.
             // They don't get to keep naming it after it closes.
-            if (!cache_.empty()) {
+            if (!cache_.empty() || !corpus_.empty()) {
                 cache_.clear();
                 cache_.shrink_to_fit();
-                cacheKey_.clear();
+                cacheKey_.reset();
+                corpus_.clear();
             }
             return;
         }
@@ -596,174 +598,87 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         app.paletteCursorId.clear();
     }
 
+    // Everything a corpus row read, and nothing the query decides. The
+    // old cache put the query in this key, so each keystroke rescanned the
+    // cold archive, re-sorted the catalog and remade 3,772 rows before
+    // it scored any of them. The revisions cover the catalogs and Spaces;
+    // the small lists ride whole, because an open tab, a renamed view or
+    // a command that just became runnable changes a row and none of them
+    // publishes a revision of its own. (The old key missed all three and
+    // the visibility rules; it only looked fresh because typing rebuilt.)
+    struct CorpusKey {
+        std::uint64_t sessions = 0, children = 0;
+        std::uint64_t cold = 0, coldChildren = 0;
+        std::uint64_t spaces = 0, shortcuts = 0;
+        bool subagentSidebarOpen = false;
+        bool showAutomation = false;
+        bool showHidden = false;
+        bool spacesHold = false;
+        std::string hidePattern;
+        std::vector<hanabi::shortcuts::Command> commands;
+        std::vector<std::string> openTabs;
+        std::vector<std::array<std::string, 3>> shelves;  // id, name, query
+        bool operator==(const CorpusKey&) const = default;
+    };
+    static CorpusKey corpus_key(AppComponent& app) {
+        CorpusKey key;
+        key.sessions = app.sessionCatalogRevision;
+        key.children = app.subagentCatalogRevision;
+        key.cold = app.coldSessions.generation();
+        key.coldChildren = app.coldChildren.generation();
+        key.spaces = app.spacesRevision;
+        key.shortcuts = Settings::get().shortcut_revision();
+        key.subagentSidebarOpen = app.subagentSidebarOpen;
+        key.showAutomation = app.showAutomation;
+        key.showHidden = Settings::get().get_show_hidden_sessions();
+        key.spacesHold = spaces_hold_data(app);
+        key.hidePattern = Settings::get().get_hide_sessions_matching();
+        key.commands = hanabi::menu_catalog::palette_commands([](auto c) {
+            return menubar_command_enabled(static_cast<int>(c));
+        });
+        for (const auto& ref : hanabi::entities_with<Tab>())
+            key.openTabs.push_back(ref->get<Tab>().sessionId);
+        std::sort(key.openTabs.begin(), key.openTabs.end());
+        key.openTabs.erase(
+            std::unique(key.openTabs.begin(), key.openTabs.end()),
+            key.openTabs.end());
+        const auto& shelves = Settings::get().saved_views().shelves();
+        key.shelves.reserve(shelves.size());
+        for (const auto& v : shelves)
+            key.shelves.push_back({v.id, v.name, v.query});
+        return key;
+    }
+
+    struct ResultKey {
+        std::size_t corpusRebuilds = 0;
+        std::string query;
+        std::string trackerBaseUrl;
+        bool operator==(const ResultKey&) const = default;
+    };
     const std::vector<hanabi::palette::Row>& ranked(AppComponent& app) {
-        const std::string key =
-            std::to_string(app.sessionCatalogRevision) + ":" +
-            std::to_string(app.subagentCatalogRevision) + ":" +
-            std::to_string(app.spacesRevision) + ":" +
-            std::to_string(Settings::get().shortcut_revision()) + ":" +
-            std::to_string(app.subagentSidebarOpen) + ":" +
-            std::to_string(app.showAutomation) + ":" +
-            std::to_string(Settings::get().saved_views().shelves().size()) + ":" +
-            std::to_string(catch_up_holds_data(app)) +
-            std::to_string(live_agents_holds_data(app)) +
-            std::to_string(spaces_hold_data(app)) + "\x1f" +
-            app.paletteQuery;
-        if (key == cacheKey_) return cache_;
-        cacheKey_ = key;
-        cache_ = build(app);
+        const CorpusKey key = corpus_key(app);
+        const auto& candidates = corpus_.get(key, [&] {
+            hanabi::prof::Scope _corpus("palette.corpus");
+            return build_corpus(app, key);
+        });
+        const ResultKey result{corpus_.rebuilds(), app.paletteQuery,
+                               app.trackerBaseUrl};
+        if (cacheKey_ && *cacheKey_ == result) return cache_;
+        cacheKey_ = result;
+        cache_ = rank_query(candidates, app);
         return cache_;
     }
 
-    static std::string status_detail(const api::SessionSummary& s) {
-        if (model::is_archived(s)) return "archived";
-        if (model::in_blocked_view(s)) return "blocked";
-        if (model::in_review_view(s)) return "waiting on you";
-        if (s.state == api::ThreadState::Running ||
-            s.state == api::ThreadState::Working)
-            return "running";
-        return plain_preview(s.preview);
-    }
-
-    static std::vector<hanabi::palette::Row> build(AppComponent& app) {
+    // The synthetic rows are the query's own, so they are made here rather
+    // than held in the corpus.
+    static std::vector<hanabi::palette::Row> rank_query(
+        const std::vector<hanabi::palette::Candidate>& candidates,
+        AppComponent& app) {
         using namespace hanabi::palette;
-        std::vector<Row> rows;
-        int source = 0;
+        hanabi::prof::Scope _rank("palette.rank");
+        hanabi::prof::tick("palette.queries");
         const bool typed =
             app.paletteQuery.find_first_not_of(" \t") != std::string::npos;
-        // Commands read off the menu itself (menu_catalog.h, the table the
-        // native menu is built from), enabled ones only. A command with no
-        // current target is absent rather than greyed, the detail says
-        // which menu it lives in, and the chord is the reader's own.
-        for (const auto command : hanabi::menu_catalog::palette_commands([](auto c) {
-                 return menubar_command_enabled(static_cast<int>(c));
-             })) {
-            if (!typed && command == hanabi::shortcuts::Command::NewTask) continue;
-            const auto& item = hanabi::shortcuts::definition(command);
-            Row r;
-            r.kind = Kind::Command;
-            r.id = "cmd:" + std::to_string(static_cast<int>(command));
-            r.title = std::string(item.title);
-            r.detail = hanabi::menu_catalog::path_of(command);
-            r.keywords = std::string(item.title) + " " + std::string(item.key);
-            const auto bound = Settings::get().get_shortcut(command);
-            if (!bound.empty() && Settings::get().get_shortcut_enabled(command))
-                r.chord = hanabi::shortcuts::display(bound);
-            r.source = source++;
-            rows.push_back(std::move(r));
-        }
-        std::set<std::string> openTabs;
-        for (const auto& ref : hanabi::entities_with<Tab>())
-            openTabs.insert(ref->get<Tab>().sessionId);
-        model::VisibilityRules rules;
-        rules.showHidden = Settings::get().get_show_hidden_sessions();
-        rules.hidePattern = Settings::get().get_hide_sessions_matching();
-        rules.showAutomation = app.showAutomation;
-        std::vector<const api::SessionSummary*> sessions;
-        for (const auto& s : app.sessions)
-            if (!s.title.empty() && model::sidebar_visible(s, rules))
-                sessions.push_back(&s);
-        std::deque<api::SessionSummary> cold;
-        app.scan_cold([&](const api::SessionSummary& s) {
-            if (s.title.empty() || !model::sidebar_visible(s, rules)) return;
-            cold.push_back(s);
-            sessions.push_back(&cold.back());
-        });
-        std::sort(sessions.begin(), sessions.end(), model::sidebar_before);
-        hanabi::prof::tick("palette.candidates", sessions.size());
-        for (const auto* s : sessions) {
-            Row r;
-            const bool tab = openTabs.count(s->id) > 0;
-            r.kind = tab ? Kind::Tab : Kind::Thread;
-            r.id = (tab ? "tab:" : "thread:") + s->id;
-            r.title = std::string(model::display_title_without_hide_prefix(s->title));
-            r.detail = status_detail(*s);
-            r.source = source++;
-            rows.push_back(std::move(r));
-        }
-        {
-            // Children in catalog order, both halves. The archived half
-            // only joins while the sub-agent list is open, which is the
-            // same condition that admitted a child at all; an open tab
-            // comes back by name instead of by scan.
-            std::deque<api::SessionSummary> coldKids;
-            std::vector<const api::SessionSummary*> kids;
-            for (const auto& s : app.subagentSessions) kids.push_back(&s);
-            if (app.subagentSidebarOpen)
-                app.coldChildren.scan_rows([&](const api::SessionSummary& row) {
-                    coldKids.push_back(row);
-                    kids.push_back(&coldKids.back());
-                });
-            else
-                for (const std::string& id : openTabs)
-                    if (const auto row = app.coldChildren.find(id)) {
-                        coldKids.push_back(*row);
-                        kids.push_back(&coldKids.back());
-                    }
-            std::sort(kids.begin(), kids.end(), [](const auto* a, const auto* b) {
-                return a->catalog_order < b->catalog_order;
-            });
-            for (const auto* kid : kids) {
-                const auto& s = *kid;
-                const bool tab = openTabs.count(s.id) > 0;
-                if (!app.subagentSidebarOpen && !tab) continue;
-                if (s.title.empty() || model::is_hidden_session(s, rules)) continue;
-                Row r;
-                r.kind = tab ? Kind::Tab : Kind::Child;
-                r.id = (tab ? "tab:" : "child:") + s.id;
-                r.title = s.title;
-                const auto* parent = app.find_summary(s.parent_id);
-                r.detail = "Sub-agent of " +
-                           (parent != nullptr ? parent->title : std::string("a thread"));
-                r.source = source++;
-                rows.push_back(std::move(r));
-            }
-        }
-        namespace cat = hanabi::settings_catalog;
-        for (const auto& pane : cat::kPanes) {
-            if (!pane.listed) continue;
-            Row r;
-            r.kind = Kind::Settings;
-            r.id = std::string("settings-pane:") + pane.slug;
-            r.title = pane.label;
-            r.detail = "Settings";
-            r.keywords = std::string(pane.slug) + " " + pane.summary;
-            r.source = source++;
-            rows.push_back(std::move(r));
-        }
-        for (const auto& row : cat::kRows) {
-            if (!cat::pane_info(row.pane).listed) continue;
-            Row r;
-            r.kind = Kind::Settings;
-            r.id = std::string("settings-row:") + cat::pane_info(row.pane).slug +
-                   "|" + row.id;
-            r.title = row.title;
-            r.detail = std::string("Settings \xe2\x80\xba ") + cat::pane_info(row.pane).label;
-            r.keywords = std::string(row.keywords) + " " + row.id;
-            r.source = source++;
-            rows.push_back(std::move(r));
-        }
-        for (const auto& v : Settings::get().saved_views().shelves()) {
-            if (v.id == "spaces" && !spaces_hold_data(app)) continue;
-            Row r;
-            r.kind = Kind::View;
-            r.id = "view:" + v.id;
-            r.title = v.name;
-            r.detail = "Sidebar";
-            r.keywords = v.query;
-            r.source = source++;
-            rows.push_back(std::move(r));
-        }
-        for (const auto& sp : app.spaces) {
-            if (sp.name.empty()) continue;
-            Row r;
-            r.kind = Kind::Space;
-            r.id = "space:" + sp.id;
-            r.title = sp.name;
-            r.keywords = "go to space switch jump";
-            r.source = source++;
-            rows.push_back(std::move(r));
-        }
         std::optional<Row> start;
         {
             Row r;
@@ -791,7 +706,162 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             r.source = -2;
             link = r;
         }
-        return rank(std::move(rows), app.paletteQuery, start, link);
+        return rank_prepared(candidates, app.paletteQuery, start, link);
+    }
+
+    static std::string status_detail(const api::SessionSummary& s) {
+        if (model::is_archived(s)) return "archived";
+        if (model::in_blocked_view(s)) return "blocked";
+        if (model::in_review_view(s)) return "waiting on you";
+        if (s.state == api::ThreadState::Running ||
+            s.state == api::ThreadState::Working)
+            return "running";
+        return plain_preview(s.preview);
+    }
+
+    static std::vector<hanabi::palette::Candidate> build_corpus(
+        AppComponent& app, const CorpusKey& key) {
+        using namespace hanabi::palette;
+        std::vector<Candidate> rows;
+        int source = 0;
+        const auto add = [&](Row&& row, bool typed_only = false) {
+            rows.push_back(prepare(std::move(row), typed_only));
+        };
+        // Commands read off the menu itself (menu_catalog.h, the table the
+        // native menu is built from), enabled ones only. A command with no
+        // current target is absent rather than greyed, the detail says
+        // which menu it lives in, and the chord is the reader's own.
+        for (const auto command : key.commands) {
+            const auto& item = hanabi::shortcuts::definition(command);
+            Row r;
+            r.kind = Kind::Command;
+            r.id = "cmd:" + std::to_string(static_cast<int>(command));
+            r.title = std::string(item.title);
+            r.detail = hanabi::menu_catalog::path_of(command);
+            r.keywords = std::string(item.title) + " " + std::string(item.key);
+            const auto bound = Settings::get().get_shortcut(command);
+            if (!bound.empty() && Settings::get().get_shortcut_enabled(command))
+                r.chord = hanabi::shortcuts::display(bound);
+            r.source = source++;
+            // The empty palette's New conversation row already says this
+            // one, so ranking holds it back until something is typed.
+            add(std::move(r),
+                command == hanabi::shortcuts::Command::NewTask);
+        }
+        const std::set<std::string> openTabs(key.openTabs.begin(),
+                                             key.openTabs.end());
+        model::VisibilityRules rules;
+        rules.showHidden = key.showHidden;
+        rules.hidePattern = key.hidePattern;
+        rules.showAutomation = key.showAutomation;
+        std::vector<const api::SessionSummary*> sessions;
+        for (const auto& s : app.sessions)
+            if (!s.title.empty() && model::sidebar_visible(s, rules))
+                sessions.push_back(&s);
+        std::deque<api::SessionSummary> cold;
+        app.scan_cold([&](const api::SessionSummary& s) {
+            if (s.title.empty() || !model::sidebar_visible(s, rules)) return;
+            cold.push_back(s);
+            sessions.push_back(&cold.back());
+        });
+        std::sort(sessions.begin(), sessions.end(), model::sidebar_before);
+        hanabi::prof::tick("palette.candidates", sessions.size());
+        for (const auto* s : sessions) {
+            Row r;
+            const bool tab = openTabs.count(s->id) > 0;
+            r.kind = tab ? Kind::Tab : Kind::Thread;
+            r.id = (tab ? "tab:" : "thread:") + s->id;
+            r.title = std::string(model::display_title_without_hide_prefix(s->title));
+            r.detail = status_detail(*s);
+            r.source = source++;
+            add(std::move(r));
+        }
+        {
+            // Children in catalog order, both halves. The archived half
+            // only joins while the sub-agent list is open, which is the
+            // same condition that admitted a child at all; an open tab
+            // comes back by name instead of by scan.
+            std::deque<api::SessionSummary> coldKids;
+            std::vector<const api::SessionSummary*> kids;
+            for (const auto& s : app.subagentSessions) kids.push_back(&s);
+            if (key.subagentSidebarOpen)
+                app.coldChildren.scan_rows([&](const api::SessionSummary& row) {
+                    coldKids.push_back(row);
+                    kids.push_back(&coldKids.back());
+                });
+            else
+                for (const std::string& id : openTabs)
+                    if (const auto row = app.coldChildren.find(id)) {
+                        coldKids.push_back(*row);
+                        kids.push_back(&coldKids.back());
+                    }
+            std::sort(kids.begin(), kids.end(), [](const auto* a, const auto* b) {
+                return a->catalog_order < b->catalog_order;
+            });
+            for (const auto* kid : kids) {
+                const auto& s = *kid;
+                const bool tab = openTabs.count(s.id) > 0;
+                if (!key.subagentSidebarOpen && !tab) continue;
+                if (s.title.empty() || model::is_hidden_session(s, rules)) continue;
+                Row r;
+                r.kind = tab ? Kind::Tab : Kind::Child;
+                r.id = (tab ? "tab:" : "child:") + s.id;
+                r.title = s.title;
+                const auto* parent = app.find_summary(s.parent_id);
+                r.detail = "Sub-agent of " +
+                           (parent != nullptr ? parent->title : std::string("a thread"));
+                r.source = source++;
+                add(std::move(r));
+            }
+        }
+        namespace cat = hanabi::settings_catalog;
+        for (const auto& pane : cat::kPanes) {
+            if (!pane.listed) continue;
+            Row r;
+            r.kind = Kind::Settings;
+            r.id = std::string("settings-pane:") + pane.slug;
+            r.title = pane.label;
+            r.detail = "Settings";
+            r.keywords = std::string(pane.slug) + " " + pane.summary;
+            r.source = source++;
+            add(std::move(r));
+        }
+        for (const auto& row : cat::kRows) {
+            if (!cat::pane_info(row.pane).listed) continue;
+            Row r;
+            r.kind = Kind::Settings;
+            r.id = std::string("settings-row:") + cat::pane_info(row.pane).slug +
+                   "|" + row.id;
+            r.title = row.title;
+            r.detail = std::string("Settings \xe2\x80\xba ") + cat::pane_info(row.pane).label;
+            r.keywords = std::string(row.keywords) + " " + row.id;
+            r.source = source++;
+            add(std::move(r));
+        }
+        for (const auto& [id, name, query] : key.shelves) {
+            if (id == "spaces" && !key.spacesHold) continue;
+            Row r;
+            r.kind = Kind::View;
+            r.id = "view:" + id;
+            r.title = name;
+            r.detail = "Sidebar";
+            r.keywords = query;
+            r.source = source++;
+            add(std::move(r));
+        }
+        for (const auto& sp : app.spaces) {
+            if (sp.name.empty()) continue;
+            Row r;
+            r.kind = Kind::Space;
+            r.id = "space:" + sp.id;
+            r.title = sp.name;
+            r.keywords = "go to space switch jump";
+            r.source = source++;
+            add(std::move(r));
+        }
+        hanabi::prof::tick("palette.corpus_rebuilds");
+        hanabi::prof::tick("palette.corpus_rows", rows.size());
+        return rows;
     }
 
     static void run(const hanabi::palette::Row& row, AppComponent& app,
@@ -865,7 +935,8 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
     bool wasOpen_ = false;
     bool centerPending_ = false;
     int focusFrames_ = 0;
-    std::string cacheKey_;
+    hanabi::palette::Corpus<CorpusKey> corpus_;
+    std::optional<ResultKey> cacheKey_;
     std::vector<hanabi::palette::Row> cache_;
 };
 

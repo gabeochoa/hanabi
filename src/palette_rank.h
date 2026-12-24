@@ -20,6 +20,13 @@
 // names, prefix Spaces, Start session, then the remaining ranked rows,
 // so a loose subsequence hit never outranks starting the thing you typed.
 //
+// The corpus is prepared once for the revisions it came from: a Candidate
+// carries its row beside the folded title, keywords and detail, so a new
+// query only scores those fields. Ranking never mutates a candidate, and
+// Corpus below is the small cache that says when preparing happens again.
+// The score itself hasn't changed; test_palette_ranking.cpp keeps the
+// pre-cache ranking as an oracle and compares whole rows, scores included.
+//
 // Scoped prefixes from the preview -- term:, chat:, file:, site: -- narrow
 // to one kind and drop the synthetic Start session row. This client has
 // no terminals, touched files, past chats or browser panes yet, so those
@@ -87,6 +94,7 @@ struct Row {
 
 inline std::string folded(std::string_view s) {
     std::string out;
+    out.reserve(s.size());
     for (const unsigned char c : s) {
         if (c == '-' || c == '_') out.push_back(' ');
         else out.push_back(c >= 'A' && c <= 'Z'
@@ -113,97 +121,169 @@ inline std::string folded(std::string_view s) {
     return out;
 }
 
-inline bool word_start(const std::string& s, std::size_t i) {
+inline bool word_start(std::string_view s, std::size_t i) {
     return i == 0 || s[i - 1] == ' ' || s[i - 1] == '/' || s[i - 1] == '.';
 }
 
 // One subsequence match, scored, or nothing. The walk is greedy from the
 // best first hit it can find -- a word start beats an earlier mid-word
-// letter, which is what makes initials work.
-inline std::optional<double> fuzzy_score(std::string_view title_raw,
-                                         std::string_view query_raw) {
-    const std::string title = folded(title_raw);
-    const std::string query = folded(query_raw);
+// letter, which is what makes initials work. Both inputs arrive folded:
+// the query once a ranking, the field once when its candidate was made.
+inline std::optional<double> fuzzy_score_folded(std::string_view title,
+                                                std::string_view query) {
     if (query.empty()) return 0.0;
     if (title.empty()) return std::nullopt;
     // Two walks, best valid one wins. The word-start walk makes initials
     // land where a reader meant them, but on its own it can walk a letter
     // past the only letters that could have finished the query --
     // "decision before" against "needs a decision before it" is exactly
-    // that. The earliest walk always finishes a real subsequence.
-    const auto walk = [&](bool prefer_word_starts) {
-        std::vector<std::size_t> hits;
-        std::size_t at = 0;
+    // that. The earliest walk always finishes a real subsequence. A walk
+    // scores its hits as it finds them rather than collecting them in a
+    // vector a candidate a query; every term before the length penalty is
+    // an integer, so the double it builds is the one the collection built.
+    const auto walk = [&](bool prefer_word_starts) -> std::optional<double> {
+        std::size_t at = 0, hits = 0, first = 0, previous = 0;
+        double score = 0;
+        int streak = 0;
         for (const char c : query) {
             if (c == ' ') continue;
-            std::size_t found = std::string::npos;
+            std::size_t found = std::string_view::npos;
             for (std::size_t i = at; i < title.size(); ++i)
                 if (title[i] == c) {
-                    if (found == std::string::npos) found = i;
+                    if (found == std::string_view::npos) found = i;
                     if (!prefer_word_starts) break;
                     if (word_start(title, i)) { found = i; break; }
                     if (i > found + 12) break;
                 }
-            if (found == std::string::npos) return std::vector<std::size_t>{};
-            hits.push_back(found);
-            at = found + 1;
-        }
-        return hits;
-    };
-    std::optional<double> best;
-    for (const bool prefer : {true, false}) {
-        const auto hits = walk(prefer);
-        if (hits.empty()) continue;
-        double score = 10.0 * static_cast<double>(hits.size());
-        if (hits[0] == 0) score += 30;
-        int streak = 0;
-        for (std::size_t i = 0; i < hits.size(); ++i) {
-            if (word_start(title, hits[i])) score += 20;
-            if (i > 0) {
-                if (hits[i] == hits[i - 1] + 1) {
+            if (found == std::string_view::npos) return std::nullopt;
+            if (hits == 0) first = found;
+            if (word_start(title, found)) score += 20;
+            if (hits > 0) {
+                if (found == previous + 1) {
                     ++streak;
                     score += 5.0 * std::min(streak, 4);
                 } else {
                     streak = 0;
-                    score -= static_cast<double>(hits[i] - hits[i - 1] - 1);
+                    score -= static_cast<double>(found - previous - 1);
                 }
             }
+            previous = found;
+            ++hits;
+            at = found + 1;
         }
-        if (const std::size_t whole = title.find(query); whole != std::string::npos)
+        if (hits == 0) return std::nullopt;  // a query of spaces matches nothing
+        score += 10.0 * static_cast<double>(hits);
+        if (first == 0) score += 30;
+        if (const std::size_t whole = title.find(query);
+            whole != std::string_view::npos)
             score += word_start(title, whole) ? 45 : 15;
         score -= static_cast<double>(title.size()) / 10.0;
-        if (!best || score > *best) best = score;
+        return score;
+    };
+    std::optional<double> best;
+    for (const bool prefer : {true, false}) {
+        const auto score = walk(prefer);
+        if (score && (!best || *score > *best)) best = score;
     }
     return best;
 }
 
-inline std::optional<double> row_score(const Row& row, std::string_view query) {
-    std::optional<double> best = fuzzy_score(row.title, query);
-    const std::string q = folded(query);
-    for (const std::string* extra : {&row.keywords, &row.detail}) {
-        if (extra->empty() || folded(*extra).find(q) == std::string::npos)
+inline std::optional<double> fuzzy_score(std::string_view title_raw,
+                                         std::string_view query_raw) {
+    return fuzzy_score_folded(folded(title_raw), folded(query_raw));
+}
+
+// A row ready to be scored against any number of queries. `typed_only` is
+// for the one command the empty palette leaves out because its synthetic
+// New conversation row already says it; the corpus holds the command
+// either way, and ranking decides by the query in front of it.
+struct Candidate {
+    Row row;
+    std::string folded_title;
+    std::string folded_keywords;
+    std::string folded_detail;
+    bool typed_only = false;
+};
+inline Candidate prepare(Row row, bool typed_only = false) {
+    Candidate c;
+    c.folded_title = folded(row.title);
+    c.folded_keywords = folded(row.keywords);
+    c.folded_detail = folded(row.detail);
+    c.row = std::move(row);
+    c.typed_only = typed_only;
+    return c;
+}
+inline std::vector<Candidate> prepare(std::vector<Row> rows) {
+    std::vector<Candidate> out;
+    out.reserve(rows.size());
+    for (Row& row : rows) out.push_back(prepare(std::move(row)));
+    return out;
+}
+
+// The candidates for one set of revisions, rebuilt only when the caller's
+// key moves. The key is the caller's because only it knows what its rows
+// read -- catalogs, tabs, views, enabled commands -- and this cache doesn't
+// get to guess a subset of that and go stale on the rest.
+template <typename Key>
+class Corpus {
+   public:
+    template <typename Build>
+    const std::vector<Candidate>& get(const Key& key, Build&& build) {
+        if (!key_ || !(*key_ == key)) {
+            candidates_ = build();
+            key_ = key;
+            ++rebuilds_;
+        }
+        return candidates_;
+    }
+    void clear() {
+        candidates_.clear();
+        candidates_.shrink_to_fit();
+        key_.reset();
+    }
+    [[nodiscard]] bool empty() const { return candidates_.empty(); }
+    [[nodiscard]] std::size_t rebuilds() const { return rebuilds_; }
+
+   private:
+    std::optional<Key> key_;
+    std::vector<Candidate> candidates_;
+    std::size_t rebuilds_ = 0;
+};
+
+inline std::optional<double> candidate_score(const Candidate& c,
+                                             std::string_view folded_query) {
+    std::optional<double> best =
+        fuzzy_score_folded(c.folded_title, folded_query);
+    for (const std::string* extra : {&c.folded_keywords, &c.folded_detail}) {
+        if (extra->empty() ||
+            std::string_view(*extra).find(folded_query) == std::string_view::npos)
             continue;
-        const auto score = fuzzy_score(*extra, query);
+        const auto score = fuzzy_score_folded(*extra, folded_query);
         if (score) {
             const double weighted = *score * 0.55;
             if (!best || weighted > *best) best = weighted;
         }
     }
     if (!best) return std::nullopt;
-    return *best + kind_bias(row.kind);
+    return *best + kind_bias(c.row.kind);
+}
+
+inline std::optional<double> row_score(const Row& row, std::string_view query) {
+    return candidate_score(prepare(row), folded(query));
 }
 
 // A session the query strongly names: 3+ folded characters and a whole,
 // prefix, or whole-at-word-start title match.
-inline bool strongly_names(std::string_view title_raw, std::string_view query_raw) {
-    const std::string title = folded(title_raw);
-    const std::string query = folded(query_raw);
+inline bool strongly_names_folded(std::string_view title, std::string_view query) {
     if (query.size() < 3) return false;
     if (title == query || title.rfind(query, 0) == 0) return true;
-    for (std::size_t at = title.find(query); at != std::string::npos;
+    for (std::size_t at = title.find(query); at != std::string_view::npos;
          at = title.find(query, at + 1))
         if (word_start(title, at)) return true;
     return false;
+}
+inline bool strongly_names(std::string_view title_raw, std::string_view query_raw) {
+    return strongly_names_folded(folded(title_raw), folded(query_raw));
 }
 
 struct Scoped {
@@ -234,9 +314,12 @@ inline bool in_scope(Kind k, const std::string& prefix) {
 // The whole order, from every corpus in source order. `start` is the
 // synthetic row (New conversation empty, Start session typed) or nothing
 // for a scoped query; `link` is a typed diff/task row when there is one.
-inline std::vector<Row> rank(std::vector<Row> rows, std::string_view raw,
-                             std::optional<Row> start,
-                             std::optional<Row> link = std::nullopt) {
+// Only the rows that survive are copied out, with their score; everything
+// the query rejected stayed a pointer in a vector.
+inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
+                                      std::string_view raw,
+                                      std::optional<Row> start,
+                                      std::optional<Row> link = std::nullopt) {
     const Scoped scoped = scoped_query(raw);
     const std::string query = [&] {
         std::string q = scoped.query;
@@ -244,64 +327,99 @@ inline std::vector<Row> rank(std::vector<Row> rows, std::string_view raw,
         while (!q.empty() && q.back() == ' ') q.pop_back();
         return q;
     }();
-    std::erase_if(rows, [&](const Row& r) { return !in_scope(r.kind, scoped.prefix); });
+    const bool typed =
+        raw.find_first_not_of(" \t") != std::string_view::npos;
+    const auto admits = [&](const Candidate& c) {
+        return in_scope(c.row.kind, scoped.prefix) &&
+               (typed || !c.typed_only);
+    };
+    const auto by_score = [](double a_score, const Candidate* a,
+                             double b_score, const Candidate* b) {
+        if (a_score != b_score) return a_score > b_score;
+        return a->row.source < b->row.source;
+    };
 
     if (query.empty()) {
         // Empty excludes non-tab children. Bias still applies, so the
         // order runs New conversation, commands, tabs, then settings,
         // views and Spaces in source order, then threads. No local cap.
-        std::erase_if(rows, [](const Row& r) { return r.kind == Kind::Child; });
-        for (Row& r : rows) r.score = kind_bias(r.kind);
-        std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
-            if (a.score != b.score) return a.score > b.score;
-            return a.source < b.source;
-        });
-        if (scoped.prefix.empty() && start) rows.insert(rows.begin(), *start);
-        if (!scoped.prefix.empty() && rows.size() > 60) rows.resize(60);
+        std::vector<const Candidate*> kept;
+        kept.reserve(candidates.size());
+        for (const Candidate& c : candidates)
+            if (admits(c) && c.row.kind != Kind::Child) kept.push_back(&c);
+        std::stable_sort(kept.begin(), kept.end(),
+                         [&](const Candidate* a, const Candidate* b) {
+                             return by_score(kind_bias(a->row.kind), a,
+                                             kind_bias(b->row.kind), b);
+                         });
+        if (!scoped.prefix.empty() && kept.size() > 60) kept.resize(60);
+        std::vector<Row> rows;
+        rows.reserve(kept.size() + 1);
+        if (scoped.prefix.empty() && start) rows.push_back(*start);
+        for (const Candidate* c : kept) {
+            rows.push_back(c->row);
+            rows.back().score = kind_bias(c->row.kind);
+        }
         return rows;
     }
 
-    std::vector<Row> matched;
-    for (Row& r : rows)
-        if (const auto score = row_score(r, query)) {
-            r.score = *score;
-            matched.push_back(std::move(r));
-        }
-    std::stable_sort(matched.begin(), matched.end(), [](const Row& a, const Row& b) {
-        if (a.score != b.score) return a.score > b.score;
-        return a.source < b.source;
-    });
+    const std::string folded_query = folded(query);
+    struct Matched {
+        const Candidate* candidate;
+        double score;
+        int band = 3;
+    };
+    std::vector<Matched> matched;
+    matched.reserve(candidates.size());
+    for (const Candidate& c : candidates)
+        if (admits(c))
+            if (const auto score = candidate_score(c, folded_query))
+                matched.push_back({&c, *score});
+    std::stable_sort(matched.begin(), matched.end(),
+                     [&](const Matched& a, const Matched& b) {
+                         return by_score(a.score, a.candidate, b.score,
+                                         b.candidate);
+                     });
+    const auto copy = [](std::vector<Row>& out, const Matched& m) {
+        out.push_back(m.candidate->row);
+        out.back().score = m.score;
+    };
     if (!scoped.prefix.empty()) {
         if (matched.size() > 60) matched.resize(60);
-        return matched;
+        std::vector<Row> out;
+        out.reserve(matched.size());
+        for (const Matched& m : matched) copy(out, m);
+        return out;
     }
-    std::vector<Row> out;
-    std::vector<Row> rest;
-    if (link) out.push_back(*link);
-    const auto take = [&](auto&& want) {
-        std::vector<Row> kept;
-        for (Row& r : matched)
-            if (want(r)) out.push_back(std::move(r));
-            else kept.push_back(std::move(r));
-        matched = std::move(kept);
+    // Exact Spaces, then sessions the query strongly names, then prefix
+    // Spaces. A row takes the first of those it earns, which is what the
+    // old three removing passes did; each band keeps ranked order.
+    const auto band = [&](const Candidate& c) {
+        if (c.row.kind == Kind::Space && c.folded_title == folded_query)
+            return 0;
+        if ((c.row.kind == Kind::Thread || c.row.kind == Kind::Tab ||
+             c.row.kind == Kind::Child) &&
+            strongly_names_folded(c.folded_title, folded_query))
+            return 1;
+        if (c.row.kind == Kind::Space &&
+            std::string_view(c.folded_title).rfind(folded_query, 0) == 0)
+            return 2;
+        return 3;
     };
-    take([&](const Row& r) {
-        return r.kind == Kind::Space && folded(r.title) == folded(query);
-    });
-    take([&](const Row& r) {
-        return (r.kind == Kind::Thread || r.kind == Kind::Tab ||
-                r.kind == Kind::Child) &&
-               strongly_names(r.title, query);
-    });
-    take([&](const Row& r) {
-        return r.kind == Kind::Space &&
-               folded(r.title).rfind(folded(query), 0) == 0;
-    });
+    for (Matched& m : matched) m.band = band(*m.candidate);
+    std::vector<Row> out;
+    out.reserve(matched.size() + 2);
+    if (link) out.push_back(*link);
+    for (int want = 0; want < 3; ++want)
+        for (const Matched& m : matched)
+            if (m.band == want) copy(out, m);
     if (start) out.push_back(*start);
     // Everything else ranked, each everything-kind capped at five on a
     // plain query of two or more characters.
     std::vector<std::pair<Kind, int>> counts;
-    for (Row& r : matched) {
+    for (const Matched& m : matched) {
+        if (m.band != 3) continue;
+        const Row& r = m.candidate->row;
         if (r.kind == Kind::Terminal || r.kind == Kind::File ||
             r.kind == Kind::PastChat || r.kind == Kind::Site) {
             if (query.size() < 2) continue;
@@ -313,9 +431,16 @@ inline std::vector<Row> rank(std::vector<Row> rows, std::string_view raw,
             }();
             if (++n > 5) continue;
         }
-        out.push_back(std::move(r));
+        copy(out, m);
     }
     return out;
+}
+
+inline std::vector<Row> rank(std::vector<Row> rows, std::string_view raw,
+                             std::optional<Row> start,
+                             std::optional<Row> link = std::nullopt) {
+    return rank_prepared(prepare(std::move(rows)), raw, std::move(start),
+                         std::move(link));
 }
 
 // A whole typed diff or task number. The caller supplies the URL, because
