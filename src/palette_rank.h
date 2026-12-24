@@ -143,6 +143,12 @@ inline std::optional<double> fuzzy_score_folded(std::string_view title,
     // scores its hits as it finds them rather than collecting them in a
     // vector a candidate a query; every term before the length penalty is
     // an integer, so the double it builds is the one the collection built.
+    // The whole-query bonus doesn't depend on the walk, so it isn't
+    // searched for twice.
+    double wholeBonus = 0;
+    if (const std::size_t whole = title.find(query);
+        whole != std::string_view::npos)
+        wholeBonus = word_start(title, whole) ? 45 : 15;
     const auto walk = [&](bool prefer_word_starts) -> std::optional<double> {
         std::size_t at = 0, hits = 0, first = 0, previous = 0;
         double score = 0;
@@ -176,9 +182,7 @@ inline std::optional<double> fuzzy_score_folded(std::string_view title,
         if (hits == 0) return std::nullopt;  // a query of spaces matches nothing
         score += 10.0 * static_cast<double>(hits);
         if (first == 0) score += 30;
-        if (const std::size_t whole = title.find(query);
-            whole != std::string_view::npos)
-            score += word_start(title, whole) ? 45 : 15;
+        score += wholeBonus;
         score -= static_cast<double>(title.size()) / 10.0;
         return score;
     };
@@ -223,6 +227,8 @@ struct Candidate {
     std::string folded_keywords;
     std::string folded_detail;
     ByteMask title_mask{0, 0};
+    ByteMask keywords_mask{0, 0};
+    ByteMask detail_mask{0, 0};
     bool typed_only = false;
 };
 inline Candidate prepare(Row row, bool typed_only = false) {
@@ -231,6 +237,8 @@ inline Candidate prepare(Row row, bool typed_only = false) {
     c.folded_keywords = folded(row.keywords);
     c.folded_detail = folded(row.detail);
     c.title_mask = byte_mask(c.folded_title);
+    c.keywords_mask = byte_mask(c.folded_keywords);
+    c.detail_mask = byte_mask(c.folded_detail);
     c.row = std::move(row);
     c.typed_only = typed_only;
     return c;
@@ -278,8 +286,10 @@ inline std::optional<double> candidate_score(
     std::optional<double> best;
     if (mask_covers(c.title_mask, query_mask))
         best = fuzzy_score_folded(c.folded_title, folded_query);
-    for (const std::string* extra : {&c.folded_keywords, &c.folded_detail}) {
-        if (extra->empty() ||
+    for (const auto& [extra, mask] :
+         {std::pair{&c.folded_keywords, &c.keywords_mask},
+          std::pair{&c.folded_detail, &c.detail_mask}}) {
+        if (extra->empty() || !mask_covers(*mask, query_mask) ||
             std::string_view(*extra).find(folded_query) == std::string_view::npos)
             continue;
         const auto score = fuzzy_score_folded(*extra, folded_query);

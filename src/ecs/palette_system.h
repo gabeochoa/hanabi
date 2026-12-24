@@ -726,6 +726,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         AppComponent& app, const CorpusKey& key) {
         using namespace hanabi::palette;
         std::vector<Candidate> rows;
+        rows.reserve(app.catalog_size() + 512);
         int source = 0;
         const auto add = [&](Row&& row, bool typed_only = false) {
             rows.push_back(prepare(std::move(row), typed_only));
