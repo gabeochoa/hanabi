@@ -608,6 +608,8 @@ Two tags the platform shipped after the reference's contract (`clients/rust/gene
 
 **Hanabi today (2026-09-17):** both rows in the tab menu through the one archive writer (the sidebar drain); the combined act closes first, then archives with a directed, idempotent request and shows nothing (no toast, no undo -- as the reference when it lands); plain Archive/Unarchive keeps hanabi's existing toast + undo (the reference toasts only for multi-target archives -- pre-existing wording delta). Archive writes reach the server now, a refusal restores the prior state, and its toast offers Retry (2026-12-23). A kept tab's refusal lights its pin (tab_keep_flash.h); nothing is archived or closed, as the reference. Menu lifetime: the drawn menu does not survive its tab (closed under it → no pick, nothing archived); the native menu's pick after the tab went archives, archive-only. Plain Close Tab still closes a kept tab (pre-existing). Group order: hanabi's archive group sits before Open in split; the reference's is last.
 
+**Corrected 2026-12-24:** both of those last two sentences are stale, in different ways. Plain Close Tab hasn't closed a kept tab since 2026-09-19, two days after the paragraph above: `request_close` became the one way a tab leaves the strip, and an aimed close -- the x, the middle press, Cmd+W, the menu's Close Tab and Archive and Close Tab alike -- refuses a pinned tab and lights its pin, leaving Close Kept Tab as the deliberate way out (`a_kept_tab_refuses_to_close_and_its_pin_lights.e2e` drives the menu row itself, so kept really does mean refused here and no behaviour needed changing). The group order was real, and it's fixed now: the tab menu ends with Archive / Archive and Close Tab, with hanabi's own Convert to Multiplex riding beside Open in split rather than after the archive group on its own, and an archived thread's menu ends with Unarchive alone (`the_tab_menu_ends_with_the_archive_group.e2e` on the drawn arm, `native_the_tab_menu_ends_with_the_archive_group.e2e` and `native_an_archived_tabs_menu_ends_with_unarchive.e2e` on AppKit's, through the new `native_menu_expect order`/`last` forms, since order wasn't assertable where AppKit owns the pixels). The snooze paragraph above is stale too: the catalog parser reads both clocks now, activity preferred over event the way the reference prefers it, and the row menu feeds them to the wake verdict while the tab menu passes none, which is the reference's own split (`a_message_after_the_snooze_wakes_the_row_menu_but_not_the_tab_menu.e2e`, native arm included). What's left in this entry is the undo scope -- plain Archive still toasts with an undo where the reference toasts only for multi-target archives -- the drawn Custom snooze prompt, the dock badge, and the linked-chat banner.
+
 **Importance:** Polish. The refusal flash and Retry are the visible ones.
 
 **Size:** Small for the flash; medium for unlanded-write tracking (needs the archive sync path to report).
@@ -752,15 +754,15 @@ a source that can speak for unloaded rows.
 **Size:** Medium. Panel rendering in main pane + status fetch. ~100 lines.
 
 ### 7. Delete session
-**What it does:** Right-click a session to see a "Delete" option. Deletes the session server-side. No undo.
+**What it does:** Right-click a session to see a "Delete" option. Deletes the session server-side. Whether there's an undo is one of the things nobody here knows.
 
-**Where in reference:** Not implemented. CLAUDE.md lists it as "no verb" — the server has no delete endpoint.
+**Where in reference:** Not implemented, which is why this repo has no frame to copy.
 
-**Hanabi today:** No delete capability.
+**Hanabi today (2026-12-24):** No delete capability, and the blocker moved. The server has a name for the verb now -- `delete_v1` came in with the 2026-12-19 vocabulary refresh, two notes record `cmd:"delete_session"`, and `session_deleted` rides the silent bookkeeping lane beside `session_restored` -- but `docs/SERVER_API.md` doesn't mention the command, and the verbs it does document disagree with each other on the lane, on how the session is named, on which hello carries the capability and on what settles the call. A client that guesses at the acknowledgement either keeps showing a deleted session or throws away a live one's tabs, draft and caches, so the surface wasn't built on an analogy and the Settings confirmation row stays a gap row. The exact questions are in `docs/delete-session-contract.md`.
 
-**Importance:** Not applicable. Server doesn't support delete.
+**Importance:** Real, once the contract exists. Archive covers the tidy-up case in the meantime.
 
-**Size:** N/A — blocked on backend.
+**Size:** Small on the client, blocked on the contract rather than the backend.
 
 ---
 
@@ -1106,8 +1108,12 @@ Pages have illustrations and can be dismissed. "Don't show again" option.
 These are features reference explicitly chooses NOT to build:
 
 ### 1. **Delete session**
-**Corrected:** The server serves delete now (`delete_v1`). This was true in
-August and is not now, so archive is a choice rather than the only option.
+**Corrected:** The server has a name for delete now (`delete_v1`), so "no verb"
+stopped being true in December. What didn't arrive with the token is the
+contract -- lane, session field, capability hello, acknowledgement, refusal
+shape -- and the reference doesn't implement it either, so there's no frame
+anywhere to copy. Archive stays the only option until
+`docs/delete-session-contract.md` gets its answers.
 
 ### 2. **Attachments (full file system integration)**
 **Why not:** Requires a separate auth path (the companion graph OAuth token) and file hosting. Out of scope for Phase 1 (which this is). Attachment stubs exist; full feature is parked.

@@ -68,6 +68,7 @@ Total gaps to address: **4 real, 2 partial.** See below for details.
 - **Hanabi verify**: No delete UI, no delete wire call.
 - **Backend support**: ✗ BLOCKED. backend-asks.md explicitly says "Delete. Verified absent across the tree, and still absent. The reference app's session menu deliberately omits it." No server verb exists.
 - **Status**: **BLOCKED — no backend support**
+- **Corrected 2026-12-24**: a token and a command spelling exist now, with no frame recorded beside them, and the documented verbs disagree on every point delete would have to pick. Still blocked, on the contract in `docs/delete-session-contract.md` rather than on the backend.
 
 ---
 
@@ -602,7 +603,7 @@ Click a child in the list to open it in a new tab.
 | Pin | Same as Archive | ⚠ Same status | Start with local-only storage |
 | Mute | N/A (local-only) | — | — |
 | Sub-agent status | Status on projection or catalog join | ⚠ backend-asks.md (§3) says requires catalog join | Implement catalog join workaround (fetch child catalog rows) |
-| Delete | (no verb) | ✗ Verified absent | Skip this gap entirely |
+| Delete | a token and a spelling, no frame | ✗ Contract owed | Answer `docs/delete-session-contract.md` before building |
 
 ---
 
@@ -637,7 +638,7 @@ Click a child in the list to open it in a new tab.
 - Whether afterhours UI already has toast/modal/collapsible components, or if they need to be built.
 
 **Blockers**:
-- Delete: no server verb; explicitly skip this gap.
+- Delete: no recorded contract; see `docs/delete-session-contract.md`.
 - Fork: exact wire shape unknown; confirm before shipping (chunk 2b).
 - Sub-agent status: may require catalog join; verify data availability (chunk 6a).
 

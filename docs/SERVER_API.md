@@ -1904,6 +1904,17 @@ state never leave the machine. What travels is the small snapshot in section
 web companion. The socket backend doesn't implement the settings read or
 write at all.
 
+**Sessions can't be deleted.** `delete_v1` is another token this build names
+and doesn't read, and `session_deleted` rides the silent bookkeeping lane.
+That's a missing contract rather than a decision: the lane, the way the
+session is named, the hello the token rides, the acknowledgement and the
+refusal shape are all unrecorded, and section 11's verbs disagree with each
+other on every one of those points, so none of them can be copied. A server
+implementing delete for this client should answer the questions in
+`docs/delete-session-contract.md` first, since a client that guesses at the
+acknowledgement either keeps showing a deleted session or throws away a live
+one.
+
 **Stars, local archives, and mutes have local answers too.** A machine-local
 archive override has to be able to say "not archived" about a thread the
 server archived, or Unarchive could never mean anything. Expect the client to

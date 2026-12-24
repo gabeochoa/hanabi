@@ -992,8 +992,14 @@ backend serves live production data.
 - [x] Sub-agent status panel (~80) `[APP]` — the persisted sidebar toggle
       loads at most 2,000 real child sessions only while open, shows
       active/completed/failed/blocked counts, and opens the child transcript
-- [ ] Delete session — served now (`delete_v1`, `cmd:"delete_session"`);
-      nobody has built the surface, which is a different thing from blocked
+- [x] Fork provenance `[APP]` — a fork's row menu opens the session it came
+      from, including one that's archived and closed
+- [ ] Delete session — **blocked on the contract, not the surface.** The
+      token and a command spelling arrived with a vocabulary refresh and no
+      frame beside them, and the documented verbs disagree on the lane, the
+      session field, the capability hello and the acknowledgement. Don't
+      build it by analogy; `docs/delete-session-contract.md` has the
+      questions, and redacted success/refusal frames would unblock it
 
 ## Composer — `composer.md`
 
