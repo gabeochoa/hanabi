@@ -276,7 +276,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 135> kRows{{
+inline constexpr std::array<Row, 136> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -651,7 +651,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 29> kGaps{{
+inline constexpr std::array<Gap, 28> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log", "", "smart log nodes", Badge::NotBuilt},
     {"gap_windows", Pane::General, "Many open conversations",
      "Hanabi has one window.",

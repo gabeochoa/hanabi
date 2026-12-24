@@ -4,11 +4,11 @@
 # env: HANABI_STRESS_SESSIONS=500 HANABI_TEST_OVERLAY=palette
 
 wait_frames 30
-# 745 with the catalog at 135 rows and the welcome command: the palette takes every listed
+# 746 with the catalog at 136 rows and the welcome command: the palette takes every listed
 # Settings row straight from that catalog, so a new row joins here in
 # the same edit that adds it to its pane. Commands likewise come from
 # the menu itself. Nine visible is sheet 06's cap.
-expect_text "9 of 745"
+expect_text "9 of 746"
 expect_text "New conversation"
 assert_ui palette_row_8 hidden=false
 expect_no_ui palette_row_9

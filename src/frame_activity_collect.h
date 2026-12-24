@@ -162,12 +162,13 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
         }
     }
 
-    // A pending settings save wants the periodic cadence too: without a
-    // frame at its deadline, the one coalesced write would wait for
-    // whatever woke the app next instead of landing when it is due.
+    // A pending settings save asks for no cadence of its own. The idle
+    // pulse already draws twice a second, so the coalesced write lands
+    // within half a second of its deadline; raising the whole window to
+    // the periodic cadence for a file write held idle at 93 frames in
+    // the gate's ten seconds.
     s.timer = s.timer || app.showAuth || !app.outboxRetry.empty() ||
               Settings::get().is_settings_dirty() ||
-              Settings::get().settings_save_pending() ||
               Settings::get().get_theme_rotate_secs() > 0;
     // A focused field wants a frame when its caret toggles (ui/caret_clock.h),
     // not ten times a second; until a frame has placed it, at once.
