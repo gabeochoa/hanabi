@@ -495,7 +495,7 @@ const app_sources = [_][]const u8{
     "src/api/backend_endpoints.cpp", "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
     "src/api/mock_client.cpp",
     "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
-    "src/settings.cpp",             "src/ui/font_system.cpp",        "src/util/process.cpp",
+    "src/settings.cpp", "src/plugins/plugin_host.cpp", "src/ui/font_system.cpp",        "src/util/process.cpp",
     "src/util/alloc_counters.cpp",
     "src/afterhours_files.cpp",     "src/ui_context.cpp",
     // The app's systems, a unit apiece where they're big and a unit per
@@ -521,12 +521,12 @@ const app_objc_sources = [_][]const u8{
     "src/native_snooze_prompt.mm", "src/a11y_bridge.mm", "src/gpu_mem.mm", "src/menubar.mm", "src/native_capture_probe.mm", "src/native_extras.mm", "src/pointer_probe.mm", "src/resize_drive.mm", "src/pinch_bridge.mm", "src/return_keys.mm", "src/sokol_impl.mm",
 };
 // The ObjC++ files compiled under ARC (native_menu.mm needs __weak).
-const app_arc_sources = [_][]const u8{ "src/native_menu.mm", "src/ws_socket.mm" };
+const app_arc_sources = [_][]const u8{ "src/native_menu.mm", "src/ws_socket.mm", "src/plugins/native_plugins.mm" };
 
 const frameworks = [_][]const u8{
     "CoreFoundation", "CoreServices", "CoreText",           "Metal",        "MetalKit",
     "Cocoa",          "QuartzCore",   "Carbon",             "CoreSpotlight", "UniformTypeIdentifiers",
-    "UserNotifications", "AVFoundation", "ScreenCaptureKit", "Intents", "ServiceManagement",
+    "UserNotifications", "AVFoundation", "ScreenCaptureKit", "Intents", "ServiceManagement", "WebKit",
 };
 
 const cxx_std = "-std=c++23";

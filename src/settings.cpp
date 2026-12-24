@@ -317,6 +317,13 @@ bool Settings::load_save_file_from_disk() {
         open_items_in_ = j.value("open_items_in", open_items_in_);
         if (open_items_in_ != "overlay" && open_items_in_ != "browser") open_items_in_ = "split";
         companions_json_ = j.value("companions_json", companions_json_);
+        store_urls_.clear();
+        if (j.contains("store_urls") && j["store_urls"].is_array())
+            for (const auto& e : j["store_urls"])
+                if (e.is_string() && store_urls_.size() < 32)
+                    store_urls_.push_back(e.get<std::string>());
+        plugin_installs_json_ = j.value("plugin_installs_json", plugin_installs_json_);
+        plugin_storage_json_ = j.value("plugin_storage_json", plugin_storage_json_);
         {
             const std::string g = j.value("session_grouping", std::string("space"));
             session_grouping_ =
@@ -759,6 +766,9 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["tasks_in_companion"] = tasks_in_companion_;
     j["open_items_in"] = open_items_in_;
     if (!companions_json_.empty()) j["companions_json"] = companions_json_;
+    if (!store_urls_.empty()) j["store_urls"] = store_urls_;
+    if (!plugin_installs_json_.empty()) j["plugin_installs_json"] = plugin_installs_json_;
+    if (!plugin_storage_json_.empty()) j["plugin_storage_json"] = plugin_storage_json_;
     j["session_grouping"] = session_grouping_;
     j["only_ungrouped"] = only_ungrouped_;
     j["icon_set"] = icon_set_;
@@ -2231,6 +2241,24 @@ const std::string& Settings::get_companions_json() const { return companions_jso
 void Settings::set_companions_json(std::string json) {
     if (json == companions_json_) return;
     companions_json_ = std::move(json);
+    request_save();
+}
+const std::vector<std::string>& Settings::get_store_urls() const { return store_urls_; }
+void Settings::set_store_urls(std::vector<std::string> urls) {
+    if (urls == store_urls_) return;
+    store_urls_ = std::move(urls);
+    request_save();
+}
+const std::string& Settings::get_plugin_installs_json() const { return plugin_installs_json_; }
+void Settings::set_plugin_installs_json(std::string json) {
+    if (json == plugin_installs_json_) return;
+    plugin_installs_json_ = std::move(json);
+    request_save();
+}
+const std::string& Settings::get_plugin_storage_json() const { return plugin_storage_json_; }
+void Settings::set_plugin_storage_json(std::string json) {
+    if (json == plugin_storage_json_) return;
+    plugin_storage_json_ = std::move(json);
     request_save();
 }
 

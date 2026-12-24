@@ -78,12 +78,21 @@ struct BackendEndpoint {
     [[nodiscard]] std::string cache_key() const;
 };
 
+// A plugin store named by the local file. The token is why this spelling
+// exists beside the URLs somebody adds in Settings: a credential belongs in
+// a gitignored local file, never in the settings store the app exports.
+struct StoreEndpoint {
+    std::string url;
+    std::string token;
+};
+
 struct BackendSettings {
     bool present = false;
     std::string path;
     std::string error;  // plain, value-free; endpoints may still be usable
     std::string default_endpoint;
     std::vector<BackendEndpoint> endpoints;
+    std::vector<StoreEndpoint> stores;
     // A layout document to import read-only at startup, as the reader wrote
     // it (`~` still in it). The path is theirs entirely; nothing here knows
     // where another program keeps its state. It survives a refusal elsewhere

@@ -836,6 +836,18 @@ struct Settings {
     const std::string& get_companions_json() const;
     void set_companions_json(std::string json);
 
+    // Plugin stores this reader added in Settings, as canonical base URLs,
+    // and the two documents the plugin host owns: installed plugins with
+    // their consent and placements, and each plugin's private storage.
+    // Settings owns only the bytes, the way it does for Companions; the
+    // host revalidates both documents on the way in.
+    const std::vector<std::string>& get_store_urls() const;
+    void set_store_urls(std::vector<std::string> urls);
+    const std::string& get_plugin_installs_json() const;
+    void set_plugin_installs_json(std::string json);
+    const std::string& get_plugin_storage_json() const;
+    void set_plugin_storage_json(std::string json);
+
     // How the sidebar sections threads (the reference's Group by): "space"
     // (the default: the server Space, else workspace folder), "folder",
     // "status" (Pinned / Recents only) or "flat". And "only ungrouped",
@@ -1183,6 +1195,9 @@ struct Settings {
     bool tasks_in_companion_ = true;
     std::string open_items_in_ = "split";
     std::string companions_json_;
+    std::vector<std::string> store_urls_;
+    std::string plugin_installs_json_;
+    std::string plugin_storage_json_;
     std::string session_grouping_ = "status";  // fresh; an existing file without the key reads "space"
     std::string icon_set_ = "normal";
     bool only_ungrouped_ = false;

@@ -705,105 +705,77 @@ std::vector<Message> split_message_blocks(const json& e, const Config& cfg) {
     return out;
 }
 
-Result<std::string> HttpClient::get(const std::string& path) {
-    if (!cfg_.http_ready())
-        return Result<std::string>::failure(
-            "http backend not configured (set HANABI_API_BASE_URL)");
-
-    SplitUrl s = split_url(cfg_.base_url);
-
+HttpAnswer http_request(const std::string& method, const std::string& base_url,
+                        const std::string& path, const std::string& token,
+                        const std::string& body, int read_timeout_secs,
+                        bool follow_redirects, std::size_t max_body) {
+    SplitUrl s = split_url(base_url);
     // Guard the https-without-TLS case explicitly: without a TLS build,
     // httplib's client throws std::invalid_argument on an https origin. Catch
-    // it (and any other transport error) and return a clean failure Result so
-    // the app degrades to an error / mock fallback instead of aborting.
+    // it (and any other transport error) and return a clean failure so the
+    // app degrades to an error rather than aborting.
 #ifndef HANABI_ENABLE_TLS
     if (s.origin.rfind("https://", 0) == 0)
-        return Result<std::string>::failure(
-            "https backend requires a TLS build (rebuild with HANABI_TLS=1)");
+        return {false, 0, {}, "an https address requires a TLS build (rebuild with HANABI_TLS=1)"};
 #endif
-
     try {
         ensure_openssl_init();  // thread-safe one-time OpenSSL init (see above)
 #ifdef HANABI_ENABLE_TLS
         // Serialize this whole request across concurrent fetch workers so the
         // first-handshake OpenSSL lazy-init can't race (see http_request_mutex).
         // The guard dies at scope exit, i.e. after the body is read: the read
-        // timeout below is also how long this can hold every other fetch off.
+        // timeout is also how long this can hold every other fetch off.
         std::lock_guard<std::mutex> _tls_lock(http_request_mutex());
 #endif
         httplib::Client cli(s.origin.c_str());
         hanabi::net::no_sigpipe(cli);
         cli.set_connection_timeout(5, 0);
-        cli.set_read_timeout(10, 0);
-        cli.set_follow_location(true);
-
+        cli.set_read_timeout(read_timeout_secs, 0);
+        cli.set_follow_location(follow_redirects);
+        cli.set_payload_max_length(max_body);
         httplib::Headers headers;
-        if (!cfg_.token.empty())
-            headers.emplace("Authorization", "Bearer " + cfg_.token);
+        if (!token.empty()) headers.emplace("Authorization", "Bearer " + token);
         headers.emplace("Accept", "application/json");
-
-        auto res = cli.Get(resolve_target(s, path).c_str(), headers);
-        if (!res)
-            return Result<std::string>::failure("request failed (no response)");
-        if (res->status < 200 || res->status >= 300)
-            return Result<std::string>::failure(
-                "http status " + std::to_string(res->status));
-        return Result<std::string>::success(res->body);
+        const std::string target = resolve_target(s, path);
+        httplib::Result res;
+        if (method == "GET") res = cli.Get(target.c_str(), headers);
+        else if (method == "POST") res = cli.Post(target.c_str(), headers, body, "application/json");
+        else if (method == "PUT") res = cli.Put(target.c_str(), headers, body, "application/json");
+        else if (method == "DELETE") res = cli.Delete(target.c_str(), headers);
+        else return {false, 0, {}, "unsupported request method"};
+        if (!res) return {false, 0, {}, "request failed (no response)"};
+        HttpAnswer out{res->status >= 200 && res->status < 300, res->status, res->body, {}};
+        if (!out.ok) out.error = "http status " + std::to_string(res->status);
+        return out;
     } catch (const std::exception& ex) {
-        return Result<std::string>::failure(std::string("request failed: ") +
-                                            ex.what());
+        return {false, 0, {}, std::string("request failed: ") + ex.what()};
     }
 }
 
-// Authenticated JSON POST. Mirrors get()'s TLS guard + timeout + error
-// handling; only the verb + body + content-type differ. Nothing about any
-// endpoint is baked in — the caller supplies the path (from cfg.chat_path).
+namespace {
+Result<std::string> backend_answer(const HttpAnswer& answer) {
+    return answer.ok ? Result<std::string>::success(answer.body)
+                     : Result<std::string>::failure(answer.error);
+}
+}  // namespace
+
+Result<std::string> HttpClient::get(const std::string& path) {
+    if (!cfg_.http_ready())
+        return Result<std::string>::failure(
+            "http backend not configured (set HANABI_API_BASE_URL)");
+    return backend_answer(http_request("GET", cfg_.base_url, path, cfg_.token, {}, 10,
+                                       /*follow_redirects=*/true, /*max_body=*/256u << 20));
+}
+
+// Authenticated JSON POST. Only the verb, body and read timeout differ from a
+// GET -- a reply may take longer than a fetch.
 Result<std::string> HttpClient::post_json(const std::string& path,
                                           const std::string& body) {
     if (!cfg_.http_ready())
         return Result<std::string>::failure(
             "http backend not configured (set HANABI_API_BASE_URL)");
-
-    SplitUrl s = split_url(cfg_.base_url);
-
-#ifndef HANABI_ENABLE_TLS
-    if (s.origin.rfind("https://", 0) == 0)
-        return Result<std::string>::failure(
-            "https backend requires a TLS build (rebuild with HANABI_TLS=1)");
-#endif
-
-    try {
-        ensure_openssl_init();  // thread-safe one-time OpenSSL init (see above)
-#ifdef HANABI_ENABLE_TLS
-        // Serialize this whole request across concurrent fetch workers so the
-        // first-handshake OpenSSL lazy-init can't race (see http_request_mutex).
-        // The guard dies at scope exit, i.e. after the body is read: the 30 s
-        // read timeout below is also how long a send can hold every fetch off.
-        std::lock_guard<std::mutex> _tls_lock(http_request_mutex());
-#endif
-        httplib::Client cli(s.origin.c_str());
-        hanabi::net::no_sigpipe(cli);
-        cli.set_connection_timeout(5, 0);
-        cli.set_read_timeout(30, 0);  // a reply may take longer than a GET
-        cli.set_follow_location(true);
-
-        httplib::Headers headers;
-        if (!cfg_.token.empty())
-            headers.emplace("Authorization", "Bearer " + cfg_.token);
-        headers.emplace("Accept", "application/json");
-
-        auto res = cli.Post(resolve_target(s, path).c_str(), headers, body,
-                            "application/json");
-        if (!res)
-            return Result<std::string>::failure("request failed (no response)");
-        if (res->status < 200 || res->status >= 300)
-            return Result<std::string>::failure(
-                "http status " + std::to_string(res->status));
-        return Result<std::string>::success(res->body);
-    } catch (const std::exception& ex) {
-        return Result<std::string>::failure(std::string("request failed: ") +
-                                            ex.what());
-    }
+    return backend_answer(http_request("POST", cfg_.base_url, path, cfg_.token, body, 30,
+                                       /*follow_redirects=*/true, /*max_body=*/256u << 20));
 }
 
 Result<std::vector<SessionSummary>> HttpClient::list_sessions() {    auto raw = get(cfg_.sessions_path);

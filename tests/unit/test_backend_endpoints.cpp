@@ -194,6 +194,17 @@ int main() {
     CHECK(!look_bad_endpoint.error.empty() && look_bad_endpoint.appearance.theme &&
           *look_bad_endpoint.appearance.theme == "light");
 
+    // Plugin stores ride in the same local file, because a store token
+    // belongs somewhere gitignored rather than in exported settings.
+    const auto with_stores = parse_backend_settings(
+        R"({"stores":[{"url":"https://Example.com/store/","token":"local-only"},)"
+        R"({"url":"http://127.0.0.1:8791"}],)"
+        R"("endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
+        "p");
+    CHECK(with_stores.error.empty() && with_stores.stores.size() == 2);
+    CHECK(with_stores.stores[0].url == "https://example.com/store");
+    CHECK(with_stores.stores[0].token == "local-only" && with_stores.stores[1].token.empty());
+
     // Every malformed shape says what's wrong, and none repeats a value
     // that could be a host, an id or a token.
     const char* bad_files[] = {
@@ -217,6 +228,8 @@ int main() {
         R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","web_origin":"web.example"}]})",
         R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","credential_header":"bad header"}]})",
         R"({"endpoints":[{"id":"a","name":"A","host":"h.example","mint_host":"m.example","verifier":"v","mint_path":"/mint"}]})",
+        R"({"stores":[{"url":"http://secret.example/store","token":"secret-token"}],"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
+        R"({"stores":[{"url":"https://x.example","surprise":1}],"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
         R"({"layout_file":42,"endpoints":[{"id":"a","name":"A","type":"http","base_url":"http://x.example"}]})",
     };
     for (const char* text : bad_files) {

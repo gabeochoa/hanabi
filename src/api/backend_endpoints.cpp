@@ -1,5 +1,7 @@
 #include "backend_endpoints.h"
 
+#include "store_wire.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -187,7 +189,7 @@ BackendSettings parse_backend_settings(const std::string& text,
     for (const auto& [key, value] : root.items()) {
         (void)value;
         if (unknownKey.empty() && key != "default_endpoint" && key != "endpoints" &&
-            key != "layout_file" && key != "theme" &&
+            key != "layout_file" && key != "stores" && key != "theme" &&
             key != "background_kind" && key != "shader_preset" &&
             key != "text_scale" && key != "icon_theme" &&
             key != "per_thread_themes")
@@ -273,6 +275,40 @@ BackendSettings parse_backend_settings(const std::string& text,
     }
     if (!unknownKey.empty())
         return fail("unknown top-level key \"" + unknownKey + "\"");
+    // Plugin stores. A bad row refuses the file the way a bad endpoint does,
+    // because quietly dropping it would look exactly like a store that went
+    // down. Nothing here repeats a value: one of these fields is a token.
+    if (root.contains("stores")) {
+        if (!root.at("stores").is_array() || root.at("stores").size() > 32)
+            return fail("\"stores\" must be an array of at most 32 stores");
+        std::set<std::string> seenStores;
+        for (std::size_t i = 0; i < root.at("stores").size(); ++i) {
+            const json& row = root.at("stores").at(i);
+            const std::string at = "stores[" + std::to_string(i) + "]";
+            if (!row.is_object()) return fail(at + " must be an object");
+            for (const auto& [key, value] : row.items()) {
+                (void)value;
+                if (key != "url" && key != "token")
+                    return fail(at + " has unknown key \"" + key + "\"");
+            }
+            if (!row.contains("url") || !row.at("url").is_string())
+                return fail(at + ".\"url\" must be a string");
+            StoreEndpoint store;
+            const auto canonical = api::store::canonical_store_url(row.at("url").get<std::string>());
+            if (!canonical)
+                return fail(at + ".\"url\" must be an https:// base URL, or http:// "
+                                 "on this Mac, with no query or credentials in it");
+            store.url = *canonical;
+            if (row.contains("token")) {
+                if (!row.at("token").is_string())
+                    return fail(at + ".\"token\" must be a string");
+                store.token = row.at("token").get<std::string>();
+            }
+            if (!seenStores.insert(store.url).second)
+                return fail("two stores share one URL");
+            out.stores.push_back(std::move(store));
+        }
+    }
     if (!root.contains("endpoints") || !root.at("endpoints").is_array())
         return fail("\"endpoints\" must be an array");
     if (root.at("endpoints").empty())

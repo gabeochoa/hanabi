@@ -21,6 +21,24 @@
 
 namespace api {
 
+// One JSON request against a configured base URL, for the clients that aren't
+// the conversation backend (the plugin store). It lives here rather than in a
+// second networking unit because the TLS initialization and its mutex are
+// process-wide facts one file already owns. `follow_redirects` is the
+// caller's choice: a backend somebody configured may legitimately redirect,
+// while a store API that redirects is a store pointing the client somewhere
+// it wasn't configured to go.
+struct HttpAnswer {
+    bool ok = false;
+    int status = 0;
+    std::string body;
+    std::string error;
+};
+HttpAnswer http_request(const std::string& method, const std::string& base_url,
+                        const std::string& path, const std::string& token,
+                        const std::string& body = {}, int read_timeout_secs = 10,
+                        bool follow_redirects = false, std::size_t max_body = 4u << 20);
+
 class HttpClient : public Client {
   public:
     explicit HttpClient(Config cfg) : cfg_(std::move(cfg)) {}
