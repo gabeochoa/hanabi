@@ -338,7 +338,8 @@ template <typename Row>
 inline bool in_review_view(const Row& s) {
     return attention_kind(s) == AttentionKind::Review;
 }
-inline bool in_starred_view(const api::SessionSummary& s) {
+template <typename Row>
+inline bool in_starred_view(const Row& s) {
     return s.starred;
 }
 // Archived-ness as the whole app should ask it: the user's machine-local
@@ -354,7 +355,8 @@ inline bool is_archived(const Row& s) {
     return s.archive_override.value_or(s.state == api::ThreadState::Archived ||
                                        s.server_archived_at_ms > 0);
 }
-inline bool in_archived_view(const api::SessionSummary& s) {
+template <typename Row>
+inline bool in_archived_view(const Row& s) {
     return is_archived(s);
 }
 

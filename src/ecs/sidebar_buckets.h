@@ -369,6 +369,9 @@ class SidebarBuckets {
    public:
     using KeepFn = std::function<bool(const api::SessionSummary&,
                                       const hanabi::sidebar_query::Query::Facts&)>;
+    using KeepProbeFn = std::function<bool(
+        const api::catalog_packed::Probe&,
+        const hanabi::sidebar_query::Query::Facts&)>;
 
     bool rebuild(std::uint64_t catalogRevision,
                  const std::vector<api::SessionSummary>& sessions,
@@ -376,7 +379,8 @@ class SidebarBuckets {
                  const SearchHooks& hooks, const KeepFn& keep = {},
                  const std::string& keepKey = {},
                  const std::vector<api::SessionSummary>* children = nullptr,
-                 const ColdRows* cold = nullptr) {
+                 const ColdRows* cold = nullptr,
+                 const KeepProbeFn& keepProbe = {}) {
         const std::string coldIdentity =
             cold == nullptr
                 ? std::string()
@@ -429,8 +433,11 @@ class SidebarBuckets {
             searching && children != nullptr &&
             (options.includeSubagents || parsed.asks_for_children());
 
+        const bool enrich = static_cast<bool>(keep) ||
+                            parsed.needs_enrichment();
         const auto facts_of = [&](const auto& row) {
             auto facts = search_facts(row);
+            if (!enrich) return facts;
             if constexpr (std::is_same_v<std::decay_t<decltype(row)>,
                                          api::catalog_packed::Probe>) {
                 if (hooks.enrichProbe) hooks.enrichProbe(row, facts);
@@ -607,7 +614,7 @@ class SidebarBuckets {
         }
         if (cold != nullptr && (cold->scan || cold->scanProbes))
             merge_cold(*cold, options, parsed, searching, hooks, keep, keepKey,
-                       facts_of, shelf_admits, wantChildren);
+                       facts_of, shelf_admits, wantChildren, keepProbe);
         // Folders are the keys the reader's list carries, and buckets are
         // the folder sections this carve retained. The gauge used to print
         // sections_.size() under the folders name -- four status sections
@@ -939,7 +946,8 @@ class SidebarBuckets {
                     const hanabi::sidebar_query::Query& parsed, bool searching,
                     const SearchHooks& hooks, const KeepFn& keep,
                     const std::string& keepKey, FactsOf&& facts_of,
-                    ShelfAdmits&& shelf_admits, bool wantChildren = false) {
+                    ShelfAdmits&& shelf_admits, bool wantChildren = false,
+                    const KeepProbeFn& keepProbe = {}) {
         const std::string& shelf = options.shelf;
         if (shelf != "home" && shelf != "spaces" && shelf != "custom" &&
             shelf != "archived")
@@ -975,11 +983,10 @@ class SidebarBuckets {
             for (const auto& id : cold.pinned) pinned.insert(id);
             std::size_t coldVisits = 0, coldFacts = 0;
             // The probe path: select on views into the mapped file and
-            // hydrate only what the section will hold. A saved view
-            // still takes the summary path below, because its keep
-            // function is written against summaries; filters, panels
-            // and search -- the jobs a person repeats -- don't.
-            if (!keep && cold.scanProbes && cold.hydrate) {
+            // hydrate only what the section will hold. A caller with a
+            // keep function and no probe form of it still takes the
+            // summary path below.
+            if ((!keep || keepProbe) && cold.scanProbes && cold.hydrate) {
                 struct Candidate {
                     std::string id;
                     std::int64_t updated_at = 0;
@@ -1020,6 +1027,9 @@ class SidebarBuckets {
                         is_hidden_session(row, options.visibility);
                     if (hidden && !child) ++coldHidden_;
                     if (!shelf_admits(row, child, hidden)) return;
+                    std::optional<hanabi::sidebar_query::Query::Facts> facts;
+                    if (keepProbe) { facts = facts_of(row); ++coldFacts; }
+                    if (keepProbe && !keepProbe(row, *facts)) return;
                     ++coldBefore_;
                     if (searching) {
                         if (!parsed.text.empty() &&
@@ -1029,8 +1039,8 @@ class SidebarBuckets {
                               hooks.content(row.id, parsed)))
                             return;
                         if (!parsed.filters.empty()) {
-                            ++coldFacts;
-                            if (!parsed.admitsRow(facts_of(row))) return;
+                            if (!facts) { facts = facts_of(row); ++coldFacts; }
+                            if (!parsed.admitsRow(*facts)) return;
                         }
                     }
                     ++coldTotal_;

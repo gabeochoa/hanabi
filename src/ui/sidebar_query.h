@@ -171,6 +171,24 @@ struct Query {
     [[nodiscard]] bool empty() const {
         return text.empty() && filters.empty();
     }
+    // Whether any filter reads the facts only the app can add: unread,
+    // Space names, and the message index's link facts. `in:` counts,
+    // because a section label can be a Space's name. Everything else
+    // is on the row, and enriching the archive for is:needs-me paid a
+    // read-state map and an index lookup a row for facts no filter read.
+    [[nodiscard]] bool needs_enrichment() const {
+        for (const Filter& f : filters) {
+            if (f.kind == Kind::Space || f.kind == Kind::In) return true;
+            for (const std::string& v : f.values) {
+                if (f.kind == Kind::Is && v == "unread") return true;
+                if (f.kind == Kind::Has &&
+                    (v == "diff" || v == "issue" || v == "link" ||
+                     v == "code" || v == "status"))
+                    return true;
+            }
+        }
+        return false;
+    }
     // A plain child request widens the pool past Include sub-agents.
     [[nodiscard]] bool asks_for_children() const {
         for (const Filter& f : filters)

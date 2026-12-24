@@ -160,7 +160,8 @@ inline const std::vector<SavedView>& built_ins() {
 
 // ── Matching ──────────────────────────────────────────────────────────────
 
-[[nodiscard]] inline bool attention_keeps(Attention a, const api::SessionSummary& s) {
+template <typename Row>
+[[nodiscard]] inline bool attention_keeps(Attention a, const Row& s) {
     switch (a) {
         case Attention::Any: return true;
         case Attention::Blocked: return ecs::model::in_blocked_view(s);
@@ -193,8 +194,9 @@ inline const std::vector<SavedView>& built_ins() {
 // archived read the catalog through their own predicate; the catalog shelves
 // exclude archived threads, as the sidebar already does); then attention,
 // then workspace, then the query against the displayed title.
+template <typename Row>
 [[nodiscard]] inline bool keeps(
-    const SavedView& v, const api::SessionSummary& s,
+    const SavedView& v, const Row& s,
     const sidebar_query::Query::Facts& facts, std::int64_t now = 0) {
     switch (v.scope) {
         case Scope::Settings:
@@ -212,7 +214,10 @@ inline const std::vector<SavedView>& built_ins() {
             if (ecs::model::is_archived(s)) return false;
             break;
         case Scope::Automations:
-            if (ecs::model::is_archived(s) || !api::is_automation_born(s)) return false;
+            if (ecs::model::is_archived(s) ||
+                !api::origin::is_automation_born(s.origin_application, s.title,
+                                                 s.title_is_human))
+                return false;
             break;
         case Scope::Spaces:
         case Scope::Catalog:

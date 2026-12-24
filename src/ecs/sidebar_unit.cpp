@@ -392,6 +392,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
                 : Settings::get().saved_views().find(app->savedViewId);
         if (userView != nullptr && userView->builtIn) userView = nullptr;
         model::SidebarBuckets::KeepFn keep;
+        model::SidebarBuckets::KeepProbeFn keepProbe;
         if (userView != nullptr) {
             hanabi::views::SavedView effective = *userView;
             if (!effective.alsoFiltersSidebar) {
@@ -400,6 +401,13 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
             }
             keep = [effective](const api::SessionSummary& s,
                                const hanabi::sidebar_query::Query::Facts& f) {
+                return hanabi::views::keeps(
+                    effective, s, f,
+                    static_cast<std::int64_t>(std::time(nullptr)));
+            };
+            keepProbe = [effective](
+                            const api::catalog_packed::Probe& s,
+                            const hanabi::sidebar_query::Query::Facts& f) {
                 return hanabi::views::keeps(
                     effective, s, f,
                     static_cast<std::int64_t>(std::time(nullptr)));
@@ -463,7 +471,8 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
                                             : std::vector<std::string>{});
         const bool carved = buckets_.rebuild(
             app->sessionCatalogRevision, app->sessions, q, options,
-            search_hooks(*app), keep, keepKey, &app->subagentSessions, &cold);
+            search_hooks(*app), keep, keepKey, &app->subagentSessions, &cold,
+            keepProbe);
         // The keyboard order is what is drawn, sections unfolded and
         // all: a visible row cannot be missing from it. It only moves
         // when the carve does -- rebuilding its de-duplication set every
@@ -1748,9 +1757,15 @@ void SidebarSystem::render_saved_menu(UIContext<InputAction>& ctx, Entity& uiRoo
         for (const auto& v : store.shelves())
             if (!v.builtIn && !v.hidden) views.push_back(&v);
         const auto now = static_cast<std::int64_t>(std::time(nullptr));
-        const auto count_row = [&](const api::SessionSummary& row) {
+        const auto count_row = [&](const auto& row) {
             auto facts = model::search_facts(row);
-            if (hooks.enrich) hooks.enrich(row, facts);
+            if constexpr (std::is_same_v<
+                              std::decay_t<decltype(row)>,
+                              api::catalog_packed::Probe>) {
+                if (hooks.enrichProbe) hooks.enrichProbe(row, facts);
+            } else if (hooks.enrich) {
+                hooks.enrich(row, facts);
+            }
             for (const auto* v : views) {
                 if (!hanabi::views::keeps(*v, row, facts, now)) continue;
                 if (v->badge == "unread" && !facts.unread) continue;
@@ -1761,8 +1776,10 @@ void SidebarSystem::render_saved_menu(UIContext<InputAction>& ctx, Entity& uiRoo
         if (std::any_of(views.begin(), views.end(), [](const auto* v) {
                 return v->scope == hanabi::views::Scope::Archived ||
                        v->scope == hanabi::views::Scope::Spaces;
-            }))
-            app.scan_cold(count_row);
+            })) {
+            const auto cold = cold_rows(app, 0);
+            cold.scanProbes(count_row);
+        }
         savedMenuKey_.store(app.sessionCatalogRevision, hooks.revision,
                             store.shelves());
     }

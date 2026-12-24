@@ -343,7 +343,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
             // (api/pins_wire.h; the reference's Pinned sync note).
             digestNote_ = app->pinSync.note().value_or(std::string());
             render_digest(ctx, content.ent(), *app, "Pinned", r.width,
-                          contentH, ecs::model::in_starred_view,
+                          contentH, ecs::model::in_starred_view<api::SessionSummary>,
                           "No pinned conversations",
                           "Pin a thread from its tab or its right-click menu "
                           "and it will stay within reach here.");
@@ -351,7 +351,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
             break;
         case SmartView::Archived:
             render_digest(ctx, content.ent(), *app, "Archived", r.width,
-                          contentH, ecs::model::in_archived_view,
+                          contentH, ecs::model::in_archived_view<api::SessionSummary>,
                           "Nothing archived",
                           "Archived threads rest here, out of Home. Sending a "
                           "message to one brings it back.",

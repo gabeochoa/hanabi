@@ -910,19 +910,27 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
             if (std::any_of(views.begin(), views.end(), [](const auto* v) {
                     return v->scope == hanabi::views::Scope::Archived ||
                            v->scope == hanabi::views::Scope::Spaces;
-                }))
-                app.scan_cold([&](const api::SessionSummary& row) {
-                    // Kept only where a section actually took it.
-                    const std::size_t before = savedCold_.size();
-                    savedCold_.push_back(row);
-                    std::size_t held = 0;
-                    for (const auto& a : savedSections_) held += a.rows.size();
-                    take(&savedCold_.back());
-                    std::size_t nowHeld = 0;
-                    for (const auto& a : savedSections_)
-                        nowHeld += a.rows.size();
-                    if (nowHeld == held) savedCold_.resize(before);
+                })) {
+                // Judged on the probe, hydrated only where a section
+                // actually took it.
+                const auto cold = cold_rows(app, 0);
+                cold.scanProbes([&](const api::catalog_packed::Probe& row) {
+                    auto facts = model::search_facts(row);
+                    if (hooks.enrichProbe) hooks.enrichProbe(row, facts);
+                    std::vector<std::size_t> kept;
+                    for (std::size_t i = 0; i < views.size(); ++i)
+                        if (hanabi::views::keeps(*views[i], row, facts, now))
+                            kept.push_back(i);
+                    if (kept.empty()) return;
+                    auto held = cold.hydrate(row.id, false);
+                    if (!held) return;
+                    savedCold_.push_back(std::move(*held));
+                    for (const std::size_t i : kept) {
+                        if (facts.unread) ++savedSections_[i].unread;
+                        savedSections_[i].rows.push_back(&savedCold_.back());
+                    }
                 });
+            }
         }
         for (auto& answer : savedSections_)
             std::sort(answer.rows.begin(), answer.rows.end(),
