@@ -8,7 +8,8 @@ streaming in as they arrive and tool work shown where it happened.
 
 The app is written in C++23 with the
 [afterhours](https://github.com/gabeochoa/afterhours) ECS and UI framework.
-Sokol renders it through Metal. There's no web view in the main window.
+Sokol renders it through Metal. Conversation content stays native; web views
+exist only for plugins somebody deliberately installed.
 
 ## What it feels like
 
@@ -29,6 +30,11 @@ the interface people actually argue about.
 | ![Espresso notes in a light theme](docs/images/coffee.png) | ![Planning a ridge hike](docs/images/hike.png) |
 
 The screenshots use the invented conversations from the local mock server.
+
+[`docs/PRODUCT.md`](docs/PRODUCT.md) explains who Hanabi is for and what it
+isn't. [`docs/DESIGN.md`](docs/DESIGN.md) maps the architecture, and
+[`docs/SECURITY.md`](docs/SECURITY.md) names the trust boundaries, including
+the threats Hanabi explicitly doesn't solve.
 
 ## Run it
 

@@ -1539,7 +1539,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         const std::string why =
             !p.failure.empty() ? p.failure
             : p.doc.kind == Kind::Web
-                ? "This app has no web view yet, so it won't draw a copy of the page. Open it "
+                ? "Hanabi doesn't draw HTML artifacts, and a plugin view isn't a general browser. Open it "
                   "in the web app, or download it and use a browser."
             : p.doc.kind == Kind::Pdf
                 ? "This app has no PDF reader yet. Download it, or open it in the web app."

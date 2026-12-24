@@ -129,7 +129,7 @@ struct Document {
     bool paged() const {
         return kind == Kind::Markdown || kind == Kind::Text || kind == Kind::Code;
     }
-    // A card with exits rather than a rendering: this app has no web view,
+    // A card with exits rather than a rendering: plugin views aren't a browser,
     // no PDF reader and no video player, and it doesn't draw a fake.
     bool exit_card() const {
         return kind == Kind::Binary || kind == Kind::Web || kind == Kind::Pdf ||

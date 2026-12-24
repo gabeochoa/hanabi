@@ -22,7 +22,7 @@ key ESCAPE
 wait_frames 6
 click_text "page.html"
 expect_text_drawn "an HTML page" within=120
-expect_text "no web view yet"
+expect_text "doesn't draw HTML artifacts"
 key ESCAPE
 wait_frames 6
 click_text "shadow.db"
