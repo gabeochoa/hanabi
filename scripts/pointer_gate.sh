@@ -40,6 +40,19 @@ if [ ! -x "$EXE" ]; then
     echo "pointer_gate: $EXE not found -- run 'zig build' first." >&2
     exit 2
 fi
+# shellcheck source=scripts/watchdog.sh
+. "$ROOT/scripts/watchdog.sh"
+# Each arm drives 120 frames and normally finishes in seconds. Sixty is
+# generous under load, but finite: an app that finishes the drive and then
+# never quits must fail this gate, not hold the machine until somebody
+# notices. The override exists for diagnosis, not for making a hang pass.
+ARM_TIMEOUT="${HANABI_POINTER_ARM_TIMEOUT:-60}"
+case "$ARM_TIMEOUT" in
+    ''|*[!0-9]*|0)
+        echo "pointer_gate: HANABI_POINTER_ARM_TIMEOUT must be a positive number of seconds" >&2
+        exit 2
+        ;;
+esac
 
 overall=0
 run_arm() {
@@ -52,11 +65,24 @@ run_arm() {
     env HOME="$H" HANABI_CONFIG="$H/no-such-config.json" HANABI_CACHE_DIR="$H/cache" \
         HANABI_TOKEN_FILE="$H/token.json" HANABI_BACKEND=mock HANABI_MOCK_NOW=1781524800 \
         HANABI_OPEN=t2 HANABI_POINTER_PROBE="$point" HANABI_RESIZE_DRIVE="$drive" \
-        "$EXE" > "$LOG" 2>&1
-    local rc=$?
-    echo "  --- $name  point=$point drive=$drive rc=$rc"
+        "$EXE" > "$LOG" 2>&1 &
+    local pid=$! started=$SECONDS
+    watchdog_start "$pid" "$ARM_TIMEOUT"
+    wait "$pid"
+    local rc=$? elapsed=$((SECONDS - started))
+    watchdog_stop
+    echo "  --- $name  point=$point drive=$drive rc=$rc elapsed=${elapsed}s"
     local fail=0
-    if [ "$rc" -ne 0 ]; then echo "  FAIL exit $rc"; fail=1; fi
+    if [ "$rc" -ne 0 ] && [ "$elapsed" -ge "$ARM_TIMEOUT" ]; then
+        local kept="$ROOT/output/pointer-gate-failures/$name.log"
+        mkdir -p "$(dirname "$kept")"
+        cp "$LOG" "$kept"
+        echo "  FAIL timeout: killed after ${ARM_TIMEOUT}s; log kept at $kept"
+        tail -20 "$LOG" | sed 's/^/        /'
+        fail=1
+    elif [ "$rc" -ne 0 ]; then
+        echo "  FAIL exit $rc"; fail=1
+    fi
     local summary; summary=$(grep -m1 '^\[resize-drive\] SUMMARY' "$LOG")
     local starts ends final
     starts=$(sed -nE 's/.*live_starts=([0-9]+).*/\1/p' <<<"$summary")
