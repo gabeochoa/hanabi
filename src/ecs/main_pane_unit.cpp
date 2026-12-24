@@ -326,14 +326,14 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
             break;
         case SmartView::Blocked:
             render_digest(ctx, content.ent(), *app, "Blocked on you",
-                          r.width, contentH, ecs::model::in_blocked_view,
+                          r.width, contentH, ecs::model::in_blocked_view<api::SessionSummary>,
                           "Nothing is waiting on you",
                           "Threads that need a decision, an approval, or an "
                           "answer will collect here instead of hiding in Home.");
             break;
         case SmartView::Review:
             render_digest(ctx, content.ent(), *app, "Ready for review",
-                          r.width, contentH, ecs::model::in_review_view,
+                          r.width, contentH, ecs::model::in_review_view<api::SessionSummary>,
                           "Nothing to review yet",
                           "Finished work that wants your eyes before it lands "
                           "will appear here when a lane hands it back.");
