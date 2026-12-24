@@ -587,8 +587,12 @@ static void test_group_by_node_survives_the_setter_and_the_file() {
     CHECK(s.get_read_seq("t2") == 4);
     s.set_read_seq("t2", 3);
     CHECK(s.get_read_seq("t2") == 4);
+    // The big maps are written straight to bytes now; an id that needs
+    // escaping still has to survive the file.
+    s.set_read_seq("odd \" \\ \n \x01 id", 9);
     s.load_save_file();
     CHECK(s.get_read_seq("t2") == 4 && s.get_read_seq("t3") == 0);
+    CHECK(s.get_read_seq("odd \" \\ \n \x01 id") == 9);
 }
 
 static void test_starred_turns_round_trip() {

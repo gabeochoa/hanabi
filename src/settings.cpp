@@ -27,6 +27,64 @@
 
 using json = nlohmann::json;
 
+namespace {
+
+// The maps that grow with years of reading, written straight to bytes.
+// Building them as nlohmann values first allocated a tree node and two
+// strings for every read cursor, then walked that tree again to dump
+// it; at the click sweep's 5,400 entries that was most of a settings
+// write, and the write still lands inside whichever frame follows a
+// burst of typing. The shape is the dump's own -- two-space indent,
+// keys in map order -- so the file a person opens hasn't changed.
+void json_string(std::string& out, std::string_view value) {
+    out.push_back('"');
+    for (const unsigned char c : value) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out.push_back(static_cast<char>(c));
+                }
+        }
+    }
+    out.push_back('"');
+}
+
+template <typename Map, typename Value>
+void json_map(std::string& out, const char* key, const Map& map,
+              Value&& value) {
+    out += ",\n  \"";
+    out += key;
+    out += "\": ";
+    if (map.empty()) {
+        out += "{}";
+        return;
+    }
+    out += "{\n";
+    bool first = true;
+    for (const auto& [k, v] : map) {
+        if (!first) out += ",\n";
+        first = false;
+        out += "    ";
+        json_string(out, k);
+        out += ": ";
+        value(out, v);
+    }
+    out += "\n  }";
+}
+
+}  // namespace
+
 Settings::Settings() {}
 Settings::~Settings() {}
 
@@ -781,7 +839,6 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["split_focused_pane"] = split_focused_pane_;
     j["split_panes"] = {split_panes_[0], split_panes_[1]};
     j["starred"] = starred_ids_;
-    j["archived"] = archived_;
     j["muted"] = muted_ids_;
     j["collapsed_shelves"] = collapsed_shelves_;
     j["acknowledged_blocked"] = acknowledged_blocked_;
@@ -798,15 +855,8 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["search_include_archived"] = search_include_archived_;
     j["search_panel_live"] = search_panel_live_;
     hanabi::views::save(j, saved_views_, saved_views_unreadable_);
-    j["row_order"] = row_order_;
-    j["last_read"] = last_read_;
-    j["read_seq"] = read_seq_;
-    j["tool_fold"] = tool_fold_;
-    j["sound_override"] = sound_override_;
-    j["session_theme"] = session_theme_;
     j["appearance_file_applied"] = appearance_file_applied_;
     j["thread_colours"] = thread_colours_;
-    j["starred_turns"] = starred_turns_;
     // Through a temp file and a rename, the way the disk cache writes:
     // a crash during the one write a burst now makes shouldn't leave a
     // half-written file where a launch looks for every choice.
@@ -818,7 +868,44 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
         if (!out.good()) {
             why = std::strerror(errno);
         } else {
-            out << j.dump(2);
+            std::string bytes = j.dump(2);
+            bytes.pop_back();  // the closing brace; the maps go inside it
+            while (!bytes.empty() && bytes.back() == '\n') bytes.pop_back();
+            const auto number = [](std::string& text, auto v) {
+                char buf[24];
+                std::snprintf(buf, sizeof(buf), "%lld",
+                              static_cast<long long>(v));
+                text += buf;
+            };
+            const auto words = [](std::string& text,
+                                  const std::vector<std::string>& v) {
+                if (v.empty()) { text += "[]"; return; }
+                text += "[\n";
+                bool first = true;
+                for (const auto& w : v) {
+                    if (!first) text += ",\n";
+                    first = false;
+                    text += "      ";
+                    json_string(text, w);
+                }
+                text += "\n    ]";
+            };
+            json_map(bytes, "archived", archived_,
+                     [](std::string& text, bool v) {
+                         text += v ? "true" : "false";
+                     });
+            json_map(bytes, "last_read", last_read_, number);
+            json_map(bytes, "read_seq", read_seq_, number);
+            json_map(bytes, "row_order", row_order_, words);
+            json_map(bytes, "session_theme", session_theme_,
+                     [](std::string& text, const std::string& v) {
+                         json_string(text, v);
+                     });
+            json_map(bytes, "sound_override", sound_override_, number);
+            json_map(bytes, "starred_turns", starred_turns_, words);
+            json_map(bytes, "tool_fold", tool_fold_, number);
+            bytes += "\n}";
+            out << bytes;
             out.flush();
             if (!out.good()) why = std::strerror(errno);
         }
