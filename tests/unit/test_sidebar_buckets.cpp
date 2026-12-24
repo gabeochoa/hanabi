@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <ctime>
 #include <string>
 #include <vector>
 
@@ -352,6 +353,260 @@ int main() {
         CHECK(childScans == 1);
         CHECK(find(b, "archived")->members.size() == 40);
         CHECK(find(b, "archived")->totalBeforeQuery == 320);
+    }
+
+    {
+        // The search panel's one carve against the two it replaced. The
+        // oracle below is the old panel loop verbatim in shape -- Home,
+        // then Archived, deduped first-wins through a lookup -- and the
+        // fixture carries every row the second carve was supposed to
+        // rescue: hot and cold archived, archived pins in both halves,
+        // live and archived children, automations, hidden rows, a
+        // duplicate id across the halves and an id the lookup doesn't
+        // know. Order matters as much as membership, because the panel
+        // groups these hits without re-sorting them.
+        namespace hs = hanabi::search;
+        const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+        const auto make = [&](std::string id, std::string title, int i) {
+            SessionSummary s = sess(std::move(id), now - (i % 9) * 86400);
+            s.title = std::move(title);
+            s.last_seq = i % 5;
+            s.created_at = now - (30 - i % 20) * 86400;
+            if (i % 4 == 0) s.space_group = "space:1";
+            if (i % 4 == 1) s.space_group = "space:2";
+            if (i % 3 == 0) s.web_folder = "folder:f1";
+            if (i % 5 == 0) s.attached_nodes = {"laptop", "shared"};
+            if (i % 5 == 1) s.attached_nodes = {"shared"};
+            if (i % 6 == 0) s.origin_application = "automation";
+            if (i % 6 == 1) s.origin_application = "slack";
+            if (i % 7 == 0) s.state = api::ThreadState::Running;
+            if (i % 7 == 1) {
+                s.tag = api::ThreadTag::Blocked;
+                s.state = api::ThreadState::Attention;
+            }
+            if (i % 7 == 2) s.tag = api::ThreadTag::Waiting;
+            if (i % 13 == 0) s.hidden = true;
+            if (i % 8 == 0) s.starred = true;
+            s.sub_agent_count = i % 3;
+            return s;
+        };
+        std::vector<SessionSummary> hot, kids, archive, oldKids;
+        for (int i = 0; i < 48; ++i) {
+            hot.push_back(make("hot-" + std::to_string(i),
+                               i % 3 == 0 ? "the quota shard"
+                                          : i % 3 == 1 ? "harbor lights"
+                                                       : "ledger export",
+                               i));
+            if (i % 6 == 2) hot.back().archive_override = true;
+        }
+        hot.push_back(make("hot-archived-pin", "the quota shard", 8));
+        hot.back().archive_override = true;
+        hot.back().starred = true;
+        hot.push_back(make("missing-lookup", "the quota shard", 3));
+        hot.push_back(make("snoozed-live", "the quota shard", 4));
+        hot.push_back(make("snoozed-archived", "the quota shard", 5));
+        hot.back().archive_override = true;
+        for (int i = 0; i < 20; ++i) {
+            kids.push_back(make("kid-" + std::to_string(i),
+                                i % 2 == 0 ? "harbor child" : "quota child",
+                                50 + i));
+            kids.back().parent_id = "hot-1";
+            if (i % 4 == 0) kids.back().archive_override = true;
+        }
+        for (int i = 0; i < 90; ++i) {
+            archive.push_back(make("cold-" + std::to_string(i),
+                                   i % 3 == 0 ? "the quota shard"
+                                              : i % 3 == 1 ? "harbor old"
+                                                           : "old export",
+                                   100 + i));
+            archive.back().archive_override = true;
+        }
+        archive.push_back(make("cold-archived-pin", "the quota shard", 16));
+        archive.back().archive_override = true;
+        archive.back().starred = true;
+        archive.push_back(make("hot-0", "harbor duplicate", 17));
+        archive.back().archive_override = true;
+        for (int i = 0; i < 24; ++i) {
+            oldKids.push_back(make("old-kid-" + std::to_string(i),
+                                   i % 2 == 0 ? "harbor child" : "quota child",
+                                   220 + i));
+            oldKids.back().archive_override = true;
+            oldKids.back().parent_id = "hot-1";
+        }
+
+        hs::MessageIndex index;
+        for (const auto* rows : {&hot, &kids, &archive, &oldKids})
+            for (std::size_t i = 0; i < rows->size(); i += 2)
+                index.put((*rows)[i].id,
+                          {{i % 4 == 0 ? hs::LineKind::Agent : hs::LineKind::Tool,
+                            "the quota shard and harbor lights https://x.test",
+                            "m" + std::to_string(i)}});
+        int enrichments = 0;
+        SearchHooks hooks;
+        hooks.revision = "index:1";
+        hooks.content = [&](const std::string& id,
+                            const hanabi::sidebar_query::Query& q) {
+            return index.matches(id, q);
+        };
+        hooks.tier = [&](const std::string& id, const std::string& title,
+                         const hanabi::sidebar_query::Query& q) {
+            return index.tier(id, title, q);
+        };
+        hooks.enrich = [&](const SessionSummary& s,
+                           hanabi::sidebar_query::Query::Facts& f) {
+            ++enrichments;
+            f.unread = s.id.size() % 2 == 0;
+            if (s.space_group == "space:1") f.spaceName = "Harbor Space";
+            if (s.space_group == "space:2") f.spaceName = "Ledger Space";
+            if (const auto* doc = index.doc(s.id)) {
+                f.hasLink = doc->has_link;
+                f.hasDiff = doc->has_diff;
+                f.hasCode = doc->has_code;
+            } else {
+                f.hasLink = false;
+                f.hasDiff = false;
+                f.hasCode = false;
+            }
+        };
+        std::vector<SessionSummary> held;
+        for (const auto* rows : {&hot, &kids, &archive, &oldKids})
+            for (const auto& row : *rows)
+                if (row.id != "missing-lookup" &&
+                    std::none_of(held.begin(), held.end(), [&](const auto& h) {
+                        return h.id == row.id;
+                    }))
+                    held.push_back(row);
+        const auto lookup = [&](const std::string& id) -> const SessionSummary* {
+            for (const auto& row : held)
+                if (row.id == id) return &row;
+            return nullptr;
+        };
+        int scans = 0, childScans = 0, legacyScans = 0, legacyChildScans = 0;
+        const auto cold_rows = [&](int& rootScans, int& kidScans) {
+            ColdRows cold;
+            cold.generation = 4;
+            cold.childGeneration = 7;
+            cold.limit = 0;
+            cold.scan = [&](const std::function<void(const SessionSummary&)>& fn) {
+                ++rootScans;
+                for (const auto& row : archive) fn(row);
+            };
+            cold.childScan =
+                [&](const std::function<void(const SessionSummary&)>& fn) {
+                    ++kidScans;
+                    for (const auto& row : oldKids) fn(row);
+                };
+            return cold;
+        };
+        const auto legacy = [&](const std::string& q, ListOptions base) {
+            std::vector<const SessionSummary*> hits;
+            std::set<std::string> seen;
+            for (const char* shelf : {"home", "archived"}) {
+                ListOptions options = base;
+                options.shelf = shelf;
+                options.includeArchived = true;
+                SidebarBuckets buckets;
+                auto cold = cold_rows(legacyScans, legacyChildScans);
+                buckets.rebuild(30, hot, q, options, hooks, {}, {}, &kids,
+                                &cold);
+                for (const auto& section : buckets.sections())
+                    for (const auto* row : section.members)
+                        if (seen.insert(row->id).second)
+                            if (const auto* found = lookup(row->id))
+                                hits.push_back(found);
+            }
+            return hits;
+        };
+        const auto hit_ids = [](const std::vector<const SessionSummary*>& hits) {
+            std::vector<std::string> out;
+            for (const auto* row : hits) out.push_back(row->id);
+            return out;
+        };
+
+        const char* queries[] = {
+            "the quota", "harbor", "ledger", "child", "zzq", "is:archived",
+            "is:home", "in:Archived", "in:Recents", "in:Pinned",
+            "is:pinned", "is:unread", "is:running", "is:needs-me",
+            "is:child harbor", "is:session", "has:link", "has:children",
+            "has:node", "within:7d", "within:7d harbor", "-is:archived harbor",
+            "is:pinned,running", "space:1", "space:harbor", "origin:slack",
+            "origin:automation", "the quota is:unread", "export -has:link",
+            "machine_run_", "  harbor  ",
+        };
+        std::vector<ListOptions> shapes;
+        for (const Grouping g : {Grouping::Space, Grouping::Folder,
+                                 Grouping::Status, Grouping::Flat,
+                                 Grouping::Origin, Grouping::Node}) {
+            ListOptions shape;
+            shape.grouping = g;
+            shape.spaceKeys = {"space:1", "space:2"};
+            shape.snoozed = {"snoozed-live", "snoozed-archived"};
+            shape.includeSubagents = true;
+            shapes.push_back(shape);
+        }
+        shapes.push_back(shapes[2]);
+        shapes.back().includeSubagents = false;
+        shapes.back().searchContent = false;
+        shapes.push_back(shapes[0]);
+        shapes.back().visibility.showHidden = true;
+        shapes.back().visibility.showAutomation = true;
+        shapes.back().onlyUngrouped = true;
+        shapes.push_back(shapes[2]);
+        shapes.back().sortOrder = "oldest";
+        shapes.back().needsYouFirst = true;
+        // The panel's own options say home/archived-included; a caller
+        // that says otherwise still gets the search the function promises.
+        shapes.push_back(shapes[2]);
+        shapes.back().shelf = "archived";
+        shapes.back().includeArchived = false;
+
+        bool sawHits = false;
+        for (const auto& shape : shapes)
+            for (const char* q : queries) {
+                auto cold = cold_rows(scans, childScans);
+                const auto hits = search_hits(30, hot, q, shape, hooks, &kids,
+                                              &cold, lookup);
+                const auto want = legacy(q, shape);
+                sawHits = sawHits || hits.size() > 20;
+                if (hit_ids(hits) != hit_ids(want)) {
+                    std::printf("FAIL: search_hits('%s') has %zu hits, the "
+                                "two carves have %zu\n",
+                                q, hits.size(), want.size());
+                    ++failures;
+                }
+            }
+        CHECK(sawHits);
+
+        // The count typing pays. One cold scan and one child scan a query,
+        // where the panel paid two of each and enriched the archive twice.
+        scans = childScans = legacyScans = legacyChildScans = 0;
+        enrichments = 0;
+        auto cold = cold_rows(scans, childScans);
+        const auto hits = search_hits(30, hot, "the quota", shapes[2], hooks,
+                                      &kids, &cold, lookup);
+        const int oneCarve = enrichments;
+        enrichments = 0;
+        const auto want = legacy("the quota", shapes[2]);
+        CHECK(hit_ids(hits) == hit_ids(want));
+        CHECK(scans == 1 && childScans == 1);
+        CHECK(legacyScans == 2 && legacyChildScans == 2);
+        CHECK(oneCarve > 0 && oneCarve < enrichments);
+        std::printf("search_hits: %d enrichments against the two carves' %d\n",
+                    oneCarve, enrichments);
+
+        // A page limit is the one input that could break the argument --
+        // a cold pin could displace a row from Home's page that Archived
+        // would have kept -- so the function refuses to carry one.
+        scans = childScans = 0;
+        auto paged = cold_rows(scans, childScans);
+        paged.limit = 5;
+        paged.pinned = {"cold-3"};
+        CHECK(hit_ids(search_hits(30, hot, "the quota", shapes[2], hooks,
+                                  &kids, &paged, lookup)) == hit_ids(hits));
+        // And no cold catalog at all is an ordinary answer, not a crash.
+        CHECK(hit_ids(search_hits(30, hot, "harbor", shapes[2], hooks, &kids,
+                                  nullptr, lookup))
+                  .size() > 0);
     }
 
     std::printf("test_sidebar_buckets: %d failures\n", failures);

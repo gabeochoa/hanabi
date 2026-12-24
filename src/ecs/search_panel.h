@@ -8,8 +8,9 @@
 // keyed by the query it was opened with: editing changes a draft rather
 // than the tab's identity, so restoring the tab brings the original query
 // back. It reads the one grammar and the one message index the sidebar
-// reads, searches Home then Archived and dedupes first-wins (so archived
-// sessions are found even while the sidebar's Include archived is off),
+// reads, and searches Home with archived included (so archived sessions
+// are found even while the sidebar's Include archived is off; a second
+// Archived carve could only repeat rows Home already held),
 // and groups Sessions before Messages with one session in one group.
 //
 // Chats are not a group here because this client has no chats; a row or a
@@ -246,7 +247,8 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
         return;
     }
 
-    // Home then Archived, deduped first-wins, through the same carve.
+    // One Home carve with archived included; model::search_hits says why
+    // a second Archived carve can't add a row.
     std::vector<const api::SessionSummary*> hits;
     const std::string hitsKey =
         st.draft + "\x1f" + std::to_string(app.sessionCatalogRevision) + ":" +
@@ -258,35 +260,23 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
         for (const std::string& id : st.hitIds)
             if (const auto* row = app.find_summary(id)) hits.push_back(row);
     } else {
-        std::set<std::string> seen;
-        for (const char* shelf : {"home", "archived"}) {
-            model::ListOptions options;
-            options.shelf = shelf;
-            options.grouping = model::grouping_from(
-                Settings::get().get_session_grouping());
-            options.visibility.showHidden =
-                Settings::get().get_show_hidden_sessions();
-            options.visibility.hidePattern =
-                Settings::get().get_hide_sessions_matching();
-            options.searchContent = Settings::get().get_search_content();
-            options.includeSubagents =
-                Settings::get().get_search_include_subagents();
-            options.includeArchived = true;
-            for (const auto& sp : app.spaces)
-                options.spaceKeys.push_back("space:" + sp.id);
-            model::SidebarBuckets buckets;
-            auto cold = cold_rows(app, 0);
-            buckets.rebuild(app.sessionCatalogRevision, app.sessions, st.draft,
-                            options, search_hooks(app), {}, {},
-                            &app.subagentSessions, &cold);
-            for (const auto& section : buckets.sections())
-                for (const auto* row : section.members)
-                    if (seen.insert(row->id).second)
-                        // The carve's cold rows die with the carve; the
-                        // app's hydrated cache is what outlives it.
-                        if (const auto* held = app.find_summary(row->id))
-                            hits.push_back(held);
-        }
+        model::ListOptions options;
+        options.grouping = model::grouping_from(
+            Settings::get().get_session_grouping());
+        options.visibility.showHidden =
+            Settings::get().get_show_hidden_sessions();
+        options.visibility.hidePattern =
+            Settings::get().get_hide_sessions_matching();
+        options.searchContent = Settings::get().get_search_content();
+        options.includeSubagents =
+            Settings::get().get_search_include_subagents();
+        for (const auto& sp : app.spaces)
+            options.spaceKeys.push_back("space:" + sp.id);
+        auto cold = cold_rows(app, 0);
+        hits = model::search_hits(
+            app.sessionCatalogRevision, app.sessions, st.draft, options,
+            search_hooks(app), &app.subagentSessions, &cold,
+            [&app](const std::string& id) { return app.find_summary(id); });
         st.hitsKey = hitsKey;
         st.hitIds.clear();
         for (const auto* row : hits) st.hitIds.push_back(row->id);

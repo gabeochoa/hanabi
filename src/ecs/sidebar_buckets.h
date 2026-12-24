@@ -468,6 +468,7 @@ class SidebarBuckets {
             poolFacts.reserve(pool.size());
             for (const api::SessionSummary* row : pool)
                 poolFacts.push_back(facts_of(*row));
+            hanabi::prof::tick("sidebar.query_facts", poolFacts.size());
         }
 
         // Section totals before the query, so a header can read N of M
@@ -931,6 +932,7 @@ class SidebarBuckets {
             const std::unordered_set<std::string> pinned(cold.pinned.begin(),
                                                          cold.pinned.end());
             std::vector<api::SessionSummary> kept, pinnedRows;
+            std::size_t coldVisits = 0, coldFacts = 0;
             const auto order = sidebar_order_for(options.sortOrder);
             const auto trim = [&] {
                 std::sort(kept.begin(), kept.end(),
@@ -941,13 +943,14 @@ class SidebarBuckets {
                     kept.resize(cold.limit);
             };
             const auto take = [&](const api::SessionSummary& row, bool child) {
+                ++coldVisits;
                 const bool hidden = is_hidden_session(row, options.visibility);
                 // The hidden count is the root catalog's, as it was when
                 // children rode in the pool.
                 if (hidden && !child) ++coldHidden_;
                 if (!shelf_admits(row, child, hidden)) return;
                 std::optional<hanabi::sidebar_query::Query::Facts> facts;
-                if (searching || keep) facts = facts_of(row);
+                if (searching || keep) { facts = facts_of(row); ++coldFacts; }
                 if (keep && !keep(row, *facts)) return;
                 ++coldBefore_;
                 if (searching) {
@@ -976,6 +979,8 @@ class SidebarBuckets {
                 cold.childScan(
                     [&](const api::SessionSummary& row) { take(row, true); });
             trim();
+            hanabi::prof::tick("sidebar.cold_visits", coldVisits);
+            hanabi::prof::tick("sidebar.query_facts", coldFacts);
             for (auto& row : kept) coldRows_.push_back(std::move(row));
             for (auto& row : pinnedRows) coldRows_.push_back(std::move(row));
         }
@@ -1044,6 +1049,47 @@ class SidebarBuckets {
     std::string hooksRevision_;
     bool valid_ = false;
 };
+
+// The search panel's hits, from one carve. The panel used to carve Home
+// and then Archived and dedupe first-wins, on the theory that Archived
+// might hold rows Home hadn't shown. With archived included and no cold
+// page limit it can't: Home already admits every row the Archived shelf
+// admits -- hot and cold, children included -- and files every archived
+// one in Pinned or Archived, while Archived only ever takes the archived
+// unpinned subset of that same pool. The second carve therefore re-enriched
+// and re-scanned the whole archive to add nothing, which at the sweep's
+// scale was half of typing into the panel. This forces the two options
+// the argument needs rather than trusting a caller to remember them.
+//
+// `lookup` turns a hit's id back into a row that outlives the carve,
+// because the cold rows in these sections die with it. An id the lookup
+// doesn't know is dropped and stays seen, the way the panel always did it.
+template <typename Lookup>
+inline std::vector<const api::SessionSummary*> search_hits(
+    std::uint64_t catalogRevision,
+    const std::vector<api::SessionSummary>& sessions, const std::string& q,
+    ListOptions options, const SearchHooks& hooks,
+    const std::vector<api::SessionSummary>* children, const ColdRows* cold,
+    Lookup&& lookup) {
+    options.shelf = "home";
+    options.includeArchived = true;
+    std::optional<ColdRows> whole;
+    if (cold != nullptr) {
+        whole = *cold;
+        whole->limit = 0;  // a search owes its count every match
+        whole->pinned.clear();
+    }
+    SidebarBuckets buckets;
+    buckets.rebuild(catalogRevision, sessions, q, options, hooks, {}, {},
+                    children, whole ? &*whole : nullptr);
+    std::vector<const api::SessionSummary*> hits;
+    std::set<std::string> seen;
+    for (const auto& section : buckets.sections())
+        for (const auto* row : section.members)
+            if (seen.insert(row->id).second)
+                if (const auto* held = lookup(row->id)) hits.push_back(held);
+    return hits;
+}
 
 // Badge counts from the same rules the carve uses. Only catalog-scope
 // panels badge: Home counts blocked, failed and review over live rows,
