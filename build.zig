@@ -1136,7 +1136,8 @@ var pin_check: ?*std.Build.Step = null;
 // There is one branding directory in a build, so it is not part of the key.
 var objects_by_command: ?std.StringHashMap(std.Build.LazyPath) = null;
 // The same idea for precompiled preludes, one per flag set.
-var preludes_by_command: ?std.StringHashMap(std.Build.LazyPath) = null;
+const Prelude = struct { pch: std.Build.LazyPath, depfile: std.Build.LazyPath };
+var preludes_by_command: ?std.StringHashMap(Prelude) = null;
 
 fn commandKey(b: *std.Build, parts: []const []const u8, flags: []const []const u8, includes: []const []const u8) []const u8 {
     var key = std.ArrayList(u8).empty;
@@ -1173,8 +1174,8 @@ fn commandKey(b: *std.Build, parts: []const []const u8, flags: []const []const u
 // already includes all of it. That last part is the rule that keeps this
 // honest, and system_prelude.h says it too: nothing goes in there that a
 // system doesn't already read.
-fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath) std.Build.LazyPath {
-    if (preludes_by_command == null) preludes_by_command = std.StringHashMap(std.Build.LazyPath).init(b.allocator);
+fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath) Prelude {
+    if (preludes_by_command == null) preludes_by_command = std.StringHashMap(Prelude).init(b.allocator);
     const key = commandKey(b, &.{ "prelude", header }, flags, includes);
     if (preludes_by_command.?.get(key)) |pch| return pch;
 
@@ -1196,9 +1197,10 @@ fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const 
     const stem = std.fs.path.stem(std.fs.path.basename(header));
     const pch = r.addOutputFileArg(b.fmt("{s}.h.gch", .{stem}));
     r.addArgs(&.{ "-MD", "-MF" });
-    _ = r.addDepFileOutputArg(b.fmt("{s}.d", .{stem}));
-    preludes_by_command.?.put(b.dupe(key), pch) catch @panic("oom");
-    return pch;
+    const depfile = r.addDepFileOutputArg(b.fmt("{s}.d", .{stem}));
+    const prelude = Prelude{ .pch = pch, .depfile = depfile };
+    preludes_by_command.?.put(b.dupe(key), prelude) catch @panic("oom");
+    return prelude;
 }
 
 // Which prelude a source starts from, if any.
@@ -1250,7 +1252,7 @@ fn preludeFor(src: []const u8, e2e: bool) ?[]const u8 {
 // succeeds -- zig prints a Run step's stderr regardless of its result, and
 // the wrapper inherits it rather than buffering it -- which is the property
 // the built-in C compile step lacks.
-fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath, lang: Lang, prelude: ?std.Build.LazyPath) std.Build.LazyPath {
+fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, includes: []const []const u8, branding_dir: std.Build.LazyPath, lang: Lang, prelude: ?Prelude) std.Build.LazyPath {
     if (objects_by_command == null) objects_by_command = std.StringHashMap(std.Build.LazyPath).init(b.allocator);
     // The prelude adds nothing to the key beyond its presence: it's built
     // from these same flags and includes, and it's a file input below, so a
@@ -1262,6 +1264,10 @@ fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, incl
     // The wrapper is a file input: editing it changes what a compile means,
     // so it has to change the compile's cache key too.
     r.addFileArg(b.path("scripts/compile_object.py"));
+    if (prelude) |p| {
+        r.addArg("--pch-depfile");
+        r.addFileArg(p.depfile);
+    }
     r.addArg(cxx);
     r.setName(b.fmt("clang++ {s}", .{src}));
     r.setCwd(b.path("."));
@@ -1273,7 +1279,7 @@ fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, incl
     r.addDirectoryArg(branding_dir);
     if (prelude) |pch| {
         r.addArg("-include-pch");
-        r.addFileArg(pch);
+        r.addFileArg(pch.pch);
     }
     r.addArg("-c");
     r.addFileArg(b.path(src));

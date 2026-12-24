@@ -24,6 +24,13 @@ the compiler's version either, so that was already true of the binary doing
 the compiling; `make clean` is the answer after an Xcode update, and the
 README says so.
 
+A unit that starts from a precompiled prelude also drops the headers that
+prelude's own depfile names. The precompiled header is already a file input
+of the unit's node, and it rebuilds whenever one of those headers changes,
+so naming them again in twenty-odd units only made zig open and hash the
+same few hundred headers twenty-odd times to prove a no-op. What stays is
+the source and every header the unit read beyond its prelude.
+
 If anything here cannot be read or parsed, the depfile is left exactly as
 clang wrote it. A slow build is a much better failure than a stale object.
 """
@@ -104,7 +111,8 @@ def kept(path: str, cwd: str, dirs: list[str]) -> bool:
     return any(full == d or full.startswith(d + os.sep) for d in dirs)
 
 
-def filter_depfile(depfile: str, argv: list[str], cwd: str) -> bool:
+def filter_depfile(depfile: str, argv: list[str], cwd: str,
+                   pch_depfile: str | None = None) -> bool:
     """True when the depfile was rewritten; False to leave clang's alone."""
     try:
         with open(depfile, encoding="utf-8", errors="surrogateescape") as f:
@@ -117,6 +125,19 @@ def filter_depfile(depfile: str, argv: list[str], cwd: str) -> bool:
     target, deps = words[0][:-1], words[1:]
     dirs = [os.path.abspath(cwd), *include_dirs(argv, cwd)]
     keep = [d for d in deps if kept(d, cwd, dirs)]
+    if pch_depfile:
+        try:
+            with open(pch_depfile, encoding="utf-8",
+                      errors="surrogateescape") as f:
+                prelude = tokens(f.read())
+        except OSError:
+            return False
+        if len(prelude) < 2 or not prelude[0].endswith(":"):
+            return False
+        covered = {os.path.abspath(os.path.join(cwd, d))
+                   for d in prelude[1:]}
+        keep = [d for d in keep
+                if os.path.abspath(os.path.join(cwd, d)) not in covered]
     # An empty or source-less result means the comparison is wrong about
     # this tree, not that the object has no dependencies. The source is
     # the file the command named after -c, and it has to be found by that
@@ -149,6 +170,9 @@ def filter_depfile(depfile: str, argv: list[str], cwd: str) -> bool:
 
 
 def main(argv: list[str]) -> int:
+    pch_depfile = None
+    if len(argv) >= 2 and argv[0] == "--pch-depfile":
+        pch_depfile, argv = argv[1], argv[2:]
     if not argv:
         print("compile_object.py: no compiler command given", file=sys.stderr)
         return 2
@@ -163,7 +187,7 @@ def main(argv: list[str]) -> int:
             depfile = argv[i + 1]
     if depfile:
         try:
-            filter_depfile(depfile, argv, os.getcwd())
+            filter_depfile(depfile, argv, os.getcwd(), pch_depfile)
         except Exception:  # noqa: BLE001 -- see the module docstring
             pass
     return 0

@@ -90,6 +90,27 @@ class DepfileTest(unittest.TestCase):
             self.assertFalse(compile_object.filter_depfile(str(path), ARGV, CWD))
             self.assertEqual(path.read_text(), before)
 
+    def test_prelude_headers_leave_the_unit_depfile(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self.write(d, DEPS)
+            prelude = Path(d) / "prelude.d"
+            prelude.write_text(
+                "prelude.h.gch: \\\n  " +
+                " \\\n  ".join(compile_object.escape(x)
+                                  for x in DEPS[1:4]) + "\n")
+            self.assertTrue(compile_object.filter_depfile(
+                str(path), ARGV, CWD, str(prelude)))
+            kept = compile_object.tokens(path.read_text())
+        self.assertEqual(kept[1:], [DEPS[0], *DEPS[4:6]])
+
+    def test_an_unreadable_prelude_depfile_leaves_the_unit_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = self.write(d, DEPS)
+            before = path.read_text()
+            self.assertFalse(compile_object.filter_depfile(
+                str(path), ARGV, CWD, str(Path(d) / "missing.d")))
+            self.assertEqual(path.read_text(), before)
+
     def test_include_directories_in_both_spellings(self):
         dirs = compile_object.include_dirs(
             ["clang++", "-I/a", "-I", "/b", "-isystem", "/c", "-isystem/d",
