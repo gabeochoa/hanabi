@@ -13,6 +13,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -43,6 +46,12 @@ std::string Settings::get_settings_path() const {
 }
 
 bool Settings::load_save_file() {
+    if (save_pending_ && !write_save_file_now(std::chrono::steady_clock::now()))
+        return false;
+    return load_save_file_from_disk();
+}
+
+bool Settings::load_save_file_from_disk() {
     std::ifstream in(get_settings_path());
     if (!in.good()) return false;
     try {
@@ -546,11 +555,36 @@ bool Settings::load_save_file() {
     return true;
 }
 
-void Settings::write_save_file() {
-    hanabi::prof::Scope _p("settings.write");
-    if (!auto_save_enabled) {
-        // Explicit writes still go through; auto_save just gates callers.
+void Settings::request_save() {
+    if (!auto_save_enabled) return;
+    const auto now = std::chrono::steady_clock::now();
+    if (!save_pending_) {
+        save_pending_ = true;
+        save_first_pending_at_ = now;
     }
+    // A failed write keeps its retry deadline. Letting each new change
+    // pull the deadline back to the burst bound would turn a full disk
+    // and a divider drag into a full serialise every frame.
+    if (!save_failed_)
+        save_due_at_ = save_due_after(save_first_pending_at_, now);
+}
+
+void Settings::drive_settings_save() {
+    drive_settings_save_at(std::chrono::steady_clock::now());
+}
+
+void Settings::drive_settings_save_at(
+    std::chrono::steady_clock::time_point now) {
+    if (save_pending_ && now >= save_due_at_) (void)write_save_file_now(now);
+}
+
+void Settings::write_save_file() {
+    (void)write_save_file_now(std::chrono::steady_clock::now());
+}
+
+bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
+    hanabi::prof::Scope _p("settings.write");
+    // Explicit writes still go through; auto_save just gates the setters.
     json j;
     j["window_width"] = window_width_;
     j["window_height"] = window_height_;
@@ -767,12 +801,47 @@ void Settings::write_save_file() {
     j["appearance_file_applied"] = appearance_file_applied_;
     j["thread_colours"] = thread_colours_;
     j["starred_turns"] = starred_turns_;
-    std::ofstream out(get_settings_path());
-    if (out.good()) out << j.dump(2);
+    // Through a temp file and a rename, the way the disk cache writes:
+    // a crash during the one write a burst now makes shouldn't leave a
+    // half-written file where a launch looks for every choice.
+    const std::string path = get_settings_path();
+    const std::string tmp = path + ".tmp";
+    std::string why;
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out.good()) {
+            why = std::strerror(errno);
+        } else {
+            out << j.dump(2);
+            out.flush();
+            if (!out.good()) why = std::strerror(errno);
+        }
+    }
+    if (why.empty()) {
+        std::error_code ec;
+        std::filesystem::rename(tmp, path, ec);
+        if (ec) why = ec.message();
+    }
+    if (!why.empty()) {
+        std::error_code ec;
+        std::filesystem::remove(tmp, ec);
+        if (!save_failed_)
+            std::fprintf(stderr, "[settings] couldn't write %s: %s\n",
+                         path.c_str(), why.c_str());
+        if (!save_pending_) save_first_pending_at_ = now;
+        save_pending_ = true;
+        save_failed_ = true;
+        save_due_at_ = now + kSaveRetryDelay;
+        return false;
+    }
+    save_pending_ = false;
+    save_failed_ = false;
+    ++save_writes_;
+    return true;
 }
 
 bool Settings::export_to(const std::string& path) {
-    write_save_file();
+    if (!write_save_file_now(std::chrono::steady_clock::now())) return false;
     std::ifstream in(get_settings_path(), std::ios::binary);
     if (!in.good()) return false;
     const json current = json::parse(in, nullptr, false);
@@ -786,8 +855,15 @@ bool Settings::export_to(const std::string& path) {
     return out.good();
 }
 
-Settings::ImportPreview Settings::import_preview(const std::string& path) const {
+Settings::ImportPreview Settings::import_preview(const std::string& path) {
     ImportPreview p;
+    // The preview compares the import against the file, so a pending
+    // burst has to be in that file first or the comparison is against
+    // choices the reader already changed.
+    if (save_pending_ && !write_save_file_now(std::chrono::steady_clock::now())) {
+        p.error = "cannot write the settings file";
+        return p;
+    }
     std::ifstream in(path, std::ios::binary);
     if (!in.good()) {
         p.error = "cannot read " + path;
@@ -837,7 +913,13 @@ std::string Settings::undo_import() {
     out.close();
     std::error_code ec;
     std::filesystem::remove(backup, ec);
-    if (!load_save_file()) return "the settings file would not load";
+    // Undo replaces the file on purpose, pending burst included: the
+    // synchronous setters would have written those changes and this
+    // copy would still have gone over them. Flushing here would put
+    // the undone state straight back.
+    save_pending_ = false;
+    save_failed_ = false;
+    if (!load_save_file_from_disk()) return "the settings file would not load";
     return "";
 }
 
@@ -848,7 +930,8 @@ std::string Settings::import_from(const std::string& path) {
     const auto got = hanabi::settings_transfer::extract(bytes);
     if (got.verdict != hanabi::settings_transfer::Verdict::Ok)
         return std::string(hanabi::settings_transfer::reason(got.verdict));
-    write_save_file();
+    if (!write_save_file_now(std::chrono::steady_clock::now()))
+        return "cannot write the settings file";
     json current = json::object();
     {
         std::ifstream cur(get_settings_path(), std::ios::binary);
@@ -872,7 +955,7 @@ std::string Settings::import_from(const std::string& path) {
     if (!out.good()) return "cannot write the settings file";
     out << merged.dump(2);
     out.close();
-    if (!load_save_file()) return "the settings file would not load";
+    if (!load_save_file_from_disk()) return "the settings file would not load";
     mark_settings_dirty();
     return "";
 }
@@ -902,7 +985,7 @@ void Settings::set_split(bool open, float ratio, const std::string& left,
     split_panes_[0] = left;
     split_panes_[1] = right;
     split_focused_pane_ = focused;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int Settings::get_window_width() const { return window_width_; }
@@ -923,7 +1006,7 @@ bool Settings::get_station_layout() const { return station_layout_; }
 void Settings::set_station_layout(bool on) {
     if (on == station_layout_) return;
     station_layout_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_workspaces_json() const { return workspaces_json_; }
 void Settings::set_workspaces_json(std::string json) { workspaces_json_ = std::move(json); }
@@ -943,9 +1026,9 @@ void Settings::set_open_tabs(std::vector<std::string> ids, std::string activeId,
 const std::string& Settings::get_theme() const { return theme_; }
 void Settings::set_theme(const std::string& mode) {
     theme_ = mode;
-    // Persist immediately so a theme change survives relaunch without callers
-    // having to remember to write_save_file() themselves.
-    if (auto_save_enabled) write_save_file();
+    // Ask for the save here so a theme change survives relaunch without
+    // callers having to remember to write_save_file() themselves.
+    request_save();
 }
 
 const std::string& Settings::get_font_choice() const { return font_choice_; }
@@ -954,7 +1037,7 @@ void Settings::set_font_choice(const std::string& font) {
     if (normalized == font_choice_) return;
     font_choice_ = normalized;
     ++font_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_font_weight() const { return font_weight_; }
 void Settings::set_font_weight(const std::string& weight) {
@@ -962,7 +1045,7 @@ void Settings::set_font_weight(const std::string& weight) {
     if (normalized == font_weight_) return;
     font_weight_ = normalized;
     ++font_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_accent_choice() const {
@@ -971,32 +1054,32 @@ const std::string& Settings::get_accent_choice() const {
 void Settings::set_accent_choice(const std::string& key) {
     if (key == accent_choice_) return;
     accent_choice_ = key;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_background() const { return background_; }
 void Settings::set_background(const std::string& key) {
     if (key == background_) return;
     background_ = key;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_background_dim() const { return background_dim_; }
 void Settings::set_background_dim(const std::string& key) {
     if (key == background_dim_) return;
     background_dim_ = key;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_background_color() const { return background_color_; }
 void Settings::set_background_color(const std::string& key) {
     if (key == background_color_) return;
     background_color_ = key;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_background_photo() const { return background_photo_; }
 void Settings::set_background_photo(const std::string& path) {
     if (path == background_photo_) return;
     background_photo_ = path;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_highlight_choice() const {
@@ -1005,7 +1088,7 @@ const std::string& Settings::get_highlight_choice() const {
 void Settings::set_highlight_choice(const std::string& key) {
     if (key == highlight_choice_) return;
     highlight_choice_ = key;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_settings_pane() const {
@@ -1014,7 +1097,7 @@ const std::string& Settings::get_settings_pane() const {
 void Settings::set_settings_pane(const std::string& slug) {
     if (slug == settings_pane_) return;
     settings_pane_ = slug;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_backend_endpoint() const {
@@ -1023,7 +1106,7 @@ const std::string& Settings::get_backend_endpoint() const {
 void Settings::set_backend_endpoint(const std::string& id) {
     if (id == backend_endpoint_) return;
     backend_endpoint_ = id;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_restore_tabs() const { return restore_tabs_; }
@@ -1031,53 +1114,53 @@ bool Settings::get_seen_welcome() const { return seen_welcome_; }
 void Settings::set_seen_welcome(bool seen) {
     if (seen == seen_welcome_) return;
     seen_welcome_ = seen;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 void Settings::set_restore_tabs(bool on) {
     if (on == restore_tabs_) return;
     restore_tabs_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_preview_tabs() const { return preview_tabs_; }
 void Settings::set_preview_tabs(bool on) {
     if (on == preview_tabs_) return;
     preview_tabs_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_confirm_quit() const { return confirm_quit_; }
 void Settings::set_confirm_quit(bool on) {
     if (on == confirm_quit_) return;
     confirm_quit_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_diff_cards() const { return diff_cards_; }
 void Settings::set_diff_cards(bool on) {
     if (on == diff_cards_) return;
     diff_cards_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_changed_file_rows() const { return changed_file_rows_; }
 void Settings::set_changed_file_rows(bool on) {
     if (on == changed_file_rows_) return;
     changed_file_rows_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_apply_mode() const { return apply_mode_; }
 void Settings::set_apply_mode(const std::string& mode) {
     if (mode != "after_tool_round" && mode != "end_of_turn" && mode != "interrupt") return;
     if (mode == apply_mode_) return;
     apply_mode_ = mode;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_send_chords() const { return send_chords_; }
 void Settings::set_send_chords(bool on) {
     if (on == send_chords_ && experiments_.count("sendChords") != 0) return;
     send_chords_ = on;
     experiments_["sendChords"] = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 std::optional<bool> Settings::experiment_choice(const std::string& key) const {
     const auto at = experiments_.find(key);
@@ -1093,7 +1176,7 @@ void Settings::set_experiment_choice(const std::string& key, bool on) {
     const auto at = experiments_.find(key);
     if (at != experiments_.end() && at->second == on) return;
     experiments_[key] = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_node_picker_kinds() const {
     const auto* c = hanabi::experiments::find("nodePickerKinds");
@@ -1125,13 +1208,13 @@ bool Settings::get_double_click_tab_handle_zoom() const {
 void Settings::set_double_click_tab_handle_zoom(bool on) {
     if (on == double_click_tab_handle_zoom_) return;
     double_click_tab_handle_zoom_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_pane_zoom_path() const { return pane_zoom_path_; }
 void Settings::set_pane_zoom_path(const std::string& path) {
     if (path == pane_zoom_path_) return;
     pane_zoom_path_ = path;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_inbox_triage() const {
     for (const auto& d : hanabi::triage::kDefinitions)
@@ -1142,7 +1225,7 @@ void Settings::set_inbox_triage(bool on) {
     inbox_triage_ = on;
     for (const auto& d : hanabi::triage::kDefinitions)
         if (hanabi::triage::legacy(d.command)) triage_enabled_[std::string(d.key)] = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_triage_enabled(const std::string& key) const {
     if (const auto at = triage_enabled_.find(key); at != triage_enabled_.end())
@@ -1158,7 +1241,7 @@ void Settings::set_triage_enabled(const std::string& key, bool on) {
     if (hanabi::triage::find(key) == nullptr) return;
     if (get_triage_enabled(key) == on && triage_enabled_.count(key)) return;
     triage_enabled_[key] = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 std::string Settings::get_triage_binding(const std::string& key) const {
     auto it = triage_bindings_.find(key);
@@ -1178,13 +1261,13 @@ void Settings::set_triage_binding(const std::string& key, const std::string& bin
         if (it != triage_bindings_.end() && it->second == normalized) return;
         triage_bindings_[key] = normalized;
     }
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_escape_stops() const { return escape_stops_; }
 void Settings::set_escape_stops(bool on) {
     if (on == escape_stops_) return;
     escape_stops_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 double Settings::get_text_scale() const { return text_scale_; }
@@ -1192,7 +1275,7 @@ void Settings::set_text_scale(double scale) {
     const double next = hanabi::text_zoom::sanitize(scale);
     if (next == text_scale_) return;
     text_scale_ = next;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 double Settings::get_side_text_scale(bool user) const {
@@ -1203,7 +1286,7 @@ void Settings::set_side_text_scale(bool user, double scale) {
     double& slot = user ? user_text_scale_ : assistant_text_scale_;
     if (next == slot) return;
     slot = next;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int Settings::get_side_text_points(bool user) const {
@@ -1218,14 +1301,14 @@ void Settings::set_line_spacing(int percent) {
     const int next = hanabi::line_spacing::clamp(percent);
     if (next == line_spacing_) return;
     line_spacing_ = next;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_pane_focus_ring() const { return pane_focus_ring_; }
 void Settings::set_pane_focus_ring(bool on) {
     if (on == pane_focus_ring_) return;
     pane_focus_ring_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int Settings::get_pane_ring_strength() const { return pane_ring_strength_; }
@@ -1233,7 +1316,7 @@ void Settings::set_pane_ring_strength(int percent) {
     const int next = hanabi::clamp_pane_ring_strength_percent(percent);
     if (next == pane_ring_strength_) return;
     pane_ring_strength_ = next;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_load_earlier_automatically() const {
@@ -1242,21 +1325,21 @@ bool Settings::get_load_earlier_automatically() const {
 void Settings::set_load_earlier_automatically(bool on) {
     if (on == load_earlier_automatically_) return;
     load_earlier_automatically_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_jump_to_latest() const { return jump_to_latest_; }
 void Settings::set_jump_to_latest(bool on) {
     if (on == jump_to_latest_) return;
     jump_to_latest_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_show_minimap() const { return show_minimap_; }
 void Settings::set_show_minimap(bool on) {
     if (on == show_minimap_) return;
     show_minimap_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_run_chime() const { return run_chime_; }
@@ -1264,7 +1347,7 @@ void Settings::set_run_chime(bool on) {
     if (on == run_chime_) return;
     run_chime_ = on;
     forget_quiet_snapshot();
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_notify_finished() const { return notify_finished_; }
@@ -1272,34 +1355,34 @@ void Settings::set_notify_finished(bool on) {
     if (on == notify_finished_) return;
     notify_finished_ = on;
     forget_quiet_snapshot();
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_notify_blocked() const { return notify_blocked_; }
 void Settings::set_notify_blocked(bool on) {
     if (on == notify_blocked_) return;
     notify_blocked_ = on;
     forget_quiet_snapshot();
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_notify_waiting() const { return notify_waiting_; }
 void Settings::set_notify_waiting(bool on) {
     if (on == notify_waiting_) return;
     notify_waiting_ = on;
     forget_quiet_snapshot();
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_notify_updates() const { return notify_updates_; }
 void Settings::set_notify_updates(bool on) {
     if (on == notify_updates_) return;
     notify_updates_ = on;
     forget_quiet_snapshot();
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_notify_subagents() const { return notify_subagents_; }
 void Settings::set_notify_subagents(bool on) {
     if (on == notify_subagents_) return;
     notify_subagents_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 hanabi::notification_prefs::Prefs Settings::notification_prefs() const {
@@ -1327,14 +1410,14 @@ void Settings::apply_quiet_notifications() {
     if (p.prefs == notification_prefs() && p.before_quiet == before_quiet_) return;
     store_notification_prefs(p.prefs);
     before_quiet_ = p.before_quiet;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::undo_quiet_notifications() {
     hanabi::notification_prefs::Preset p{notification_prefs(), before_quiet_};
     if (!p.undo_quiet()) return false;
     store_notification_prefs(p.prefs);
     before_quiet_ = p.before_quiet;
-    if (auto_save_enabled) write_save_file();
+    request_save();
     return true;
 }
 void Settings::apply_default_notifications() {
@@ -1344,50 +1427,50 @@ void Settings::apply_default_notifications() {
     before_quiet_.reset();
     notify_subagents_ = true;
     notification_sound_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_spoken_alerts() const { return spoken_alerts_; }
 void Settings::set_spoken_alerts(bool on) {
     if (on == spoken_alerts_) return;
     spoken_alerts_ = on;
     forget_quiet_snapshot();
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_spoken_blocked() const { return spoken_blocked_; }
 void Settings::set_spoken_blocked(bool on) {
     if (on == spoken_blocked_) return;
     spoken_blocked_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_spoken_waiting() const { return spoken_waiting_; }
 void Settings::set_spoken_waiting(bool on) {
     if (on == spoken_waiting_) return;
     spoken_waiting_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_spoken_finished() const { return spoken_finished_; }
 void Settings::set_spoken_finished(bool on) {
     if (on == spoken_finished_) return;
     spoken_finished_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_run_music() const { return run_music_; }
 void Settings::set_run_music(bool on) {
     if (on == run_music_) return;
     run_music_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_dock_badge() const { return dock_badge_; }
 void Settings::set_dock_badge(bool on) {
     if (on == dock_badge_) return;
     dock_badge_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_menu_bar_counts() const { return menu_bar_counts_; }
 void Settings::set_menu_bar_counts(bool on) {
     if (on == menu_bar_counts_) return;
     menu_bar_counts_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::finish_watch(const std::string& id) const {
     return finish_watches_.count(id) != 0;
@@ -1396,7 +1479,7 @@ void Settings::set_finish_watch(const std::string& id, bool on) {
     if (id.empty() || finish_watch(id) == on) return;
     if (on) finish_watches_.insert(id);
     else finish_watches_.erase(id);
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 std::set<std::string> Settings::finish_watches() const { return finish_watches_; }
 
@@ -1404,14 +1487,14 @@ bool Settings::get_spotlight_indexing() const { return spotlight_indexing_; }
 void Settings::set_spotlight_indexing(bool on) {
     if (on == spotlight_indexing_) return;
     spotlight_indexing_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_send_usage_data() const { return send_usage_data_; }
 void Settings::set_send_usage_data(bool on) {
     if (on == send_usage_data_) return;
     send_usage_data_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_user_font() const { return user_font_; }
@@ -1419,7 +1502,7 @@ void Settings::set_user_font(const std::string& key) {
     if (key == user_font_) return;
     user_font_ = key;
     ++font_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_assistant_font() const {
@@ -1429,7 +1512,7 @@ void Settings::set_assistant_font(const std::string& key) {
     if (key == assistant_font_) return;
     assistant_font_ = key;
     ++font_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_side_font_weight(bool user) const {
@@ -1441,7 +1524,7 @@ void Settings::set_side_font_weight(bool user, const std::string& weight) {
     if (normalized == slot) return;
     slot = normalized;
     ++font_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_code_font() const { return code_font_; }
@@ -1450,7 +1533,7 @@ void Settings::set_code_font(const std::string& key) {
     if (normalized == code_font_) return;
     code_font_ = normalized;
     ++font_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 int Settings::get_code_font_size() const { return code_font_size_; }
 void Settings::set_code_font_size(int points) {
@@ -1458,7 +1541,7 @@ void Settings::set_code_font_size(int points) {
     if (next == code_font_size_) return;
     code_font_size_ = next;
     ++font_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_minimap_hidden_marks() const {
@@ -1467,7 +1550,7 @@ const std::string& Settings::get_minimap_hidden_marks() const {
 void Settings::set_minimap_hidden_marks(const std::string& keys) {
     if (keys == minimap_hidden_marks_) return;
     minimap_hidden_marks_ = keys;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_notifications_enabled() const {
@@ -1477,29 +1560,29 @@ void Settings::set_notifications_enabled(bool on) {
     if (on == notifications_enabled_) return;
     notifications_enabled_ = on;
     forget_quiet_snapshot();
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_export_dir() const { return export_dir_; }
 void Settings::set_export_dir(const std::string& dir) {
     if (dir == export_dir_) return;  // no change — skip the write
     export_dir_ = dir;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_sidebar_collapsed() const { return sidebar_collapsed_; }
 void Settings::set_sidebar_collapsed(bool collapsed) {
     if (sidebar_collapsed_ == collapsed) return;  // no-op, no needless write
     sidebar_collapsed_ = collapsed;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 std::uint64_t Settings::get_cache_cap_bytes() const { return cache_cap_bytes_; }
 void Settings::set_cache_cap_bytes(std::uint64_t bytes) {
     if (bytes == cache_cap_bytes_) return;  // no change — skip the write
     cache_cap_bytes_ = bytes;
-    // Persist immediately (mirrors set_theme) so the cap survives relaunch.
-    if (auto_save_enabled) write_save_file();
+    // Ask for the save (mirrors set_theme) so the cap survives relaunch.
+    request_save();
 }
 
 int Settings::get_transcript_cache_threads() const {
@@ -1509,7 +1592,7 @@ void Settings::set_transcript_cache_threads(int threads) {
     const int clamped = hanabi::transcript_cache_limits::clamp_threads(threads);
     if (clamped == transcript_cache_threads_) return;
     transcript_cache_threads_ = clamped;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int Settings::get_transcript_cache_messages() const {
@@ -1519,7 +1602,7 @@ void Settings::set_transcript_cache_messages(int messages) {
     const int clamped = hanabi::transcript_cache_limits::clamp_messages(messages);
     if (clamped == transcript_cache_messages_) return;
     transcript_cache_messages_ = clamped;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::vector<std::string>& Settings::get_starred() const {
@@ -1540,8 +1623,8 @@ void Settings::set_starred(const std::string& id, bool starred) {
     } else {
         return;  // no change — skip the write
     }
-    // Persist immediately (mirrors set_theme) so a star survives relaunch.
-    if (auto_save_enabled) write_save_file();
+    // Ask for the save (mirrors set_theme) so a star survives relaunch.
+    request_save();
 }
 
 std::optional<bool> Settings::get_archived(const std::string& id) const {
@@ -1553,12 +1636,12 @@ void Settings::set_archived(const std::string& id, bool archived) {
     auto it = archived_.find(id);
     if (it != archived_.end() && it->second == archived) return;
     archived_[id] = archived;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 void Settings::clear_archived(const std::string& id) {
     if (archived_.erase(id) == 0) return;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::is_muted(const std::string& id) const {
@@ -1576,7 +1659,7 @@ void Settings::set_muted(const std::string& id, bool muted) {
     } else {
         return;  // no change — skip the write
     }
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::vector<std::string>& Settings::get_row_order(
@@ -1600,14 +1683,14 @@ void Settings::set_row_order(const std::string& folder,
         if (it != row_order_.end() && it->second == ids) return;
         row_order_[folder] = std::move(ids);
     }
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_selected_view() const { return selected_view_; }
 void Settings::set_selected_view(const std::string& id) {
     if (id == selected_view_) return;
     selected_view_ = id;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::vector<std::string>& Settings::get_expanded_parents() const {
@@ -1616,14 +1699,14 @@ const std::vector<std::string>& Settings::get_expanded_parents() const {
 void Settings::set_expanded_parents(std::vector<std::string> ids) {
     if (ids == expanded_parents_) return;
     expanded_parents_ = std::move(ids);
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_sidebar_panel() const { return sidebar_panel_; }
 void Settings::set_sidebar_panel(const std::string& id) {
     if (id == sidebar_panel_) return;
     sidebar_panel_ = id;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::vector<std::string>& Settings::get_collapsed_sections() const {
     return collapsed_sections_;
@@ -1631,13 +1714,13 @@ const std::vector<std::string>& Settings::get_collapsed_sections() const {
 void Settings::set_collapsed_sections(std::vector<std::string> keys) {
     if (keys == collapsed_sections_) return;
     collapsed_sections_ = std::move(keys);
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_show_hidden_sessions() const { return show_hidden_sessions_; }
 void Settings::set_show_hidden_sessions(bool on) {
     if (on == show_hidden_sessions_) return;
     show_hidden_sessions_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_hide_sessions_matching() const {
     return hide_sessions_matching_;
@@ -1645,50 +1728,50 @@ const std::string& Settings::get_hide_sessions_matching() const {
 void Settings::set_hide_sessions_matching(const std::string& pattern) {
     if (pattern == hide_sessions_matching_) return;
     hide_sessions_matching_ = pattern;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_needs_you_first() const { return needs_you_first_; }
 void Settings::set_needs_you_first(bool on) {
     if (on == needs_you_first_) return;
     needs_you_first_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_search_content() const { return search_content_; }
 void Settings::set_search_content(bool on) {
     if (on == search_content_) return;
     search_content_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_search_include_subagents() const { return search_include_subagents_; }
 void Settings::set_search_include_subagents(bool on) {
     if (on == search_include_subagents_) return;
     search_include_subagents_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_search_include_settings() const { return search_include_settings_; }
 void Settings::set_search_include_settings(bool on) {
     if (on == search_include_settings_) return;
     search_include_settings_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_search_include_archived() const { return search_include_archived_; }
 void Settings::set_search_include_archived(bool on) {
     if (on == search_include_archived_) return;
     search_include_archived_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_search_panel_live() const { return search_panel_live_; }
 void Settings::set_search_panel_live(bool on) {
     if (on == search_panel_live_) return;
     search_panel_live_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const hanabi::views::Store& Settings::saved_views() const { return saved_views_; }
 hanabi::views::Store& Settings::saved_views_mut() { return saved_views_; }
 void Settings::save_views() {
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::is_blocked_acknowledged(const std::string& localId) const {
@@ -1696,9 +1779,8 @@ bool Settings::is_blocked_acknowledged(const std::string& localId) const {
 }
 
 void Settings::set_blocked_acknowledged(const std::string& localId) {
-    if (hanabi::model::acknowledge(acknowledged_blocked_, localId) &&
-        auto_save_enabled)
-        write_save_file();
+    if (hanabi::model::acknowledge(acknowledged_blocked_, localId))
+        request_save();
 }
 
 const std::vector<std::string>& Settings::get_collapsed_shelves() const {
@@ -1720,7 +1802,7 @@ void Settings::set_shelf_collapsed(const std::string& key, bool collapsed) {
     } else {
         return;
     }
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int64_t Settings::get_last_read(const std::string& id) const {
@@ -1737,7 +1819,7 @@ void Settings::set_read_seq(const std::string& id, int64_t seq) {
     if (it != read_seq_.end() && it->second >= seq) return;
     read_seq_[id] = seq;
     ++read_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 std::uint64_t Settings::read_revision() const { return read_revision_; }
 void Settings::set_last_read(const std::string& id, int64_t stamp) {
@@ -1746,7 +1828,7 @@ void Settings::set_last_read(const std::string& id, int64_t stamp) {
     if (it != last_read_.end() && it->second == stamp) return;  // no churn
     last_read_[id] = stamp;
     prune_last_read();
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 std::size_t Settings::last_read_count() const { return last_read_.size(); }
@@ -1802,7 +1884,7 @@ void Settings::set_turn_starred(const std::string& session_id, const std::string
     if (on) ids.push_back(message_id);
     else ids.erase(found);
     if (ids.empty()) starred_turns_.erase(session_id);
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_session_theme(const std::string& id) const {
     static const std::string kNone;
@@ -1818,13 +1900,13 @@ void Settings::set_session_theme(const std::string& id, const std::string& choic
         if (it != session_theme_.end() && it->second == choice) return;
         session_theme_[id] = choice;
     }
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_thread_colours() const { return thread_colours_; }
 void Settings::set_thread_colours(bool on) {
     if (on == thread_colours_) return;
     thread_colours_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 int Settings::get_sound_override(const std::string& id) const {
     auto it = sound_override_.find(id);
@@ -1850,7 +1932,7 @@ void Settings::set_sound_override(const std::string& id, int mode) {
         if (it != sound_override_.end() && it->second == next) return;
         sound_override_[id] = next;
     }
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::has_tool_fold(const std::string& id) const {
     return tool_fold_.find(id) != tool_fold_.end();
@@ -1860,7 +1942,7 @@ void Settings::set_tool_fold(const std::string& id, int mode) {
     auto it = tool_fold_.find(id);
     if (it != tool_fold_.end() && it->second == mode) return;  // no churn
     tool_fold_[id] = mode;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 // ── Preference slots. Each auto-persists (mirrors set_theme) AND marks the
@@ -1871,7 +1953,7 @@ void Settings::set_yap_level(int level) {
     if (level == yap_level_) return;
     yap_level_ = level;
     settings_dirty_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int Settings::get_auto_archive_days() const { return auto_archive_days_; }
@@ -1879,7 +1961,7 @@ void Settings::set_auto_archive_days(int days) {
     if (days == auto_archive_days_) return;
     auto_archive_days_ = days;
     settings_dirty_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_notification_sound() const { return notification_sound_; }
@@ -1892,13 +1974,13 @@ void Settings::set_quiet_window(int startMinutes, int endMinutes) {
     quiet_start_minutes_ = startMinutes;
     quiet_end_minutes_ = endMinutes;
     settings_dirty_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 void Settings::set_notification_sound(bool on) {
     if (on == notification_sound_) return;
     notification_sound_ = on;
     settings_dirty_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_transcript_width() const { return transcript_width_; }
@@ -1908,78 +1990,78 @@ void Settings::set_transcript_width(const std::string& choice) {
     if (tw == transcript_width_ && transcript_width_chosen_) return;
     transcript_width_ = tw;
     transcript_width_chosen_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_show_timestamps() const { return show_timestamps_; }
 void Settings::set_show_timestamps(bool on) {
     if (on == show_timestamps_) return;
     show_timestamps_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_mark_status() const { return mark_status_; }
 void Settings::set_mark_status(bool on) {
     if (on == mark_status_) return;
     mark_status_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_mark_pin() const { return mark_pin_; }
 void Settings::set_mark_pin(bool on) {
     if (on == mark_pin_) return;
     mark_pin_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_mark_muted_bell() const { return mark_muted_bell_; }
 void Settings::set_mark_muted_bell(bool on) {
     if (on == mark_muted_bell_) return;
     mark_muted_bell_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_mark_archive() const { return mark_archive_; }
 void Settings::set_mark_archive(bool on) {
     if (on == mark_archive_) return;
     mark_archive_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_mark_last_updated() const { return mark_last_updated_; }
 void Settings::set_mark_last_updated(bool on) {
     if (on == mark_last_updated_) return;
     mark_last_updated_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_mark_subagent_total() const { return mark_subagent_total_; }
 void Settings::set_mark_subagent_total(bool on) {
     if (on == mark_subagent_total_) return;
     mark_subagent_total_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_mark_working_subagents() const { return mark_working_subagents_; }
 void Settings::set_mark_working_subagents(bool on) {
     if (on == mark_working_subagents_) return;
     mark_working_subagents_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_bare_replies() const { return bare_replies_; }
 void Settings::set_bare_replies(bool on) {
     if (on == bare_replies_) return;
     bare_replies_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_find_newest_first() const { return find_newest_first_; }
 void Settings::set_find_newest_first(bool on) {
     if (on == find_newest_first_) return;
     find_newest_first_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_auto_name_threads() const { return auto_name_threads_; }
 void Settings::set_auto_name_threads(bool on) {
     if (on == auto_name_threads_) return;
     auto_name_threads_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::map<std::string, Settings::SlashUsage>& Settings::get_slash_usage() const {
@@ -1993,7 +2075,7 @@ void Settings::note_slash_use(const std::string& name, std::int64_t now, double 
             [](const auto& a, const auto& b) { return a.second.updated < b.second.updated; });
         slash_usage_.erase(oldest);
     }
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::vector<hanabi::templates::Template>& Settings::get_templates() const {
     return templates_;
@@ -2004,13 +2086,13 @@ std::string Settings::add_template(std::string_view rawName, std::string_view te
     std::string why = hanabi::templates::refusal(name, text, templates_, builtins);
     if (!why.empty()) return why;
     templates_.push_back({name, std::string(text)});
-    if (auto_save_enabled) write_save_file();
+    request_save();
     return {};
 }
 void Settings::remove_template(std::string_view name) {
     const auto before = templates_.size();
     std::erase_if(templates_, [&](const auto& t) { return t.name == name; });
-    if (templates_.size() != before && auto_save_enabled) write_save_file();
+    if (templates_.size() != before) request_save();
 }
 
 std::optional<bool> Settings::get_native_diffs_choice() const {
@@ -2020,33 +2102,33 @@ void Settings::set_native_diffs(bool on) {
     if (native_diffs_chosen_ && on == native_diffs_) return;
     native_diffs_ = on;
     native_diffs_chosen_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_tasks_in_companion() const { return tasks_in_companion_; }
 void Settings::set_tasks_in_companion(bool on) {
     if (on == tasks_in_companion_) return;
     tasks_in_companion_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_open_items_in() const { return open_items_in_; }
 void Settings::set_open_items_in(std::string where) {
     if (where != "overlay" && where != "browser") where = "split";
     if (where == open_items_in_) return;
     open_items_in_ = std::move(where);
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_companions_json() const { return companions_json_; }
 void Settings::set_companions_json(std::string json) {
     if (json == companions_json_) return;
     companions_json_ = std::move(json);
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_capture_hotkey_enabled() const { return capture_hotkey_enabled_; }
 void Settings::set_capture_hotkey_enabled(bool on) {
     if (on == capture_hotkey_enabled_) return;
     capture_hotkey_enabled_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int Settings::get_account_autocompact() const { return account_autocompact_; }
@@ -2054,14 +2136,14 @@ void Settings::set_account_autocompact(int pct) {
     if (pct < 25 || pct > 90) pct = 0;
     if (pct == account_autocompact_) return;
     account_autocompact_ = pct;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int Settings::get_pins_migrated_version() const { return pins_migrated_version_; }
 void Settings::set_pins_migrated_version(int v) {
     if (v == pins_migrated_version_) return;
     pins_migrated_version_ = v;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_sort_order() const { return sort_order_; }
@@ -2071,7 +2153,7 @@ void Settings::set_sort_order(const std::string& order) {
         order == "oldest" || order == "newest" ? order : std::string("activity");
     if (next == sort_order_) return;
     sort_order_ = next;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_artifacts_scope() const { return artifacts_scope_; }
@@ -2079,19 +2161,19 @@ void Settings::set_artifacts_scope(const std::string& scope) {
     const std::string next = scope == "mac" ? "mac" : "open";
     if (next == artifacts_scope_) return;
     artifacts_scope_ = next;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_artifacts_sort() const { return artifacts_sort_; }
 void Settings::set_artifacts_sort(const std::string& sort) {
     if (sort == artifacts_sort_) return;
     artifacts_sort_ = sort;  // the library model reads unknown words as newest
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 const std::string& Settings::get_artifacts_kinds() const { return artifacts_kinds_; }
 void Settings::set_artifacts_kinds(const std::string& kinds) {
     if (kinds == artifacts_kinds_) return;
     artifacts_kinds_ = kinds;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 std::string Settings::get_icon_set() const { return icon_set_; }
@@ -2099,7 +2181,7 @@ void Settings::set_icon_set(const std::string& s) {
     const std::string v = s == "faces" ? "faces" : "normal";
     if (v == icon_set_) return;
     icon_set_ = v;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 std::string Settings::get_session_grouping() const { return session_grouping_; }
@@ -2110,75 +2192,75 @@ void Settings::set_session_grouping(const std::string& g) {
             : std::string("space");
     if (v == session_grouping_) return;
     session_grouping_ = v;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_only_ungrouped() const { return only_ungrouped_; }
 void Settings::set_only_ungrouped(bool on) {
     if (on == only_ungrouped_) return;
     only_ungrouped_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_context_detail() const { return context_detail_; }
 void Settings::set_context_detail(bool on) {
     if (on == context_detail_) return;
     context_detail_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_disclosure_chips_open() const { return disclosure_chips_open_; }
 void Settings::set_disclosure_chips_open(bool on) {
     if (on == disclosure_chips_open_) return;
     disclosure_chips_open_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_chip_subagents() const { return chip_subagents_; }
 void Settings::set_chip_subagents(bool on) {
     if (on == chip_subagents_) return;
     chip_subagents_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_chip_nodes() const { return chip_nodes_; }
 void Settings::set_chip_nodes(bool on) {
     if (on == chip_nodes_) return;
     chip_nodes_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_chip_model() const { return chip_model_; }
 void Settings::set_chip_model(bool on) {
     if (on == chip_model_) return;
     chip_model_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_chip_context() const { return chip_context_; }
 void Settings::set_chip_context(bool on) {
     if (on == chip_context_) return;
     chip_context_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_chip_skills() const { return chip_skills_; }
 void Settings::set_chip_skills(bool on) {
     if (on == chip_skills_) return;
     chip_skills_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_chip_changes() const { return chip_changes_; }
 void Settings::set_chip_changes(bool on) {
     if (on == chip_changes_) return;
     chip_changes_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_chip_plan() const { return chip_plan_; }
 void Settings::set_chip_plan(bool on) {
     if (on == chip_plan_) return;
     chip_plan_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_thinking_open_by_default() const {
@@ -2187,7 +2269,7 @@ bool Settings::get_thinking_open_by_default() const {
 void Settings::set_thinking_open_by_default(bool on) {
     if (on == thinking_open_by_default_) return;
     thinking_open_by_default_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_deliveries_open_by_default() const {
@@ -2196,7 +2278,7 @@ bool Settings::get_deliveries_open_by_default() const {
 void Settings::set_deliveries_open_by_default(bool on) {
     if (on == deliveries_open_by_default_) return;
     deliveries_open_by_default_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 int Settings::get_theme_rotate_secs() const { return theme_rotate_secs_; }
@@ -2204,7 +2286,7 @@ void Settings::set_theme_rotate_secs(int secs) {
     if (secs < 0) secs = 0;
     if (secs == theme_rotate_secs_) return;
     theme_rotate_secs_ = secs;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_show_finished_subagents() const {
@@ -2213,7 +2295,7 @@ bool Settings::get_show_finished_subagents() const {
 void Settings::set_show_finished_subagents(bool on) {
     if (on == show_finished_subagents_) return;
     show_finished_subagents_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_subagent_sidebar_open() const {
     return subagent_sidebar_open_;
@@ -2221,34 +2303,34 @@ bool Settings::get_subagent_sidebar_open() const {
 void Settings::set_subagent_sidebar_open(bool on) {
     if (on == subagent_sidebar_open_) return;
     subagent_sidebar_open_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_show_date_dividers() const { return show_date_dividers_; }
 void Settings::set_show_date_dividers(bool on) {
     if (on == show_date_dividers_) return;
     show_date_dividers_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_show_reasoning() const { return show_reasoning_; }
 void Settings::set_show_reasoning(bool on) {
     if (on == show_reasoning_) return;
     show_reasoning_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_compress_runs() const { return compress_runs_; }
 void Settings::set_compress_runs(bool on) {
     if (on == compress_runs_) return;
     compress_runs_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 bool Settings::get_fold_long_messages() const { return fold_long_messages_; }
 void Settings::set_fold_long_messages(bool on) {
     if (on == fold_long_messages_) return;
     fold_long_messages_ = on;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_memory_backend() const {
@@ -2258,7 +2340,7 @@ void Settings::set_memory_backend(const std::string& backend) {
     if (backend == memory_backend_) return;
     memory_backend_ = backend;
     settings_dirty_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_default_model() const {
@@ -2268,7 +2350,7 @@ void Settings::set_default_model(const std::string& model) {
     if (model == default_model_) return;
     default_model_ = model;
     settings_dirty_ = true;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_send_key() const { return send_key_; }
@@ -2281,7 +2363,7 @@ void Settings::set_send_key(const std::string& key) {
                                  : hanabi::kSendKeyReturn;
     if (next == send_key_) return;
     send_key_ = next;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 const std::string& Settings::get_default_effort() const {
@@ -2317,7 +2399,7 @@ hanabi::shortcuts::Validation Settings::set_shortcut(
             ? std::optional<hanabi::shortcuts::Shortcut>{}
             : std::optional<hanabi::shortcuts::Shortcut>{shortcut};
     ++shortcut_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
     return result;
 }
 
@@ -2332,7 +2414,7 @@ void Settings::set_shortcut_enabled(hanabi::shortcuts::Command command,
     if (shortcut_off_[at] == !on) return;
     shortcut_off_[at] = !on;
     ++shortcut_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::shortcuts_are_default() const {
@@ -2363,7 +2445,7 @@ void Settings::set_global_shortcut(hanabi::globals::Slot slot,
             ? std::optional<hanabi::shortcuts::Shortcut>{}
             : std::optional<hanabi::shortcuts::Shortcut>{shortcut};
     ++shortcut_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::get_global_enabled(hanabi::globals::Slot slot) const {
@@ -2375,7 +2457,7 @@ void Settings::set_global_enabled(hanabi::globals::Slot slot, bool on) {
     if (global_off_[at] == !on) return;
     global_off_[at] = !on;
     ++shortcut_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 hanabi::globals::Requests Settings::get_global_requests() const {
@@ -2393,7 +2475,7 @@ void Settings::clear_shortcut(hanabi::shortcuts::Command command) {
     if (!custom_shortcuts_[at].has_value()) return;
     custom_shortcuts_[at].reset();
     ++shortcut_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 void Settings::reset_shortcuts() {
@@ -2416,7 +2498,7 @@ void Settings::reset_shortcuts() {
     }
     if (!changed) return;
     ++shortcut_revision_;
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 std::uint64_t Settings::shortcut_revision() const {
@@ -2431,7 +2513,7 @@ void Settings::set_default_effort(const std::string& effort) {
     // Deliberately NOT marking the sync dirty: nothing in the pushed payload
     // carries effort yet (src/ui/effort_menu.h), so flagging it would send a
     // preference push that says nothing new.
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 
 bool Settings::is_settings_dirty() const { return settings_dirty_; }
@@ -2577,14 +2659,14 @@ const std::vector<Settings::LaunchSetup>& Settings::get_launch_setups() const {
 }
 void Settings::add_launch_setup(LaunchSetup setup) {
     for (auto& x : launch_setups_)
-        if (x.name == setup.name) { x = std::move(setup); if (auto_save_enabled) write_save_file(); return; }
+        if (x.name == setup.name) { x = std::move(setup); request_save(); return; }
     launch_setups_.push_back(std::move(setup));
     if (launch_setups_.size() > 20) launch_setups_.erase(launch_setups_.begin());
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }
 void Settings::remove_launch_setup(std::string_view name) {
     launch_setups_.erase(std::remove_if(launch_setups_.begin(), launch_setups_.end(),
                                         [&](const LaunchSetup& x) { return x.name == name; }),
                          launch_setups_.end());
-    if (auto_save_enabled) write_save_file();
+    request_save();
 }

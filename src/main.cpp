@@ -1366,6 +1366,10 @@ static void post_frame_work() {
                         app.client ? app.client->backend_label() : "none";
                     app.showAuth = false;
                     app.requestListRefresh = true;
+                    // A different client is about to read this window's
+                    // choices; a pending settings burst goes to disk
+                    // first, the way a backend switch flushes it.
+                    Settings::get().write_save_file();
                 }
             }
 

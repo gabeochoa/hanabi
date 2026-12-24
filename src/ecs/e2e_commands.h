@@ -4960,6 +4960,50 @@ struct HandleReloadSettingsCommand
     }
 };
 
+// `expect_settings_burst`: a hundred setter changes in one frame make no
+// file write, and the deadline makes exactly one. In a script rather than
+// only in the unit test because the regression was a click paying for the
+// whole file, and this is the process where clicks happen. One frame on
+// purpose: clicks spread over wall time would let a loaded machine pass
+// the deadline mid-burst and turn the count into weather.
+struct HandleExpectSettingsBurstCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_settings_burst")) return;
+        Settings& s = Settings::get();
+        s.write_save_file();
+        const std::uint64_t writes = s.settings_file_writes();
+        for (int i = 0; i < 100; ++i) {
+            s.set_show_timestamps(i % 2 == 0);
+            s.set_pane_ring_strength(50 + i);
+        }
+        s.set_show_timestamps(false);
+        s.set_pane_ring_strength(125);
+        if (!s.settings_save_pending() || s.settings_file_writes() != writes) {
+            cmd.fail(std::format(
+                "expect_settings_burst: the burst made {} write(s), pending {}",
+                s.settings_file_writes() - writes,
+                s.settings_save_pending() ? "yes" : "no"));
+            return;
+        }
+        s.drive_settings_save_at(std::chrono::steady_clock::now() +
+                                 std::chrono::seconds(2));
+        if (s.settings_save_pending() ||
+            s.settings_file_writes() != writes + 1 ||
+            s.get_pane_ring_strength() != 125) {
+            cmd.fail(std::format(
+                "expect_settings_burst: the deadline made {} write(s), "
+                "pending {}",
+                s.settings_file_writes() - writes,
+                s.settings_save_pending() ? "yes" : "no"));
+            return;
+        }
+        cmd.consume();
+    }
+};
+
 struct HandleOutboxRestoreAgainCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -7335,6 +7379,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleSeedOutboxCommand>());
     sm.register_update_system(std::make_unique<HandleOutboxRestoreAgainCommand>());
     sm.register_update_system(std::make_unique<HandleReloadSettingsCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectSettingsBurstCommand>());
     sm.register_update_system(std::make_unique<HandleExpectToastCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxAttachmentCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxRetryCountCommand>());

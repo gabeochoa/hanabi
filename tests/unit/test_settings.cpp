@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -664,6 +665,11 @@ static void test_last_read_is_bounded() {
     std::filesystem::remove(s.get_settings_path(), ec);
     s.auto_save_enabled = true;
     s.set_last_read("thread-4999", 1780000000000LL + 4999 * 1000LL);
+    // The setter asks and the frame loop writes; driving the clock past
+    // the deadline is the loop's part, without the wait.
+    CHECK(s.settings_save_pending());
+    s.drive_settings_save_at(std::chrono::steady_clock::now() +
+                             std::chrono::seconds(2));
     CHECK(std::filesystem::exists(s.get_settings_path(), ec));
 
     CHECK(s.last_read_count() == Settings::kMaxLastRead);
@@ -826,6 +832,7 @@ static void test_transcript_width_default_and_choice() {
     isolate_settings();
     auto& s = Settings::get();
     const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
         std::ofstream out(s.get_settings_path());
         out << body;
         out.close();
@@ -856,6 +863,7 @@ static void test_visual_migration_moves_old_defaults_once() {
     isolate_settings();
     auto& s = Settings::get();
     const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
         std::ofstream out(s.get_settings_path());
         out << body;
         out.close();
@@ -880,6 +888,7 @@ static void test_legacy_split_focus_inference() {
     isolate_settings();
     auto& s = Settings::get();
     const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
         std::ofstream out(s.get_settings_path());
         out << body;
         out.close();
@@ -1217,6 +1226,7 @@ static void test_row_marks_round_trip_and_the_age_inherits_timestamps() {
     // at all. The age has to stay off, or the split puts back exactly what
     // that reader turned off.
     s.set_show_timestamps(false);
+    s.write_save_file();  // the hand edit below starts from the file itself
     {
         std::ifstream in(s.get_settings_path());
         std::string text((std::istreambuf_iterator<char>(in)),
@@ -1267,6 +1277,7 @@ static void test_the_pane_focus_ring_round_trips_and_clamps() {
     // draw a ring the token never offered.
     s.set_pane_ring_strength(10000);
     CHECK(s.get_pane_ring_strength() == 150);
+    s.write_save_file();  // the hand edit below starts from the file itself
     {
         std::ifstream in(s.get_settings_path());
         std::string text((std::istreambuf_iterator<char>(in)),
@@ -1318,6 +1329,7 @@ static void test_composer_chip_choices_round_trip() {
     isolate_settings();
     auto& s = Settings::get();
     const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
         std::ofstream out(s.get_settings_path());
         out << body;
         out.close();
@@ -1351,6 +1363,7 @@ static void test_row_defaults_keep_the_readers_own_answers() {
     isolate_settings();
     auto& s = Settings::get();
     const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
         std::ofstream out(s.get_settings_path());
         out << body;
         out.close();
@@ -1392,6 +1405,7 @@ static void test_transcript_cache_counts_round_trip_and_clamp() {
     isolate_settings();
     auto& s = Settings::get();
     const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
         std::ofstream out(s.get_settings_path());
         out << body;
         out.close();
@@ -1424,6 +1438,7 @@ static void test_labs_choices_live_in_the_experiments_map() {
     isolate_settings();
     auto& s = Settings::get();
     const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
         std::ofstream out(s.get_settings_path());
         out << body;
         out.close();
@@ -1454,6 +1469,7 @@ static void test_pane_zoom_switches_and_path_round_trip() {
     isolate_settings();
     auto& s = Settings::get();
     const auto load = [&](const std::string& body) {
+        s.write_save_file();  // no pending burst over the hand-written file
         std::ofstream out(s.get_settings_path());
         out << body;
         out.close();
@@ -1484,6 +1500,120 @@ static void test_pane_zoom_switches_and_path_round_trip() {
     CHECK(s.pane_zoom_enabled());
     CHECK(s.experiment_choice("pinchPaneZoom") == std::optional<bool>(true));
     load(R"({})");
+}
+
+// One burst, one write, and the write carries the final state. The file
+// is also never read stale: a reload, a preview and an export all flush
+// first, while undoing an import is the one door that replaces a pending
+// burst on purpose.
+static void test_a_burst_of_settings_changes_writes_the_file_once() {
+    std::printf("test_a_burst_of_settings_changes_writes_the_file_once\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    s.write_save_file();
+    { std::ofstream out(s.get_settings_path()); out << "{}"; }
+    CHECK(s.load_save_file());
+    const auto file_text = [&] {
+        std::ifstream in(s.get_settings_path());
+        return std::string((std::istreambuf_iterator<char>(in)),
+                           std::istreambuf_iterator<char>());
+    };
+    const std::uint64_t writes = s.settings_file_writes();
+    for (int i = 0; i < 100; ++i) {
+        s.set_show_timestamps(i % 2 == 0);
+        s.set_pane_ring_strength(50 + i);
+        s.set_yap_level(i % 3);
+    }
+    s.set_show_timestamps(false);
+    s.set_pane_ring_strength(125);
+    s.set_yap_level(1);
+    CHECK(s.settings_save_pending());
+    CHECK(s.settings_file_writes() == writes);
+    CHECK(file_text() == "{}");
+    const auto now = std::chrono::steady_clock::now();
+    s.drive_settings_save_at(now);  // the burst hasn't been quiet yet
+    CHECK(s.settings_save_pending());
+    CHECK(s.settings_file_writes() == writes);
+    s.drive_settings_save_at(now + Settings::kSaveDelay +
+                             std::chrono::milliseconds(50));
+    CHECK(!s.settings_save_pending());
+    CHECK(s.settings_file_writes() == writes + 1);
+    const std::string disk = file_text();
+    CHECK(disk.find("\"show_timestamps\": false") != std::string::npos);
+    CHECK(disk.find("\"pane_ring_strength\": 125") != std::string::npos);
+    CHECK(disk.find("\"yap_level\": 1") != std::string::npos);
+    // A burst that never goes quiet still lands: the oldest unsaved
+    // change bounds the deadline however fresh the newest one is.
+    CHECK(Settings::save_due_after(now, now) == now + Settings::kSaveDelay);
+    CHECK(Settings::save_due_after(now, now + std::chrono::milliseconds(900)) ==
+          now + Settings::kSaveMaxDelay);
+
+    // Read-through: a reload sees the pending choice, not the file the
+    // deadline hadn't reached yet.
+    s.set_yap_level(2);
+    CHECK(s.load_save_file());
+    CHECK(s.get_yap_level() == 2);
+    CHECK(!s.settings_save_pending());
+
+    // A preview compares against the pending choice too, and an export
+    // carries it.
+    const std::filesystem::path dir =
+        std::filesystem::path(s.get_settings_path()).parent_path();
+    const std::string incoming = (dir / "incoming.json").string();
+    { std::ofstream out(incoming); out << R"({"yap_level":0})"; }
+    s.set_yap_level(1);
+    const auto preview = s.import_preview(incoming);
+    CHECK(preview.error.empty());
+    CHECK(preview.changes.size() == 1 &&
+          preview.changes[0].find("yap_level: 1") == 0);
+    s.set_yap_level(2);
+    const std::string exported = (dir / "exported.json").string();
+    CHECK(s.export_to(exported));
+    {
+        std::ifstream in(exported);
+        const std::string text((std::istreambuf_iterator<char>(in)),
+                               std::istreambuf_iterator<char>());
+        CHECK(text.find("\"yap_level\": 2") != std::string::npos);
+    }
+
+    // Undo is the exception that has to stay one. It puts the kept copy
+    // over the file, so flushing a pending change on the way in would
+    // restore exactly what the reader undid.
+    CHECK(s.import_from(incoming).empty());
+    CHECK(s.get_yap_level() == 0);
+    s.set_yap_level(1);
+    CHECK(s.settings_save_pending());
+    CHECK(s.undo_import().empty());
+    CHECK(s.get_yap_level() == 2);
+    CHECK(!s.settings_save_pending());
+
+    // A write that can't land keeps the save pending and retries on its
+    // own clock, rather than serialising the file every frame or losing
+    // the choice quietly.
+    namespace fs = std::filesystem;
+    const std::uint64_t beforeFailure = s.settings_file_writes();
+    fs::permissions(dir, fs::perms::owner_read | fs::perms::owner_exec);
+    s.set_yap_level(0);
+    const auto failedAt = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(2);
+    s.drive_settings_save_at(failedAt);
+    CHECK(s.settings_save_pending());
+    CHECK(s.settings_file_writes() == beforeFailure);
+    CHECK(!s.load_save_file());  // stale disk must not win over memory
+    CHECK(s.get_yap_level() == 0);
+    fs::permissions(dir, fs::perms::owner_all);
+    // The refused reload tried again on the real clock, so the retry
+    // deadline runs from there.
+    const auto retriedAt = std::chrono::steady_clock::now();
+    s.drive_settings_save_at(retriedAt + std::chrono::milliseconds(100));
+    CHECK(s.settings_save_pending());  // the retry deadline holds
+    s.drive_settings_save_at(retriedAt + Settings::kSaveRetryDelay +
+                             std::chrono::seconds(1));
+    CHECK(!s.settings_save_pending());
+    CHECK(s.settings_file_writes() == beforeFailure + 1);
+    CHECK(file_text().find("\"yap_level\": 0") != std::string::npos);
+    { std::ofstream out(s.get_settings_path()); out << "{}"; }
+    CHECK(s.load_save_file());
 }
 
 int main() {
@@ -1529,6 +1659,7 @@ int main() {
     test_transcript_cache_counts_round_trip_and_clamp();
     test_labs_choices_live_in_the_experiments_map();
     test_pane_zoom_switches_and_path_round_trip();
+    test_a_burst_of_settings_changes_writes_the_file_once();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();

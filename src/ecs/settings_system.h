@@ -2182,8 +2182,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         auto& s = Settings::get();
         // Persist the CHOICE (light/dark/system) so System stays System across
         // relaunch and re-resolves against the OS each launch.
+        // The setter asks for the coalesced save. Writing here too put
+        // the whole file back inside the click that picked the theme.
         s.set_theme(value);
-        s.write_save_file();
         theme::set_look(look);
         // Picking a theme by hand buys a WHOLE interval of it, rather than
         // however many seconds were left on the rotation clock.

@@ -526,6 +526,11 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         app.menuOpenAtFrameStart = app.rowMenuOpen || (strip != nullptr && strip->menuOpen);
     }
     app.sync_transcript_cache_limits();
+    // The one write a burst of settings changes makes, once the burst is
+    // quiet. Here because every loop runs the loader, including the ones
+    // that never reach post_frame_work, and before the client check
+    // because a window with no client still has choices to keep.
+    Settings::get().drive_settings_save();
     if (!app.client) return;
 
     // --- Auth: deferred device-code begin() (launch-perf) ---

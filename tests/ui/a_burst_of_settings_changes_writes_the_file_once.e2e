@@ -1,0 +1,18 @@
+# A settings click doesn't serialise the whole populated file any more:
+# a hundred changes make one write at the deadline, and a real toggle
+# beside them still survives a reload.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+click_ui sb_settings
+wait_frames 8
+type "quit"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_confirm_quit on
+click_ui settings_confirm_quit
+wait_frames 8
+expect_confirm_quit off
+expect_settings_burst
+reload_settings
+wait_frames 8
+expect_confirm_quit off

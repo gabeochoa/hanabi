@@ -10,6 +10,7 @@
 #include "util/notification_prefs.h"
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -136,8 +137,42 @@ struct Settings {
     Settings(const Settings&) = delete;
     void operator=(const Settings&) = delete;
 
+    // A pending save reaches disk before a reload reads it, so the newest
+    // in-memory state is what the reload sees. False when that save failed:
+    // loading the stale file over it would be the one way to lose it.
     bool load_save_file();
+    // The immediate write, for the callers that are about to quit, switch
+    // backends, or read the file back. Setters don't call this; they ask
+    // for a save and the frame loop makes one write of the burst.
     void write_save_file();
+
+    // ── The coalescing save ─────────────────────────────────────────────
+    // Serialising the populated file cost a settings click about
+    // 1.4-1.7 ms of CPU in the click sweep (docs/perf/CLICKS.md), and a
+    // divider drag asked for it sixty times a second. A setter now only
+    // moves a deadline: one pending save, newest state wins because the
+    // write serialises the fields as they stand when it runs, and the
+    // oldest unsaved change still bounds how long a steady burst can
+    // keep the file stale. Everything here runs on the frame thread, the
+    // thread the setters already ran on, so no snapshot can race a
+    // mutation. A failed write says so once, keeps the save pending, and
+    // retries on the retry clock instead of every frame.
+    static constexpr std::chrono::milliseconds kSaveDelay{250};
+    static constexpr std::chrono::milliseconds kSaveMaxDelay{1000};
+    static constexpr std::chrono::milliseconds kSaveRetryDelay{2000};
+    // When a change at `now` makes the save due, given the oldest
+    // unsaved change: quiet for kSaveDelay, never past kSaveMaxDelay.
+    static std::chrono::steady_clock::time_point save_due_after(
+        std::chrono::steady_clock::time_point firstPending,
+        std::chrono::steady_clock::time_point now) {
+        const auto quiet = now + kSaveDelay;
+        const auto bound = firstPending + kSaveMaxDelay;
+        return quiet < bound ? quiet : bound;
+    }
+    void drive_settings_save();
+    void drive_settings_save_at(std::chrono::steady_clock::time_point now);
+    bool settings_save_pending() const { return save_pending_; }
+    std::uint64_t settings_file_writes() const { return save_writes_; }
     bool export_to(const std::string& path);
     struct ImportPreview {
         std::string error;
@@ -148,7 +183,7 @@ struct Settings {
         std::vector<std::string> changes;
         int replacing = 0;
     };
-    ImportPreview import_preview(const std::string& path) const;
+    ImportPreview import_preview(const std::string& path);
     std::string import_from(const std::string& path);
     // The file as it was before the last import, kept beside it. Applying
     // an import is only safe to press when it can be taken back.
@@ -1178,4 +1213,13 @@ struct Settings {
     // In-memory only: set on any preference change, cleared by the loader
     // after a successful (or best-effort) backend push.
     bool settings_dirty_ = false;
+
+    void request_save();
+    bool write_save_file_now(std::chrono::steady_clock::time_point now);
+    bool load_save_file_from_disk();
+    bool save_pending_ = false;
+    bool save_failed_ = false;
+    std::chrono::steady_clock::time_point save_first_pending_at_{};
+    std::chrono::steady_clock::time_point save_due_at_{};
+    std::uint64_t save_writes_ = 0;
 };

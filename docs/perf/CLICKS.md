@@ -80,10 +80,17 @@ search rows show the shape.
 
 ## What remains
 
-Nothing measured is over 16 ms, but three costs are still visible. A settings
-setter serializes and writes the whole populated settings file in about
-1.4–1.7 ms of CPU, and wall spikes under load suggest that synchronous file
-work deserves its own coalescing design. The palette rebuilds and ranks 3,525
+Nothing measured is over 16 ms, but two costs are still visible. The
+settings setter that serialized and wrote the whole populated file in about
+1.4–1.7 ms of CPU now asks for a coalesced save instead. The loader makes
+one write after a burst goes quiet, with the oldest change still bounding
+the delay, while quit, a backend switch and every read of the file flush
+first. A focused `-O2` harness over this sweep's populated settings file
+measured a setter at 0.72–1.72 ms of thread CPU a call before, over five
+interleaved runs on a shared machine, and under a tenth of a microsecond
+after. A burst of 300 setters plus its one flush fell from 216–517 ms to
+0.8–1.6 ms, which is the flush itself; the write didn't get cheaper, it
+stopped riding the click. The palette rebuilds and ranks 3,525
 candidates for each new query, at about 3.9 ms in its system zone. Search-panel
 typing still runs two carves, Home and Archived, for about 3.5 ms of collect
 time. Returning to the mock also spends about 2.3 ms syncing the search index

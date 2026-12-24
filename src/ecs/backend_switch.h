@@ -370,6 +370,11 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     app.webBaseUrl = endpoint != nullptr ? endpoint->web_base_url
                                          : app.backendBaseConfig.web_base_url;
     Settings::get().set_backend_endpoint(id);
+    // The namespace just moved under every cache, and the settings file
+    // is the record of where the reader now stands. A pending burst
+    // shouldn't leave the old endpoint on disk for a crash to restore,
+    // and a switch is heavy enough that the write isn't what it costs.
+    Settings::get().write_save_file();
 #ifndef AFTER_HOURS_ENABLE_E2E_TESTING
     api::issues::runner_override() =
         app.backend_label == "mock" ? api::issues::MockRunner::run
