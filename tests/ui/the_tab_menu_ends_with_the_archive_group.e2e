@@ -1,0 +1,31 @@
+# The reference's tab menu ends with its archive group. Hanabi used to put
+# Archive above Open in split, and Convert to Multiplex -- hanabi's own row,
+# beside Open in split -- goes with the split group, so nothing sits under
+# Archive and Close Tab. On an archived thread the combined row is absent and
+# Unarchive alone is last.
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["r4","t2"],"active_tab":"t2","theme":"dark","archived":{"r4":true}}
+require_thread t2
+wait_frames 12
+right_click_ui tab_active
+wait_frames 8
+expect_text "Archive and Close Tab"
+expect_ui_rel tab_menu_mute above tab_menu_split
+expect_ui_rel tab_menu_split above tab_menu_multiplex
+expect_ui_rel tab_menu_multiplex above tab_menu_divider_archive
+expect_ui_rel tab_menu_divider_archive above tab_menu_archive
+expect_ui_rel tab_menu_archive above tab_menu_archive_close
+expect_ui_rel tab_menu_archive_close inside tab_menu
+key ESCAPE
+wait_frames 6
+right_click_ui tab_r4
+wait_frames 8
+expect_text "Unarchive"
+expect_no_ui tab_menu_archive_close
+expect_ui_rel tab_menu_split above tab_menu_multiplex
+expect_ui_rel tab_menu_multiplex above tab_menu_divider_archive
+expect_ui_rel tab_menu_divider_archive above tab_menu_archive
+expect_ui_rel tab_menu_archive inside tab_menu
+key ESCAPE
+wait_frames 6
+expect_open t2

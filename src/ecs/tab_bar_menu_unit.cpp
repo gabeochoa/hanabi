@@ -490,8 +490,9 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     } else {
         // The reference's groups, for the actions Hanabi implements:
         // Close trio | Rename | Copy Title / link / Session ID / Open in
-        // Web | Pin | Open in split. Each divider takes an `actions`
-        // slot so a row's index stays its action's index.
+        // Web | Export | Halt | Pin, Mute, Snooze | Open in split | Archive
+        // last. Each divider takes an `actions` slot so a row's index
+        // stays its action's index.
         const auto divider = [&](const char* name) {
             items.push_back(hanabi::surface::MenuItem::divider(name));
             actions.push_back(Divider);
@@ -542,15 +543,19 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             actions.push_back(Snooze);
         }
         divider("tab_menu_divider_pin");
+        add("Open in split", "tab_menu_split", Split);
+        // Hanabi's own row rides with Open in split rather than after it
+        // on its own: the reference ends this menu with the archive
+        // group, and a row the reference doesn't have is no reason for
+        // the archive group to stop being last.
+        add("Convert to Multiplex", "tab_menu_multiplex", Multiplex);
+        divider("tab_menu_divider_archive");
         const bool archivedNow = summary != nullptr && model::is_archived(*summary);
         add(archivedNow ? "Unarchive" : "Archive", "tab_menu_archive", Archive, false, false,
             archivedNow ? "unarchive" : "archive");
         if (!archivedNow)
             add("Archive and Close Tab", "tab_menu_archive_close", ArchiveClose, tab.pinned,
                 false, "archive_close");
-        divider("tab_menu_divider_archive");
-        add("Open in split", "tab_menu_split", Split);
-        add("Convert to Multiplex", "tab_menu_multiplex", Multiplex);
     }
 
     hanabi::surface::MenuMetrics metrics;

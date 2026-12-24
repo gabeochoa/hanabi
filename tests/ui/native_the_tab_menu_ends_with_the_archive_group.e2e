@@ -1,0 +1,22 @@
+# The AppKit arm of the_tab_menu_ends_with_the_archive_group: both menus read
+# one items vector, but only the frozen native snapshot can say what AppKit
+# was actually handed, and only `last` can say nothing sits under the archive
+# group. The archived arm is its own script, the way this suite's other
+# native tab menus each open one menu.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["r4","t2"],"active_tab":"t2","theme":"dark","archived":{"r4":true}}
+# env: HANABI_E2E_WINDOWED=1 HANABI_NATIVE_MENU_LOG=1
+require_thread t2
+wait_frames 20
+native_mode on
+wait_frames 4
+native_right_click_ui tab_active
+wait_frames 8
+native_menu_expect open tab:t2
+native_menu_expect order close rename mute split multiplex archive archive_close
+native_menu_expect last archive_close
+native_menu_expect frames_driven>=4
+native_key 53
+wait_frames 12
+native_menu_expect closed
+native_menu_expect idle
+expect_open t2

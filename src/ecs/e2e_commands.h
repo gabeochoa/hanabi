@@ -2913,7 +2913,12 @@ struct HandlePresentedCommand
 // (queued, dispatched or shown) -- a request that never appears is busy,
 // never open; `drained` = idle AND no result lingers in the slot (the
 // pick-vs-delayed-close guard); `frames_driven>=N` = the adapter's heartbeat
-// drove at least N frames while the menu tracked (rendering continued).
+// drove at least N frames while the menu tracked (rendering continued). The
+// row forms read the open generation's frozen snapshot: `action`/`no_action`
+// and `enabled`/`disabled` by action id, `order <id>...` for top-level rows
+// present in that order, and `last <id>` for the row the menu ends with --
+// order is otherwise unassertable on this arm, since AppKit owns the pixels
+// expect_ui_rel measures on the drawn one.
 struct HandleNativeMenuWalkCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     int tick_ = 0;
@@ -3046,6 +3051,7 @@ struct HandleNativeMenuInjectCommand
                     }
             const bool wantsEnabledness = cmd.arg(0) == "disabled" || cmd.arg(0) == "enabled";
             if (cmd.arg(0) == "action" || cmd.arg(0) == "no_action" ||
+                cmd.arg(0) == "order" || cmd.arg(0) == "last" ||
                 cmd.arg(0).rfind("items=", 0) == 0 || wantsEnabledness) {
                 const bool tracking = hanabi::native_menu::tracking() && openState != nullptr &&
                                       openState->generation == hanabi::native_menu::current_generation();
@@ -3088,6 +3094,27 @@ struct HandleNativeMenuInjectCommand
                                 }
                         }
                         ok = wantAbsent ? (!want.empty() && !present) : present;
+                    } else if (cmd.arg(0) == "order" || cmd.arg(0) == "last") {
+                        // Dividers carry no action id, so the rows a person
+                        // can pick are the non-empty ones, in menu order.
+                        std::vector<std::string> rows;
+                        for (const std::string& id : openState->action_ids) {
+                            if (!got.empty()) got += ",";
+                            got += id.empty() ? "-" : id;
+                            if (!id.empty()) rows.push_back(id);
+                        }
+                        if (cmd.arg(0) == "last") {
+                            ok = cmd.args.size() == 2 && !rows.empty() &&
+                                 rows.back() == cmd.arg(1);
+                        } else if (cmd.args.size() >= 3) {
+                            std::size_t at = 0;
+                            ok = true;
+                            for (std::size_t i = 1; i < cmd.args.size() && ok; ++i) {
+                                while (at < rows.size() && rows[at] != cmd.args[i]) ++at;
+                                if (at == rows.size()) ok = false;
+                                else ++at;
+                            }
+                        }
                     } else {
                         const auto want = static_cast<std::size_t>(std::atoll(cmd.arg(0).c_str() + 6));
                         got = std::to_string(openState->action_ids.size());

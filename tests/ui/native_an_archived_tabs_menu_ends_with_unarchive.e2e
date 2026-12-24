@@ -1,0 +1,22 @@
+# An archived thread's native tab menu has no combined row and ends with
+# Unarchive alone -- the archived arm of
+# native_the_tab_menu_ends_with_the_archive_group, in its own script so each
+# opens one AppKit menu.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["r4","t2"],"active_tab":"r4","theme":"dark","archived":{"r4":true}}
+# env: HANABI_E2E_WINDOWED=1 HANABI_NATIVE_MENU_LOG=1
+require_thread r4
+wait_frames 20
+native_mode on
+wait_frames 4
+native_right_click_ui tab_active
+wait_frames 8
+native_menu_expect open tab:r4
+native_menu_expect no_action archive_close
+native_menu_expect order close rename mute split multiplex unarchive
+native_menu_expect last unarchive
+native_menu_expect frames_driven>=4
+native_key 53
+wait_frames 12
+native_menu_expect closed
+native_menu_expect idle
+expect_open r4
