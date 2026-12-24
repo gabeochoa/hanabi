@@ -1,0 +1,25 @@
+# Forking from the row menu opens a journal that begins with its boundary:
+# a quiet divider above the copied rows, naming no source because this
+# repo's wire contract documents the tag and no payload field. Export to
+# Clipboard from the fork's own tab carries the same boundary as the
+# reference's rule and forked-from line, exactly, with no session id in it
+# -- the model never held one.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_TEST_OVERLAY=row-menu
+
+require_thread t2
+expect_text "Fork Session"
+click_ui row_menu_fork
+wait_frames 40
+require_thread fork1
+assert_ui fork_boundary hidden=false
+expect_text "Forked from another conversation"
+expect_text "Reconcile this cycle's orchard harvest against the ledger"
+
+reset_clipboard_probe
+right_click_ui tab_active
+wait_frames 8
+click_ui tab_menu_export_clipboard
+wait_frames 8
+expect_clipboard_escaped "# needs a decision before it can go on\n\n---\n\n*(forked from another conversation)*\n\n### **You**\n\nReconcile this cycle's orchard harvest against the ledger before the batch runs.\n\n### **Assistant**\n\nReconciled 4,812 accounts. 4,810 match to the cent. Two don't:\n  acct 8842 - ledger $128.60, computed $116.20 (delta $12.40)\n  acct 1097 - ledger $54.10, computed $51.00 (delta $3.10)\n\n### **Assistant**\n\nBoth look like a rounding artifact in a rain credit, but proceeding commits the batch - it's irreversible for this cycle. Hold, or proceed and I'll flag the two for manual follow-up?\n\n"

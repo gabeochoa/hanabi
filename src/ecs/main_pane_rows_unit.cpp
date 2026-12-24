@@ -632,6 +632,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             case model::RowGeom::Event:
                 r.h = m.kind == api::EventKind::Ask ? ask_history_height(m,colW)
                     : m.kind == api::EventKind::Notice ? notice_height(app,m,i,colW)
+                    : m.kind == api::EventKind::ForkBoundary ? compaction_row_height()
                     : event_row_height();
                 r.validLo=colW; r.validHi=colW; break;
             case model::RowGeom::RunOutcome:

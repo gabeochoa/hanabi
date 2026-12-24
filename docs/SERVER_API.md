@@ -1008,6 +1008,7 @@ row in place instead of appending a copy.
 | `tool_run_requested` | `calls:[{tool}]` | How many calls the model declared |
 | `run_finished` | `run`, `outcome:{outcome}` | The run's outcome, riding on the last row that can carry it |
 | `compacted` | `summary` | A divider with the summary behind a disclosure. An empty summary still draws |
+| `fork_boundary` | — | A quiet forked-from divider where the frame stands. This contract documents no payload field for the tag, so the client reads none: no source title or id can reach the transcript or an export |
 | `element_emitted` | `element:{…}` | A card. Section 12.2 |
 
 A few of those carry more contract than the table shows.
@@ -2134,6 +2135,7 @@ accounting, and a fold whose target was off-page disappears quietly.
 `artifact_created`, `artifact_hidden`, `artifact_shown`,
 `artifact_version_added`, `block`, `child_spawn_intended`,
 `child_spawn_settled`, `child_spawned`, `compacted`, `element_emitted`,
+`fork_boundary`,
 `goal_updated`, `message_delivered`, `message_enqueued`, `node_attached`,
 `node_detached`, `node_granted`, `node_released`, `node_reserved`, `notice`,
 `plan_updated`, `run_finished`, `run_started`, `skill_invoked`,
@@ -2187,7 +2189,7 @@ transcript row, and neither is a rename.
 `context_contributed`, `control_mode_changed`, `elicitation_notice_settled`,
 `elicitation_requested`, `elicitation_resolved`, `epoch_change_completed`,
 `epoch_change_started`, `experiment_assigned`, `experiment_serving_changed`,
-`family.fork_recorded`, `fork_boundary`, `halt_mark_arrived`,
+`family.fork_recorded`, `halt_mark_arrived`,
 `handoff_requested`, `harness_binding.background_work_reported`,
 `harness_binding.components_installed`, `harness_binding.host_acquired`,
 `harness_binding.host_requested`,

@@ -344,11 +344,13 @@ collapse/expand.
 
 **Where in reference:** `TranscriptExport.swift` `body(of:)` (:74-160)
 
-**Hanabi today:** artifact rows are modeled and mapped (`EventKind::Artifact`, 2026-09-17: `*(artifact: <name> — <type · size>)*`). Ask rows and attachments now have mapper arms (2026-12-23: the agent's prompt, how it settled, its answer, and one line per attached file). Context and fork-boundary rows still have no model, so those fall through the generic arms. This is a pre-existing Copy Turn delta that Export to Clipboard (2026-09-14) inherits by design (it reuses `body_of`); neither feature is "at parity" for these kinds and neither claims to be. Closing it is a model change first (new `api::Message` kinds parsed from the wire), then one mapper arm each.
+**Hanabi today:** artifact rows are modeled and mapped (`EventKind::Artifact`, 2026-09-17: `*(artifact: <name> — <type · size>)*`). Ask rows and attachments have mapper arms (2026-12-23: the agent's prompt, how it settled, its answer, and one line per attached file). Fork boundaries landed 2026-12-24 in the part this repo can prove. The shipped vocabulary names `fork_boundary`, the compaction contract places it at a forked journal's genesis, and the reference arm above is a rule plus a forked-from line -- but no file here documents one payload field, and the ledger elides what follows "from". So the parser keeps the tag, its seq and its frame position, reads nothing beside the type, and the row draws a quiet "Forked from another conversation" divider while export writes `---\n\n*(forked from another conversation)*`. No source title or id can leak, because the model never holds one; naming the source waits on a documented field.
 
-**Importance:** Polish. Threads that carry these rows export with a generic line where the reference writes a specific one; nothing is dropped silently except the row's specific wording.
+Context rows remain unbuilt, and the reason is narrower than "no model". The ledger gives only the mapper's shape, `*(<label>: <detail>)*`. The vocabulary carries several context-ish tags (`context_contributed`, `working_context_changed`, `compaction_context_added`, `context.personal_memory_access_changed`) plus a `client_context_v1` capability, but nothing in the wire code, SERVER_API, the mocks or the tests says which of them -- if any -- becomes the reference's context row, what its label and detail fields are called, or whether the row is synthesized client-side from snapshot facts instead. Picking the likeliest tag and guessing two field names would produce a row that looks like parity and reads invented text; the silent list at least admits the drop. What's needed is one documented mapping: source tag or synthesis rule, the label and detail fields, and which parts are safe to put on a clipboard. The mapper arm after that is a few lines.
 
-**Size:** Medium. The hard part is the wire parsing for five row kinds, not the mapper.
+**Importance:** Polish. A fork exports with its boundary now; context rows still don't appear at all, which is a dropped fact rather than a generic line.
+
+**Size:** Small once the context mapping is documented; unknowable before it.
 
 ### 16. Export header title falls back to the id, not a status subject/headline (data-model delta)
 **What it does:** The reference's export header uses the catalog row's `displayTitle`: a human-set title wins even when it equals the create placeholder; otherwise the stored title unless placeholder; otherwise the session's status subject or headline; otherwise eight characters of the id (`SessionList.swift:230-240, :433, :449`).
@@ -1174,7 +1176,7 @@ Blocked on backend/vendor:
 - Thinking rows (data layer must emit `thinking` frame type)
 - Tool call sub-rows (data layer block-splitting, merged in wt/live-sse)
 - Context meter real numbers (data layer must parse `hello.state.tokens`)
-- Export/Copy Turn row kinds and export-title fields (`api::Message` / `api::SessionSummary` lack them; Transcript #15, #16)
+- Export/Copy Turn context rows (no documented source tag or field mapping; Transcript #15)
 - Minimap (afterhours needs basic geometry; WIP in vendor)
 - Spotlight (needs .app bundle + LaunchServices; parked in Phase G)
 - Horizontal scroll on tabs (afterhours gap #26, addressed in todo.md)

@@ -88,6 +88,11 @@ enum class EventKind : std::uint8_t {
     // answering while it's pending; this row is the record, and it
     // outlives the resolution.
     Ask = 16,
+    // Where a forked journal begins. The tag is the whole model: this
+    // repo's contract names `fork_boundary` and places it at a forked
+    // journal's genesis, but it documents no payload field, so the row
+    // carries no text, label or source identity to invent one from.
+    ForkBoundary = 17,
 };
 
 struct AskFacts {
@@ -539,7 +544,8 @@ private:
 
 inline bool carries_run_terminal(const Message& m) {
     if (m.kind == EventKind::Thinking || m.kind == EventKind::Unsupported ||
-        m.kind == EventKind::RunOutcome)
+        m.kind == EventKind::RunOutcome ||
+        m.kind == EventKind::ForkBoundary)
         return false;
     if (m.role == Role::Assistant && m.subtitle == "thinking") return false;
     if (m.role == Role::Tool) return true;

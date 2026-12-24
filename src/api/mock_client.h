@@ -1161,6 +1161,18 @@ class MockClient : public Client {
         return Result<std::string>::success(node_id);
     }
 
+    // A forked journal begins with its boundary, the way the wire
+    // contract places `fork_boundary`. The copied rows follow it; the
+    // boundary itself carries no words, because the parsed row doesn't.
+    static void begin_forked_journal(Session& fork, const std::string& id) {
+        Message boundary;
+        boundary.id = id + "-boundary";
+        boundary.role = Role::System;
+        boundary.kind = EventKind::ForkBoundary;
+        boundary.created_at = mock_now();
+        fork.messages.insert(fork.messages.begin(), std::move(boundary));
+    }
+
     Result<std::string> fork_session(const std::string& session_id) override {
         auto source = get_session(session_id);
         if (!source.ok) return Result<std::string>::failure(source.error);
@@ -1178,6 +1190,7 @@ class MockClient : public Client {
         fork.summary.archive_override.reset();
         fork.summary.muted = false;
         fork.sub_agents.clear();
+        begin_forked_journal(fork, id);
         created_.push_back(std::move(fork));
         return Result<std::string>::success(id);
     }
@@ -1210,6 +1223,7 @@ class MockClient : public Client {
         seed.text = prompt;
         seed.created_at = mock_now();
         fork.messages.push_back(std::move(seed));
+        begin_forked_journal(fork, id);
         created_.push_back(std::move(fork));
         return Result<std::string>::success(id);
     }

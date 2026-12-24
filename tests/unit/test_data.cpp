@@ -910,7 +910,9 @@ static void test_mock_forks_and_subagent_catalog() {
         if (destination.ok) {
             CHECK(destination.value.summary.forked_from == "t2");
             CHECK(destination.value.summary.title == "BTW: why did it refuse?");
-            CHECK(destination.value.messages.size() == sourceMessages + 1);
+            CHECK(destination.value.messages.size() == sourceMessages + 2);
+            CHECK(destination.value.messages.front().kind ==
+                  api::EventKind::ForkBoundary);
             CHECK(destination.value.messages.back().role == api::Role::User);
             CHECK(destination.value.messages.back().text ==
                   "why did it refuse?");
@@ -928,8 +930,11 @@ static void test_mock_forks_and_subagent_catalog() {
     if (bare.ok) {
         const auto destination = mock.get_session(bare.value);
         CHECK(destination.ok);
-        if (destination.ok)
-            CHECK(destination.value.messages.size() == sourceMessages);
+        if (destination.ok) {
+            CHECK(destination.value.messages.size() == sourceMessages + 1);
+            CHECK(destination.value.messages.front().kind ==
+                  api::EventKind::ForkBoundary);
+        }
         CHECK(destination.value.sub_agents.empty());
         CHECK(destination.value.summary.title ==
               sourceBefore.value.summary.title);
@@ -2562,6 +2567,44 @@ static void test_disk_cache_round_trips_an_element_row() {
     api::disk_cache::wipe_all();
 }
 
+static void test_disk_cache_round_trips_a_fork_boundary() {
+    std::printf("test_disk_cache_round_trips_a_fork_boundary\n");
+    std::string dir = "/tmp/hanabi_test_fork_" + std::to_string(::getpid());
+    setenv("HANABI_CACHE_DIR", dir.c_str(), 1);
+    api::disk_cache::set_namespace("");
+    api::disk_cache::wipe_all();
+
+    api::Session s;
+    s.summary.id = "forked";
+    api::Message boundary;
+    boundary.id = "1";
+    boundary.role = api::Role::System;
+    boundary.kind = api::EventKind::ForkBoundary;
+    boundary.created_at = 1700000000;
+    api::Message spoken;
+    spoken.id = "2";
+    spoken.role = api::Role::User;
+    spoken.text = "still here";
+    s.messages = {boundary, spoken};
+    api::disk_cache::save_transcript(s);
+
+    auto back = api::disk_cache::load_transcript("forked");
+    CHECK(back.has_value());
+    if (back && back->messages.size() == 2) {
+        const auto& row = back->messages[0];
+        CHECK(row.kind == api::EventKind::ForkBoundary);
+        CHECK(row.id == "1" && row.created_at == 1700000000);
+        CHECK(row.text.empty() && row.subtitle.empty());
+        CHECK(hanabi::transcript_copy::body_of(row) ==
+              "---\n\n*(forked from another conversation)*\n\n");
+    } else {
+        CHECK(false);
+    }
+    api::disk_cache::wipe_all();
+    std::filesystem::remove_all(dir);
+    unsetenv("HANABI_CACHE_DIR");
+}
+
 int main() {
     std::printf("=== test_data ===\n");
     test_disk_cache_total_and_wipe();
@@ -2589,6 +2632,7 @@ int main() {
     test_disk_cache_round_trips_the_brakes();
     test_disk_cache_round_trips_an_unknown_event_row();
     test_disk_cache_round_trips_an_element_row();
+    test_disk_cache_round_trips_a_fork_boundary();
     test_disk_cache_round_trips_the_run_terminal_and_the_artifact_identity();
     test_element_rows_export_through_one_fenced_body_arm();
     test_an_old_cache_file_still_loads();

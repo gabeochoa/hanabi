@@ -1379,6 +1379,35 @@ static void test_a_compaction_marker_is_a_divider_not_a_message() {
     CHECK(out2[0].text.empty());
 }
 
+static void test_a_fork_boundary_keeps_only_the_tag_this_repo_can_prove() {
+    std::printf("test_a_fork_boundary_keeps_only_the_tag_this_repo_can_prove\n");
+    // The vocabulary names the tag and the compaction contract places it at
+    // a forked journal's genesis; nothing here documents a payload field.
+    // The invented extra key is the point: whatever a server sends beside
+    // the type, none of it becomes row text or clipboard text.
+    const std::string reply = R"({"type":"page","frames":[
+      {"seq":1,"created_at_unix_ms":1700000000000,
+       "event":{"type":"fork_boundary","unread_field":"sentinel-9f3"}},
+      {"seq":2,"created_at_unix_ms":1700000060000,
+       "event":{"type":"user_input","text":"where did we leave it?"}}
+    ]})";
+    const auto out = parse_page_frames(reply);
+    CHECK(out.size() == 2);
+    if (out.size() != 2) return;
+    CHECK(out[0].kind == api::EventKind::ForkBoundary);
+    CHECK(out[0].role == Role::System);
+    CHECK(out[0].id == "1");
+    CHECK(out[0].created_at == 1700000000);
+    CHECK(out[0].text.empty() && out[0].subtitle.empty());
+    CHECK(!api::carries_run_terminal(out[0]));
+    const std::string exported =
+        hanabi::transcript_copy::render_transcript(out, "the fork");
+    CHECK(exported ==
+          "# the fork\n\n---\n\n*(forked from another conversation)*\n\n"
+          "### **You**\n\nwhere did we leave it?\n\n");
+    CHECK(exported.find("sentinel") == std::string::npos);
+}
+
 static void test_a_shown_artifact_is_a_row_with_its_file_and_size() {
     const std::string reply = R"({"type":"page","frames":[
       {"seq":1,"created_at_unix_ms":1700000000000,
@@ -3786,6 +3815,7 @@ int main() {
     test_live_text_and_thinking_are_told_apart();
     test_live_tool_call_and_finish();
     test_a_compaction_marker_is_a_divider_not_a_message();
+    test_a_fork_boundary_keeps_only_the_tag_this_repo_can_prove();
     test_a_shown_artifact_is_a_row_with_its_file_and_size();
     test_the_artifact_fetch_keeps_a_capped_prefix_and_stops();
     test_a_refused_artifact_credential_is_dropped_and_retried_once();

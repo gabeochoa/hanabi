@@ -2606,7 +2606,7 @@ bool is_unsupported_wire_event(const std::string& type) {
 bool is_silent_wire_event(const std::string& type) {
     static const std::set<std::string> kSilent = {
         "session_created", "options_changed", "session_renamed",
-        "reply_target_configured", "fork_boundary", "epoch_change_started",
+        "reply_target_configured", "epoch_change_started",
         "epoch_change_completed", "run_resumed", "input_applied",
         "model_call_started", "model_call_settled",
         "model_call_superseded", "model_call_fallback",
@@ -3583,6 +3583,13 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
                 m.run_note = note;
             }
             first_row_of_run.erase(run);
+        } else if (type == "fork_boundary") {
+            // The tag alone. The vocabulary in this repo proves the event
+            // and its place at a forked journal's genesis; no file here
+            // documents a payload field, so reading one would be a guess
+            // and carrying it would put an unproven source identity on
+            // screen and on the clipboard. Frame order is the position.
+            push_event(EventKind::ForkBoundary, "", "");
         } else if (type == "compacted") {
             // The marker stays where it stood; the summary is the row's text
             // and the renderer keeps it behind a disclosure. An empty summary

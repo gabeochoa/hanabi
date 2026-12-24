@@ -95,6 +95,13 @@ inline std::string body_of(const api::Message& m) {
         switch (m.kind) {
             case api::EventKind::Thinking: return "";
             case api::EventKind::Compaction: out = "*(context compacted)*\n\n"; break;
+            // The reference's rule and forked-from line, without the part
+            // after "from" this repo can't prove: the ledger elides it and
+            // the wire contract documents no payload, so no source title or
+            // id reaches the clipboard.
+            case api::EventKind::ForkBoundary:
+                out = "---\n\n*(forked from another conversation)*\n\n";
+                break;
             case api::EventKind::RunOutcome: break;
             case api::EventKind::Artifact:
                 out = "*(artifact: " + m.subtitle +

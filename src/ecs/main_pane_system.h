@@ -6914,6 +6914,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             case api::EventKind::Status:
             case api::EventKind::Plan:
             case api::EventKind::Goal:
+            case api::EventKind::ForkBoundary:
             case api::EventKind::Unsupported: return true;
             default: return false;
         }
@@ -7061,6 +7062,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                           int index, const api::Message& m, float colW) {
         if (m.kind == api::EventKind::Ask) { render_ask_history(ctx,parent,index,m,colW); return; }
         if (m.kind == api::EventKind::Notice) { render_notice_row(ctx,parent,index,m,colW); return; }
+        if (m.kind == api::EventKind::ForkBoundary) {
+            // A boundary, drawn as one: the compaction divider's
+            // rule-label-rule, with no glyph and nothing to press. The
+            // words stop where the contract does -- the row knows this
+            // journal forked, not what it forked from.
+            compaction_divider_row(
+                ctx, parent, 3600 + index * 10,
+                "Forked from another conversation", theme::text_faint(),
+                colW, false, [](RectangleType) {}, "fork_boundary",
+                "fork_boundary");
+            return;
+        }
         div(ctx, mk(parent, 3600 + index * 10),
             haloed(ComponentConfig{}
                 .with_styled_label(event_spans(m))
@@ -7358,7 +7371,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                                 const std::string& label,
                                                 theme::Color ink, float rowW,
                                                 bool showGlyph, Glyph&& glyph,
-                                                const char* debugName) {
+                                                const char* debugName,
+                                                const char* partPrefix = "compaction") {
         const float lw = std::min(
             std::max(12.0f, rowW - 2.0f * afterhours::ui::kTextInset -
                                 (showGlyph ? kCompactionGlyphW : 0.0f) -
@@ -7400,7 +7414,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             afterhours::vec2{r.x + r.width, cy}, 1.0f,
                             transcript_rule());
                     })
-                    .with_debug_name("compaction_rule"));
+                    .with_debug_name(std::string(partPrefix) + "_rule"));
         };
         rule(1);
         auto group = div(ctx, mk(row.ent(), 2),
@@ -7413,7 +7427,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_justify_content(JustifyContent::Center)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_debug_name("compaction_group"));
+                .with_debug_name(std::string(partPrefix) + "_group"));
         if (showGlyph)
             div(ctx, mk(group.ent(), 1),
                 ComponentConfig{}
@@ -7423,7 +7437,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_on_draw_fg(std::forward<Glyph>(glyph))
-                    .with_debug_name("compaction_glyph"));
+                    .with_debug_name(std::string(partPrefix) + "_glyph"));
         auto labelRow = div(
             ctx, mk(group.ent(), 2),
             ComponentConfig{}
@@ -7435,7 +7449,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 .with_justify_content(JustifyContent::Center)
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_debug_name("compaction_label"));
+                .with_debug_name(std::string(partPrefix) + "_label"));
         numeric_row(ctx, labelRow.ent(), label, kCompactionRowH, ink,
                     theme::type::CAPTION_PT, true, lw);
         rule(3);
