@@ -44,7 +44,7 @@ static void test_ranking_is_starts_then_word_then_contains_freshest_first() {
         thread("e", "unrelated", 99),
         thread("f", "todo child", 99, "d"),
     };
-    const auto none = [](const api::SessionSummary&) { return false; };
+    const auto none = [](const auto&) { return false; };
     const auto rows = mn::rows(cat, "see @todo", "https://web.test/chat", "", none);
     CHECK(rows.size() == 4);
     CHECK(rows[0].id == "d" && rows[1].id == "c");  // starts-with, freshest first
@@ -70,7 +70,7 @@ static void test_a_pick_writes_the_web_url_and_marks_the_row() {
     const std::vector<api::SessionSummary> cat{thread("c", "TODO rows", 10)};
     const auto rows = mn::rows(cat, "see https://web.test/chat/c and @",
                                "https://web.test/chat", "",
-                               [](const api::SessionSummary&) { return false; });
+                               [](const auto&) { return false; });
     CHECK(rows.size() == 1 && rows[0].alreadyNamed);
 }
 
@@ -103,7 +103,7 @@ static void test_spaces_follow_threads_and_write_space_ids() {
     const std::vector<api::spaces::Space> spaces{{"1000000000000001", "Club", "\xf0\x9f\x90\xa6", true, 0, "", "", false, ""},
                                                  {"22", "Infra", "", false, 1, "", "", false, ""},
                                                  {"bad", "Club bad id", "", false, 2, "", "", false, ""}};
-    const auto none = [](const api::SessionSummary&) { return false; };
+    const auto none = [](const auto&) { return false; };
     const auto r = mn::rows(cat, "@clu", "https://web.test/chat", "", none, spaces);
     CHECK(r.size() == 2);
     if (r.size() == 2) {
@@ -124,7 +124,7 @@ static void test_automation_born_threads_are_not_offered() {
     mine.origin_application = "automation";
     mine.title_is_human = true;  // a person's own the server chat
     const std::vector<api::SessionSummary> cat{a, mine};
-    const auto none = [](const api::SessionSummary&) { return false; };
+    const auto none = [](const auto&) { return false; };
     const auto r = mn::rows(cat, "@nightly", "https://web.test/chat", "", none);
     CHECK(r.size() == 1 && r[0].id == "mine");
     CHECK(api::is_automation_born(a) && !api::is_automation_born(mine));
@@ -167,7 +167,22 @@ static void test_only_the_configured_web_host_reads() {
     CHECK(titled.text == "see @the disk");
 }
 
+static void test_selection_holds_the_cap_and_scan_order() {
+    std::vector<api::SessionSummary> cat;
+    for (int i = 0; i < 40; ++i)
+        cat.push_back(thread("s" + std::to_string(i), "todo row", 100 - i / 3));
+    const auto rows = mn::rows(cat, "@todo", "https://web.test/chat", "",
+                               [](const auto&) { return false; });
+    CHECK(rows.size() == mn::kMaxMatches);
+    for (std::size_t i = 0; i < rows.size(); ++i)
+        CHECK(rows[i].id == "s" + std::to_string(i));
+    const auto bare = mn::rows(cat, "@", "https://web.test/chat", "",
+                               [](const auto&) { return false; });
+    CHECK(bare.size() == mn::kMaxBare && bare[0].id == "s0");
+}
+
 int main() {
+    test_selection_holds_the_cap_and_scan_order();
     test_references_are_drawn_by_their_current_title();
     test_automation_born_threads_are_not_offered();
     test_spaces_follow_threads_and_write_space_ids();

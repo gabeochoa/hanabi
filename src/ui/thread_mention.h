@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "../api/spaces_wire.h"
+#include "../api/catalog_packed.h"
 #include "../api/types.h"
 #include "../ecs/plain_preview.h"
 #include "../util/format.h"
@@ -76,14 +77,23 @@ inline std::string lower(std::string_view s) {
 // somewhere, -1 = not at all. Every occurrence counts, best rung wins.
 inline int rank(std::string_view title, std::string_view needleLower) {
     if (needleLower.empty()) return 0;
-    const std::string hay = lower(title);
+    if (needleLower.size() > title.size()) return -1;
+    // Case folds in place. Lowering every title in the catalog to ask
+    // whether it holds the needle was a string a row a keystroke.
+    const auto fold = [](char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    };
     int best = -1;
-    for (std::size_t at = hay.find(needleLower); at != std::string::npos;
-         at = hay.find(needleLower, at + 1)) {
+    for (std::size_t at = 0; at + needleLower.size() <= title.size(); ++at) {
+        if (fold(title[at]) != needleLower.front()) continue;
+        bool ok = true;
+        for (std::size_t j = 1; j < needleLower.size() && ok; ++j)
+            ok = fold(title[at + j]) == needleLower[j];
+        if (!ok) continue;
         int r = 2;
         if (at == 0) r = 0;
         else {
-            const unsigned char p = static_cast<unsigned char>(hay[at - 1]);
+            const unsigned char p = static_cast<unsigned char>(title[at - 1]);
             r = (std::isalnum(p) != 0) ? 2 : 1;
         }
         if (best < 0 || r < best) best = r;
@@ -95,22 +105,24 @@ inline int rank(std::string_view title, std::string_view needleLower) {
 // What a row calls a thread: its own name, or -- for one with none yet -- the
 // first line of what it carries, so an untitled thread is still a row you can
 // pick (the reference's 0.8.5).
-inline std::string row_title(const api::SessionSummary& s) {
+template <typename Session>
+inline std::string row_title(const Session& s) {
     // "(untitled)" is the journal parse's own placeholder for a row with no
     // title and no status subject (summary_from_row), so it counts as none.
-    std::string t = fmtutil::display_title(s.title);
-    if (!t.empty() && t != "(untitled)") return t;
+    const std::string_view t = fmtutil::display_title_view(s.title);
+    if (!t.empty() && t != "(untitled)") return std::string(t);
     // Plain, the way every other preview label reads it: an untitled
     // thread shouldn't offer its markdown as its name. Still the first
     // line that carries words, since a name is a line and not a preview.
     std::size_t at = 0;
     while (at <= s.preview.size()) {
-        const std::size_t nl = s.preview.find('\n', at);
-        const std::string line = s.preview.substr(
-            at, nl == std::string::npos ? nl : nl - at);
+        const std::string_view preview(s.preview);
+        const std::size_t nl = preview.find('\n', at);
+        const std::string line(preview.substr(
+            at, nl == std::string_view::npos ? nl : nl - at));
         if (const std::string& p = ecs::plain_preview(line); !p.empty())
             return p;
-        if (nl == std::string::npos) break;
+        if (nl == std::string_view::npos) break;
         at = nl + 1;
     }
     return "Untitled thread";
@@ -170,9 +182,9 @@ std::vector<Row> rows(
     const std::vector<api::SessionSummary>& sessions, std::string_view draft,
     const std::string& webBase, const std::string& excludeId,
     IsArchived&& isArchived, const std::vector<api::spaces::Space>& spaces = {},
-    const std::function<void(
-        const std::function<void(const api::SessionSummary&)>&)>& coldScan =
-        {}) {
+    const std::function<void(const std::function<void(
+                                 const api::catalog_packed::Probe&)>&)>&
+        coldScan = {}) {
     std::vector<Row> out;
     const auto q = query(draft);
     if (!q) return out;
@@ -181,30 +193,65 @@ std::vector<Row> rows(
     const std::string needle = lower(*q);
     struct Ranked {
         int rank;
+        std::size_t order;
         Row row;
     };
+    // Ten rows are the whole answer, so selection holds ten. A broad
+    // query used to build an owned row for every match in the catalog,
+    // sort them, and keep the first screenful; a bare `@` did it for
+    // the catalog entire. Scan order breaks equal rank and clock, the
+    // way the stable sort this replaces did.
+    const std::size_t cap = needle.empty() ? kMaxBare : kMaxMatches;
     std::vector<Ranked> found;
-    const auto consider = [&](const api::SessionSummary& s) {
+    std::size_t order = 0;
+    const auto before = [](int ar, std::int64_t at, std::size_t ao,
+                           const Ranked& b) {
+        if (ar != b.rank) return ar < b.rank;
+        if (at != b.row.updated_at) return at > b.row.updated_at;
+        return ao < b.order;
+    };
+    const auto consider = [&](const auto& s) {
+        const std::size_t mine = order++;
         if (!s.parent_id.empty() || s.id == excludeId || s.id.empty()) return;
         // Nobody mentions an unattended run (the reference's 0.8.6).
-        if (api::is_automation_born(s)) return;
-        Row r{s.id, row_title(s), s.updated_at, isArchived(s), false};
-        const int k = rank(r.title, needle);
+        if (api::origin::is_automation_born(s.origin_application, s.title,
+                                            s.title_is_human))
+            return;
+        const std::string_view shown = fmtutil::display_title_view(s.title);
+        std::string generated;
+        if (shown.empty() || shown == "(untitled)") generated = row_title(s);
+        const std::string_view title =
+            generated.empty() ? shown : std::string_view(generated);
+        const int k = needle.empty() ? 0 : rank(title, needle);
         if (k < 0) return;
-        r.alreadyNamed = names(draft, link_for(webBase, s.id));
-        found.push_back({needle.empty() ? 0 : k, std::move(r)});
+        std::size_t slot = found.size();
+        if (found.size() >= cap) {
+            slot = 0;
+            for (std::size_t i = 1; i < found.size(); ++i)
+                if (before(found[slot].rank, found[slot].row.updated_at,
+                           found[slot].order, found[i]))
+                    slot = i;
+            if (!before(k, s.updated_at, mine, found[slot])) return;
+        }
+        Row r;
+        r.id = s.id;
+        r.title = title;
+        r.updated_at = s.updated_at;
+        r.archived = isArchived(s);
+        r.alreadyNamed = names(draft, link_for(webBase, r.id));
+        if (slot == found.size())
+            found.push_back({k, mine, std::move(r)});
+        else
+            found[slot] = {k, mine, std::move(r)};
     };
     if (threadsOk) {
         for (const api::SessionSummary& s : sessions) consider(s);
         if (coldScan) coldScan(consider);
     }
-    std::stable_sort(found.begin(), found.end(), [](const Ranked& a, const Ranked& b) {
-        if (a.rank != b.rank) return a.rank < b.rank;
-        return a.row.updated_at > b.row.updated_at;
+    std::sort(found.begin(), found.end(), [&](const Ranked& a, const Ranked& b) {
+        return before(a.rank, a.row.updated_at, a.order, b);
     });
-    const std::size_t cap = needle.empty() ? kMaxBare : kMaxMatches;
-    for (std::size_t i = 0; i < found.size() && i < cap; ++i)
-        out.push_back(std::move(found[i].row));
+    for (auto& f : found) out.push_back(std::move(f.row));
     // SPACES after the threads: the Space list's own order at a bare
     // `@`, the same three rungs for a query.
     std::vector<Ranked> sp;
@@ -218,7 +265,7 @@ std::vector<Row> rows(
         r.title = s.name;
         r.space = true;
         r.alreadyNamed = names(draft, space_reference(s.id));
-        sp.push_back({needle.empty() ? 0 : k, std::move(r)});
+        sp.push_back({needle.empty() ? 0 : k, sp.size(), std::move(r)});
     }
     std::stable_sort(sp.begin(), sp.end(),
                      [](const Ranked& a, const Ranked& b) { return a.rank < b.rank; });
