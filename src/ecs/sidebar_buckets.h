@@ -1160,20 +1160,28 @@ class SidebarBuckets {
                 std::max(0, section->totalBeforeQuery) + coldBefore_;
         if (searching && !parsed.text.empty() && options.searchContent &&
             hooks.tier) {
-            std::unordered_map<std::string, int> tiers;
+            // Beside the rows, the way the hot sections already do it:
+            // a map copied every id and the comparator hashed two of
+            // them n log n times.
+            std::vector<std::pair<const api::SessionSummary*, int>> ranked;
+            ranked.reserve(section->members.size());
             for (const auto* row : section->members)
-                tiers.emplace(row->id, hooks.tier(row->id, row->title, parsed));
-            std::stable_sort(section->members.begin(), section->members.end(),
-                             [&](const api::SessionSummary* a,
-                                 const api::SessionSummary* b) {
-                                 const int ta = tiers[a->id], tb = tiers[b->id];
-                                 if (ta != tb) return ta < tb;
+                ranked.emplace_back(row,
+                                    hooks.tier(row->id, row->title, parsed));
+            std::stable_sort(ranked.begin(), ranked.end(),
+                             [](const auto& x, const auto& y) {
+                                 const auto* a = x.first;
+                                 const auto* b = y.first;
+                                 if (x.second != y.second)
+                                     return x.second < y.second;
                                  if (a->updated_at != b->updated_at)
                                      return a->updated_at > b->updated_at;
                                  if (a->last_seq != b->last_seq)
                                      return a->last_seq > b->last_seq;
                                  return a->id < b->id;
                              });
+            for (std::size_t i = 0; i < ranked.size(); ++i)
+                section->members[i] = ranked[i].first;
         } else {
             finish(*section, options);
         }
