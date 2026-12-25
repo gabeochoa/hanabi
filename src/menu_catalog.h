@@ -103,7 +103,8 @@ inline const std::vector<Menu>& menus() {
                    cmd(Command::PreviousConversation), cmd(Command::NextConversation),
                    cmd(Command::PreviousUnread), cmd(Command::NextUnread), sep(),
                    cmd(Command::ToggleSidebar), cmd(Command::ToggleSplit),
-                   cmd(Command::ToggleCompanion), cmd(Command::DockCompanion), sep(),
+                   cmd(Command::ToggleCompanion), cmd(Command::DockCompanion),
+                   cmd(Command::ToggleWebPanel), sep(),
                    cmd(Command::NextView), cmd(Command::PreviousView)}};
         for (int slot = 1; slot <= 9; ++slot)
             view.items.push_back(cmd(shortcuts::command_for_view_slot(slot)));

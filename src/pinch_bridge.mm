@@ -9,6 +9,9 @@
 
 #include "pinch_bridge.h"
 
+// Beside the web-view host. A pinch over a page zooms the page.
+extern "C" int hanabi_web_view_at(long window_number, double x, double y);
+
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
 // Not in a header, and a script's magnification needs it: naming a window
 // in a CGEvent leaves the window-relative point unset, so AppKit reads the
@@ -115,6 +118,8 @@ void install() {
             const NSRect frame = [win frame];
             base = NSMakePoint(base.x - frame.origin.x, base.y - frame.origin.y);
         }
+        if (hanabi_web_view_at(static_cast<long>(win.windowNumber), base.x, base.y))
+            return event;
         const NSPoint at = base_to_content(win, base);
         Event out;
         out.delta = [event magnification];

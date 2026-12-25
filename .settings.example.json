@@ -25,5 +25,14 @@
       "token": "",
       "web_base_url": ""
     }
+  ],
+  "web_panels": [
+    {
+      "id": "notes",
+      "name": "Notes",
+      "url": "https://notes.example.com/",
+      "placement": "panel",
+      "width": 920
+    }
   ]
 }

@@ -1,0 +1,20 @@
+# A settings file that names only a web panel is a whole settings file.
+# Nothing is installed and no store is configured, so this also holds the
+# plugin system's ordinary-launch shortcut to its real condition: it may
+# skip AppKit only when no panel is open either. The loopback address
+# doesn't answer, which keeps the drawn chrome and its loading body as the
+# oracle instead of asking the network to agree.
+#
+# settings: {"window_width":1400,"window_height":820,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/panel-only.settings.json HANABI_WEB_PANEL=notes
+
+wait_frames 40
+assert_ui web_panel hidden=false
+assert_ui web_panel_header hidden=false
+expect_text "Notes"
+assert_ui web_panel_close hidden=false
+
+# Closing it gives the workspace back; nothing of the panel stays drawn.
+click_ui web_panel_close
+wait_frames 8
+expect_no_ui web_panel

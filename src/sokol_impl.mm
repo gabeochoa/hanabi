@@ -972,6 +972,12 @@ bool g_edge_held[3] = {};
 float g_edge_down_x[3] = {}, g_edge_down_y[3] = {};
 id g_edge_monitor = nil;
 }
+// Defined beside the web-view host (plugins/native_plugins.mm), which owns
+// the views. A plugin page had this bug too and nobody noticed, because a
+// 320pt card with nothing interactive underneath doesn't show it; a panel
+// covering the workspace would hand every click in the page to the
+// conversation behind it.
+extern "C" int hanabi_web_view_at(long window_number, double x, double y);
 extern "C" void metal_pointer_edges_install(void) {
     if (g_edge_monitor != nil) return;
     const NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp |
@@ -1007,6 +1013,8 @@ extern "C" void metal_pointer_edges_install(void) {
             constexpr CGFloat kResizeEdge = 4.0;
             if (at.x < NSMinX(content) + kResizeEdge || at.x > NSMaxX(content) - kResizeEdge ||
                 at.y < NSMinY(content) + kResizeEdge || at.y > NSMaxY(content) - kResizeEdge)
+                return e;
+            if (hanabi_web_view_at(static_cast<long>(win.windowNumber), at.x, at.y))
                 return e;
             for (NSWindowButton button : {NSWindowCloseButton, NSWindowMiniaturizeButton,
                                           NSWindowZoomButton}) {

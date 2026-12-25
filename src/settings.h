@@ -319,6 +319,10 @@ struct Settings {
     // gitignored file; this file only remembers the choice.
     const std::string& get_backend_endpoint() const;
     void set_backend_endpoint(const std::string& id);  // auto-persists
+    // The open web panel, by id only, for the same reason. The address is
+    // the reader's link and it lives in the gitignored file alone.
+    const std::string& get_web_panel() const;
+    void set_web_panel(const std::string& id);  // auto-persists
     bool get_restore_tabs() const;
     // False only when no settings file existed at load. An older file
     // without the key reads as seen, so an upgrade never opens a tour
@@ -1063,6 +1067,7 @@ struct Settings {
     std::string highlight_choice_ = "default";
     std::string settings_pane_ = "general";
     std::string backend_endpoint_;
+    std::string web_panel_;
     bool restore_tabs_ = true;
     bool seen_welcome_ = false;
     bool preview_tabs_ = true;

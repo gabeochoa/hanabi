@@ -28,10 +28,43 @@ struct HandlePluginCommands
         const bool expect = cmd.is("expect_plugin");
         const bool storage = cmd.is("expect_plugin_storage");
         const bool eval = cmd.is("plugin_eval");
-        if (!expect && !storage && !eval) return;
+        const bool panel = cmd.is("expect_web_panel");
+        if (!expect && !storage && !eval && !panel) return;
         const ecs::AppComponent* app = app_component();
         if (app == nullptr || app->backend_label != "mock") {
             within::fail_terminal(cmd, "the plugin commands refuse a non-mock backend");
+            return;
+        }
+        if (panel) {
+            // expect_web_panel <id>: the reader's page is loaded, visible
+            // and wide, and it has called no bridge because there isn't one
+            // in it. The printed address stops at the path, the way mounted()
+            // hands it over.
+            std::string seen;
+            for (const auto& m : hanabi::plugins::native::mounted()) {
+                seen += std::format(" [{} {} loaded={} visible={} bridge={} "
+                                    "window={} {}]",
+                                    m.key, m.url, m.loaded, m.visible,
+                                    m.bridge_calls, m.window_number, m.error);
+                if (m.web_panel && m.key == "web:" + cmd.arg(0) && m.loaded &&
+                    m.visible && m.bridge_calls == 0 && m.w > 300 && m.h > 200) {
+                    std::printf("[web-panel-proof] id=%s window=%ld "
+                                "frame=%.0f,%.0f,%.0fx%.0f bridge=%llu url=%s\n",
+                                cmd.arg(0).c_str(), m.window_number, m.x, m.y, m.w,
+                                m.h, static_cast<unsigned long long>(m.bridge_calls),
+                                m.url.c_str());
+                    std::fflush(stdout);
+                    cmd.consume();
+                    return;
+                }
+            }
+            if (within::budget_open(e.id, cmd)) {
+                cmd.retry();
+                return;
+            }
+            within::fail_terminal(
+                cmd, std::format("expect_web_panel {}: mounted{}", cmd.arg(0),
+                                 seen.empty() ? " (nothing)" : seen));
             return;
         }
         if (eval) {

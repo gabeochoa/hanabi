@@ -200,6 +200,30 @@ placement, ask for granted toasts or clipboard writes at annoying times, and
 exploit a WebKit bug if one exists. Consent controls Hanabi's authority, not the
 page's network or its character.
 
+## Web panels
+
+A web panel ([WEB_PANELS.md](WEB_PANELS.md)) is the opposite trust decision
+from a store, and it gets the opposite controls. The person names the address
+in their own gitignored file, so Hanabi treats the page the way a browser
+would: its own persistent website data store per panel id, redirects to
+wherever a sign-in leads, real popup windows with their opener, and the
+ordinary sheets for questions, uploads and downloads. What it never gets is a
+bridge. Hanabi injects no script, registers no message handler, sends no
+context, and refuses to evaluate anything in the page, including from the
+scripted proof commands that can press a sample plugin's own button. The page
+can't see a thread, a theme, a backend credential or another panel's cookies.
+
+Schemes stay a line in both directions. A configured address is https, or http
+on this Mac, with no credentials in it, and navigation that isn't http or
+https is refused, so a page can't reach a file or another app through Hanabi.
+A download's filename comes from the page and its folder doesn't. Nothing
+Hanabi prints about a panel goes past host and path, because a sign-in callback
+carries its code in the query, and the settings file remembers only the panel
+id. Beyond that, the page has what any browser tab has: it can see what somebody
+types into it, talk to its own servers, draw whatever it likes inside its rect,
+and exploit a WebKit bug if one exists. Naming a page is the decision, the same
+as bookmarking it.
+
 ## Local actions and other apps
 
 Deep links can open a thread id, a Settings pane, or a new-task surface. The URL

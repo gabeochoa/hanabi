@@ -41,6 +41,12 @@
 
 extern char** environ;
 
+// This binary links Sokol's real window without the web-view host, so no
+// point in it can land in a web view. The app gets the real answer from
+// plugins/native_plugins.mm; zero is the whole truth here, and linking the
+// host in would drag the plugin store into a pasteboard test for nothing.
+extern "C" int hanabi_web_view_at(long, double, double) { return 0; }
+
 static int failures = 0;
 #define CHECK(value)                                                        \
     do {                                                                    \

@@ -497,6 +497,16 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             app.requestOpenTab = model::surface_tab_id(model::Surface::Welcome);
             app.requestOpenTabKeep = true;
             break;
+        case Command::ToggleWebPanel: {
+            // The first configured panel. Several panels and a picker for
+            // them is a later question; a toggle that cycles would make
+            // closing one mean opening another.
+            const auto& panels = app.backendSettings.web_panels;
+            app.webPanelOpen =
+                !app.webPanelOpen.empty() || panels.empty() ? "" : panels[0].id;
+            Settings::get().set_web_panel(app.webPanelOpen);
+            break;
+        }
         case Command::Count:
             break;
         default: {
@@ -573,6 +583,7 @@ struct System : afterhours::System<> {
             enable(C::PreviousDay, conversation);
             enable(C::NextDay, conversation);
             enable(C::ToggleCompanion, conversation);
+            enable(C::ToggleWebPanel, !app->backendSettings.web_panels.empty());
             const std::string id = conversation_on_screen(*app);
             const auto* record = id.empty() ? nullptr : companion_open::record(*app, id);
             enable(C::DockCompanion, record != nullptr && record->open);

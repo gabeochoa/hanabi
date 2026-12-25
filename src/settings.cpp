@@ -160,6 +160,7 @@ bool Settings::load_save_file_from_disk() {
         highlight_choice_ = j.value("theme_highlight", highlight_choice_);
         settings_pane_ = j.value("settings_pane", settings_pane_);
         backend_endpoint_ = j.value("backend_endpoint", backend_endpoint_);
+        web_panel_ = j.value("web_panel", web_panel_);
         restore_tabs_ = j.value("restore_tabs", restore_tabs_);
         seen_welcome_ = j.value("seen_welcome", true);
         preview_tabs_ = j.value("preview_tabs", preview_tabs_);
@@ -679,6 +680,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["theme_highlight"] = highlight_choice_;
     j["settings_pane"] = settings_pane_;
     if (!backend_endpoint_.empty()) j["backend_endpoint"] = backend_endpoint_;
+    if (!web_panel_.empty()) j["web_panel"] = web_panel_;
     j["restore_tabs"] = restore_tabs_;
     j["seen_welcome"] = seen_welcome_;
     j["preview_tabs"] = preview_tabs_;
@@ -1209,6 +1211,13 @@ const std::string& Settings::get_backend_endpoint() const {
 void Settings::set_backend_endpoint(const std::string& id) {
     if (id == backend_endpoint_) return;
     backend_endpoint_ = id;
+    request_save();
+}
+
+const std::string& Settings::get_web_panel() const { return web_panel_; }
+void Settings::set_web_panel(const std::string& id) {
+    if (id == web_panel_) return;
+    web_panel_ = id;
     request_save();
 }
 
