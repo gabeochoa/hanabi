@@ -372,6 +372,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // three different sentences, and none of them is a blank pane.
     static void panel_placeholder(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app,
                                   const std::string& id);
+    // A configured page in the pane body: a slim navigation row under the
+    // strip, which already carries the title and the close button, over
+    // the placeholder the native view covers. The shell recorded the host
+    // rect before this ran; nothing here knows where the pane stands.
+    static void render_web_panel_pane(UIContext<InputAction>& ctx, Entity& parent,
+                                      AppComponent& app, const std::string& tabId,
+                                      float paneW, float paneH);
     static void render_welcome_pane(UIContext<InputAction>& ctx, Entity& parent,
                                     AppComponent& app, Pane& pane,
                                     float paneW, float paneH);

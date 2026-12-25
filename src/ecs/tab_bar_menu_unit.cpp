@@ -373,6 +373,7 @@ void TabBarSystem::render_grid_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         gridMenuGroup_.clear();
         return;
     }
+    app.gridMenuOpen = true;
     div(ctx, mk(uiRoot, 36000),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(panel.width), pixels(panel.height)})
@@ -443,9 +444,11 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                      Entity& tabEntity) {
     const auto& tab = tabEntity.get<Tab>();
     const std::string keepId = tab.sessionId;
-    // A surface tab (Settings) is a tab, not a conversation: its menu is
-    // the Close group and "Keep Tab Open" -- the reference's shape -- with
-    // no session block at all.
+    // A surface tab (Settings, a page) is a tab, not a conversation: its
+    // menu is the Close group and "Keep Tab Open", with no session block
+    // at all. The layout verbs are here too, because a page splits and
+    // multiplexes exactly as readily as a conversation and a drag
+    // shouldn't be the only way to find that out.
     const bool isSurface = model::is_surface_tab(keepId);
 
     enum Act {
@@ -479,14 +482,27 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     actions.push_back(Divider);
     if (isSurface) {
         // The reference's surface-tab menu (TabStrip.swift, the
-        // `else` of `if tab.isConversation`): after the Close group, ONE
-        // item -- "Keep Tab Open" / "Stop Keeping Open" -- and none of
-        // the session block. It does not say "Pin" on purpose: Pin is
-        // the thread word, and a surface can never reach the shelf.
+        // `else` of `if tab.isConversation`) carries "Keep Tab Open" /
+        // "Stop Keeping Open" and none of the session block. It does not
+        // say "Pin" on purpose: Pin is the thread word, and a surface can
+        // never reach the shelf. Hanabi's own layout rows ride under it,
+        // the same words a conversation gets. A kind this build can't draw
+        // and an empty cell get neither: the model would move them, but
+        // offering to arrange a hole in a grid isn't a verb anybody meant.
         add(tab.pinned ? "Stop Keeping Open" : "Keep Tab Open", "tab_menu_keep",
             Pin, false, false, tab.pinned ? "unkeep" : "keep");
-        if (model::is_group_tab(keepId))
-            add("Ungroup Multiplex", "tab_menu_ungroup", Ungroup);
+        const auto surface = model::surface_of(keepId);
+        if ((surface &&
+             model::surface_presentation(*surface) == model::Presentation::Tab) ||
+            model::is_group_tab(keepId)) {
+            items.push_back(hanabi::surface::MenuItem::divider("tab_menu_divider_layout"));
+            actions.push_back(Divider);
+            add("Open in split", "tab_menu_split", Split);
+            if (model::is_group_tab(keepId))
+                add("Ungroup Multiplex", "tab_menu_ungroup", Ungroup);
+            else
+                add("Convert to Multiplex", "tab_menu_multiplex", Multiplex);
+        }
     } else {
         // The reference's groups, for the actions Hanabi implements:
         // Close trio | Rename | Copy Title / link / Session ID / Open in

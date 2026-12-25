@@ -568,6 +568,59 @@ static void test_the_shell_frame_is_the_tree_in_points() {
     CHECK(m.leaves[2].rect.x == m.leaves[1].rect.x + m.leaves[1].rect.width + 8);
 }
 
+static void test_pruning_keeps_pages_and_the_tree_around_them() {
+    // A backend switch: conversations go wherever they hid, and a page
+    // beside one keeps its cell, its group and its split rather than coming
+    // back in a flat row nobody arranged.
+    const std::string web = M::surface_tab_id(M::Surface::Browser, "notes;l:home");
+    const std::string closedWeb =
+        M::surface_tab_id(M::Surface::Browser, "notes;l:spaces");
+    const std::string settings = M::surface_tab_id(M::Surface::Settings);
+    M::LayoutDocument doc = chats({"a", web, "b", settings});
+    std::string group;
+    CHECK(M::layout_convert_to_group(doc, web, "Morning", &group));
+    CHECK(M::layout_move_to_tabs(
+        doc, "b",
+        M::layout_nodes_of(doc.live_window()->root, M::LayoutNode::Kind::Group)
+            .front()->children.front().id));
+    CHECK(M::layout_set_grid(doc, group, 2, 2));
+    CHECK(M::layout_split(doc, settings, LayoutDirection::Right));
+    for (const std::string& id : {closedWeb, std::string("c")}) {
+        CHECK(M::layout_open(doc, id));
+        CHECK(M::layout_close(doc, id));
+    }
+    CHECK(M::layout_prune_panels(doc, [](std::string_view item) {
+        return M::surface_of(item) == M::Surface::Browser ||
+               M::is_settings_tab(item) || M::is_empty_cell(item);
+    }));
+    CHECK_EQ(panes(doc), group + "|" + settings);
+    CHECK(M::layout_place_of(doc, web).found);
+    CHECK(!M::layout_place_of(doc, "a").found);
+    CHECK(!M::layout_place_of(doc, "b").found);
+    const auto groups =
+        M::layout_nodes_of(doc.live_window()->root, M::LayoutNode::Kind::Group);
+    CHECK(groups.size() == 1 && groups.front()->name == "Morning");
+    int empties = 0;
+    for (const M::LayoutNode* node :
+         M::layout_nodes_of(doc.live_window()->root, M::LayoutNode::Kind::Panel))
+        if (M::is_empty_cell(node->item)) ++empties;
+    CHECK(empties > 0);
+    // The closed stack gets the same treatment: the page can still be
+    // reopened, and the old backend's thread isn't in it.
+    CHECK(doc.closed.size() == 1);
+    CHECK(doc.items.count(closedWeb) == 1 && doc.items.count("c") == 0);
+    // Nothing to keep leaves an empty home, not a group of empty cells.
+    M::LayoutDocument gone = chats({"a", "b"});
+    std::string only;
+    CHECK(M::layout_convert_to_group(gone, "b", "", &only));
+    CHECK(M::layout_set_grid(gone, only, 2, 2));
+    CHECK(M::layout_prune_panels(gone, [](std::string_view item) {
+        return M::surface_of(item) == M::Surface::Browser || M::is_empty_cell(item);
+    }));
+    CHECK_EQ(panes(gone), "");
+    CHECK(gone.items.empty());
+}
+
 int main() {
     test_one_preview_for_the_whole_document();
     test_splits_nest_in_either_axis();
@@ -586,6 +639,7 @@ int main() {
     test_geometry_and_drops();
     test_split_sessions();
     test_the_shell_frame_is_the_tree_in_points();
+    test_pruning_keeps_pages_and_the_tree_around_them();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

@@ -1,0 +1,35 @@
+# First process of the web panels proof (scripts/web_panels_proof.py): two
+# sidebar rows open two tabs against a loopback server the driver owns, and
+# Option-click mints another copy of the first page in a split. Three loaded
+# native views is the assertion that matters, because the background tab is
+# one of them and a single view moved twice would look the same in the tree.
+#
+# settings: {"window_width":1400,"window_height":860,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1}
+require_thread t2
+wait_frames 16
+assert_ui sb_web_section_notes hidden=false
+click_ui sb_web_row_notes_home
+wait_wall 3
+expect_web_panel notes count=1 visible=1 within=600
+
+click_ui sb_web_row_notes_spaces
+wait_wall 3
+hold_modifier alt
+click_ui sb_web_row_notes_home
+release_modifier alt
+wait_wall 3
+expect_layout "row(tabs(t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:spaces),tabs(hanabi:surface/browser?q=notes;l:home;n:2))"
+expect_web_panel notes count=3 visible=2 within=600
+
+# A native view stands above everything Hanabi draws in its rect, so the
+# palette hides every page and closing it brings them back loaded.
+key CMD+K
+wait_frames 20
+expect_web_panel notes count=3 visible=0 within=600
+key ESCAPE
+wait_frames 20
+expect_web_panel notes count=3 visible=2 within=600
+mouse_move 700 830
+wait_frames 20
+capture_receipt web_panel_notes_home_2
+wait_wall 3

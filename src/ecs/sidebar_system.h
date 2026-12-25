@@ -1659,6 +1659,28 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void render_multiplexes(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, float panelW);
 
+    // One section per configured web panel, with a row per link and one
+    // row for a panel that names no links. It copies MULTIPLEXES rather
+    // than the shelf on purpose: a short configured list wants a band, a
+    // capped scroller and rows, and none of the shelf's hiding, reordering
+    // or counts.
+    static std::size_t web_panel_rows(const api::WebPanel& panel) {
+        return std::max<std::size_t>(1, panel.links.size());
+    }
+
+    float web_panels_height(const AppComponent& app) const {
+        float h = 0.0f;
+        for (const api::WebPanel& panel : app.backendSettings.web_panels)
+            h += kSbSectionH +
+                 std::min(224.0f, static_cast<float>(web_panel_rows(panel)) *
+                                       kRowHeight) +
+                 4.0f;
+        return h;
+    }
+
+    void render_web_panels(UIContext<InputAction>& ctx, Entity& parent,
+                           AppComponent& app, float panelW);
+
     // Saved views and the one Filter button, on their own row: a plate of
     // muted text at 10% with a hairline, 28 tall, 6 between them.
     void render_saved_views_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -1714,7 +1736,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             if (!Settings::get().saved_views().hidden_panels().empty()) h += kSbHiddenH;
         }
         if (settingsMode) return h + kSbListGap;
-        h += (searching ? 0.0f : multiplex_height(app)) + kSbSavedH +
+        h += (searching ? 0.0f : multiplex_height(app) + web_panels_height(app)) +
+             kSbSavedH +
              failure_height(app) + kSbListGap;
         return h;
     }

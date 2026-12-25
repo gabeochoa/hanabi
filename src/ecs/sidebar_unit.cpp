@@ -272,7 +272,8 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     railHover_.close();
 
     // The reference's column order: brand, search, panels, Multiplexes,
-    // Saved views and Filter, then the list the lit panel carves.
+    // the configured web panels, Saved views and Filter, then the list the
+    // lit panel carves.
     const bool viewsOpen = true;
 
     // Settings swaps the LOWER HALF of the column and nothing above it.
@@ -308,6 +309,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     if (app->searchQuery.find_first_not_of(" \t") == std::string::npos) {
         render_smart_views(ctx, panel.ent(), *app, folded, r.width);
         render_multiplexes(ctx, panel.ent(), *app, r.width);
+        render_web_panels(ctx, panel.ent(), *app, r.width);
     }
     render_saved_views_row(ctx, panel.ent(), *app, r.width);
     render_catalog_failure(ctx, panel.ent(), *app, r.width);

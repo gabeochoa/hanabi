@@ -1,0 +1,29 @@
+# A configured page isn't the backend's data, so a switch prunes the old
+# backend's conversations out of the tree and leaves the pages in their
+# split. The dummy endpoint refuses at once, which is the point: its failure
+# replaces Mock's rows while the pages beside Settings don't move.
+#
+# settings: {"window_width":1400,"window_height":860,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","settings_pane":"connection"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/dummy-and-panel.settings.json
+
+wait_frames 40
+click_ui sb_web_row_notes_home
+wait_frames 12
+hold_modifier alt
+click_ui sb_web_row_notes_spaces
+release_modifier alt
+wait_frames 12
+expect_layout "row(tabs(t2,hanabi:surface/browser?q=notes;l:home),tabs(hanabi:surface/browser?q=notes;l:spaces))"
+
+click_ui sb_settings
+wait_frames 12
+expect_text "Connection"
+click_ui settings_endpoint_picker
+wait_frames 6
+click_ui settings_endpoint_1
+wait_frames 240
+assert_ui settings_endpoint_value text="Dummy · journal · default"
+expect_layout "row(tabs(hanabi:surface/browser?q=notes;l:home),tabs(hanabi:surface/browser?q=notes;l:spaces,hanabi:surface/settings))"
+assert_ui web_panel_notes_home_header hidden=false
+# Spaces is behind Settings, so it mounts at zero size rather than going away.
+expect_web_mounts 2 hosted=1 within=180

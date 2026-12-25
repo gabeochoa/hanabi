@@ -396,21 +396,6 @@ static void setup_app_state() {
     if (!app.backendSettings.web_panels_error.empty())
         std::fprintf(stderr, "[settings] %s\n",
                      app.backendSettings.web_panels_error.c_str());
-    // Which web panel this launch opens. HANABI_WEB_PANEL names one outright
-    // ("off" opens none), which is how a make target can land somebody on
-    // the page they asked for; without it, the panel they left open is the
-    // panel they get back. An id the file no longer holds opens nothing
-    // rather than somebody else's link.
-    {
-        const char* asked = std::getenv("HANABI_WEB_PANEL");
-        const std::string want = asked != nullptr && *asked != '\0'
-                                     ? asked
-                                     : Settings::get().get_web_panel();
-        if (want != "off" && app.backendSettings.web_panel(want) != nullptr)
-            app.webPanelOpen = want;
-        if (asked != nullptr && *asked != '\0')
-            Settings::get().set_web_panel(app.webPanelOpen);
-    }
     if (!endpointFile) {
         if (auto env = api::environment_endpoint(cfg))
             app.backendSettings.endpoints.push_back(std::move(*env));
@@ -680,6 +665,47 @@ static void setup_app_state() {
             Settings::get().set_seen_welcome(true);
             app.requestOpenTab = M::surface_tab_id(M::Surface::Welcome);
             app.requestOpenTabKeep = true;
+        }
+        // The page this launch opens, now that the document is known.
+        // HANABI_WEB_PANEL names one outright, which is how a make target
+        // lands somebody on the page they asked for: its tab opens, or
+        // takes the focus where it already lives. "off" opens and focuses
+        // nothing, and it closes nothing either, since a page in the layout
+        // is the reader's work. An id the file no longer holds opens
+        // nothing rather than somebody else's link.
+        //
+        // The drawer's remembered panel migrates here, once. If the layout
+        // holds no Browser tab yet, that panel becomes one; either way the
+        // setting is cleared, because the document is the persistence from
+        // now on and closing the tab has to stick.
+        {
+            const char* asked = std::getenv("HANABI_WEB_PANEL");
+            const std::string want =
+                asked != nullptr && *asked != '\0' ? asked : "";
+            const std::string remembered = Settings::get().get_web_panel();
+            std::string migration;
+            if (want != "off" && M::browser_tab_ids(app.layoutDocument).empty())
+                if (const api::WebPanel* panel =
+                        app.backendSettings.web_panel(remembered))
+                    migration = M::web_entrance_tab_id(*panel);
+            std::string request = migration;
+            if (want != "off" && !want.empty())
+                if (const api::WebPanel* panel = app.backendSettings.web_panel(want))
+                    request = M::web_entrance_tab_id(*panel);
+            if (!migration.empty() && migration != request) {
+                // The launch asked for a different page than the drawer
+                // left open. Both survive; the asked-for one is where the
+                // reader lands.
+                M::LayoutOpen background;
+                background.background = true;
+                M::layout_open(app.layoutDocument, migration, background);
+            }
+            if (!remembered.empty()) Settings::get().set_web_panel("");
+            if (!request.empty()) {
+                app.requestOpenTab = request;
+                app.requestOpenTabKeep = true;
+                app.view = ecs::SmartView::Chat;
+            }
         }
         // Where the reader was standing in that layout. Trimmed against the
         // document on the first frame, so a path naming panes this layout

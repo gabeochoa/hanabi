@@ -761,6 +761,7 @@ std::vector<Mounted> mounted() {
     for (const View& view : host().views) {
         Mounted m;
         m.key = view.mount.key;
+        m.plugin_id = view.mount.plugin_id;
         m.placement = st::placement_id(view.mount.placement);
         m.url = view.mount.web_panel ? redacted_url(view.web.URL)
                                      : string_of(view.web.URL.absoluteString);

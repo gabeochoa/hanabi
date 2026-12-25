@@ -246,6 +246,68 @@ int main() {
     CHECK(mixed.web_panels.size() == 1 && mixed.web_panels[0].id == "notes");
     CHECK(!mixed.web_panels_error.empty() &&
           mixed.web_panels_error.find("secret") == std::string::npos);
+    // Links are a panel's sidebar rows, in the file's order. A panel with
+    // none keeps its own row, so an existing file doesn't have to change.
+    CHECK(panel_only.web_panels[0].links.empty());
+    const auto linked = parse_backend_settings(
+        R"({"web_panels":[{"id":"notes","name":"Notes",)"
+        R"("url":"https://notes.example.com/deep?x=1","links":[)"
+        R"({"id":"home","name":"Home","path":"/"},)"
+        R"({"id":"new","name":"New chat","path":"/thread/new"},)"
+        R"({"id":"spaces","name":"Spaces","path":"/spaces"}]}]})",
+        "p");
+    CHECK(linked.error.empty() && linked.web_panels_error.empty());
+    CHECK(linked.web_panels.size() == 1 && linked.web_panels[0].links.size() == 3);
+    if (linked.web_panels.size() == 1 && linked.web_panels[0].links.size() == 3) {
+        CHECK(linked.web_panels[0].links[1].name == "New chat" &&
+              linked.web_panels[0].links[1].path == "/thread/new");
+        CHECK(linked.web_panels[0].link("spaces") != nullptr &&
+              linked.web_panels[0].link("gone") == nullptr);
+    }
+    // One link id means one thing per panel, not one thing in the file.
+    const auto two_panels = parse_backend_settings(
+        R"({"web_panels":[)"
+        R"({"id":"a","name":"A","url":"https://a.example/",)"
+        R"("links":[{"id":"home","name":"Home","path":"/"}]},)"
+        R"({"id":"b","name":"B","url":"https://b.example/",)"
+        R"("links":[{"id":"home","name":"Home","path":"/"}]}]})",
+        "p");
+    CHECK(two_panels.web_panels.size() == 2 && two_panels.web_panels_error.empty());
+
+    // A bad link drops its panel the way a bad row drops itself: the rest
+    // of the file applies, and no sentence repeats what was wrong. The
+    // path cases are the ones that matter. A route may name a page of the
+    // panel's own service and nothing else, so another host, a query, a
+    // fragment and a relative path all refuse.
+    const char* bad_links[] = {
+        R"("links":"home")",
+        R"("links":[7])",
+        R"("links":[{"id":"home","name":"Home","path":"/","url":"https://secret.example/"}])",
+        R"("links":[{"id":"home","name":"Home"}])",
+        R"("links":[{"id":"home","name":"","path":"/"}])",
+        R"("links":[{"id":"ho me","name":"Home","path":"/"}])",
+        R"("links":[{"id":"home","name":"Home","path":"/"},
+                     {"id":"home","name":"Again","path":"/away"}])",
+        R"("links":[{"id":"home","name":"Home","path":"home"}])",
+        R"("links":[{"id":"home","name":"Home","path":"//secret.example/x"}])",
+        R"("links":[{"id":"home","name":"Home","path":"https://secret.example/x"}])",
+        R"("links":[{"id":"home","name":"Home","path":"/callback?code=secret"}])",
+        R"("links":[{"id":"home","name":"Home","path":"/#secret"}])",
+        R"("links":[{"id":"home","name":"Home","path":7}])",
+    };
+    for (const char* bad : bad_links) {
+        const auto held = parse_backend_settings(
+            std::string(R"({"web_panels":[{"id":"notes","name":"Notes",)") +
+                R"("url":"https://notes.example.com/",)" + bad +
+                R"(},{"id":"mail","name":"Mail","url":"https://mail.example/"}],)" +
+                R"("endpoints":[{"id":"a","name":"A","type":"http",)"
+                R"("base_url":"http://x.example"}]})",
+            "p");
+        CHECK(held.error.empty() && held.endpoints.size() == 1);
+        CHECK(held.web_panels.size() == 1 && held.web_panels[0].id == "mail");
+        CHECK(!held.web_panels_error.empty() &&
+              held.web_panels_error.find("secret") == std::string::npos);
+    }
     // A default for endpoints that aren't there is still a mistake.
     CHECK(!parse_backend_settings(R"({"default_endpoint":"a"})", "p").error.empty());
 

@@ -319,8 +319,9 @@ struct Settings {
     // gitignored file; this file only remembers the choice.
     const std::string& get_backend_endpoint() const;
     void set_backend_endpoint(const std::string& id);  // auto-persists
-    // The open web panel, by id only, for the same reason. The address is
-    // the reader's link and it lives in the gitignored file alone.
+    // The drawer's remembered web panel, by id only. Launch migrates it
+    // into a tab once and clears it; the layout document remembers pages
+    // from then on.
     const std::string& get_web_panel() const;
     void set_web_panel(const std::string& id);  // auto-persists
     bool get_restore_tabs() const;

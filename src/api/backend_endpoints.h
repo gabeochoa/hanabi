@@ -86,19 +86,38 @@ struct StoreEndpoint {
     std::string token;
 };
 
-// A web page the reader wants beside their conversations: their mail, a
-// dashboard, a link somebody shared with them. The address is theirs, which
-// is why it lives in this gitignored file and nowhere else -- the program
-// knows how to hold a web view open, and it doesn't know or need to know
-// whose page is in it. Unlike a plugin, a panel gets no bridge and no
-// injected script. It's a browser window with its own login, and that's
-// the whole contract.
+// One named route under a web panel, which is one sidebar row and one tab
+// a reader can open. The path is absolute and same-origin by construction
+// (web_panel_payload.h says exactly what that refuses), so a link can name
+// a page of the service the reader configured and nothing else.
+struct WebPanelLink {
+    std::string id;
+    std::string name;
+    std::string path;
+};
+
+// A web service the reader wants as panels beside their conversations:
+// their mail, a dashboard, a link somebody shared with them. The address
+// is theirs, which is why it lives in this gitignored file and nowhere
+// else -- the program knows how to hold a web view open, and it doesn't
+// know or need to know whose page is in it. Unlike a plugin, a panel gets
+// no bridge and no injected script. It's a browser window with its own
+// login, shared by every tab of that panel, and that's the whole contract.
 struct WebPanel {
     std::string id;
     std::string name;
     std::string url;
     std::string placement = "panel";  // the one spelling, for now
-    int width = 920;                   // points; the layout adapts around it
+    // Accepted so a file written for the drawer still opens. A panel is a
+    // tab in the layout now, so the layout decides how wide it is.
+    int width = 920;
+    std::vector<WebPanelLink> links;
+
+    [[nodiscard]] const WebPanelLink* link(const std::string& wanted) const {
+        for (const WebPanelLink& held : links)
+            if (held.id == wanted) return &held;
+        return nullptr;
+    }
 };
 
 struct BackendSettings {

@@ -1026,6 +1026,66 @@ inline bool layout_dock(LayoutDocument& doc, std::string_view tabId, LayoutDirec
     });
 }
 
+// Keep only the panels a predicate names, with the tree around them.
+//
+// A backend switch is the caller: conversations belong to the backend the
+// reader left, and a configured page or Settings doesn't, so those tabs
+// keep their splits, their Multiplex cells and their places in a strip
+// rather than coming back as a flat row of tabs nobody arranged. The
+// closed stack gets the same treatment, because it can name an old thread
+// without a tab anywhere near it. Unknown nodes go, since a predicate over
+// item ids can't say whose data one holds. An empty cell survives only as
+// the shape of a group that still holds something real.
+template <typename Keep>
+bool layout_prune_panels(LayoutDocument& doc, Keep&& keep) {
+    return layout_apply(doc, [&](LayoutDocument& next) {
+        const std::function<bool(const LayoutNode&)> holdsReal =
+            [&](const LayoutNode& node) {
+                if (node.kind == LayoutNode::Kind::Panel)
+                    return !node.item.empty() && !is_empty_cell(node.item);
+                return std::any_of(node.children.begin(), node.children.end(),
+                                   holdsReal);
+            };
+        const std::function<std::optional<LayoutNode>(LayoutNode)> prune =
+            [&](LayoutNode node) -> std::optional<LayoutNode> {
+            if (node.kind == LayoutNode::Kind::Panel)
+                return keep(std::string_view(node.item))
+                           ? std::optional<LayoutNode>(std::move(node))
+                           : std::nullopt;
+            if (node.kind == LayoutNode::Kind::Unknown) return std::nullopt;
+            std::vector<LayoutNode> children;
+            std::vector<double> sizes;
+            for (std::size_t i = 0; i < node.children.size(); ++i) {
+                if (auto child = prune(std::move(node.children[i]))) {
+                    children.push_back(std::move(*child));
+                    sizes.push_back(i < node.sizes.size() ? node.sizes[i] : 0.0);
+                }
+            }
+            if (children.empty()) return std::nullopt;
+            node.children = std::move(children);
+            if (node.kind == LayoutNode::Kind::Split) node.sizes = std::move(sizes);
+            if (node.kind == LayoutNode::Kind::Group && !holdsReal(node))
+                return std::nullopt;
+            return node;
+        };
+        for (LayoutWindow& window : next.windows) {
+            auto root = prune(std::move(window.root));
+            window.root = root && holdsReal(*root)
+                              ? std::move(*root)
+                              : layout_tabs(next.mint("tabs"));
+        }
+        std::vector<ClosedEntry> closed;
+        for (ClosedEntry& entry : next.closed) {
+            auto node = prune(std::move(entry.node));
+            if (!node || !holdsReal(*node)) continue;
+            entry.node = std::move(*node);
+            closed.push_back(std::move(entry));
+        }
+        next.closed = std::move(closed);
+        return true;
+    });
+}
+
 // Closing a window keeps the rest, and the last window closing leaves an empty
 // home rather than a document with nothing in it.
 inline bool layout_close_window(LayoutDocument& doc, std::string_view windowId, bool bank = true) {

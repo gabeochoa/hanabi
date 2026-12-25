@@ -68,7 +68,7 @@ live:
 
 
 muse:
-	@/usr/bin/python3 scripts/open_web_panel.py --id muse --name Muse --url https://muse.ai/ --width 920
+	@/usr/bin/python3 scripts/open_web_panel.py --id muse --name Muse --url https://muse.ai/ --width 920 --link home Home / --link new-chat "New chat" /thread/new --link spaces Spaces /spaces --link artifacts Artifacts /library/artifacts
 	@HANABI_WEB_PANEL=muse $(MAKE) run
 
 # Personal aliases live in .makefile.local, which is gitignored. It's

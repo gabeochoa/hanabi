@@ -58,6 +58,10 @@ struct Action {
 
 struct Mounted {
     std::string key;
+    // The plugin, or the configured panel whose data store a page shares.
+    // A proof that counts a panel's pages needs it, since the key names a
+    // tab and several tabs belong to one panel.
+    std::string plugin_id;
     std::string placement;
     std::string url;
     std::string error;

@@ -59,6 +59,8 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
         else if (surface == model::Surface::Subagents)
             render_roster_pane(ctx, parent, app, pane.selectedId,
                                pane_index(app, pane), paneW, paneH);
+        else if (surface == model::Surface::Browser)
+            render_web_panel_pane(ctx, parent, app, pane.selectedId, paneW, paneH);
         else
             panel_placeholder(ctx, parent, app, pane.selectedId);
         return;

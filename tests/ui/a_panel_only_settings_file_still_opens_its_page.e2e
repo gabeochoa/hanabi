@@ -1,20 +1,29 @@
 # A settings file that names only a web panel is a whole settings file.
 # Nothing is installed and no store is configured, so this also holds the
-# plugin system's ordinary-launch shortcut to its real condition: it may
-# skip AppKit only when no panel is open either. The loopback address
-# doesn't answer, which keeps the drawn chrome and its loading body as the
-# oracle instead of asking the network to agree.
+# mount pass to its real condition: it may skip AppKit only when the layout
+# document holds no Browser tab either, and expect_web_mounts is what can
+# say so headlessly, since the pane draws its own chrome either way. The
+# loopback address doesn't answer, which keeps the drawn chrome and its
+# loading body as the oracle instead of asking the network to agree.
 #
 # settings: {"window_width":1400,"window_height":820,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_SETTINGS_JSON=tests/fixtures/backend/panel-only.settings.json HANABI_WEB_PANEL=notes
 
 wait_frames 40
-assert_ui web_panel hidden=false
-assert_ui web_panel_header hidden=false
+# The launch door opened a tab beside the conversation, and the panel with
+# no links got one sidebar row for itself.
+expect_layout "tabs(t2,hanabi:surface/browser?q=notes)"
+assert_ui sb_web_section_notes hidden=false
+assert_ui sb_web_row_notes hidden=false
+assert_ui web_panel_notes hidden=false
+assert_ui web_panel_notes_header hidden=false
+assert_ui web_panel_notes_another hidden=false
 expect_text "Notes"
-assert_ui web_panel_close hidden=false
+expect_web_mounts 1 hosted=1 within=180
 
-# Closing it gives the workspace back; nothing of the panel stays drawn.
-click_ui web_panel_close
-wait_frames 8
-expect_no_ui web_panel
+# The tab strip closes a page now; there is no drawer close button left.
+expect_no_ui web_panel_close
+click_ui tab_close
+wait_frames 12
+expect_layout "tabs(t2)"
+expect_no_ui web_panel_notes
