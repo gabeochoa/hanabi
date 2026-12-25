@@ -352,7 +352,7 @@ static void test_codec() {
     // Missing keys: a fresh install.
     Loaded none = load(nlohmann::json::object());
     CHECK(!none.unreadable.has_value());
-    CHECK(none.store.shelves().size() == 6);
+    CHECK(none.store.shelves().size() == 7);
 }
 
 static void test_the_full_record_and_the_grammar() {
