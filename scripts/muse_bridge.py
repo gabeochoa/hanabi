@@ -72,7 +72,8 @@ ACTION_SLOT = "[data-hatch-composer-action-slot]"
 MESSAGE = "[data-message-item]"
 THREAD_ROW = '[data-testid="hatch-thread-row"]'
 ERROR_NOTICE = '[data-testid="assistant-response-error-notice"]'
-APPROVAL = "[data-hatch-composer-approval-stack]"
+APPROVAL = ('[data-hatch-composer-approval-stack], '
+            '[data-testid="hatch-inline-approval-card"]')
 
 
 class BridgeError(Exception):
@@ -361,6 +362,26 @@ SNAPSHOT = """(() => {
   const root = pick(%(composer)s);
   const visible = (el) => !!el && el.getClientRects().length > 0;
   const error = pick(%(error)s);
+  const hydration = pick('[data-hatch-shell-hydration-state]');
+  let messages = all(%(message)s).map((el) => ({
+    role: el.getAttribute('data-message-role') || '',
+    text: el.innerText || '',
+  }));
+  if (!messages.length) {
+    // A version of the page without message items still renders agent
+    // bubbles and right-aligned user groups. Read those in document
+    // order, because losing the main chat to a renamed attribute is
+    // exactly the failure this fallback exists for.
+    const agent = all('div[class*="hatch-agent-bubble-bg"]')
+      .filter((e) => !e.closest('.ms-auto') && !e.closest('form'));
+    const mine = all('.ms-auto')
+      .filter((e) => !e.closest('form')
+                     && !(e.parentElement && e.parentElement.closest('.ms-auto')));
+    messages = [...agent.map((el) => [el, 'assistant']),
+                ...mine.map((el) => [el, 'user'])]
+      .sort((a, b) => (a[0].compareDocumentPosition(b[0]) & 2) ? 1 : -1)
+      .map(([el, role]) => ({role, text: el.innerText || ''}));
+  }
   return {
     url: location.href,
     composer: visible(editor),
@@ -370,25 +391,71 @@ SNAPSHOT = """(() => {
     stop: all(%(stop)s).some(visible),
     approval: all(%(approval)s).some(visible),
     error: error ? (error.innerText || '').trim() : '',
-    messages: all(%(message)s).map((el) => ({
-      role: el.getAttribute('data-message-role') || '',
-      text: el.innerText || '',
-    })),
+    hydration: hydration
+      ? hydration.getAttribute('data-hatch-shell-hydration-state') || '' : '',
+    messages,
   };
 })()""" % {"editor": json.dumps(EDITOR), "composer": json.dumps(COMPOSER),
           "error": json.dumps(ERROR_NOTICE), "stop": json.dumps(STOP),
           "approval": json.dumps(APPROVAL), "message": json.dumps(MESSAGE)}
 
-THREADS = """(() => [...document.querySelectorAll(%s)].map((el) => {
+# The chat list, in whichever shape the page is showing it. The live site
+# keeps it behind a "Chats" button at ordinary window widths, so these rows
+# often aren't in the document at all until that drawer opens -- a sync that
+# only looked for a sidebar found a perfectly good account with no chats in
+# it. Thread rows are the site's own name for them; links to a thread are
+# the fallback if a redesign renames the row but keeps the route.
+ROWS_JS = """const museVisible = (el) => !!el && el.getClientRects().length > 0
+  && getComputedStyle(el).visibility !== 'hidden';
+const museTitle = (el) => (el.innerText || '').split('\\n')
+  .map((line) => line.replace(/\\s+/g, ' ').trim())
+  .filter((line) => line && !/^more thread actions$/i.test(line))[0] || '';
+const museRows = () => {
+  let els = [...document.querySelectorAll(%s)].filter((el) => museTitle(el));
+  if (!els.length) {
+    const seen = new Set();
+    els = [...document.querySelectorAll('a[href]')].filter((a) => {
+      let path = '';
+      try { path = new URL(a.href).pathname; } catch { return false; }
+      if (!/^\\/thread\\/[^/]+\\/?$/.test(path) || /^\\/thread\\/new\\/?$/.test(path)
+          || seen.has(path) || !museTitle(a)) return false;
+      seen.add(path);
+      return true;
+    });
+  }
+  return els;
+};
+""" % json.dumps(THREAD_ROW)
+
+THREADS = "(() => { " + ROWS_JS + """return museRows().map((el) => {
   const link = el.matches('a[href]') ? el : el.querySelector('a[href]');
   return {
-    title: (el.innerText || '').replace(/\\s+/g, ' ')
-             .replace(/\\s*More thread actions\\s*$/i, '').trim(),
+    title: museTitle(el),
     href: link ? link.href : '',
     active: el.getAttribute('aria-current') === 'page'
             || el.getAttribute('aria-selected') === 'true',
   };
-}).filter((row) => row.title))()""" % json.dumps(THREAD_ROW)
+}); })()"""
+
+# The centre of the control that opens the chat list, or null. An exact
+# "Chats" label wins; the looser shapes are there for a rename, and "New
+# chat" is never it, since opening a blank thread to look for old ones
+# would be its own bug.
+CHATS_BUTTON = "(() => { " + ROWS_JS + """
+  const controls = [...document.querySelectorAll('button,[role=button],a')]
+    .filter(museVisible);
+  const label = (el) => ((el.getAttribute('aria-label') || '')
+    || (el.innerText || '')).replace(/\\s+/g, ' ').trim();
+  const wanted = controls.find((el) => /^chats$/i.test(label(el)))
+    || controls.find((el) => /^(chat history|conversations|history)$/i.test(label(el)))
+    || controls.find((el) => /chats|thread-list|chat-list/i.test(
+         el.getAttribute('data-testid') || '')
+         && !/new/i.test(label(el)));
+  if (!wanted) return null;
+  wanted.scrollIntoView({block: 'center'});
+  const r = wanted.getBoundingClientRect();
+  return {x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)};
+})()"""
 
 ROLE_PREFIX = re.compile(r"^(You:|User message:|Assistant message:)\s*", re.I)
 
@@ -411,6 +478,7 @@ class Browser:
     def __init__(self, config, page=None):
         self.config = config
         self.page = page
+        self.diagnostics = {}
 
     def __enter__(self):
         if self.page is None:
@@ -442,10 +510,23 @@ class Browser:
 
     def wait_composer(self, timeout=90):
         deadline = time.monotonic() + timeout
+        composer_since = None
         while time.monotonic() < deadline:
             shot = self.snapshot()
             if shot.get("composer") and not shot.get("busy"):
-                return shot
+                hydration = shot.get("hydration") or ""
+                if hydration in ("", "hydrated"):
+                    return shot
+                # Signing in redirects back to a shell that shows a
+                # composer seconds before its data arrives, and reading
+                # the page in that gap finds no chats on an account full
+                # of them. The site's own hydration marker is the signal
+                # to wait for; a marker stuck for half a minute isn't
+                # worth stranding the launch over, though.
+                if composer_since is None:
+                    composer_since = time.monotonic()
+                elif time.monotonic() - composer_since > 30:
+                    return shot
             time.sleep(0.2)
         raise BridgeError("the Muse composer didn't become ready; the "
                           "Chrome window may still be signing in or loading")
@@ -481,46 +562,122 @@ class Browser:
             time.sleep(0.15)
         return shot
 
+    def _click_at(self, point):
+        """A real mouse click, since dock controls can ignore synthetic ones."""
+        if not isinstance(point, dict) or "x" not in point:
+            return False
+        for kind in ("mousePressed", "mouseReleased"):
+            self.page.call("Input.dispatchMouseEvent", type=kind,
+                           x=point["x"], y=point["y"], button="left",
+                           clickCount=1)
+        return True
+
+    def _rows(self):
+        try:
+            return self.page.evaluate(THREADS) or []
+        except BridgeError:
+            return []
+
     def threads(self):
-        self.home()
-        # The sidebar fills in after the composer does.
+        """The chat list, opening the "Chats" drawer when it's collapsed.
+
+        At ordinary widths the live page shows one conversation and a
+        "Chats" button, and the rows don't exist until somebody presses
+        it. This presses it the way a person would, then gives the list
+        real time to populate, since the drawer can open empty while its
+        data is still arriving.
+        """
+        shot = self.home()
+        rows = self._rows()
+        self.diagnostics = {
+            "hydration": shot.get("hydration") or "no marker",
+            "composer": bool(shot.get("composer")),
+            "home_messages": len(clean_messages(shot.get("messages"))),
+            "chats_button": False, "rows": len(rows),
+        }
+        if rows:
+            return rows
+        # The button itself can arrive after the composer does.
+        point = None
         deadline = time.monotonic() + 15
-        rows = []
-        while True:
-            rows = self.page.evaluate(THREADS) or []
-            if rows or time.monotonic() > deadline:
+        while time.monotonic() < deadline:
+            rows = self._rows()
+            if rows:
+                self.diagnostics["rows"] = len(rows)
+                return rows
+            try:
+                point = self.page.evaluate(CHATS_BUTTON)
+            except BridgeError:
+                point = None
+            if point:
+                break
+            time.sleep(0.3)
+        self.diagnostics["chats_button"] = bool(point)
+        if not point:
+            return []
+        self._click_at(point)
+        deadline = time.monotonic() + 25
+        while time.monotonic() < deadline:
+            rows = self._rows()
+            if rows:
+                # Let a list that's still filling in finish, rather than
+                # importing however much of it arrived first.
+                time.sleep(1.0)
+                fuller = self._rows()
+                rows = fuller if len(fuller) > len(rows) else rows
+                self.diagnostics["rows"] = len(rows)
                 return rows
             time.sleep(0.3)
+        return []
 
     def open_row(self, index):
-        self.home()
-        clicked = self.page.evaluate(
-            "(() => { const rows = [...document.querySelectorAll(%s)]"
-            ".filter((el) => (el.innerText || '').trim());"
-            " if (!rows[%d]) return false; rows[%d].click(); return true; })()"
-            % (json.dumps(THREAD_ROW), index, index))
-        if not clicked:
+        # Going home closes the drawer, so every row starts by reopening it.
+        self.threads()
+        point = self.page.evaluate(
+            "(() => { " + ROWS_JS
+            + " const rows = museRows(); if (!rows[%d]) return null;"
+              " rows[%d].scrollIntoView({block: 'center'});"
+              " const r = rows[%d].getBoundingClientRect();"
+              " return {x: Math.round(r.x + r.width / 2),"
+              "         y: Math.round(r.y + r.height / 2)}; })()"
+            % (index, index, index))
+        if not self._click_at(point):
             return None
-        time.sleep(0.3)
+        time.sleep(0.4)
+        self.wait_composer()
         return self.settled()
 
     def new_chat(self):
-        """A fresh side chat, through the app's own control."""
+        """A fresh side chat, through the app's own control or its route."""
         self.home()
-        clicked = self.page.evaluate(
-            "(() => { const buttons = [...document.querySelectorAll('button')];"
-            " const wanted = buttons.find((b) => /new side chat/i.test("
-            "(b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')));"
-            " if (!wanted) return false; wanted.click(); return true; })()")
-        if clicked:
-            time.sleep(0.4)
-            shot = self.settled()
-            if shot.get("composer"):
-                return shot
-        # No such control on this version of the page. The home composer
-        # still answers, so a new Hanabi chat continues the main chat
-        # rather than failing.
-        return self.home()
+        for attempt in range(2):
+            point = self.page.evaluate(
+                "(() => { " + ROWS_JS
+                + " const wanted = [...document.querySelectorAll('button')]"
+                  ".filter(museVisible)"
+                  ".find((b) => /new side chat/i.test("
+                  "(b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')));"
+                  " if (!wanted) return null;"
+                  " wanted.scrollIntoView({block: 'center'});"
+                  " const r = wanted.getBoundingClientRect();"
+                  " return {x: Math.round(r.x + r.width / 2),"
+                  "         y: Math.round(r.y + r.height / 2)}; })()")
+            if self._click_at(point):
+                time.sleep(0.4)
+                self.wait_composer()
+                shot = self.settled()
+                if shot.get("composer"):
+                    return shot
+            if attempt == 0:
+                # The control can live inside the collapsed chat list.
+                self.threads()
+        # The route the page itself uses for a blank thread. This is a
+        # better fallback than the home composer, which would quietly
+        # continue the main chat instead of starting anything.
+        try:
+            return self.goto(self.config.site_url + "thread/new", timeout=30)
+        except BridgeError:
+            return self.home()
 
     def _focus_editor(self):
         return bool(self.page.evaluate(
@@ -806,52 +963,45 @@ def write_chat(config, chat, document):
 
 
 def sync(config, say=lambda text: None):
-    """Bring the sidebar's chats home. Returns (seen, written).
+    """Bring the chats home. Returns (seen, written).
 
-    Rows that carry a real link are opened by address. The live page has
-    been seen to render rows without one, so those are opened the way a
-    person opens them -- by going home and clicking that row -- and the
-    address the page lands on is the thread's name from then on.
+    The conversation the home page is already showing comes first and
+    doesn't depend on any list, because it's right there whether the chat
+    list is collapsed, slow, or reshaped by a redesign. Then the list
+    itself: rows that carry a real link open by address, and the rest open
+    the way a person opens them, by reopening the drawer and clicking that
+    row. The address the page lands on is the thread's name from then on.
     """
     seen = written = 0
+    diagnostics = {}
     with browser_lock(config):
         state = load_state(config)
         with Browser(config) as browser:
-            rows = browser.threads()[:config.sync_limit]
             done = set()
-            for index, row in enumerate(rows):
-                href = row.get("href") or ""
-                try:
-                    if href and config.same_site(href):
-                        browser.goto(href)
-                        shot = browser.settled()
-                    else:
-                        shot = browser.open_row(index)
-                except BridgeError:
-                    continue  # one chat that won't open isn't the sync
+
+            def import_shot(shot, title):
+                nonlocal seen, written
                 if not shot or not shot.get("composer"):
-                    continue
+                    return
                 url = shot.get("url") or config.site_url
                 if not config.same_site(url) or url in done:
-                    continue
+                    return
                 done.add(url)
                 messages = clean_messages(shot.get("messages"))
                 if not messages:
                     # A slow thread can show its composer well before its
-                    # transcript. An empty import would fix itself next run,
-                    # which is exactly the kind of almost-working nobody
-                    # should have to notice.
-                    deadline = time.monotonic() + 8
+                    # transcript. An empty import would fix itself next
+                    # run, which is exactly the kind of almost-working
+                    # nobody should have to notice.
+                    deadline = time.monotonic() + 10
                     while time.monotonic() < deadline and not messages:
                         time.sleep(0.4)
-                        shot = browser.snapshot()
-                        messages = clean_messages(shot.get("messages"))
+                        messages = clean_messages(
+                            browser.snapshot().get("messages"))
+                if not messages:
+                    return
                 seen += 1
                 chat = thread_chat_id(url)
-                # The main chat is the home page, and an empty one isn't a
-                # conversation anybody needs in a sidebar.
-                if not messages and chat == "muse-main":
-                    continue
                 path = config.store_dir() / "muse" / (chat + ".json")
                 held = None
                 try:
@@ -860,20 +1010,57 @@ def sync(config, say=lambda text: None):
                         held = None
                 except (OSError, ValueError):
                     pass
-                title = (row.get("title") or "").strip()
-                if chat == "muse-main" and not title:
-                    title = "Main chat"
-                document, changed = merge_chat(held, title, messages)
+                document, changed = merge_chat(
+                    held, title or "Main chat", messages)
                 state.setdefault("threads", {})[chat] = url
                 if changed or held is None:
                     write_chat(config, chat, document)
                     written += 1
+
+            # Home first, with hydration already waited for. Whatever
+            # conversation Muse opens on -- the main chat, at the root or
+            # at its own thread address -- is a chat the reader has.
+            import_shot(browser.home(), "Main chat")
+            rows = browser.threads()[:config.sync_limit]
+            diagnostics = dict(browser.diagnostics)
+            for index, row in enumerate(rows):
+                href = row.get("href") or ""
+                if href in done:
+                    continue
+                try:
+                    shot = (browser.goto(href)
+                            if href and config.same_site(href)
+                            else browser.open_row(index))
+                except BridgeError:
+                    continue  # one chat that won't open isn't the sync
+                import_shot(shot, (row.get("title") or "").strip())
             browser.home()
         save_state(config, state)
-    say("==> muse: %d chat%s in the sidebar, %d updated here"
-        % (seen, "" if seen == 1 else "s", written))
+    if seen:
+        say("==> muse: %d chat%s found, %d updated here"
+            % (seen, "" if seen == 1 else "s", written))
+        if not diagnostics.get("rows"):
+            say("    The chat list itself showed no rows (%s), so side chats "
+                "may be missing this run." % _diagnostic(diagnostics))
+    else:
+        # A bare zero sent somebody hunting once already. Say what the
+        # page actually looked like, so the next fix starts from evidence.
+        say("==> muse: found no chats to import (%s). The page may still be "
+            "loading or may have changed shape; new chats still work, and "
+            "the next launch will try the import again."
+            % _diagnostic(diagnostics))
     return seen, written
 
+
+def _diagnostic(held):
+    return ("composer %s, hydration %s, %d message%s on home, Chats "
+            "button %s, %d rows" % (
+                "ready" if held.get("composer") else "missing",
+                held.get("hydration") or "unknown",
+                held.get("home_messages") or 0,
+                "" if held.get("home_messages") == 1 else "s",
+                "pressed" if held.get("chats_button") else "not found",
+                held.get("rows") or 0))
 
 # --- The completions server -------------------------------------------------
 

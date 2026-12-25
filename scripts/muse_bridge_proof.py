@@ -124,8 +124,9 @@ PAGE = """<!doctype html><meta charset=utf-8><title>Muse</title>
 [data-testid=hatch-thread-row]{padding:8px;cursor:pointer}
 [data-message-item]{white-space:pre-wrap;margin:12px}
 [data-lexical-editor]{min-height:40px;border:1px solid #999;padding:8px}</style>
+<div data-hatch-shell-hydration-state="hydrating"></div>
 <nav id=side></nav><main>
-<button aria-label="New side chat" id=new>New side chat</button>
+<button id=chats>Chats</button>
 <div role=log id=log></div>
 <div data-hatch-composer-root>
   <div data-lexical-editor="true" contenteditable="true"></div>
@@ -134,15 +135,38 @@ PAGE = """<!doctype html><meta charset=utf-8><title>Muse</title>
 <script>
 const state = %s;
 const side = document.getElementById('side');
-for (const row of state.rows) {
-  const el = document.createElement('div');
-  el.dataset.testid = 'hatch-thread-row';
-  if (row.href) { const a = document.createElement('a');
-    a.href = row.href; a.textContent = row.title; el.append(a);
-  } else { el.textContent = row.title;
-    el.onclick = () => { location.href = row.go; }; }
-  side.append(el);
-}
+// The live page's shape at ordinary widths: a shell that hydrates after
+// its composer appears, and no chat list in the document at all until
+// somebody presses "Chats" -- after which the drawer opens empty and its
+// rows arrive a beat later. A fixture with a friendly always-open
+// sidebar is exactly how the first version shipped finding zero chats.
+setTimeout(() => document.querySelector('[data-hatch-shell-hydration-state]')
+  .dataset.hatchShellHydrationState = 'hydrated', 1500);
+document.getElementById('chats').onclick = () => {
+  if (side.children.length) return;
+  setTimeout(() => {
+    const fresh = document.createElement('button');
+    fresh.setAttribute('aria-label', 'New side chat');
+    fresh.textContent = 'New side chat';
+    fresh.onclick = async () => {
+      const r = await fetch('/__new', {method: 'POST'}).then((x) => x.json());
+      location.href = '/thread/' + r.id;
+    };
+    side.append(fresh);
+    for (const row of state.rows) {
+      const el = document.createElement('div');
+      el.dataset.testid = 'hatch-thread-row';
+      if (row.href) { const a = document.createElement('a');
+        a.href = row.href; a.textContent = row.title; el.append(a);
+      } else { el.textContent = row.title;
+        el.onclick = () => { location.href = row.go; }; }
+      const when = document.createElement('div');
+      when.textContent = '2:21 pm';
+      el.append(when);
+      side.append(el);
+    }
+  }, 900);
+};
 const log = document.getElementById('log');
 function show(role, text) {
   const el = document.createElement('div');
@@ -151,10 +175,6 @@ function show(role, text) {
   log.append(el); return el;
 }
 for (const m of state.messages) show(m[0], m[1]);
-document.getElementById('new').onclick = async () => {
-  const r = await fetch('/__new', {method: 'POST'}).then((x) => x.json());
-  location.href = '/thread/' + r.id;
-};
 const editor = document.querySelector('[data-lexical-editor]');
 async function send() {
   const text = editor.innerText.trim();
@@ -414,6 +434,8 @@ def main():
         check(store["muse-" + GARDEN]["title"] == "Balcony garden plan"
               and "earns its space" in store["muse-" + GARDEN]["messages"][1]["text"],
               "an imported chat kept its title and its transcript")
+        check(muse_bridge.sync(config) == (3, 0),
+              "a second import finds the same chats and rewrites none of them")
         models = json.loads(urllib.request.urlopen(
             config.base_url + "/models", timeout=5).read())
         check(models["data"][0]["id"] == "muse-spark", "/v1/models answers")

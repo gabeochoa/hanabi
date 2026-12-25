@@ -126,6 +126,15 @@ class Syncing(unittest.TestCase):
         self.assertTrue(document["archived"])
         self.assertEqual(len(document["messages"]), 2)
 
+    def test_a_zero_import_says_what_the_page_looked_like(self):
+        said = muse_bridge._diagnostic(
+            {"composer": True, "hydration": "hydrated", "home_messages": 0,
+             "chats_button": True, "rows": 0})
+        self.assertIn("composer ready", said)
+        self.assertIn("hydration hydrated", said)
+        self.assertIn("Chats button pressed", said)
+        self.assertIn("0 rows", said)
+
     def test_thread_names_are_stable_and_store_safe(self):
         self.assertEqual(
             muse_bridge.thread_chat_id(
