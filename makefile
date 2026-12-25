@@ -67,8 +67,14 @@ live:
 	@$(ZIG) build $@ $(ZIG_FLAGS)
 
 
+muse:
+	@/usr/bin/python3 scripts/open_web_panel.py --id muse --name Muse --url https://muse.ai/ --width 920
+	@HANABI_WEB_PANEL=muse $(MAKE) run
+
 # Personal aliases live in .makefile.local, which is gitignored. It's
-# included before the catch-all so its targets win.
+# included before the catch-all so its targets win; the empty rule stops
+# Make from routing a missing .makefile.local through the %: catch-all.
+.makefile.local: ;
 -include .makefile.local
 
 # Anything else must be a build.zig step of the same name. The script reads
@@ -78,4 +84,4 @@ live:
 %:
 	@/usr/bin/python3 scripts/make_step.py "$(ZIG)" "$@" $(ZIG_FLAGS)
 
-.PHONY: all output clean clean-all live
+.PHONY: all output clean clean-all live muse
