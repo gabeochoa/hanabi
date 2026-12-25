@@ -11,6 +11,8 @@
 // return a clean failure Result (the app then shows an error and the user can
 // fall back to the mock backend).
 
+#include <cstddef>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -38,6 +40,40 @@ HttpAnswer http_request(const std::string& method, const std::string& base_url,
                         const std::string& path, const std::string& token,
                         const std::string& body = {}, int read_timeout_secs = 10,
                         bool follow_redirects = false, std::size_t max_body = 4u << 20);
+
+// One streaming request against a configured base URL, for a reply that
+// arrives over minutes rather than in one answer. It lives here for the
+// same reason http_request does -- the TLS initialization is a
+// process-wide fact -- but it does NOT take http_request's mutex, which
+// holds for a whole request and would stop every other fetch for the
+// length of a turn. The long-lived event stream already keeps its own
+// path for exactly that reason; this is the same shape, once.
+//
+// Bytes of a 2xx answer go to `on_bytes` as they land, and answering
+// false stops the read. `should_stop` is watched beside the read,
+// because a server that's still thinking sends nothing for a callback
+// to refuse, and Stop has to work then too. A non-2xx answer never reaches the callback:
+// its status and a capped body come back instead, because a refusal's
+// JSON isn't a reply and a caller shouldn't have to tell the two apart
+// mid-stream. Redirects are not followed, since the request can carry
+// a bearer key and a redirect would carry it somewhere the reader
+// didn't configure.
+struct HttpStreamAnswer {
+    bool ok = false;       // a 2xx answer arrived (stopped counts)
+    int status = 0;
+    std::string content_type;
+    std::string body;      // the capped body of a non-2xx answer
+    std::string error;     // transport weather, when nothing answered
+    bool stopped = false;  // the callback asked to stop
+};
+HttpStreamAnswer http_stream_request(
+    const std::string& method, const std::string& base_url,
+    const std::string& path, const std::string& token,
+    const std::string& body,
+    const std::function<bool(const char* data, std::size_t len)>& on_bytes,
+    int read_timeout_secs = 120,
+    const std::string& accept = "text/event-stream",
+    const std::function<bool()>& should_stop = {});
 
 class HttpClient : public Client {
   public:

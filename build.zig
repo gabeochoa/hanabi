@@ -262,6 +262,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_small_vector", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_small_vector.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_store_wire", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_store_wire.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_backend_endpoints", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_backend_endpoints.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_chat_providers", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_chat_providers.cpp", "src/api/chat_providers.cpp", "src/api/backend_endpoints.cpp", "src/api/http_client.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_journal_real", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_journal_real.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
 };
 
@@ -286,6 +287,7 @@ const run_by_default = [_][]const u8{
     "test_settings",
     "test_journal",
     "test_backend_endpoints",
+    "test_chat_providers",
     "test_store_wire",
     "test_elicitation",
     "test_ask_card",
@@ -494,7 +496,7 @@ const run_by_default = [_][]const u8{
 
 const app_sources = [_][]const u8{
     "src/api/journal_auth.cpp",  "src/api/journal_client.cpp", "src/api/auth.cpp",
-    "src/api/backend_endpoints.cpp", "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
+    "src/api/backend_endpoints.cpp", "src/api/chat_providers.cpp",   "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
     "src/api/mock_client.cpp",
     "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
     "src/settings.cpp", "src/plugins/plugin_host.cpp", "src/ui/font_system.cpp",        "src/util/process.cpp",
@@ -905,6 +907,7 @@ pub fn build(b: *std.Build) void {
         .{ .name = "saved-view-restart-gate", .desc = "A saved view survives a restart (two processes, one settings file)", .cmds = &.{&.{ "bash", "scripts/saved_view_restart.sh" }}, .after = need_ui },
         .{ .name = "plugin-store-gate", .desc = "The plugin store end to end in real windows: add the reference store, search, consent, mount all three placements, restart, then sync into a fresh home (opens windows)", .cmds = &.{&.{ "python3", "scripts/plugin_store_proof.py" }}, .after = need_ui },
         .{ .name = "web-panels-gate", .desc = "Configured pages as panels in real windows: two sidebar rows and another copy in a split against a loopback server, one login across the tabs, then the same home again (opens windows)", .cmds = &.{&.{ "python3", "scripts/web_panels_proof.py" }}, .after = need_ui, .in_test = false },
+        .{ .name = "chat-providers-gate", .desc = "Native provider chats in real windows: two chats from the section heading against a loopback completions server, one in a split with zero web views, then the same home again with no request on restore (opens windows)", .cmds = &.{&.{ "python3", "scripts/chat_providers_proof.py" }}, .after = need_ui, .in_test = false },
         .{ .name = "pane-zoom-restart-gate", .desc = "Pane zoom survives a restart (two processes, one layout and one settings file)", .cmds = &.{&.{ "bash", "scripts/pane_zoom_restart.sh" }}, .after = need_ui },
         .{ .name = "verify-vendor-patches", .desc = "Prove each vendor proof patch is absent from the pin and applies to it", .cmds = &.{&.{ "python3", "scripts/verify_vendor_patches.py" }}, .after = null },
         .{ .name = "chime-gate", .desc = "Run-finished cue", .cmds = &.{&.{ "bash", "scripts/chime_gate.sh" }}, .after = need_app },
@@ -1228,7 +1231,7 @@ fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const 
 // would benefit (pointer_probe.mm) isn't worth a second dialect's prelude.
 const library_prelude_sources = [_][]const u8{ "src/preload.cpp", "src/ui_context.cpp", "src/ui/font_system.cpp" };
 const api_prelude_sources = [_][]const u8{
-    "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp",
+    "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/chat_providers.cpp", "src/api/config.cpp",
     "src/api/disk_cache.cpp", "src/api/token_store.cpp", "src/settings.cpp",
     "src/api/mock_client.cpp",
 };

@@ -130,7 +130,7 @@ void LoaderSystem::drive_outbox(AppComponent& app) {
     app.outboxSuppressAdd = true;
     fprintf(stderr, "[outbox] retrying a held prompt for %s (attempt %d)\n",
             id.c_str(), app.outboxRetry.attempts_for(id, message));
-    if (app.client->supports_stream())
+    if (app.client_for(id) && app.client_for(id)->supports_stream())
         app.requestStream = std::move(message);
     else
         app.requestSend = std::move(message);
@@ -289,7 +289,11 @@ void LoaderSystem::drive_queue_jobs(AppComponent& app) {
         // A refetch already in flight started before this change, so
         // it can't be the answer to it. The debt stays owed until
         // that one lands and a later refresh can start.
-        if (app.queueRefreshes.count(id) != 0) {
+        if (app.queueRefreshes.count(id) != 0 ||
+            (app.streamActive && app.streamSessionId == id)) {
+            // A turn this client is streaming doesn't refetch itself,
+            // the same rule the live subscription keeps. The debt stays
+            // owed, and the finished turn asks again anyway.
             ++it;
             continue;
         }
@@ -1146,7 +1150,10 @@ void LoaderSystem::sync_subscriptions(AppComponent& app) {
     for (std::size_t i = 0; i < app.active_pane_count(); ++i)
         visible.push_back(app.panes[i].selectedId);
     const auto hot = app.transcriptCache.live_hot_set(keptOpenIds, visible);
-    std::set<std::string> openIds(hot.begin(), hot.end());
+    std::set<std::string> openIds;
+    for (const std::string& id : hot)
+        if (app.client_for(id) && app.client_for(id)->supports_events())
+            openIds.insert(id);
 
     // Reap subscriptions whose tab closed (detach so stop()/join is off the
     // UI thread — the blocking SSE read can sit up to the read timeout).
@@ -1639,6 +1646,18 @@ void LoaderSystem::finish_stream(AppComponent& app) {
 
     if (!got.error.empty()) {
         streamPane.transcriptError = got.error;
+        if (accepted) {
+            // Words arrived and then the reply was cut short. The
+            // fragment stays, and the reason stands in the composer's
+            // notice row rather than only in a transcript error the
+            // pane doesn't draw while a transcript is on screen.
+            app.composerRestore.target =
+                api::OutgoingTarget{ownerIndex, id, id};
+            app.composerRestore.notice = got.error;
+            app.composerRestore.offerRetry = false;
+            app.composerRestore.pending = false;
+            app.composerRestore.adopted = false;
+        }
         // A reply that never arrived does not keep its bubble. The words
         // the reader sent stay, marked for what became of them.
         erase_stream_row(streamPane, app.streamLiveId);
@@ -1691,7 +1710,20 @@ void LoaderSystem::finish_stream(AppComponent& app) {
         streamPane.note_transcript_update(*at);
     }
     std::string settledLiveId;
-    if (got.finalMsg.text.empty() && app.streamBuffer.empty()) {
+    const bool replyAlreadyHeld =
+        !got.finalMsg.id.empty() &&
+        std::any_of(streamPane.openSession->messages.begin(),
+                    streamPane.openSession->messages.end(),
+                    [&](const api::Message& m) {
+                        return m.id == got.finalMsg.id &&
+                               m.id != app.streamLiveId;
+                    });
+    if (replyAlreadyHeld) {
+        // A retry of a turn that had already finished: the reply is in
+        // the transcript under its durable id, so the live bubble has
+        // nothing to become.
+        erase_stream_row(streamPane, app.streamLiveId);
+    } else if (got.finalMsg.text.empty() && app.streamBuffer.empty()) {
         // A turn that only ran tools, or only raised a card. Its rows
         // arrive on the refetch; an empty bubble is not one of them.
         erase_stream_row(streamPane, app.streamLiveId);

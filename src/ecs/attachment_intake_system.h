@@ -180,6 +180,13 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         // raise a toast, so a refused file said the same sentence twice in two
         // places and neither could be dismissed. The note feeds the composer's
         // single notice channel (ecs/composer_notice.h), which has a dismiss.
+        const api::Client* owner = target.session_id.empty()
+                                       ? app.client.get()
+                                       : app.client_for(target.session_id);
+        if (owner && !owner->supports_attachments() && !target.session_id.empty()) {
+            state.attachmentNotice = "Attachments don't work in this chat yet.";
+            return state.attachmentNotice;
+        }
         if (state.attachments.size() >= api::attachments::kMaxCount) {
             state.attachmentNotice = "A message can carry at most five files.";
             return state.attachmentNotice;

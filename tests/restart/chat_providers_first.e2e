@@ -1,0 +1,43 @@
+# First process of the chat providers proof (scripts/chat_providers_proof.py):
+# the + in the MUSE heading starts a native chat, the real composer sends
+# it to a loopback completions server, and a second chat goes into a split
+# with Option-click. Zero web mounts is the assertion that keeps the whole
+# thing honest, because a web view in a pane would look plausible in a
+# picture and be exactly what this feature isn't.
+#
+# settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1,"session_grouping":"status","collapsed_sections":["needs_you","recent","archived"]}
+require_thread t2
+wait_frames 20
+expect_text "MUSE"
+assert_ui sb_chat_new_muse hidden=false
+expect_web_mounts 0 within=180
+
+click_ui sb_chat_new_muse
+wait_frames 30
+expect_text_drawn "Start this conversation"
+click_ui composer_reply_input
+type "Help me plan a small vegetable garden for a sunny Seattle balcony"
+key ENTER
+expect_text_drawn "A balcony garden that earns its space" within=540
+expect_text_drawn "muse-spark" within=180
+
+click_ui sb_chat_new_muse
+wait_frames 30
+click_ui chat_row_id_cp4_muse_c1
+wait_frames 20
+hold_modifier alt
+click_ui chat_row_id_cp4_muse_c2
+wait_frames 10
+release_modifier alt
+wait_frames 30
+expect_layout "row(tabs(t2,cp4_muse_c1),tabs(cp4_muse_c2))"
+click_ui composer_reply_input
+type "My sourdough keeps coming out dense. What should I change first?"
+key ENTER
+expect_text_drawn "Fix the proof before the recipe" within=540
+expect_layout "row(tabs(t2,cp4_muse_c1),tabs(cp4_muse_c2))"
+expect_web_mounts 0 within=180
+mouse_move 750 860
+wait_frames 30
+capture_receipt sb_chat_new_muse
+wait_wall 3

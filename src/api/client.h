@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include "halt_state.h"
 #include "memory_wire.h"
@@ -1310,6 +1311,45 @@ class Client {
         }
         sink.emit_delta(r.value.text);
         sink.emit_done(r.value);
+    }
+
+    // Whose capabilities a conversation answers to. One client usually
+    // serves the whole catalog, so the answer is itself. The chat
+    // provider router (api/chat_providers.h) serves two kinds of
+    // conversation from one catalog, and a capability read off the
+    // router alone would describe the primary backend: a server queue
+    // a provider chat doesn't have, attachments it can't take, a steer
+    // verb that would swallow its send. Anything that asks about ONE
+    // conversation asks client_for(id); global questions (settings,
+    // Spaces, the catalog feed, poll timing) stay on the client itself.
+    virtual const Client* client_for(std::string_view id) const {
+        (void)id;
+        return this;
+    }
+
+    // Native chats with a configured chat provider. Only the router has
+    // providers; every other client says so rather than inventing one.
+    // Creating answers with the catalog row, because the sidebar needs
+    // the row in the same frame the tab opens, not a poll later.
+    virtual Result<SessionSummary> create_provider_chat(const std::string& provider) {
+        (void)provider;
+        return Result<SessionSummary>::failure(
+            "no chat provider is configured");
+    }
+    // Delete one provider chat from this Mac. There is no server copy to
+    // argue with, so this is the whole deletion.
+    virtual Result<std::string> delete_provider_chat(const std::string& id) {
+        (void)id;
+        return Result<std::string>::failure(
+            "that conversation doesn't belong to a chat provider");
+    }
+    // The models a provider chat's picker may offer right now: what the
+    // server listed, once it has answered, and the configured models
+    // until then. Cheap enough for a frame, because discovery runs off
+    // it and lands in a cache.
+    virtual std::vector<std::string> provider_chat_models(const std::string& id) {
+        (void)id;
+        return {};
     }
 
     // Human-readable label for the active backend (for the status bar).

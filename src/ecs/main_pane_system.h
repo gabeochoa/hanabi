@@ -2700,9 +2700,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         api::OutgoingTarget target = {}) {
         if (!target.valid()) target = app.current_composer_target();
         auto& state = staged_state(target);
+        const api::Client* owner =
+            target.session_id.empty() ? app.client.get()
+                                      : app.client_for(target.session_id);
         return model::snapshot_outgoing(
             state, std::move(text), std::move(target),
-            app.client && app.client->supports_attachments());
+            owner && owner->supports_attachments());
     }
 
     static bool running_for(AppComponent& app, const api::OutgoingTarget& target) {
@@ -2723,10 +2726,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             app.queueJobs.push_back(std::move(job));
             return;
         }
-        if (app.client && app.client->supports_server_queue() &&
+        // The conversation's own client decides. The primary backend's
+        // server queue must never swallow a provider chat's send, and
+        // a provider that streams shouldn't wait on a backend that
+        // can't.
+        const api::Client* owner = app.client_for(id);
+        if (owner && owner->supports_server_queue() &&
             running_for(app, message.target)) {
             app.send_to_queue(std::move(message));
-        } else if (app.client && app.client->supports_stream()) {
+        } else if (owner && owner->supports_stream()) {
             app.requestStream = std::move(message);
         } else {
             app.requestSend = std::move(message);
@@ -2749,7 +2757,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         message.target = target;
         message.apply = held.apply;
         message.local_id = api::attachments::make_local_id();
-        if (app.client && app.client->supports_server_queue() && running_for(app, target)) {
+        if (app.client_for(target.session_id) &&
+            app.client_for(target.session_id)->supports_server_queue() &&
+            running_for(app, target)) {
             app.send_to_queue(std::move(message), true);
         } else {
             app.heldEdits.erase(it);
@@ -3194,7 +3204,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static bool ask_can_resolve(const AppComponent& app) {
-        return app.client != nullptr && app.client->supports_resolve_ask();
+        const Pane& pane = ask_pane(app);
+        const api::Client* owner = app.client_for(pane.selectedId);
+        return owner != nullptr && owner->supports_resolve_ask();
     }
 
     static bool ask_expired(const AppComponent& app,
@@ -3435,7 +3447,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (ask_expired(app, ask)) return;
         if (!app.askState.busyId.empty()) return;
         if (!ask_pane(app).openSession) return;
-        if (!app.client || !app.client->supports_resolve_ask()) return;
+        if (!ask_can_resolve(app)) return;
         if (action == api::AskAction::Accept &&
             hanabi::ask::submit_blocked(ask,
                                         app.askState.answer_for(ask.id())))
@@ -3641,7 +3653,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // button, disabled, and says why -- nothing is sent.
     enum class CompactState { Available, Sending, Queued, Running, Offline, Unsupported, ReadOnly };
     static CompactState compact_state(const AppComponent& app, const Pane& pane) {
-        if (!app.client || !app.client->supports_compact()) return CompactState::Unsupported;
+        if (!app.client_for(pane.selectedId) ||
+            !app.client_for(pane.selectedId)->supports_compact())
+            return CompactState::Unsupported;
         // The reference's first test: a viewer without write access sees no
         // button at all ("Only this session's owner can compact it.").
         // Unknown access is NOT read-only -- the server enforces the write.

@@ -39,6 +39,10 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
                 return r.ok ? Outcome::succeeded() : classify(r.error);
             }
             case Action::Kind::Move: {
+                // Folders are the backend's, and this chat lives on the
+                // Mac. Its id doesn't ride into that JSON body.
+                if (api::chat_provider::is_id(id))
+                    return Outcome::failed("A local chat can't go in a backend folder.");
                 const auto r = c->web_call("POST", fo::kOverlayPath, fo::file_body(id, a.folder));
                 if (!r.ok) return classify(r.error);
                 if (r.value.status != 200)

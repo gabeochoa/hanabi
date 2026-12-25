@@ -454,7 +454,8 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     enum Act {
         CloseTab, CloseOthers, CloseRight, Divider, Rename, CopyTitle,
         CopyWeblink, CopyDeeplink, CopyId, OpenWeb, ExportClipboard, Halt, HaltSubtree,
-        Resume, Pin, Mute, Snooze, Archive, ArchiveClose, Split, Multiplex, Ungroup
+        Resume, Pin, Mute, Snooze, Archive, ArchiveClose, Split, Multiplex, Ungroup,
+        DeleteChat
     };
     std::vector<hanabi::surface::MenuItem> items;
     std::vector<Act> actions;
@@ -513,21 +514,25 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             items.push_back(hanabi::surface::MenuItem::divider(name));
             actions.push_back(Divider);
         };
+        const bool providerChat = api::chat_provider::is_id(keepId);
+        const api::Client* owner = app.client_for(keepId);
         add("Rename\xe2\x80\xa6", "tab_menu_rename", Rename,
-            !(app.client && app.client->supports_rename()));
+            !(owner && owner->supports_rename()));
         divider("tab_menu_divider_rename");
         add("Copy Title", "tab_menu_copy_title", CopyTitle);
         const bool webBase = model::has_web_base(app.webBaseUrl);
-        add("Copy Weblink", "tab_menu_copy_weblink", CopyWeblink, !webBase);
+        if (!providerChat)
+            add("Copy Weblink", "tab_menu_copy_weblink", CopyWeblink, !webBase);
         add("Copy Deeplink", "tab_menu_copy_deeplink", CopyDeeplink);
         add("Copy Session ID", "tab_menu_copy_id", CopyId);
-        add("Open in Web", "tab_menu_open_web", OpenWeb, !webBase);
+        if (!providerChat)
+            add("Open in Web", "tab_menu_open_web", OpenWeb, !webBase);
         divider("tab_menu_divider_copy");
         add("Export to Clipboard", "tab_menu_export_clipboard", ExportClipboard,
             app.session_with_messages(keepId) == nullptr);
         divider("tab_menu_divider_export");
         if (const api::Session* attached = app.session_with_messages(keepId);
-            attached != nullptr && app.client && app.client->supports_halt()) {
+            attached != nullptr && owner && owner->supports_halt()) {
             const auto observed = hanabi::halt::Observation::from_state(
                 keepId, attached->halted, attached->halted_by, attached->halted_reason);
             const auto rows = hanabi::halt::rows_for(
@@ -549,7 +554,7 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         const bool mutedNow = summary != nullptr && summary->muted;
         add(mutedNow ? "Unmute" : "Mute", "tab_menu_mute", Mute, false, false,
             mutedNow ? "unmute" : "mute");
-        if (app.client && app.client->supports_inbox_state()) {
+        if (owner && owner->supports_inbox_state()) {
             const auto snoozed = app.snooze_of(keepId);
             items.push_back(hanabi::snooze_menu::to_menu_item<hanabi::surface::MenuItem, hanabi::surface::MenuLeaf>(hanabi::snooze_menu::item(
                 snoozed ? std::optional<std::int64_t>(snoozed->snoozed_until) : std::nullopt,
@@ -572,6 +577,8 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         if (!archivedNow)
             add("Archive and Close Tab", "tab_menu_archive_close", ArchiveClose, tab.pinned,
                 false, "archive_close");
+        if (providerChat)
+            add("Delete chat", "tab_menu_delete_chat", DeleteChat, false, true);
     }
 
     hanabi::surface::MenuMetrics metrics;
@@ -734,6 +741,9 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 break;
             case Resume:
                 app.request_halt(keepId, hanabi::halt::Intent::Resume, app.focusedPane);
+                break;
+            case DeleteChat:
+                app.requestDeleteChat = keepId;
                 break;
             case Divider:
                 break;

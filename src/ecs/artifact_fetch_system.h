@@ -202,7 +202,7 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
                 slot.mediaType = ref.media_type;
                 slot.fileName = ref.file;
                 slot.totalBytes = cached_total(known, &slot.truncated);
-            } else if (app.client && app.client->supports_artifacts()) {
+            } else if (app.client_for(sessionId) && app.client_for(sessionId)->supports_artifacts()) {
                 std::shared_ptr<api::Client> c = app.client;
                 const api::ArtifactRef copy = ref;
                 slot.future = std::async(std::launch::async,

@@ -447,6 +447,9 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
         for (const auto& sp : app->spaces) options.spaceKeys.push_back("space:" + sp.id);
         for (const auto& f : app->webFolders.folders)
             options.folderKeys.push_back("folder:" + f.id);
+        for (const auto& provider : app->backendSettings.chat_providers)
+            options.chatSections.push_back(
+                {api::chat_provider::section_key(provider.id), provider.name});
         if (userView != nullptr) {
             if (userView->grouping)
                 options.grouping = model::grouping_from(*userView->grouping);
@@ -1130,6 +1133,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         MoveSpace,
         MoveFolder,
         Companion,
+        DeleteChat,
         Divider,  // a group hairline; never activates
     };
     std::vector<Action> actions;
@@ -1164,13 +1168,16 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     // The Companion's roster lives here rather than as a fifth header
     // glyph. It needs the conversation open, because the roster reads
     // what that conversation produced.
-    add("Companion", "row_menu_companion", Action::Companion, "companion",
-        !alreadyOpen);
+    const bool providerChat = api::chat_provider::is_id(target->id);
+    const api::Client* owner = app.client_for(target->id);
+    if (!providerChat)
+        add("Companion", "row_menu_companion", Action::Companion, "companion",
+            !alreadyOpen);
     divider("row_menu_divider_split");
     add("Rename\xe2\x80\xa6", "row_menu_rename", Action::Rename, "rename",
-        !(app.client && app.client->supports_rename()));
+        !(owner && owner->supports_rename()));
     add("Fork Session", "row_menu_fork", Action::Fork, "fork",
-        !(app.client && app.client->supports_fork()));
+        !(owner && owner->supports_fork()));
     // The way back. The catalog carries a fork's provenance and nothing
     // drew it, so a fork whose source's tab had closed was a dead end --
     // the reader had to remember a title and go searching. Absent rather
@@ -1196,20 +1203,23 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             m.children.push_back(std::move(l));
         };
         leaf("Copy Title", "row_menu_copy_title", "copy_title", target->title.empty());
-        leaf("Copy Weblink", "row_menu_copy_weblink", "copy_weblink", !webBase);
+        if (!providerChat)
+            leaf("Copy Weblink", "row_menu_copy_weblink", "copy_weblink", !webBase);
         leaf("Copy Deeplink", "row_menu_copy_deeplink", "copy_deeplink", false);
         leaf("Copy Session ID", "row_menu_copy_id", "copy_id", false);
         items.push_back(std::move(m));
         actions.push_back(Action::Copy);
     }
-    add("Share\xe2\x80\xa6", "row_menu_share", Action::Share, "share");
-    add("Open in Web", "row_menu_open_web", Action::OpenWeb, "open_web", !webBase);
+    if (!providerChat) {
+        add("Share\xe2\x80\xa6", "row_menu_share", Action::Share, "share");
+        add("Open in Web", "row_menu_open_web", Action::OpenWeb, "open_web", !webBase);
+    }
     divider("row_menu_divider_copy");
     add("Export to Clipboard", "row_menu_export_clipboard", Action::ExportClipboard,
         "export_clipboard", app.session_with_messages(target->id) == nullptr);
     divider("row_menu_divider_export");
     if (const api::Session* attached = app.session_with_messages(target->id);
-        attached != nullptr && app.client && app.client->supports_halt()) {
+        attached != nullptr && owner && owner->supports_halt()) {
         const auto observed = hanabi::halt::Observation::from_state(
             target->id, attached->halted, attached->halted_by, attached->halted_reason);
         const auto rows = hanabi::halt::rows_for(
@@ -1292,7 +1302,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         items.push_back(std::move(m));
         actions.push_back(Action::Theme);
     }
-    if (app.client && app.client->supports_inbox_state()) {
+    if (owner && owner->supports_inbox_state()) {
         const auto snoozed = app.snooze_of(target->id);
         const std::int64_t inboxNow = capture_clock::inbox_now();
         const auto rowDue = hanabi::snooze_menu::due_at(
@@ -1307,7 +1317,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     }
     // Move to Space (the reference's refile): a submenu of the viewer's
     // Spaces, and out of every Space when the thread is in one.
-    if (app.client && app.client->supports_refile() && !app.spaces.empty()) {
+    if (owner && owner->supports_refile() && !app.spaces.empty()) {
         hanabi::surface::MenuItem m{"Move to Space", "row_menu_move_space", false,
                                     !app.refiles.empty()};
         m.action_id = "move_space";
@@ -1336,7 +1346,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     }
     // Move to Folder: the viewer's web-app folders, a new one, and out of
     // its folder when it is in one.
-    if (app.client && app.client->supports_web_routes()) {
+    if (!providerChat && app.client && app.client->supports_web_routes()) {
         hanabi::surface::MenuItem m{"Move to Folder", "row_menu_move_folder", false, false};
         m.action_id = "move_folder";
         const std::string current = target->web_folder.rfind("folder:", 0) == 0
@@ -1372,6 +1382,9 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     const bool archivedNow = model::is_archived(*target);
     add(archivedNow ? "Unarchive" : "Archive", "row_menu_archive", Action::Archive,
         archivedNow ? "unarchive" : "archive");
+    if (providerChat)
+        add("Delete chat", "row_menu_delete_chat", Action::DeleteChat,
+            "delete_chat", false, true);
     const std::string orderKey = group_key_for(*target);
     if (app.rowOrder.count(orderKey) != 0) {
         divider("row_menu_divider_archive");
@@ -1595,6 +1608,9 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 break;
             case Action::Resume:
                 app.request_halt(targetId, hanabi::halt::Intent::Resume, app.focusedPane);
+                break;
+            case Action::DeleteChat:
+                app.requestDeleteChat = targetId;
                 break;
             case Action::Divider:
                 break;

@@ -1352,6 +1352,9 @@ inline bool has_web_base(const std::string& configured) {
     return !web_base_for(configured).empty();
 }
 inline std::string web_url_for(const std::string& configured, const std::string& sessionId) {
+    // A provider chat has no page on the backend, and its id shouldn't
+    // be pasted into one either.
+    if (api::chat_provider::is_id(sessionId)) return {};
     const std::string base = web_base_for(configured);
     if (base.empty()) return {};
     return base + "/" + sessionId;

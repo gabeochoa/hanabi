@@ -54,6 +54,7 @@
 #include <utility>
 #include <vector>
 
+#include "../api/chat_provider_id.h"
 #include "../api/types.h"
 #include "../search/message_index.h"
 #include "../ui/sidebar_query.h"
@@ -255,6 +256,12 @@ struct ListOptions {
     // reader made doesn't vanish for being empty.
     std::vector<std::string> spaceKeys;
     std::vector<std::string> folderKeys;
+    // The configured chat providers, in the file's order, as section key
+    // and display name. Their chats are ordinary catalog rows, and the
+    // carve is what keeps them out of Personal: a chat with a model
+    // server somebody configured isn't a thread on the backend, and
+    // filing it as one would be the sidebar claiming otherwise.
+    std::vector<std::pair<std::string, std::string>> chatSections;
     // Search scope, from the Filter menu. Content on, sub-agents and
     // settings off, archived on for an existing install.
     bool searchContent = true;
@@ -269,7 +276,7 @@ struct ListOptions {
                visibility.showAutomation == o.visibility.showAutomation &&
                sortOrder == o.sortOrder && needsYouFirst == o.needsYouFirst &&
                snoozed == o.snoozed && spaceKeys == o.spaceKeys &&
-               folderKeys == o.folderKeys &&
+               folderKeys == o.folderKeys && chatSections == o.chatSections &&
                searchContent == o.searchContent &&
                includeSubagents == o.includeSubagents &&
                includeArchived == o.includeArchived;
@@ -881,6 +888,36 @@ class SidebarBuckets {
             finish(s, o);
         }
 
+        // Provider chats leave the live rows here, whatever the grouping
+        // says. Pinned already lifted above this and Archived still
+        // holds its own below, because those are the reader's filing and
+        // they outrank where a chat came from. A chat whose provider
+        // isn't configured any more keeps a section under the id it
+        // carries, so its rows don't quietly become backend threads.
+        std::vector<std::pair<std::string, std::string>> chatOrder =
+            o.chatSections;
+        std::map<std::string, std::vector<const api::SessionSummary*>>
+            chatRows;
+        {
+            std::vector<const api::SessionSummary*> rest;
+            for (const auto* s : live) {
+                const auto parsed = api::chat_provider::parse(s->id);
+                if (!parsed) {
+                    rest.push_back(s);
+                    continue;
+                }
+                const std::string key =
+                    api::chat_provider::section_key(parsed->provider);
+                if (std::none_of(chatOrder.begin(), chatOrder.end(),
+                                 [&key](const auto& held) {
+                                     return held.first == key;
+                                 }))
+                    chatOrder.push_back({key, parsed->provider});
+                chatRows[key].push_back(s);
+            }
+            live = std::move(rest);
+        }
+
         // Needs you draws only on Home with Space or Status grouping, no
         // search, and only-ungrouped off. Its rows leave their buckets.
         const bool liftNeeds = home && noQuery && !o.onlyUngrouped &&
@@ -917,6 +954,19 @@ class SidebarBuckets {
             sections_.push_back(std::move(s));
         }
 
+        for (const auto& [key, title] : chatOrder) {
+            const auto it = chatRows.find(key);
+            const bool empty = it == chatRows.end() || it->second.empty();
+            // An empty provider keeps its section on Home, because the
+            // + in its header is how the first chat starts. A search or
+            // another shelf doesn't need a heading for nothing.
+            if (empty && !(home && noQuery && shelf == "home")) continue;
+            ListSection& s = add(key, title);
+            if (!empty) s.members = it->second;
+            if (empty)
+                s.emptyNote = "No chats here yet. The + above starts one.";
+            finish(s, o);
+        }
         if (!archivedRows.empty() && (home || shelf == "custom") &&
             (o.includeArchived || shelf == "custom")) {
             ListSection& s = add("archived", "Archived");

@@ -39,5 +39,16 @@
         { "id": "artifacts", "name": "Artifacts", "path": "/library/artifacts" }
       ]
     }
+  ],
+  "chat_providers": [
+    {
+      "id": "local-models",
+      "name": "Local models",
+      "kind": "openai_compat",
+      "base_url": "http://127.0.0.1:8000/v1",
+      "api_key_env": "LOCAL_MODELS_API_KEY",
+      "model": "muse-spark",
+      "models": ["muse-spark"]
+    }
   ]
 }

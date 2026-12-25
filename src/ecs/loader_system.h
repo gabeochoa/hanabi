@@ -176,6 +176,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
 
     static void request_ask_refresh(AppComponent& app, const std::string& id) {
         if (id.empty() || !app.client) return;
+        // A local chat parks no questions, so there's nothing to poll.
+        if (api::chat_provider::is_id(id)) return;
         if (app.askRefreshes.count(id) != 0) return;
         auto& entry = app.askRefreshes[id];
         entry.stamp = app.next_ask_load_stamp();
@@ -597,7 +599,12 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         for (auto it = pane.openSession->messages.rbegin();
              it != pane.openSession->messages.rend(); ++it) {
             if (it->role != api::Role::User) continue;
-            if (it->sync == api::SyncState::None) continue;
+            // An exact local id is identity, whatever the sync mark says:
+            // a local store's row carries no mark, and it's still the
+            // bubble this retry owns.
+            if (it->sync == api::SyncState::None &&
+                (message.local_id.empty() || it->local_id != message.local_id))
+                continue;
             if (!message.local_id.empty() && !it->local_id.empty()
                     ? it->local_id != message.local_id
                     : it->text != message.text)
@@ -796,7 +803,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         for (auto it = app.pendingSendQueue.begin();
              it != app.pendingSendQueue.end(); ++it) {
             if (it->outgoing) continue;  // the server's, once it lands
-            const std::string& id = it->sessionId;
+            const std::string id = it->sessionId;
             if (app.sending_for(id)) continue;
             // A queued message open for editing holds its thread's queue: it
             // is not sent mid-edit, and nothing behind it overtakes it.
@@ -807,7 +814,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             app.outboxRetryId = id;
             app.outboxRetryMessage = message;
             app.outboxSuppressAdd = true;
-            if (app.client->supports_stream())
+            if (app.client_for(id) && app.client_for(id)->supports_stream())
                 app.requestStream = std::move(message);
             else
                 app.requestSend = std::move(message);

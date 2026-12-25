@@ -176,7 +176,10 @@ the panel and link you configured rather than the thread you're reading. What
 you do get is the real thing, with its own sign-in checkpoints, rendering and
 features intact, in as many panes as you want. If a service publishes an API,
 an endpoint row in the same local file is where a native client belongs; the
-[server API](SERVER_API.md) describes what that takes.
+[server API](SERVER_API.md) describes what that takes. A model server that
+speaks the OpenAI-shaped completions API doesn't need that work at all: a
+[chat provider](CHAT_PROVIDERS.md) row gives it native chats in the sidebar,
+with no web view anywhere.
 
 ## What isn't here
 

@@ -752,6 +752,100 @@ HttpAnswer http_request(const std::string& method, const std::string& base_url,
     }
 }
 
+HttpStreamAnswer http_stream_request(
+    const std::string& method, const std::string& base_url,
+    const std::string& path, const std::string& token,
+    const std::string& body,
+    const std::function<bool(const char* data, std::size_t len)>& on_bytes,
+    int read_timeout_secs, const std::string& accept,
+    const std::function<bool()>& should_stop) {
+    SplitUrl s = split_url(base_url);
+#ifndef HANABI_ENABLE_TLS
+    if (s.origin.rfind("https://", 0) == 0) {
+        HttpStreamAnswer out;
+        out.error = "an https address requires a TLS build (rebuild with HANABI_TLS=1)";
+        return out;
+    }
+#endif
+    HttpStreamAnswer out;
+    try {
+        ensure_openssl_init();
+        httplib::Client cli(s.origin.c_str());
+        hanabi::net::no_sigpipe(cli);
+        cli.set_connection_timeout(5, 0);
+        cli.set_read_timeout(read_timeout_secs, 0);
+        cli.set_follow_location(false);
+        httplib::Request req;
+        req.method = method;
+        req.path = resolve_target(s, path);
+        req.body = body;
+        if (!token.empty())
+            req.headers.emplace("Authorization", "Bearer " + token);
+        req.headers.emplace("Accept", accept);
+        if (!body.empty())
+            req.headers.emplace("Content-Type", "application/json");
+        // The status has to be known before the first byte, or a
+        // refusal's body would stream into a reply bubble. The response
+        // handler is the one place httplib says it in time, which is
+        // why this builds the request itself rather than calling Post.
+        req.response_handler = [&out](const httplib::Response& res) {
+            out.status = res.status;
+            out.content_type = res.get_header_value("Content-Type");
+            return true;
+        };
+        req.content_receiver =
+            [&out, &on_bytes](const char* data, std::size_t len,
+                              std::size_t, std::size_t) {
+                if (out.status < 200 || out.status >= 300) {
+                    constexpr std::size_t kCap = 256u << 10;
+                    if (out.body.size() < kCap)
+                        out.body.append(data, std::min(len, kCap - out.body.size()));
+                    return true;
+                }
+                if (!on_bytes || !on_bytes(data, len)) {
+                    out.stopped = true;
+                    return false;
+                }
+                return true;
+            };
+        httplib::Response res;
+        httplib::Error error = httplib::Error::Success;
+        std::atomic<bool> finished{false};
+        std::thread watcher;
+        if (should_stop)
+            watcher = std::thread([&] {
+                while (!finished.load()) {
+                    if (should_stop()) {
+                        out.stopped = true;
+                        cli.stop();
+                        return;
+                    }
+                    std::this_thread::sleep_for(
+                        std::chrono::milliseconds(50));
+                }
+            });
+        const bool sent = cli.send(req, res, error);
+        finished.store(true);
+        if (watcher.joinable()) watcher.join();
+        if (out.status == 0) out.status = res.status > 0 ? res.status : 0;
+        if (!sent && out.status == 0) {
+            out.error = "request failed (no response)";
+            return out;
+        }
+        out.ok = out.status >= 200 && out.status < 300;
+        // A read that died mid-answer is weather, not a finished reply,
+        // so it keeps an error beside whatever bytes already landed.
+        // A stop the callback asked for is neither.
+        if (!sent && !out.stopped && out.ok)
+            out.error = "the connection closed mid-reply";
+        return out;
+    } catch (const std::exception& ex) {
+        out.error = std::string("request failed: ") + ex.what();
+        out.ok = out.status >= 200 && out.status < 300;
+        return out;
+    }
+}
+
 namespace {
 Result<std::string> backend_answer(const HttpAnswer& answer) {
     return answer.ok ? Result<std::string>::success(answer.body)

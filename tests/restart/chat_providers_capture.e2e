@@ -1,0 +1,19 @@
+# The proof's pictures, taken headlessly in the same home the two windowed
+# processes left behind. There's no web view in any pane, so the app's own
+# frame is the whole window, and this doesn't need a Screen Recording
+# grant the shell may not have. Opening the model picker is the only
+# request this process may make, which the driver counts.
+wait_wall 3
+expect_layout "row(tabs(t2,cp4_muse_c1),tabs(cp4_muse_c2))"
+expect_text_drawn "Fix the proof before the recipe" within=600
+expect_web_mounts 0 within=180
+mouse_move 750 860
+wait_frames 30
+screenshot /tmp/hanabi_chat_providers_restored.png
+click_ui composer_model
+wait_wall 2
+expect_text_drawn "muse-spark-mini" within=600
+wait_frames 20
+screenshot /tmp/hanabi_chat_providers_model_picker.png
+key ESCAPE
+wait_frames 10

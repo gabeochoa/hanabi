@@ -32,6 +32,7 @@
 #include "../api/drafts_wire.h"
 #include "../api/session_catalog.h"
 #include "../api/backend_endpoints.h"
+#include "../api/chat_provider_id.h"
 #include "../api/client.h"
 #include "../api/cold_catalog.h"
 #include "memory_page.h"
@@ -447,6 +448,11 @@ struct Pane {
 // Singleton: owns the API client and the whole app's data + view state.
 struct AppComponent : public afterhours::BaseComponent {
     std::shared_ptr<api::Client> client;
+    // Whose capabilities one conversation answers to (Client::client_for).
+    // Null only when there's no client at all.
+    [[nodiscard]] const api::Client* client_for(std::string_view id) const {
+        return client ? client->client_for(id) : nullptr;
+    }
     std::string backend_label;
     // The local endpoint file (or the one endpoint the environment
     // describes), which of them is live, and a switch the reader asked for.
@@ -825,6 +831,12 @@ struct AppComponent : public afterhours::BaseComponent {
     std::future<std::string> shortcodeFuture;
     std::map<std::string, std::string> shortcodeResolved;
     int requestOpenTabPane = -1;
+    // One-shot: the + on a chat provider's sidebar section, and the
+    // Delete chat row in one of its chats' menus. The loader owns both,
+    // because the catalog and the tabs have to move in the same pass as
+    // the store.
+    std::string requestNewChatProvider;
+    std::string requestDeleteChat;
     bool requestOpenTabKeep = false;
     bool requestOpenTabPin = false;
     bool subagentSidebarOpen = false;
@@ -1275,6 +1287,12 @@ struct AppComponent : public afterhours::BaseComponent {
         std::future<api::Result<bool>> orderFuture;
     } pinSync;
     void queue_pin_write(const std::string& id, bool pinned) {
+        // A provider chat's pin and archive are this Mac's own. Queuing
+        // one here wouldn't send it anywhere -- the router intercepts
+        // the write -- but the pin sync would then count it as known to
+        // the server, and its next reconcile would drop a pin the
+        // server never named.
+        if (api::chat_provider::is_id(id)) return;
         overlayWriteQueue.emplace_back(true, id, pinned);
         pinSync.unlanded[id] = pinned;
         // The arranged order follows a pin made here (the web's after_pin /
@@ -1289,10 +1307,16 @@ struct AppComponent : public afterhours::BaseComponent {
     // once the stored one has been read.
     void note_pin_arrangement(const std::vector<std::string>& ids) {
         if (!pinSync.orderRead) return;
-        pinSync.order = api::pins::normalize(ids);
+        // The arranged order goes to the web app in a JSON body, so
+        // local chats standing in Pinned don't ride along in it.
+        std::vector<std::string> served;
+        for (const std::string& id : ids)
+            if (!api::chat_provider::is_id(id)) served.push_back(id);
+        pinSync.order = api::pins::normalize(served);
         pinSync.orderPending = pinSync.order;
     }
     void queue_archive_write(const std::string& id, bool archived) {
+        if (api::chat_provider::is_id(id)) return;  // see queue_pin_write
         overlayWriteQueue.emplace_back(false, id, archived);
     }
     // The overlay before an archive gesture, so a refused write can put it
@@ -2174,7 +2198,9 @@ struct AppComponent : public afterhours::BaseComponent {
     // change). Kept as a method (not a stored flag) so it always reflects the
     // live client + open-session state with no staleness.
     bool should_steer(const api::OutgoingTarget& target) const {
-        if (!client || !client->supports_steer() || !target.valid() ||
+        const api::Client* sending =
+            target.session_id.empty() ? nullptr : client_for(target.session_id);
+        if (!sending || !sending->supports_steer() || !target.valid() ||
             target.session_id.empty())
             return false;
         const int paneIndex = clamp_pane(target.pane_index);

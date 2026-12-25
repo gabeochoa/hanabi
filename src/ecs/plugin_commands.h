@@ -65,7 +65,15 @@ struct HandlePluginCommands
                                       "expect_web_mounts requires <count> [hosted=N]");
                 return;
             }
-            if (app->webMountsRequested == cmd.arg_as<int>(0) &&
+            // Zero also answers for the shortcut, but only when the
+            // native host really holds nothing. The shortcut is taken
+            // exactly when no install, page or standing view exists, so
+            // this is that fact checked rather than assumed -- which is
+            // what lets a script say a native chat mounted no web view.
+            const bool none = cmd.arg_as<int>(0) == 0 &&
+                              app->webMountsRequested <= 0 &&
+                              hanabi::plugins::native::mounted().empty();
+            if ((none || app->webMountsRequested == cmd.arg_as<int>(0)) &&
                 (wantHosted < 0 || app->webMountsHosted == wantHosted)) {
                 cmd.consume();
                 return;

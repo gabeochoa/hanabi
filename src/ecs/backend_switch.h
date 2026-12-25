@@ -22,6 +22,7 @@
 #include <thread>
 #include <utility>
 
+#include "../api/chat_providers.h"
 #include "../api/disk_cache.h"
 #include "../api/issue_runner.h"
 #include "pane_state.h"
@@ -107,6 +108,8 @@ inline void clear_backend_state(AppComponent& app) {
     app.findStates = {};
 
     app.requestOpenTab.clear();
+    app.requestNewChatProvider.clear();
+    app.requestDeleteChat.clear();
     app.requestSplitOpen.clear();
     app.requestSplitClose = false;
     app.requestSplitToggle = false;
@@ -361,9 +364,13 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     api::disk_cache::set_namespace(
         endpoint != nullptr ? endpoint->cache_key() : "endpoint:mock",
         /*migrate_flat=*/false);
-    app.client = endpoint != nullptr
-                     ? api::make_endpoint_client(*endpoint, app.backendBaseConfig)
-                     : api::make_client(api::Config{});
+    // The providers wrap the new client too. Their chats belong to no
+    // backend, so a switch shouldn't cost the reader a single one.
+    app.client = api::with_chat_providers(
+        endpoint != nullptr
+            ? api::make_endpoint_client(*endpoint, app.backendBaseConfig)
+            : api::make_client(api::Config{}),
+        app.backendSettings);
     app.backendEndpointId = id;
     app.backendError.clear();
     app.backend_label = app.client ? app.client->backend_label() : "none";
@@ -386,7 +393,8 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     // The layout, pruned rather than rebuilt. A group, a Multiplex cell
     // or the closed-tab stack can all name an old thread without a tab
     // entity anywhere near it, which is why the prune walks the document
-    // instead of the strip -- and a page beside that thread keeps its
+    // instead of the strip -- and a page or a provider chat beside that
+    // thread keeps its
     // split, its cell and its place, because switching to Mock closing
     // somebody's tabs would arrive as a bug report. Empty cells ride along
     // as a surviving group's shape, and unknown nodes go, since nothing
@@ -396,7 +404,8 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     while (app.panes.size() < 2) app.panes.emplace_back();
     if (!model::layout_prune_panels(app.layoutDocument, [](std::string_view item) {
             return model::is_web_panel_tab(item) || model::is_settings_tab(item) ||
-                   model::is_empty_cell(item);
+                   model::is_empty_cell(item) ||
+                   api::chat_provider::is_id(item);
         })) {
         // A refused prune leaves the old document whole, threads included,
         // and that's the one outcome a switch may not have.
@@ -415,7 +424,8 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     strip.clear_drag();
     model::materialize_layout(strip, app, false, false);
     if (inSettings) model::open_session_in_tab(strip, app, settingsId);
-    app.view = inSettings || !model::browser_tab_ids(app.layoutDocument).empty()
+    app.view = inSettings || !model::browser_tab_ids(app.layoutDocument).empty() ||
+                       !app.pane().selectedId.empty()
                    ? SmartView::Chat
                    : SmartView::Home;
     app.requestListRefresh = true;

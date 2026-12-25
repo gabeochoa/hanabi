@@ -187,7 +187,8 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         composerPane.openSession &&
         composerPane.openSession->summary.id == composerTarget.session_id;
     if (!streamDemoFired && !targetKickoff && composerTargetLoaded &&
-        app.client && app.client->supports_stream()) {
+        app.client_for(composerTarget.session_id) &&
+        app.client_for(composerTarget.session_id)->supports_stream()) {
         if (const char* d = std::getenv("HANABI_STREAM_DEMO"); d && *d) {
             streamDemoFired = true;
             app.requestStream = snapshot_composer_message(app, d,
@@ -195,7 +196,12 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         }
     }
 
-    const bool canSend = app.client && app.client->supports_send();
+    const api::Client* composerOwner = composerTarget.session_id.empty()
+                                           ? app.client.get()
+                                           : app.client_for(composerTarget.session_id);
+    const bool canSend = composerOwner && composerOwner->supports_send();
+    const bool providerChat =
+        !targetKickoff && api::chat_provider::is_id(composerTarget.session_id);
     const auto outgoing = [&](const std::string& text) {
         return snapshot_composer_message(app, text, composerTarget);
     };
@@ -533,9 +539,16 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         app.transfer->phase.load() ==
             static_cast<int>(api::UploadPhase::Uploading) &&
         app.transfer->sentBytes.load() < app.transfer->totalBytes.load();
-    const bool toolbarStop = steerMode && !brake.refuses_input && hasContent &&
-                             !targetKickoff && app.client &&
-                             app.client->supports_interrupt();
+    // A reply this client is streaming can always be stopped, whether
+    // or not the conversation's backend has a steer verb. A provider
+    // chat has none -- the completions API doesn't offer one -- so
+    // steering alone would leave its Stop nowhere on screen.
+    const bool streamingHere = !targetKickoff && app.streamActive &&
+                               app.streamSessionId == openId;
+    const bool toolbarStop = (steerMode || streamingHere) &&
+                             !brake.refuses_input && hasContent &&
+                             !targetKickoff && composerOwner &&
+                             composerOwner->supports_interrupt();
     // THE TOOLBAR BUDGET. Price the chips and actions that will
     // actually draw and choose the richest faces that fit one row
     // (composer_strip.h has the rules). Nothing here can grow the
@@ -597,14 +610,15 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     const bool tbShowSubagents =
         tbSettings.get_chip_subagents() && tbSession &&
         tbSession->summary.sub_agent_count > 0;
-    const bool tbShowNodes = tbSettings.get_chip_nodes();
+    const bool tbShowNodes = tbSettings.get_chip_nodes() && !providerChat;
     const bool tbShowModel = tbSettings.get_chip_model();
     const std::size_t tbSkills =
-        tbSettings.get_chip_skills() && tbSession
+        tbSettings.get_chip_skills() && tbSession && !providerChat
             ? strip_facts(*tbSession, ownPane.transcriptMutation.revision).skills
             : 0;
     const bool tbShowSkills = tbSkills > 0;
     const bool tbShowChanges = tbSettings.get_chip_changes() && tbSession &&
+                               !providerChat &&
                                !changes_for(*tbSession).empty();
     const bool tbHasPlan = tbSession && tbSession->plan &&
                            !tbSession->plan->steps.empty();
@@ -652,7 +666,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     bool tbContextCounted = false;
     std::string tbContextLabel;
     std::string tbContextPlain;
-    if (tbSettings.get_chip_context() && canSend && tbSession) {
+    if (tbSettings.get_chip_context() && canSend && tbSession && !providerChat) {
         const api::ContextUsage& usage = tbSession->context;
         tbContextCounted = usage.counted();
         // No server reading, no context chip. A chars/4 estimate made
@@ -757,7 +771,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             return theme::text_px(text, theme::type::STRIP_LABEL) +
                    afterhours::ui::kTextInset;
         });
-    if (tbSession)
+    if (tbSession && !providerChat)
         // Layers is a glyph at every width, the way both screenshots
         // draw it. Its words were the widest thing on the right and
         // they bought nothing the tooltip and the popover don't say.
@@ -830,7 +844,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         });
     }
     const float tbActionSide = capsule ? 26.0f : 24.0f;
-    std::vector<float> tbActions = {tbActionSide};  // attach
+    // A provider chat has no paperclip, but Send keeps the margin it
+    // always carries, so the zero stands where attach would have and
+    // the gap after it still counts.
+    std::vector<float> tbActions =
+        providerChat ? std::vector<float>{0.0f} : std::vector<float>{tbActionSide};  // attach
     if (uploadCancelable) tbActions.push_back(tbActionSide);
     if (toolbarStop) tbActions.push_back(tbActionSide);
     tbActions.push_back(tbActionSide);  // Send, always
@@ -1134,7 +1152,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             render_model_popover(ctx, parent, app, modelChip.ent(), ownPane);
     }
 
-    {
+    if (!providerChat) {
         // the reference's strip has no attach button: files arrive by drop and
         // paste, which hanabi also takes (AttachmentIntakeSystem). The
         // button stays because it is the one pointer path to the file
@@ -1186,7 +1204,8 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         }
     }
 
-    if (ownPane.openSession && stripPlan.draws(model::StripChip::Layers)) {
+    if (ownPane.openSession && !providerChat &&
+        stripPlan.draws(model::StripChip::Layers)) {
         // the reference draws its disclosure chips (Tools / Thinking /
         // Deliveries) only behind a preference and the reference has
         // them off; hanabi's tool-fold control has no such preference
@@ -2658,6 +2677,18 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         }
         note_use(std::string(cmd->name));
         const std::string name(cmd->name);
+        // The verbs that describe a backend this chat doesn't have.
+        // Sending one anyway would either fail three systems later or
+        // carry a local chat's id into a service that shouldn't hear
+        // about it, so the answer stands here, in words.
+        if (api::chat_provider::is_id(target.session_id) &&
+            (name == "compact" || name == "clear" || name == "mode" ||
+             name == "fast" || name == "sensitive-experimental" ||
+             name == "issue" || name == "effort" || name == "autocompact")) {
+            notice("That command belongs to the backend, and this chat "
+                   "lives on this Mac.");
+            return;
+        }
 
         if (name == "new") {
             if (p.args.empty() && (captured == nullptr || captured->attachments.empty())) {
@@ -2822,7 +2853,8 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 notice("Wait for the current run to finish.");
                 return;
             }
-            if (!app.client || !app.client->supports_fork()) {
+            if (!app.client_for(target.session_id) ||
+                !app.client_for(target.session_id)->supports_fork()) {
                 notice("This connection does not offer this command.");
                 return;
             }
@@ -3227,8 +3259,9 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // (stop.circle.fill), not the accent, because stopping is not a
     // commit. With text staged the button is Send-as-steer again. While
     // the stop is on the wire the slot shows the ring (ProgressView).
-    const bool showsStop = steerIcon && !hasContent && !targetKickoff &&
-                           app.client && app.client->supports_interrupt();
+    const bool showsStop = (steerIcon || streamingHere) && !hasContent &&
+                           !targetKickoff && composerOwner &&
+                           composerOwner->supports_interrupt();
     const bool stopping = app.interruptPending;
     if (stopBeside) {
         auto stopBtn = button(ctx, mk(rightMeta.ent(), 30),
@@ -3301,7 +3334,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                     : showsStop ? theme::window_bg()
                                 : theme::round_icon_disabled_glyph_on(
                                       theme::round_icon_disabled_on(theme::color::to_color(theme::roles().dock)));
-                if ((sending && !sendEnabled) || stopping) {
+                if (stopping || (sending && !sendEnabled && !showsStop)) {
                     afterhours::draw_ring(
                         rr.x + rr.width * 0.5f, rr.y + rr.height * 0.5f,
                         2.5f, 4.5f, 18, ink);

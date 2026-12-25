@@ -488,7 +488,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
             // The whole artifact comes from the backend, streamed. A local
             // file with no artifact behind it, and a Save of a read that
             // arrived complete, are copies of bytes already here.
-            if (whole && client && client->supports_artifacts() && !ref.id.empty() &&
+            if (whole && client && client->client_for(session)->supports_artifacts() && !ref.id.empty() &&
                 !session.empty())
                 return client->download_artifact(session, ref, dest);
             return copy_file(local, dest);

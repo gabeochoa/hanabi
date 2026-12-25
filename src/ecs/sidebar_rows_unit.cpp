@@ -353,7 +353,22 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
     if (model::is_web_folder_section(key) && right_pressed_in(ctx, app, head.ent()))
         app.open_view_menu(std::string(kFolderMenuPrefix) + key.substr(7), ctx.mouse.pos.x,
                            ctx.mouse.pos.y);
-    if (q.empty() && head.ent().get<afterhours::ui::HasClickListener>().down) {
+    // A configured provider's header carries the + that starts a chat
+    // with it. The press that lands on the + isn't a press on the fold,
+    // so the fold asks where the pointer is before it believes the head.
+    const auto chatProvider = api::chat_provider::provider_of_section(key);
+    const bool canStartChat =
+        chatProvider &&
+        app.backendSettings.chat_provider(*chatProvider) != nullptr;
+    bool overNewChat = false;
+    if (canStartChat && head.ent().has<afterhours::ui::UIComponent>()) {
+        const RectangleType rr =
+            head.ent().get<afterhours::ui::UIComponent>().rect();
+        overNewChat =
+            ctx.mouse.pos.x > rr.x + rr.width - hanabi::viewport::px(38.0f);
+    }
+    if (q.empty() && !overNewChat &&
+        head.ent().get<afterhours::ui::HasClickListener>().down) {
         if (app.collapsedFolders.count(key))
             app.collapsedFolders.erase(key);
         else
@@ -402,7 +417,8 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
     const std::string before = sectionTotalBefore_ >= 0
                                    ? std::to_string(sectionTotalBefore_)
                                    : std::string();
-    const float titleW = std::max(16.0f, panelW - 16.0f - used);
+    const float titleW = std::max(
+        16.0f, panelW - 16.0f - used - (canStartChat ? 26.0f : 0.0f));
     auto titleRow = div(ctx, mk(head.ent(), 4),
         count_row(titleW, 18.0f)
             .with_margin(Margin{.left = pixels(6)})
@@ -415,6 +431,35 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
         ctx, titleRow.ent(), title,
         " (" + total + (before.empty() ? "" : " of " + before) + ")",
         titleW, 18.0f, headColor);
+    if (canStartChat) {
+        auto start = button(ctx, mk(head.ent(), 5),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(22), pixels(22)})
+                .with_margin(Margin{.left = pixels(4)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::row_hover_wash())
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_on_draw_fg([headColor](RectangleType rect) {
+                    hanabi::icons::draw_at(
+                        "plus", rect.x + rect.width * 0.5f,
+                        rect.y + rect.height * 0.5f, 13.0f, headColor);
+                })
+                .with_debug_name("sb_chat_new_" + *chatProvider));
+        hanabi::a11y::set_name(start.ent(), "New chat with " + name);
+        if (start) {
+            app.requestNewChatProvider = *chatProvider;
+            // A chat starting in a folded section unfolds it, or the row
+            // the reader just asked for wouldn't be anywhere they can
+            // see it.
+            if (app.collapsedFolders.erase(key) != 0) {
+                collapsed = false;
+                Settings::get().set_collapsed_sections(std::vector<std::string>(
+                    app.collapsedFolders.begin(), app.collapsedFolders.end()));
+            }
+        }
+    }
     return collapsed;
 }
 
@@ -1534,6 +1579,13 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                 g == hanabi::bulk::Gesture::Extend ? app.bulkVisibleOrderShown : std::vector<std::string>{});
             b.selected = next.selected;
             b.anchor = next.anchor;
+        } else if (hanabi::keys::option_down()) {
+            // Option-click opens the chat beside the focused pane, the
+            // way it already opens a configured page. A chat that's
+            // already a tab moves beside the focused pane instead,
+            // which is what the split door does with an open thread.
+            app.bulk.lastOpened = s.id;
+            app.requestSplitOpen = s.id;
         } else if (!app.searchQuery.empty()) {
             app.bulk.lastOpened = s.id;
             open_search_hit(app, s.id, buckets_.parsed_query());

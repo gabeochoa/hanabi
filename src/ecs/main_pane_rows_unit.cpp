@@ -119,9 +119,9 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     // The composer is rendered ONCE at the pane level; paneH here is
     // already the CONTENT height (pane minus composer), so the transcript
     // fills it directly — no local composer reservation.
+    const api::Client* replying = app.client_for(pane.selectedId);
     const bool canReply =
-        app.client &&
-        (app.client->supports_send() || app.client->supports_stream());
+        replying && (replying->supports_send() || replying->supports_stream());
     // The 40pt band stacks above the transcript, with no fade below it:
     // content clips at the transcript's own top edge, and find, the
     // scroller and the minimap all aim at that edge.
@@ -1180,10 +1180,11 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
                          openId0.c_str(), static_cast<long long>(readSeq),
                          static_cast<long long>(hanabi::read_cursor::newest_seq(msgs)),
                          static_cast<long long>(sum ? sum->last_seq : -1), sum ? 1 : 0,
-                         (app.client && app.client->supports_inbox_state()) ? 1 : 0,
+                         (app.client_for(openId0) && app.client_for(openId0)->supports_inbox_state()) ? 1 : 0,
                          app.requestReadWrite.c_str());
         if (sum != nullptr && sum->last_seq > 0 && readSeq >= sum->last_seq && last < readSeq &&
-            app.requestReadWrite.empty() && app.client && app.client->supports_inbox_state()) {
+            app.requestReadWrite.empty() && app.client_for(openId0) &&
+            app.client_for(openId0)->supports_inbox_state()) {
             app.requestReadWrite = openId0;
             app.readMirrored[openId0] = readSeq;
         }

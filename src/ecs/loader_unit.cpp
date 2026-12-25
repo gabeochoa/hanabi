@@ -199,7 +199,8 @@ void LoaderSystem::drive_snooze_custom(AppComponent& app) {
     hanabi::snooze_custom::Gates g;
     g.client_generation = app.inbox.client_generation;
     g.session_known = app.find_summary(pending.session_id) != nullptr;
-    g.supports_inbox_state = app.client && app.client->supports_inbox_state();
+    g.supports_inbox_state = app.client_for(pending.session_id) &&
+                             app.client_for(pending.session_id)->supports_inbox_state();
     g.synced = app.inbox.store.synced();
     g.write_pending = app.snooze_busy(pending.session_id);
     g.now_unix_sec = capture_clock::inbox_now();
@@ -560,6 +561,85 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         }
     }
 
+    // A provider chat starting or ending. Both are local store work, so
+    // they run in this pass rather than on a worker: the catalog row, the
+    // tab and the store have to move together, and a future would only
+    // give the frame in between something stale to draw.
+    if (!app.requestNewChatProvider.empty()) {
+        const std::string provider = app.requestNewChatProvider;
+        app.requestNewChatProvider.clear();
+        auto made = app.client->create_provider_chat(provider);
+        if (!made.ok) {
+            app.raise_toast(made.error, "", AppComponent::ToastUndo::None);
+        } else {
+            apply_local_overlay(made.value);
+            if (std::none_of(app.sessions.begin(), app.sessions.end(),
+                             [&made](const api::SessionSummary& row) {
+                                 return row.id == made.value.id;
+                             }))
+                app.sessions.push_back(made.value);
+            app.mark_session_catalog_changed();
+            app.requestOpenTab = made.value.id;
+            app.requestOpenTabKeep = true;
+            app.requestListRefresh = true;
+            app.request_composer_focus();
+        }
+    }
+    if (!app.requestDeleteChat.empty()) {
+        const std::string id = app.requestDeleteChat;
+        app.requestDeleteChat.clear();
+        if (app.sending_for(id)) {
+            app.raise_toast("That chat has a reply arriving. Stop it first.",
+                            "", AppComponent::ToastUndo::None);
+        } else if (auto done = app.client->delete_provider_chat(id); !done.ok) {
+            app.raise_toast(done.error, "", AppComponent::ToastUndo::None);
+        } else {
+            // The chat goes whole: its tabs wherever they stand, the
+            // catalog row, the copies this Mac cached, its draft and any
+            // words still held for it. Leaving one behind would let a
+            // deleted conversation come back through a side door.
+            if (auto* strip = find_singleton<TabStripComponent>())
+                (void)model::request_close(*strip, app, id,
+                                           model::CloseIntent::Forced);
+            const std::function<void(const model::LayoutNode&,
+                                     std::vector<std::string>&)>
+                items = [&](const model::LayoutNode& node,
+                            std::vector<std::string>& out) {
+                    if (node.kind == model::LayoutNode::Kind::Panel &&
+                        !node.item.empty())
+                        out.push_back(node.item);
+                    for (const auto& child : node.children) items(child, out);
+                };
+            std::erase_if(app.layoutDocument.closed,
+                          [&](const model::ClosedEntry& entry) {
+                              std::vector<std::string> held;
+                              items(entry.node, held);
+                              return held.size() == 1 && held.front() == id;
+                          });
+            app.layoutDocument.items.erase(id);
+            std::erase_if(app.sessions, [&id](const api::SessionSummary& row) {
+                return row.id == id;
+            });
+            app.coldSessions.erase(id);
+            app.mark_session_catalog_changed();
+            app.transcriptCache.erase(id);
+            api::disk_cache::erase_cached_transcript(id);
+            for (const auto& held : api::disk_cache::outbox_messages(id))
+                api::disk_cache::outbox_remove_message_async(id, held.local_id);
+            app.outboxRetry.forget_session(id);
+            std::erase_if(app.pendingSendQueue,
+                          [&id](const AppComponent::PendingSend& q) {
+                              return q.sessionId == id;
+                          });
+            api::disk_cache::clear_draft(model::persisted_reply_key(0, id));
+            Settings::get().set_starred(id, false);
+            Settings::get().set_muted(id, false);
+            Settings::get().clear_archived(id);
+            Settings::get().set_finish_watch(id, false);
+            app.requestListRefresh = true;
+        }
+    }
+
     // FEATURE #3 (message queuing) — INTERCEPT. The composer (a render
     // file we don't own) sets requestSendPrompt / requestStreamPrompt
     // directly. If a reply/stream is ALREADY in flight for the open thread,
@@ -633,7 +713,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         // A backend that holds its own queue gets the message now, at
         // the boundary the composer stamped. Only a backend with no
         // queue keeps the old local list.
-        if (app.client && app.client->supports_server_queue()) {
+        if (app.client_for(id) && app.client_for(id)->supports_server_queue()) {
             app.send_to_queue(std::move(*request));
         } else {
             api::disk_cache::outbox_add_async(id, *request);
@@ -916,9 +996,9 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         // a reason to interrupt any more. A backend with its own
         // queue takes the message there, where it draws as a card
         // until the run reads it -- not as a bubble it hasn't earned.
-        if (app.client->supports_server_queue()) {
+        if (app.client_for(id)->supports_server_queue()) {
             app.send_to_queue(std::move(message));
-        } else if (app.client->supports_stream()) {
+        } else if (app.client_for(id)->supports_stream()) {
             app.requestStream = std::move(message);
         } else {
             app.steerPending = true;
@@ -1230,8 +1310,11 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         app.readWriteFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
         (void)app.readWriteFuture.get();
 
-    if (!app.haltInFlight && !app.haltWrites.empty() && app.client &&
-        app.client->supports_halt()) {
+    while (!app.haltWrites.empty() &&
+           !(app.client_for(app.haltWrites.front().sessionId) &&
+             app.client_for(app.haltWrites.front().sessionId)->supports_halt()))
+        app.haltWrites.pop_front();
+    if (!app.haltInFlight && !app.haltWrites.empty() && app.client) {
         app.haltInFlight = app.haltWrites.front();
         app.haltWrites.pop_front();
         const std::string id = app.haltInFlight->sessionId;
@@ -1453,7 +1536,8 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         app.requestCompaction.reset();
         auto& g = app.compactionBySession[ask.sessionId];
         g.last = ask.request;
-        if (!app.client || !app.client->supports_compact()) {
+        if (!app.client_for(ask.sessionId) ||
+            !app.client_for(ask.sessionId)->supports_compact()) {
             g.outcome = AppComponent::CompactionOutcome::Unsupported;
             g.text = "This backend cannot compact a conversation.";
         } else {

@@ -40,7 +40,10 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     // off the frame loop, at most once per open, not inside the failure
     // backoff. A compose surface asks too, because its choices have to
     // come from what this deployment actually offers.
-    if (!modelPopoverWasOpen_ &&
+    const bool providerPane =
+        ownPane.openSession &&
+        api::chat_provider::is_id(ownPane.openSession->summary.id);
+    if (!providerPane && !modelPopoverWasOpen_ &&
         app.modelMenu.request_if_stale(app.client, std::chrono::steady_clock::now())) {
         std::shared_ptr<api::Client> c = app.client;
         app.modelMenu.launched(
@@ -73,7 +76,10 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     }
     const api::Session::ServingModel* tuning =
         session ? &session->model : &kickoffTuning;
-    const bool backendCan = app.client && app.client->supports_session_options();
+    const bool providerChat = session != nullptr && api::chat_provider::is_id(sessionId);
+    const api::Client* tuningOwner =
+        session != nullptr ? app.client_for(sessionId) : app.client.get();
+    const bool backendCan = tuningOwner && tuningOwner->supports_session_options();
     const bool inFlight = app.tuningInFlight.has_value() &&
                           app.tuningInFlight->sessionId == sessionId;
     const bool outcomeHere = app.tuningOutcomeSessionId == sessionId &&
@@ -106,12 +112,37 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     std::string effortDefaultFromMenu;
     std::string menuNote;
     const bool menuCan = app.client && app.client->supports_model_menu();
+    std::vector<std::string> providerModels;
+    std::size_t providerModelsTotal = 0;
+    if (providerChat && app.client) {
+        providerModels = app.client->provider_chat_models(sessionId);
+        providerModelsTotal = providerModels.size();
+        // A picker is a list a reader scans, not a catalog dump. The
+        // chat's own model comes first when the list has to be cut, so
+        // the lit row is never the one that fell off.
+        constexpr std::size_t kShown = 14;
+        if (providerModels.size() > kShown) {
+            const std::string current = tuning ? tuning->requested : std::string();
+            const auto at = std::find(providerModels.begin(), providerModels.end(), current);
+            if (at != providerModels.end() &&
+                static_cast<std::size_t>(at - providerModels.begin()) >= kShown) {
+                providerModels.erase(at);
+                providerModels.insert(providerModels.begin(), current);
+            }
+            providerModels.resize(kShown);
+        }
+        for (const std::string& m : providerModels)
+            modelRows.push_back({m, m, false});
+    }
     // The row for THIS session's harness only: a menu that carries no row
     // for it -- or a session whose harness the attach did not name --
     // gets no row, never another harness's models.
     const api::ModelMenuHarness* menuRow =
         tuning ? app.modelMenu.row_for(tuning->harness) : nullptr;
-    if (menuRow != nullptr) {
+    if (providerChat) {
+        // The provider's own models, discovered or configured. The
+        // deployment catalog has nothing to say about this chat.
+    } else if (menuRow != nullptr) {
         for (const auto& m : menuRow->models) {
             modelRows.push_back({m.key, m.name, m.is_default});
         }
@@ -197,7 +228,11 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     const bool automaticOn = tuning && tuning->selection=="automatic";
     const bool automaticOffered = menuRow && menuRow->automatic;
     float contentH = 0;
-    if (page.empty()) {
+    if (providerChat) {
+        contentH = kHeadH + kRuleH +
+                   row_h(false) * static_cast<float>(providerModels.size()) +
+                   (providerModelsTotal > providerModels.size() ? kLineH : 0.0f);
+    } else if (page.empty()) {
         if (automaticOffered) contentH += row_h(automaticOn && !resolvedForHeight.empty());
         for (const auto& fam: familyNames) {
             bool running=false; for(auto&m:modelRows) if(m.id==resolvedForHeight&&hanabi::models::family(m.id,m.name)==fam)running=true;
@@ -519,6 +554,26 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
             });
     };
 
+    if (providerChat) {
+        text_line("Model", theme::text_primary(), kHeadH, theme::type::SM,
+                  "model_popover_title", true);
+        rule("model_popover_rule_a");
+        const std::string current = tuning ? tuning->requested : std::string();
+        for (const std::string& m : providerModels)
+            choice(m, m == current, "", "model_row_" + m,
+                   api::SessionOptionsPatch::set_model(m));
+        if (providerModelsTotal > providerModels.size())
+            text_line(std::to_string(providerModelsTotal - providerModels.size()) +
+                          " more models aren't shown. Narrow \"models\" in "
+                          ".settings.json.",
+                      theme::text_faint(), kLineH, theme::type::NANO,
+                      "model_popover_more");
+        if (refused)
+            text_line("Refused: " + app.tuningOutcomeText,
+                      theme::status_review(), kLineH, theme::type::NANO,
+                      "model_popover_footnote");
+        return;
+    }
     const bool modelPinned = tuning && tuning->model_pinned;
     const std::string resolvedModel = resolvedForHeight;
     const std::string effortPin = tuning ? tuning->requested_effort : std::string();
@@ -1629,7 +1684,10 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
         if (x) removeAt = static_cast<int>(i);
     }
 
-    const bool canAttach = app.client && app.client->supports_attachments();
+    const api::Client* attachOwner = target.session_id.empty()
+                                         ? app.client.get()
+                                         : app.client_for(target.session_id);
+    const bool canAttach = attachOwner && attachOwner->supports_attachments();
     // A refusal is the shelf sentence above; saying it again under
     // the chips was two notices for one file.
     const std::string note = (canAttach
@@ -3020,7 +3078,8 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
     const api::Session* session = ownPane.openSession ? &*ownPane.openSession : nullptr;
     const auto rows = app.queue_rows(id, session);
     const int deliverAt = hanabi::composer_queue::last_deliverable(rows);
-    const bool canOps = app.client && app.client->supports_server_queue();
+    const bool canOps =
+        app.client_for(id) && app.client_for(id)->supports_server_queue();
     int slot = 100;
     const auto strip = [&](const std::string& words, const char* dbg) {
         auto card = div(ctx, mk(parent, slot++),

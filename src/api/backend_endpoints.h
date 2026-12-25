@@ -120,6 +120,35 @@ struct WebPanel {
     }
 };
 
+// A chat provider the reader names themselves: a model server that
+// speaks the widely used OpenAI-shaped chat completions API, local or
+// hosted. Hanabi ships no providers and knows no addresses, the same
+// rule web panels keep. Unlike a panel, a provider gets native chats:
+// the chats live on this Mac (api/chat_providers.h), and the server only
+// ever sees a conversation when a message in it is sent.
+//
+// The key, when there is one, comes from exactly one place. `api_key_env`
+// names an environment variable read at request time, which keeps the
+// key itself out of every file. `api_key` is for a reader who would
+// rather keep it in this gitignored file; nothing logs it either way.
+struct ChatProvider {
+    std::string id;
+    std::string name;
+    std::string kind = "openai_compat";  // the one spelling, for now
+    // The API root, usually ending in /v1. https, or http on this Mac,
+    // with no credentials, query or fragment in it.
+    std::string base_url;
+    std::string api_key;
+    std::string api_key_env;
+    std::string model;                  // empty takes models.front()
+    std::vector<std::string> models;    // what the picker offers
+
+    [[nodiscard]] std::string default_model() const {
+        if (!model.empty()) return model;
+        return models.empty() ? std::string() : models.front();
+    }
+};
+
 struct BackendSettings {
     bool present = false;
     std::string path;
@@ -132,6 +161,11 @@ struct BackendSettings {
     // does. Refusing the file would cost the reader their backend over a
     // typo in a bookmark.
     std::string web_panels_error;  // plain, value-free, first one only
+    std::vector<ChatProvider> chat_providers;
+    // A bad provider row drops that row alone, for the same reason a bad
+    // panel does. Value-free matters more here than anywhere: one of
+    // these fields can be a key.
+    std::string chat_providers_error;  // plain, value-free, first one only
     // A layout document to import read-only at startup, as the reader wrote
     // it (`~` still in it). The path is theirs entirely; nothing here knows
     // where another program keeps its state. It survives a refusal elsewhere
@@ -148,6 +182,7 @@ struct BackendSettings {
 
     [[nodiscard]] const BackendEndpoint* find(const std::string& id) const;
     [[nodiscard]] const WebPanel* web_panel(const std::string& id) const;
+    [[nodiscard]] const ChatProvider* chat_provider(const std::string& id) const;
 };
 
 // Candidate files in the exact order the loader tries them:

@@ -479,8 +479,11 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
     const api::OutgoingTarget target = submitted.message.target;
     const int paneIndex = app.clamp_pane(target.pane_index);
     const Pane& owner = app.panes[static_cast<std::size_t>(paneIndex)];
-    const bool canSend = app.client && app.client->supports_send();
-    const bool canStream = app.client && app.client->supports_stream();
+    const api::Client* sending = target.session_id.empty()
+                                     ? app.client.get()
+                                     : app.client_for(target.session_id);
+    const bool canSend = sending && sending->supports_send();
+    const bool canStream = sending && sending->supports_stream();
     const ecs::model::Brake submittedBrake = ecs::model::brake_for(
         target.session_id, app.find_summary(target.session_id),
         owner.openSession &&

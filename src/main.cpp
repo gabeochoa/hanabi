@@ -74,6 +74,7 @@
 
 #include "api/client.h"
 #include "api/disk_cache.h"
+#include "api/chat_providers.h"
 #include "api/http_client.h"
 #include "api/token_store.h"
 #include "ecs/system_prelude.h"  // the components and the UI layer, precompiled
@@ -386,7 +387,7 @@ static void setup_app_state() {
     // Settings, never sample data dressed as the backend it named.
     app.backendBaseConfig = cfg;
     app.backendSettings = backend_settings_once();
-    // A file that only names a layout, a look or a web panel doesn't
+    // A file that only names a layout, a look, a web panel or a chat provider doesn't
     // describe a backend, so it doesn't replace one. A file that tried to
     // and got it wrong still does, error and all.
     const bool endpointFile =
@@ -396,6 +397,13 @@ static void setup_app_state() {
     if (!app.backendSettings.web_panels_error.empty())
         std::fprintf(stderr, "[settings] %s\n",
                      app.backendSettings.web_panels_error.c_str());
+    if (!app.backendSettings.chat_providers_error.empty()) {
+        std::fprintf(stderr, "[settings] %s\n",
+                     app.backendSettings.chat_providers_error.c_str());
+        app.raise_toast("A chat provider in .settings.json didn't open: " +
+                            app.backendSettings.chat_providers_error,
+                        "", ecs::AppComponent::ToastUndo::None);
+    }
     if (!endpointFile) {
         if (auto env = api::environment_endpoint(cfg))
             app.backendSettings.endpoints.push_back(std::move(*env));
@@ -429,10 +437,12 @@ static void setup_app_state() {
         const api::BackendEndpoint* endpoint =
             app.backendSettings.find(choice.id);
         if (!choice.error.empty()) {
-            app.client = api::make_unavailable_client(choice.error);
+            app.client = api::with_chat_providers(
+                api::make_unavailable_client(choice.error), app.backendSettings);
             api::disk_cache::set_namespace("endpoint:unavailable", false);
         } else if (endpoint != nullptr) {
-            app.client = api::make_endpoint_client(*endpoint, cfg);
+            app.client = api::with_chat_providers(
+                api::make_endpoint_client(*endpoint, cfg), app.backendSettings);
             app.webBaseUrl = endpoint->web_base_url;
             // The environment's own HTTP launch keeps its old cache and
             // the one-time flat migration. Every named endpoint, and a
@@ -446,7 +456,8 @@ static void setup_app_state() {
                 api::disk_cache::set_namespace(endpoint->cache_key(), false);
             }
         } else {
-            app.client = api::make_client(api::Config{});
+            app.client = api::with_chat_providers(api::make_client(api::Config{}),
+                                                  app.backendSettings);
             // Mock has no endpoint record to carry a web base, so the
             // ordinary configured one still applies. A selected endpoint
             // above keeps its own, empty included, and never borrows this.
@@ -1412,7 +1423,8 @@ static void post_frame_work() {
                     if (auto env = api::environment_endpoint(cfg);
                         !app.backendSettings.endpoints.empty())
                         app.backendSettings.endpoints.front() = std::move(*env);
-                    app.client = api::make_client(cfg);
+                    app.client = api::with_chat_providers(api::make_client(cfg),
+                                                          app.backendSettings);
                     app.on_client_replaced();
                     app.backend_label =
                         app.client ? app.client->backend_label() : "none";

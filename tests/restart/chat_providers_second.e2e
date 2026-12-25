@@ -1,0 +1,32 @@
+# Second process of the chat providers proof, in the same home with nothing
+# reseeded. Both chats, the split and both transcripts can only have come
+# from the store and layout the first process wrote. Restoring them must
+# make no completions request at all; the driver counts, and the one
+# follow-up below has to be the only new one, carrying the garden history
+# exactly once.
+wait_wall 4
+expect_layout "row(tabs(t2,cp4_muse_c1),tabs(cp4_muse_c2))"
+expect_text_drawn "A balcony garden that earns its space" within=600
+expect_text_drawn "Fix the proof before the recipe" within=600
+expect_web_mounts 0 within=180
+
+# The model chip answers for this chat, and its picker asks the server what
+# it serves rather than borrowing the backend's catalog.
+click_ui composer_model
+wait_wall 2
+expect_text_drawn "muse-spark-mini" within=600
+capture_receipt model_popover
+wait_wall 3
+key ESCAPE
+wait_frames 20
+
+click_ui composer_reply_input_other
+wait_frames 20
+type "How often should I water it in July?"
+key ENTER
+expect_text_drawn "Water deeply, then wait" within=540
+expect_web_mounts 0 within=180
+mouse_move 750 860
+wait_frames 30
+capture_receipt composer_reply_input
+wait_wall 3

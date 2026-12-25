@@ -198,6 +198,12 @@ const WebPanel* BackendSettings::web_panel(const std::string& id) const {
     return nullptr;
 }
 
+const ChatProvider* BackendSettings::chat_provider(const std::string& id) const {
+    for (const ChatProvider& provider : chat_providers)
+        if (provider.id == id) return &provider;
+    return nullptr;
+}
+
 std::vector<fs::path> backend_settings_candidates(
     const fs::path& cwd, const fs::path& executable_parent,
     const std::string& explicit_path) {
@@ -237,6 +243,7 @@ BackendSettings parse_backend_settings(const std::string& text,
         (void)value;
         if (unknownKey.empty() && key != "default_endpoint" && key != "endpoints" &&
             key != "layout_file" && key != "stores" && key != "web_panels" &&
+            key != "chat_providers" &&
             key != "theme" &&
             key != "background_kind" && key != "shader_preset" &&
             key != "text_scale" && key != "icon_theme" &&
@@ -473,6 +480,137 @@ BackendSettings parse_backend_settings(const std::string& text,
             }
         }
     }
+    // Chat providers, read beside the web panels and under the same
+    // policy: a row that doesn't make sense drops on its own, the first
+    // refusal is the one said out loud, and no sentence repeats a value.
+    // That last part matters most here, because this is the block that
+    // can hold a key.
+    if (root.contains("chat_providers")) {
+        const auto refuse = [&](const std::string& what) {
+            if (out.chat_providers_error.empty())
+                out.chat_providers_error = where(path, what);
+        };
+        const json& rows = root.at("chat_providers");
+        if (!rows.is_array() || rows.size() > 32) {
+            refuse("\"chat_providers\" must be an array of at most 32 "
+                   "providers; no provider is open");
+        } else {
+            // A model id as servers spell them: one token, which may hold
+            // slashes and colons. Whitespace or a control character means
+            // somebody pasted a sentence, not an id.
+            const auto model_id = [](const std::string& v) {
+                if (v.empty() || v.size() > 256) return false;
+                return std::all_of(v.begin(), v.end(), [](unsigned char c) {
+                    return c > ' ' && c != 0x7f;
+                });
+            };
+            const auto env_name = [](const std::string& v) {
+                if (v.empty() || v.size() > 128) return false;
+                const unsigned char first = static_cast<unsigned char>(v.front());
+                if (std::isalpha(first) == 0 && first != '_') return false;
+                return std::all_of(v.begin(), v.end(), [](unsigned char c) {
+                    return std::isalnum(c) != 0 || c == '_';
+                });
+            };
+            std::set<std::string> seen;
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                const json& row = rows.at(i);
+                const std::string at = "chat_providers[" + std::to_string(i) + "]";
+                const auto drop = [&](const std::string& what) {
+                    refuse(at + " " + what + "; that provider isn't open, "
+                           "and the rest of the file still applies");
+                };
+                if (!row.is_object()) { drop("must be an object"); continue; }
+                bool unknown = false;
+                for (const auto& [key, value] : row.items()) {
+                    (void)value;
+                    if (key != "id" && key != "name" && key != "kind" &&
+                        key != "base_url" && key != "api_key" &&
+                        key != "api_key_env" && key != "model" &&
+                        key != "models")
+                        unknown = true;
+                }
+                if (unknown) { drop("has a key this build doesn't know"); continue; }
+                ChatProvider provider;
+                const auto text = [&](const char* key, std::string& dst) {
+                    if (!row.contains(key)) return true;
+                    if (!row.at(key).is_string()) return false;
+                    dst = row.at(key).get<std::string>();
+                    return true;
+                };
+                if (!text("id", provider.id) || !text("name", provider.name) ||
+                    !text("kind", provider.kind) ||
+                    !text("base_url", provider.base_url) ||
+                    !text("api_key", provider.api_key) ||
+                    !text("api_key_env", provider.api_key_env) ||
+                    !text("model", provider.model)) {
+                    drop("has a field that isn't a string"); continue;
+                }
+                if (!endpoint_id(provider.id)) {
+                    drop("needs an id of letters, digits, dots, underscores "
+                         "or dashes"); continue;
+                }
+                if (!seen.insert(provider.id).second) {
+                    drop("shares an id with a provider above it"); continue;
+                }
+                if (provider.name.empty() || provider.name.size() > 120) {
+                    drop("needs a name to put in the sidebar"); continue;
+                }
+                if (provider.kind != "openai_compat") {
+                    drop("names a kind this build doesn't speak; a provider "
+                         "takes \"openai_compat\""); continue;
+                }
+                // The panel rule, plus a root's own: a query or a fragment
+                // has nothing to say about an API root, and a key pasted
+                // into one would ride every request and every log line a
+                // path reaches.
+                if (!web_panel_url(provider.base_url) ||
+                    provider.base_url.find_first_of("?#") != std::string::npos) {
+                    drop("needs \"base_url\" to be an https:// address, or "
+                         "http:// on this Mac, with no credentials, query "
+                         "or fragment in it"); continue;
+                }
+                if (row.contains("api_key") && row.contains("api_key_env")) {
+                    drop("names a key twice; keep \"api_key\" or "
+                         "\"api_key_env\", not both"); continue;
+                }
+                if (!provider.api_key_env.empty() &&
+                    !env_name(provider.api_key_env)) {
+                    drop("needs \"api_key_env\" to name an environment "
+                         "variable"); continue;
+                }
+                if (row.contains("models")) {
+                    const json& models = row.at("models");
+                    if (!models.is_array() || models.empty() ||
+                        models.size() > 128) {
+                        drop("needs \"models\" to be an array of 1 to 128 "
+                             "models"); continue;
+                    }
+                    std::set<std::string> seenModels;
+                    bool bad = false;
+                    for (const json& m : models) {
+                        if (!m.is_string() || !model_id(m.get<std::string>()) ||
+                            !seenModels.insert(m.get<std::string>()).second)
+                            bad = true;
+                        else
+                            provider.models.push_back(m.get<std::string>());
+                    }
+                    if (bad) {
+                        drop("has a model that isn't one model id, or names "
+                             "one twice"); continue;
+                    }
+                }
+                if (!provider.model.empty() && !model_id(provider.model)) {
+                    drop("needs \"model\" to be one model id"); continue;
+                }
+                if (provider.model.empty() && provider.models.empty()) {
+                    drop("needs a \"model\", or \"models\" to take the "
+                         "first from"); continue;
+                }
+                out.chat_providers.push_back(std::move(provider));
+            }
+        }
+    }
     if (!unknownKey.empty())
         return fail("unknown top-level key \"" + unknownKey + "\"");
     // Plugin stores. A bad row refuses the file the way a bad endpoint does,
@@ -510,7 +648,7 @@ BackendSettings parse_backend_settings(const std::string& text,
         }
     }
     // No endpoints at all is a file somebody wrote for the layout, the look
-    // or a web panel. It doesn't describe a backend, so it doesn't replace
+    // or a web panel or a chat provider. It doesn't describe a backend, so it doesn't replace
     // one either: the mock and the environment stay where they were, which
     // is what lets a fresh clone gain a panel without losing its sample
     // data. Naming a default for endpoints that aren't there is still a

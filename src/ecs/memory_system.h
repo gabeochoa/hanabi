@@ -47,6 +47,8 @@ inline void service_link_previews(AppComponent& app) {
     for (std::size_t p = 0; p < app.panes.size(); ++p) {
         const Pane& pane = app.panes[p];
         if (!pane.openSession) continue;
+        // Links in a provider chat never go to the backend for a card.
+        if (api::chat_provider::is_id(pane.openSession->summary.id)) continue;
         const auto& msgs = pane.openSession->messages;
         const std::string sig = pane.openSession->summary.id + "|" + std::to_string(msgs.size()) +
                                 "|" + (msgs.empty() ? std::string() : msgs.back().id) + "|" +
@@ -256,7 +258,9 @@ inline void service_screen_capture(AppComponent& app) {
     }
     const bool threadOnScreen = app.view == SmartView::Chat && !app.pane().selectedId.empty() &&
                                 !model::is_surface_tab(app.pane().selectedId);
-    switch (sc::destination_for(threadOnScreen, app.client && app.client->supports_attachments())) {
+    switch (sc::destination_for(threadOnScreen,
+                                app.client_for(app.pane().selectedId) &&
+                                    app.client_for(app.pane().selectedId)->supports_attachments())) {
         case sc::Destination::Unsupported:
             app.raise_toast(sc::kUnsupported, std::string(), AppComponent::ToastUndo::None);
             return;
@@ -326,6 +330,14 @@ struct MemorySystem : afterhours::System<AppComponent> {
             }
             if (!app.webFolderQueue.empty() && app.client && app.client->supports_web_routes()) {
                 for (auto& op : app.webFolderQueue) {
+                    // Backstop for every folder caller: local chats
+                    // don't ride into a backend folder write.
+                    std::erase_if(op.members, [](const std::string& id) {
+                        return api::chat_provider::is_id(id);
+                    });
+                    if (api::chat_provider::is_id(op.session)) op.session.clear();
+                    if (op.kind == AppComponent::WebFolderOp::Kind::File && op.session.empty())
+                        continue;
                     AppComponent::WebFolderInFlight w;
                     w.op = op;
                     auto c = app.client;
@@ -418,7 +430,8 @@ struct MemorySystem : afterhours::System<AppComponent> {
         }
         // A move between Spaces (refile).
         if (!app.requestRefileId.empty()) {
-            if (app.client && app.client->supports_refile()) {
+            if (app.client_for(app.requestRefileId) &&
+                app.client_for(app.requestRefileId)->supports_refile()) {
                 AppComponent::RefileInFlight r;
                 r.id = app.requestRefileId;
                 r.space = app.requestRefileSpace;
@@ -503,9 +516,12 @@ struct MemorySystem : afterhours::System<AppComponent> {
                 if (r.overlays && !ps.migrationAsked &&
                     Settings::get().get_pins_migrated_version() < api::pins::kPinsMigrationVersion) {
                     ps.migrationAsked = true;
-                    const auto missing =
+                    auto missing =
                         api::pins::migration_ids(Settings::get().get_starred(), r.overlays->pinned,
                                                  r.overlays->known);
+                    std::erase_if(missing, [](const std::string& id) {
+                        return api::chat_provider::is_id(id);
+                    });
                     if (missing.empty()) {
                         Settings::get().set_pins_migrated_version(api::pins::kPinsMigrationVersion);
                     } else {
@@ -555,7 +571,11 @@ struct MemorySystem : afterhours::System<AppComponent> {
             if (ps.orderPending && !ps.orderFuture.valid() && app.client &&
                 app.client->supports_web_routes()) {
                 auto c = app.client;
-                const std::string body = api::pins::order_body(*ps.orderPending);
+                std::vector<std::string> served = *ps.orderPending;
+                std::erase_if(served, [](const std::string& id) {
+                    return api::chat_provider::is_id(id);
+                });
+                const std::string body = api::pins::order_body(served);
                 ps.orderPending.reset();
                 ps.orderFuture = std::async(std::launch::async, [c, body]() -> api::Result<bool> {
                     auto r = c->web_call("PUT", api::pins::kPreferencesPath, body);

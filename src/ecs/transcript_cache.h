@@ -167,6 +167,12 @@ class TranscriptCache {
     std::size_t size() const { return map_.size(); }
     bool empty() const { return map_.empty(); }
     void clear() { map_.clear(); order_.clear(); }
+    void erase(const std::string& id) {
+        if (const auto it = map_.find(id); it != map_.end()) {
+            order_.erase(it->second.pos);
+            map_.erase(it);
+        }
+    }
 
     // Ordered ids, most-recently-used first (for tests / introspection).
     const std::list<std::string>& order() const { return order_; }

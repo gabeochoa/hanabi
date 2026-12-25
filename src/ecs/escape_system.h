@@ -100,9 +100,13 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseLaunchPicker;
         else if (app->serverDrafts.open)
             app->escape = EscapeIntent::CloseDraftsPicker;
-        else if (Settings::get().get_escape_stops() && app->client &&
-                 app->client->supports_interrupt() && !app->interruptPending &&
-                 app->should_steer_open())
+        else if (Settings::get().get_escape_stops() &&
+                 app->client_for(app->pane().selectedId) &&
+                 app->client_for(app->pane().selectedId)->supports_interrupt() &&
+                 !app->interruptPending &&
+                 (app->should_steer_open() ||
+                  (app->streamActive &&
+                   app->streamSessionId == app->pane().selectedId)))
             app->escape = EscapeIntent::StopTurn;
         else if (app->askFocused && any_text_field_focused())
             app->escape = EscapeIntent::None;

@@ -177,6 +177,21 @@ class Retry {
         return std::min(b, kMaxBackoff);
     }
 
+    // Every held prompt for a conversation that no longer exists. A
+    // deleted local chat shouldn't keep a retry alive for words that
+    // have nowhere to land.
+    void forget_session(const std::string& sessionId) {
+        if (inFlight_ && inFlightId_ == sessionId) {
+            inFlight_ = false;
+            inFlightId_.clear();
+            inFlightPrompt_.clear();
+        }
+        std::erase_if(entries_, [&sessionId](const Entry& e) {
+            return e.sessionId == sessionId;
+        });
+        if (cursor_ >= entries_.size()) cursor_ = 0;
+    }
+
     std::size_t size() const { return entries_.size(); }
     bool empty() const { return entries_.empty(); }
     bool in_flight() const { return inFlight_; }

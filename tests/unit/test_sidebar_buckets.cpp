@@ -711,6 +711,45 @@ int main() {
                   .size() > 0);
     }
 
+    {
+        // Provider chats are catalog rows, and the carve owns the rest:
+        // their section stands after the backend groups and before
+        // Archived, an empty provider keeps its Home heading, and the
+        // reader's filing still wins over where a chat came from.
+        std::vector<SessionSummary> rows;
+        rows.push_back(sess("backend", 50));
+        rows.push_back(sess("cp4_muse_c1", 90));
+        rows.push_back(sess("cp4_muse_c2", 80));
+        rows.push_back(sess("cp4_muse_c3", 70));
+        rows.back().starred = true;
+        rows.push_back(sess("cp4_muse_c4", 60));
+        rows.back().archive_override = true;
+        rows.push_back(sess("cp5_ghost_c1", 40));
+        ListOptions c;
+        c.grouping = Grouping::Status;
+        c.chatSections = {{"chat:muse", "Muse"}, {"chat:empty", "Quiet"}};
+        SidebarBuckets got;
+        got.rebuild(99, rows, "", c, kNone);
+        CHECK(keys(got) == (std::vector<std::string>{"pinned", "recent",
+                                                     "chat:muse", "chat:empty",
+                                                     "chat:ghost", "archived"}));
+        CHECK(ids(find(got, "recent")) == std::vector<std::string>{"backend"});
+        CHECK(find(got, "chat:muse")->title == "Muse");
+        CHECK(ids(find(got, "chat:muse")) ==
+              (std::vector<std::string>{"cp4_muse_c1", "cp4_muse_c2"}));
+        CHECK(ids(find(got, "pinned")) == std::vector<std::string>{"cp4_muse_c3"});
+        CHECK(ids(find(got, "archived")) == std::vector<std::string>{"cp4_muse_c4"});
+        CHECK(find(got, "chat:empty")->emptyNote.find("+") != std::string::npos);
+        CHECK(find(got, "chat:ghost")->title == "ghost");
+        // A search doesn't need a heading for nothing.
+        got.rebuild(100, rows, "backend", c, kNone);
+        CHECK(find(got, "chat:empty") == nullptr);
+        // The sections are part of the memo key.
+        ListOptions other = c;
+        other.chatSections.clear();
+        CHECK(!(other == c));
+    }
+
     std::printf("test_sidebar_buckets: %d failures\n", failures);
     return failures ? 1 : 0;
 }
