@@ -640,17 +640,17 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         }
     }
 
-    // FEATURE #3 (message queuing) — INTERCEPT. The composer (a render
-    // file we don't own) sets requestSendPrompt / requestStreamPrompt
-    // directly. If a reply/stream is ALREADY in flight for the open thread,
-    // servicing that flag now would either be dropped (a THIRD rapid send
-    // overwrites the held second) or interleave. So when the target session
-    // is busy, MOVE the pending prompt into the ordered per-session queue
-    // and let drive_send_queue() dispatch it FIFO once the current turn
-    // finishes. When the session is IDLE the flag falls through untouched
-    // to the existing immediate START below (no behavior change for the
-    // common single-send case). drive_send_queue only ever re-sets the flag
-    // when the session is free, so this intercept never re-captures it.
+    // The send intercept. There's one streamed turn and one plain reply
+    // in this loader, whatever conversations they belong to, and a
+    // request slot is no place for a message to wait: it draws nothing,
+    // and the next send overwrites it. So a request whose slot is taken
+    // -- by its own conversation's turn or by anyone else's -- moves at
+    // once to the server's queue or the visible local one. A request that
+    // can start falls through untouched, which keeps the common
+    // single-send case exactly as it was. The composer makes the same
+    // decision before it fills a request, because it runs after this
+    // pass and shouldn't overwrite one; this stays the backstop for
+    // every other writer.
     // Nothing outbound may ever carry a SURFACE id. composer_target_for
     // refuses to build one, and this is the backstop for every other
     // path that can fill a request (a restored outbox, a retry, a
@@ -705,24 +705,17 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
     if (model::is_surface_tab(app.requestInterruptId))
         app.requestInterruptId.clear();
 
-    const auto queue_if_busy = [&](std::optional<api::OutgoingMessage>& request) {
-        if (!request || request->target.session_id.empty() ||
-            !app.sending_for(request->target.session_id))
-            return;
-        const std::string id = request->target.session_id;
-        // A backend that holds its own queue gets the message now, at
-        // the boundary the composer stamped. Only a backend with no
-        // queue keeps the old local list.
-        if (app.client_for(id) && app.client_for(id)->supports_server_queue()) {
-            app.send_to_queue(std::move(*request));
-        } else {
-            api::disk_cache::outbox_add_async(id, *request);
-            app.enqueue_send(id, std::move(*request));
-        }
+    const auto queue_if_busy = [&](std::optional<api::OutgoingMessage>& request,
+                                   model::SendSlot slot) {
+        if (!request || request->target.session_id.empty()) return;
+        const model::SendRoute route =
+            app.send_route(slot, request->target.session_id);
+        if (route == model::SendRoute::Start) return;
+        app.queue_blocked_send(std::move(*request), route);
         request.reset();
     };
-    queue_if_busy(app.requestStream);
-    queue_if_busy(app.requestSend);
+    queue_if_busy(app.requestStream, model::SendSlot::Stream);
+    queue_if_busy(app.requestSend, model::SendSlot::Reply);
 
     drive_inbox_state(app);
 
@@ -983,15 +976,18 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
     // We only steer the OPEN thread (steer targets a specific session and
     // reuses the open transcript for the appended turn). A steer already in
     // flight for this session holds off a second dispatch (steerPending).
-    std::optional<api::OutgoingMessage>* steerRequest =
-        app.requestStream ? &app.requestStream
-                          : (app.requestSend ? &app.requestSend : nullptr);
-    if (steerRequest != nullptr && app.should_steer((*steerRequest)->target) &&
-        !app.steerPending) {
+    // Both requests can be full now that the slots are independent, so
+    // ask each one and consume only the one that steers.
+    std::optional<api::OutgoingMessage>* steerRequest = nullptr;
+    for (auto* request : {&app.requestStream, &app.requestSend})
+        if (*request && app.should_steer((*request)->target)) {
+            steerRequest = request;
+            break;
+        }
+    if (steerRequest != nullptr && !app.steerPending) {
         api::OutgoingMessage message = std::move(**steerRequest);
         const std::string id = message.target.session_id;
-        app.requestStream.reset();
-        app.requestSend.reset();
+        steerRequest->reset();
         // The composer already stamped the boundary; running is not
         // a reason to interrupt any more. A backend with its own
         // queue takes the message there, where it draws as a card

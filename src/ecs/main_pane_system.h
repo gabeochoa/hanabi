@@ -2734,11 +2734,22 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (owner && owner->supports_server_queue() &&
             running_for(app, message.target)) {
             app.send_to_queue(std::move(message));
-        } else if (owner && owner->supports_stream()) {
-            app.requestStream = std::move(message);
-        } else {
-            app.requestSend = std::move(message);
+            return;
         }
+        // The loader's slot may be another conversation's for minutes,
+        // and its request may already hold an older send it dispatched
+        // at the end of its pass. Either way this message goes where
+        // the reader can see it now, never over the top of a request.
+        const model::SendSlot slot = app.send_slot_for(id);
+        std::optional<api::OutgoingMessage>& request =
+            slot == model::SendSlot::Stream ? app.requestStream
+                                            : app.requestSend;
+        const model::SendRoute route =
+            app.send_route(slot, id, request.has_value());
+        if (route == model::SendRoute::Start)
+            request = std::move(message);
+        else
+            app.queue_blocked_send(std::move(message), route);
     }
     // Let a held edit go: the words given go back to the queue (or out as
     // an ordinary send when nothing is running any more).

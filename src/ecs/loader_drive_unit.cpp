@@ -99,9 +99,12 @@ void LoaderSystem::drive_outbox(AppComponent& app) {
     // read the focused pane's selectedId, so a prompt aimed anywhere else would land in
     // the wrong transcript. An entry for a closed thread waits, durably,
     // until it is opened.
+    // The slot check belongs in the pick, before attempted(): a retry
+    // another conversation's turn is holding off hasn't been attempted,
+    // and counting it would spend its backoff on waiting.
     const api::outbox::Entry* pick = app.outboxRetry.next(
         now, [&app](const std::string& id) {
-            if (app.sending_for(id)) return false;
+            if (app.send_blocked(app.send_slot_for(id), id)) return false;
             if (app.requestSend || app.requestStream) return false;
             for (std::size_t pane = 0; pane < app.active_pane_count(); ++pane) {
                 const auto& owner = app.panes[pane];
@@ -130,7 +133,7 @@ void LoaderSystem::drive_outbox(AppComponent& app) {
     app.outboxSuppressAdd = true;
     fprintf(stderr, "[outbox] retrying a held prompt for %s (attempt %d)\n",
             id.c_str(), app.outboxRetry.attempts_for(id, message));
-    if (app.client_for(id) && app.client_for(id)->supports_stream())
+    if (app.send_slot_for(id) == model::SendSlot::Stream)
         app.requestStream = std::move(message);
     else
         app.requestSend = std::move(message);

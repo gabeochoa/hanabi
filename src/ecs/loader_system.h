@@ -546,18 +546,13 @@ struct LoaderSystem : afterhours::System<AppComponent> {
 
     // ---- Message-send queue (FEATURE #3) ---------------------------------
     //
-    // When the user fires a second send into a session that already has a
-    // reply/stream in flight, we must QUEUE it (ordered) and dispatch the next
-    // one only once the current completes — never drop it, never interleave.
-    //
-    // The composer (render, separate stream) enqueues EVERY send via
-    // app.enqueue_send(id, prompt). This loader owns the mechanics: each frame,
-    // for the head of the queue whose session is currently FREE (no
-    // send/stream in flight), pop it and dispatch — preferring the streamed
-    // path when the backend supports it (mirrors the composer's own choice),
-    // else the synchronous reply path. Because sending_for(id) already covers
-    // sendPending + streamCollecting + streamActive, a session drains exactly
-    // one queued item per completed turn, in FIFO order.
+    // When a send can't take the loader's one stream or plain-reply slot
+    // -- its own conversation's turn holds it, or another conversation's
+    // does -- a backend with no queue of its own keeps it here, ordered.
+    // This loader dispatches the first send whose slot is actually free.
+    // Skipping a blocked stream for a plain reply behind it can't
+    // reorder a conversation, because a conversation's owner always
+    // asks for the same slot, so each one still drains FIFO.
     // ---- The outbox's READ side (api/outbox.h holds the policy) ----------
     //
     // Every prompt is written to disk before it is sent. Nothing read it back:
@@ -797,24 +792,25 @@ struct LoaderSystem : afterhours::System<AppComponent> {
 
     void drive_send_queue(AppComponent& app) {
         if (app.pendingSendQueue.empty() || !app.client || std::getenv("HANABI_QUEUE_DEMO")) return;
-        // Find the FIRST queued send whose session is free AND not already
-        // being dispatched this frame (requestSendPrompt/requestStreamPrompt
-        // still unconsumed). Preserve per-session FIFO by scanning front-first.
+        if (app.requestSend || app.requestStream) return;
+        // The first queued send that can start. Dispatching one into a
+        // taken slot would only have the intercept queue it again, a
+        // frame later and no nearer sent.
         for (auto it = app.pendingSendQueue.begin();
              it != app.pendingSendQueue.end(); ++it) {
             if (it->outgoing) continue;  // the server's, once it lands
             const std::string id = it->sessionId;
-            if (app.sending_for(id)) continue;
+            const model::SendSlot slot = app.send_slot_for(id);
+            if (app.send_blocked(slot, id)) continue;
             // A queued message open for editing holds its thread's queue: it
             // is not sent mid-edit, and nothing behind it overtakes it.
             if (app.queue_held(id)) continue;
-            if (app.requestSend || app.requestStream) continue;
             api::OutgoingMessage message = std::move(it->message);
             app.pendingSendQueue.erase(it);
             app.outboxRetryId = id;
             app.outboxRetryMessage = message;
             app.outboxSuppressAdd = true;
-            if (app.client_for(id) && app.client_for(id)->supports_stream())
+            if (slot == model::SendSlot::Stream)
                 app.requestStream = std::move(message);
             else
                 app.requestSend = std::move(message);

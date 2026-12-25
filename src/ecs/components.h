@@ -67,6 +67,7 @@
 #include "transcript_ledger.h"
 #include "sticky_prompt.h"
 #include "stream_queue.h"
+#include "send_routing.h"
 
 #include "surface_tabs.h"
 #include "workspace_switcher.h"
@@ -2558,6 +2559,30 @@ struct AppComponent : public afterhours::BaseComponent {
                (streamActive && streamSessionId == id);
     }
 
+    model::SendSlots send_slots() const {
+        return {streamActive, streamCollecting, sendPending, steerPending};
+    }
+
+    // Whether `id` can take the loader's one slot for this kind of send
+    // right now. Another conversation holding the slot blocks it just as
+    // surely as its own turn does; the request itself is no place to wait.
+    bool send_blocked(model::SendSlot slot, const std::string& id) const {
+        return model::send_blocked(send_slots(), slot, sending_for(id));
+    }
+
+    model::SendSlot send_slot_for(const std::string& id) const {
+        return client_for(id) && client_for(id)->supports_stream()
+                   ? model::SendSlot::Stream
+                   : model::SendSlot::Reply;
+    }
+
+    model::SendRoute send_route(model::SendSlot slot, const std::string& id,
+                                bool requestOccupied = false) const {
+        return model::route_send(
+            send_slots(), slot, sending_for(id), requestOccupied,
+            client_for(id) && client_for(id)->supports_server_queue());
+    }
+
     // How many messages are queued (not yet sent) for `id`.
     size_t pending_send_count(const std::string& id) const {
         size_t n = 0;
@@ -2596,6 +2621,25 @@ struct AppComponent : public afterhours::BaseComponent {
         job.local = local;
         job.closesEdit = closesEdit;
         queueJobs.push_back(std::move(job));
+    }
+
+    // A send that can't start now, put somewhere the reader can see it.
+    // A backend that holds its own queue gets the input immediately --
+    // the journal command is the same one a streamed turn opens with,
+    // attachments included, so an idle thread starts its run there and
+    // the live subscription brings the reply back. The outgoing card
+    // stands until the snapshot the confirmation owes replaces it with
+    // whatever the server made of it. Only a backend with no queue
+    // keeps the local list, on disk as well as on screen.
+    void queue_blocked_send(api::OutgoingMessage message,
+                            model::SendRoute route) {
+        const std::string id = message.target.session_id;
+        if (route == model::SendRoute::ServerQueue) {
+            send_to_queue(std::move(message));
+        } else {
+            api::disk_cache::outbox_add_async(id, message);
+            enqueue_send(id, std::move(message));
+        }
     }
 
     void enqueue_send(const std::string& id, const std::string& prompt) {

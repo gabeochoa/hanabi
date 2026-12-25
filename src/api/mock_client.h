@@ -1683,6 +1683,17 @@ class MockClient : public Client {
     void send_message_streaming(const std::string& session_id,
                                 const OutgoingMessage& message,
                                 const StreamSink& sink) override {
+        // The server knows this turn is running before any hold, the
+        // way a real one would. An input for this session queues behind
+        // it; an input for any other session needn't.
+        begin_turn(session_id);
+        bool finished = false;
+        struct Turn {
+            MockClient& mock;
+            const std::string& id;
+            bool& finished;
+            ~Turn() { if (!finished) mock.end_turn(id, false); }
+        } turn{*this, session_id, finished};
         if (const char* h = std::getenv("HANABI_MOCK_STREAM_HOLD"); h != nullptr && *h == '1') {
             wait_stream_release();
         }
@@ -1698,7 +1709,8 @@ class MockClient : public Client {
             return;
         }
         StreamSink adapted = sink;
-        adapted.on_done = [this, session_id, message, sink](const Message& final) {
+        adapted.on_done = [this, session_id, message, sink,
+                           &finished](const Message& final) {
             Session* target = find_mutable(session_id);
             // The reply stands one past its input (prepare_stream), and a
             // compaction marker can sit between them, so the input is
@@ -1710,7 +1722,8 @@ class MockClient : public Client {
                     if (m.id == std::to_string(input))
                         m.attachments = message.attachments;
             sink.emit_accepted(input);
-            drain_queue(session_id);
+            finished = true;
+            end_turn(session_id, true);
             sink.emit_done(final);
         };
         pendingFacts_ = OutgoingFacts{message.attachments.size(), message.local_id};
@@ -2887,7 +2900,10 @@ class MockClient : public Client {
     // both worlds and a local list can't pass a script by accident.
     // HANABI_MOCK_QUEUE_FAIL refuses ops; a turn finishing applies what's
     // held, and a held edit isn't there to apply because editing took it
-    // off the queue first.
+    // off the queue first. An input for a session with no turn running
+    // starts one, because that's what the journal command does: queuing
+    // it until some later turn happened to finish would make the mock
+    // the only backend where an idle send can sit forever.
     bool supports_server_queue() const override { return true; }
     static std::mutex& queue_mu() { static std::mutex m; return m; }
     static std::uint64_t& next_input() { static std::uint64_t n = 900000; return n; }
@@ -2917,6 +2933,19 @@ class MockClient : public Client {
         target->queue.clear();
         for (auto& row : held) apply_queued(*target, std::move(row));
     }
+    void begin_turn(const std::string& session_id) {
+        std::lock_guard<std::mutex> lock(queue_mu());
+        ++turnsInFlight_[session_id];
+    }
+    // One lock across letting the turn go and applying its queue, so an
+    // input can't slip between them and overtake what's already held.
+    void end_turn(const std::string& session_id, bool drain) {
+        std::lock_guard<std::mutex> lock(queue_mu());
+        if (auto it = turnsInFlight_.find(session_id);
+            it != turnsInFlight_.end() && --it->second <= 0)
+            turnsInFlight_.erase(it);
+        if (drain) drain_queue(session_id);
+    }
     Result<std::uint64_t> send_input(const std::string& session_id,
                                      const OutgoingMessage& message) override {
         std::lock_guard<std::mutex> lock(queue_mu());
@@ -2939,6 +2968,13 @@ class MockClient : public Client {
         target->queue_known = true;
         queue_writes().push_back("input " + std::string(apply_wire(message.apply)) +
                                  " " + message.text);
+        const bool running =
+            turnsInFlight_.count(session_id) != 0 ||
+            target->summary.state == ThreadState::Running ||
+            target->summary.state == ThreadState::Working;
+        // Draining rather than applying just this row keeps anything an
+        // earlier failure left held in front of it.
+        if (!running) drain_queue(session_id);
         return Result<std::uint64_t>::success(id);
     }
     Result<std::string> queue_op(const std::string& session_id, QueueOpKind op,
@@ -3428,6 +3464,7 @@ class MockClient : public Client {
     // Sessions created via the composer during this run (mock is otherwise
     // stateless). Merged into list_sessions/get_session above.
     std::vector<Session> created_;
+    std::map<std::string, int> turnsInFlight_;  // under queue_mu()
     std::set<std::string> resolvedAsks_;
     // The read counter at the moment the first ask was resolved; -1 until
     // then. raise_second_ask() measures its gap from here.

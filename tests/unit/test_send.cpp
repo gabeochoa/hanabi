@@ -331,6 +331,37 @@ static void test_http_create_plain_reaches_transport() {
     CHECK(r.error.find("not configured") != std::string::npos);
 }
 
+
+// --- The mock's queue is a server, not a waiting room. ----------------------
+// An idle input starts a turn, attachments included, exactly as the journal
+// command does. A running session still holds its input behind the turn.
+static void test_mock_input_starts_an_idle_session() {
+    std::printf("test_mock_input_starts_an_idle_session\n");
+    api::MockClient m;
+    api::OutgoingMessage idle;
+    idle.text = "while another chat is still streaming";
+    idle.attachments.push_back(api::Attachment{"", "ledger.txt", "text/plain", "", 12});
+    auto sent = m.send_input("t2", idle);
+    CHECK(sent.ok);
+    auto session = m.get_session("t2");
+    CHECK(session.ok);
+    CHECK(session.value.queue.empty());
+    CHECK(session.value.messages.size() >= 2);
+    const auto& user = session.value.messages[session.value.messages.size() - 2];
+    CHECK(user.role == api::Role::User);
+    CHECK(user.text == idle.text);
+    CHECK(user.attachments.size() == 1 && user.attachments[0].name == "ledger.txt");
+    CHECK(session.value.messages.back().role == api::Role::Assistant);
+
+    api::OutgoingMessage held;
+    held.text = "behind the running turn";
+    CHECK(m.send_input("t9", held).ok);
+    auto running = m.get_session("t9");
+    CHECK(running.ok);
+    CHECK(running.value.queue.size() == 1);
+    CHECK(running.value.queue[0].text == held.text);
+}
+
 int main() {
     std::printf("=== test_send ===\n");
     test_supports_send();
@@ -349,6 +380,7 @@ int main() {
     test_http_create_refuses_explicit_model();
     test_http_create_refuses_attachments();
     test_http_create_plain_reaches_transport();
+    test_mock_input_starts_an_idle_session();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;
