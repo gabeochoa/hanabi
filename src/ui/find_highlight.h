@@ -150,7 +150,7 @@ inline void paint_bands(RectangleType rect, const std::string& text,
                         theme::Color band, int& tally,
                         const std::vector<size_t>* cached = nullptr,
                         const Leading& lead = {},
-                        const std::vector<run_text::Run>& runs = {},
+                        std::span<const run_text::Run> runs = {},
                         float pinnedLineH = 0.0f) {
     if (query.empty() || text.empty() || rect.width <= 0.0f) return;
     std::vector<size_t> scanned;
@@ -266,7 +266,7 @@ inline void draw(RectangleType rect, const std::string& text,
                  const std::string& query, float fontPx,
                  const std::vector<size_t>* cached = nullptr,
                  const Leading& lead = {},
-                 const std::vector<run_text::Run>& runs = {},
+                 std::span<const run_text::Run> runs = {},
                  float pinnedLineH = 0.0f) {
     paint_bands(rect, text, query, fontPx,
                 theme::over(theme::find_match(), theme::panel_bg()),

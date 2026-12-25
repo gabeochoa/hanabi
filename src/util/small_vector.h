@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -59,6 +60,10 @@ class SmallVector {
     const T& front() const { return data()[0]; }
     T& back() { return data()[size() - 1]; }
     const T& back() const { return data()[size() - 1]; }
+    [[nodiscard]] operator std::span<T>() { return {data(), size()}; }
+    [[nodiscard]] operator std::span<const T>() const {
+        return {data(), size()};
+    }
     T* begin() { return data(); }
     T* end() { return data() + size(); }
     const T* begin() const { return data(); }

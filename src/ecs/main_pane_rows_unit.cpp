@@ -1802,12 +1802,12 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
                     &uldp->findOffsets, uldp->lead, uldp->runs,
                     uldp->line_h);
         });
-        uld.spans = uip.spans;
-        uld.runs = uruns;
+        uld.spans.assign(uip.spans.begin(), uip.spans.end());
+        uld.runs.assign(uruns.begin(), uruns.end());
         uld.face = uface;
         uld.line_h = line_pitch();
         uld.font_px = theme::type::BODY;
-        if (!spacedUser) ucfg.with_styled_label(uip.spans);
+        if (!spacedUser) ucfg.with_styled_label(uip.styled());
         if (!ulinks.empty()) {
             uld.links = ulinks;
             ucfg.with_on_draw_fg([uldp](RectangleType r) {

@@ -1208,7 +1208,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     // A parse as runs in the face this bubble wears, code at the prose
     // size in the code face's own metrics.
-    static std::vector<hanabi::run_text::Run> resolved_runs(
+    static hanabi::run_text::Runs resolved_runs(
         const InlineParse& ip, float prosePx = theme::type::BODY,
         float prosePt = theme::type::BODY_PT) {
         return hanabi::run_text::resolve(ip, message_face_ref(), prosePx,
@@ -2412,7 +2412,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     static void selectable_text(
         UIContext<InputAction>& ctx, Entity& el, std::string_view text,
         float fontPx, const hanabi::find_highlight::Leading& lead = {},
-        const std::vector<hanabi::run_text::Run>& runs = {},
+        std::span<const hanabi::run_text::Run> runs = {},
         float lineH = 0.0f, const std::string& face = {});
 
     // ---- What find can actually paint --------------------------------------
@@ -4067,13 +4067,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // last line to a box that was a line short. Memoized on the text, the
     // width and everything about the runs that moves a break.
     static const std::vector<hanabi::run_text::Line>& styled_lines(
-        const InlineParse& ip, const std::vector<hanabi::run_text::Run>& runs,
+        const InlineParse& ip, std::span<const hanabi::run_text::Run> runs,
         float widthPx, float prosePx = theme::type::BODY) {
         constexpr std::size_t kEntries = 256;
         static hanabi::text::TextKeyCache<std::vector<hanabi::run_text::Line>>
             memo(kEntries);
-        std::string key = ip.visible;
+        std::string key;
         key.reserve(ip.visible.size() + runs.size() * 40);
+        key = ip.visible;
         for (const auto& run : runs) {
             key += '\0';
             key += run.face;
@@ -4341,7 +4342,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         UIContext<InputAction>& ctx, Entity& host, const std::string& text,
         const InlineParse* parse, float textW, theme::Color ink,
         const std::string& face, float top,
-        const std::vector<hanabi::run_text::Run>& runs = {});
+        std::span<const hanabi::run_text::Run> runs = {});
 
     // A markdown code-fence line: ``` or ```lang (trimmed of trailing space).
     // Real assistant messages wrap code in fences; without handling them the
@@ -5046,8 +5047,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 out.links.push_back(l);
             }
             out.visible += lip.visible;
-            out.spans.insert(out.spans.end(), lip.spans.begin(), lip.spans.end());
-            out.styles.insert(out.styles.end(), lip.styles.begin(), lip.styles.end());
+            for (const auto& sp : lip.spans) out.spans.push_back(sp);
+            for (const auto style : lip.styles) out.styles.push_back(style);
             if (nl == std::string::npos) break;
             out.visible += '\n';
             out.spans.push_back(afterhours::ui::TextSpan{"\n", theme::text_primary()});

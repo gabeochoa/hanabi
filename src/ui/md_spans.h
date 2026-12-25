@@ -19,6 +19,7 @@
 #include <vector>
 
 #include <afterhours/src/plugins/ui/ui_core_components.h>
+#include "../util/small_vector.h"
 
 namespace hanabi::md {
 
@@ -77,12 +78,21 @@ struct RunStyle {
 
 struct Spans {
     std::string visible;
-    std::vector<afterhours::ui::TextSpan> spans;
+    // A line's runs live inline at ordinary sizes. Reserving twelve heap
+    // slots and twelve styles for every visible line cost two allocations
+    // a line before the parser found a single mark; a flat body with more
+    // runs spills to a vector, as it should.
+    SmallVector<afterhours::ui::TextSpan, 8> spans;
     // Parallel to spans, always the same length. Anything that splits or
     // re-orders the spans has to carry this with them, or a code run that a
     // link happened to cross would come back as prose.
-    std::vector<RunStyle> styles;
-    std::vector<InlineLink> links;
+    SmallVector<RunStyle, 8> styles;
+    SmallVector<InlineLink, 2> links;
+    // The one heap copy the library's config really needs, made only
+    // where a label draws the spans rather than on every parse.
+    [[nodiscard]] std::vector<afterhours::ui::TextSpan> styled() const {
+        return {spans.begin(), spans.end()};
+    }
     [[nodiscard]] bool needs_line_host() const {
         for (const RunStyle style : styles)
             if (style.code || style.italic) return true;
@@ -165,8 +175,6 @@ inline Spans inline_spans(std::string_view line, const Palette& palette) {
         palette.link.a == 0 ? palette.code : palette.link;
     Spans out;
     out.visible.reserve(line.size());
-    out.spans.reserve(12);
-    out.styles.reserve(12);
     const std::size_t n = line.size();
     std::size_t i = 0;
     const auto push_link = [&](std::string_view label, std::string_view url) {

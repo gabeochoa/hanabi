@@ -93,7 +93,7 @@ void MainPaneSystem::render_spaced_lines(
     UIContext<InputAction>& ctx, Entity& host, const std::string& text,
     const InlineParse* parse, float textW, theme::Color ink,
     const std::string& face, float top,
-    const std::vector<hanabi::run_text::Run>& runs) {
+    std::span<const hanabi::run_text::Run> runs) {
     const float gap = line_gap();
     const bool haveRuns =
         parse != nullptr && !runs.empty() &&
@@ -114,9 +114,9 @@ void MainPaneSystem::render_spaced_lines(
         const auto line = lines[i];
         const std::string ln =
             text.substr(line.begin, line.end - line.begin);
-        const std::vector<hanabi::run_text::Run> pieces =
+        const hanabi::run_text::Runs pieces =
             haveRuns ? hanabi::run_text::slice(runs, line)
-                     : std::vector<hanabi::run_text::Run>{};
+                     : hanabi::run_text::Runs{};
         const bool mixed = std::any_of(
             pieces.begin(), pieces.end(), [](const auto& r) {
                 return !r.object &&
@@ -1285,7 +1285,7 @@ void MainPaneSystem::render_table(UIContext<InputAction>& ctx, Entity& parent, i
                               .with_flex_wrap(FlexWrap::NoWrap)
                               .with_justify_content(JustifyContent::Center);
             } else if (!header && drawn == label) {
-                cellCfg.with_styled_label(cip.spans);
+                cellCfg.with_styled_label(cip.styled());
             }
             Entity* cellEnt = nullptr;
             if (header && rows.size() > 2 && !tableKey.empty() && sortApp) {
@@ -2076,7 +2076,7 @@ void MainPaneSystem::render_heading(UIContext<InputAction>& ctx, Entity& parent,
     else
         ld.findOffsets.clear();
     ld.id = headingEnt.id;
-    ld.runs = runs;
+    ld.runs.assign(runs.begin(), runs.end());
     ld.line_h = heading_line_h(level);
     ld.font_px = fontPx;
     ld.lead = tallHeading
@@ -2578,7 +2578,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
             auto cfg = spacedSeg
                     ? spaced_host_cfg(segH, "asst_line")
                     : hanabi::ui::built_config(ComponentConfig{}
-                    .with_styled_label(ip.spans)
+                    .with_styled_label(ip.styled())
                     .with_size(ComponentSize{pixels(block_text_w(block, textW)), pixels(segH)})
                     .with_line_height(pixels(line_pitch()))
                 .with_text_inset(prose_inset_x(), 0.0f)
@@ -2667,8 +2667,8 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
             else
                 ld.findOffsets.clear();
             ld.links = lnks;
-            ld.spans = ip.spans;
-            ld.runs = runs;
+            ld.spans.assign(ip.spans.begin(), ip.spans.end());
+            ld.runs.assign(runs.begin(), runs.end());
             ld.face = face;
             ld.line_h = line_pitch();
             ld.font_px = theme::type::BODY;

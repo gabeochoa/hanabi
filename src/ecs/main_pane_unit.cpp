@@ -3196,8 +3196,8 @@ void MainPaneSystem::run_outcome_divider(UIContext<InputAction>& ctx, Entity& pa
 void MainPaneSystem::colour_links(InlineParse& ip,
                          const std::vector<hanabi::links::Link>& links) {
     if (links.empty() || ip.spans.empty()) return;
-    std::vector<afterhours::ui::TextSpan> out;
-    std::vector<hanabi::md::RunStyle> styles;
+    hanabi::SmallVector<afterhours::ui::TextSpan, 8> out;
+    hanabi::SmallVector<hanabi::md::RunStyle, 8> styles;
     size_t at = 0;  // byte offset of this span's start within ip.visible
     for (std::size_t i = 0; i < ip.spans.size(); ++i) {
         const auto& sp = ip.spans[i];
@@ -3252,7 +3252,8 @@ void MainPaneSystem::link_hotspot(UIContext<InputAction>& ctx, Entity& el,
         r, text, links, fontPx, ctx.mouse.pos.x, ctx.mouse.pos.y, lead,
         drawn ? drawn->spans : kNoSpans, drawn ? drawn->face : "",
         drawn ? drawn->line_h : 0.0f,
-        drawn ? drawn->runs : std::vector<hanabi::run_text::Run>{});
+        drawn ? std::span<const hanabi::run_text::Run>(drawn->runs)
+              : std::span<const hanabi::run_text::Run>{});
     if (id.empty()) return;
     if (AppComponent* app = app_singleton();
         app != nullptr && app->messageMenuOpen && !app->messageMenuNativeTried &&
@@ -3343,7 +3344,7 @@ void MainPaneSystem::link_hotspot(UIContext<InputAction>& ctx, Entity& el,
 void MainPaneSystem::selectable_text(
     UIContext<InputAction>& ctx, Entity& el, std::string_view text,
     float fontPx, const hanabi::find_highlight::Leading& lead,
-    const std::vector<hanabi::run_text::Run>& runs,
+    std::span<const hanabi::run_text::Run> runs,
     float lineH, const std::string& face) {
     el.addComponentIfMissing<afterhours::ui::HasClickListener>(
         [](Entity&) {});

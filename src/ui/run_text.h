@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -49,15 +50,20 @@ struct Run {
 
 inline const char* kCodeFace = "mono";
 
+// Resolving or slicing a line makes a handful of runs, and the frame does
+// it for every styled line it draws. Inline storage keeps that ordinary
+// case off the heap; readers take a span, so the copies a line's draw
+// state keeps can stay ordinary vectors with reused capacity.
+using Runs = SmallVector<Run, 8>;
+
 // Resolve a parse into runs. `prose_face` may be empty, which means the app
 // face; `prose_px` is the size the prose draws at and `code_px` the code
 // face's own size for the same points, since the two faces don't share a
 // point scale and handing mono the prose number draws it small.
-inline std::vector<Run> resolve(const md::Spans& parse,
+inline Runs resolve(const md::Spans& parse,
                                 const std::string& prose_face,
                                 float prose_px, float code_px) {
-    std::vector<Run> out;
-    out.reserve(parse.spans.size());
+    Runs out;
     const std::string base =
         prose_face.empty()
             ? std::string(afterhours::ui::UIComponent::DEFAULT_FONT)
@@ -89,7 +95,7 @@ inline std::vector<Run> resolve(const md::Spans& parse,
 }
 
 // One run over plain text, for the surfaces that never had markdown in them.
-inline std::vector<Run> plain(const std::string& text, float px,
+inline Runs plain(const std::string& text, float px,
                               const std::string& face = {}) {
     if (text.empty()) return {};
     Run run;
@@ -98,10 +104,12 @@ inline std::vector<Run> plain(const std::string& text, float px,
                    ? std::string(afterhours::ui::UIComponent::DEFAULT_FONT)
                    : face;
     run.px = px;
-    return {std::move(run)};
+    Runs out;
+    out.push_back(std::move(run));
+    return out;
 }
 
-inline std::size_t total_bytes(const std::vector<Run>& runs) {
+inline std::size_t total_bytes(std::span<const Run> runs) {
     std::size_t n = 0;
     for (const Run& r : runs) n += r.text.size();
     return n;
@@ -125,7 +133,7 @@ inline float advance_of(const Run& run, std::size_t begin, std::size_t end,
 // The advance of a byte range of the joined text. An inline object touched
 // by the range pays for its whole box, the way the library prices it, so a
 // link's globe can't be half kept by a wrap.
-inline float measure_range(const std::vector<Run>& runs, std::size_t begin,
+inline float measure_range(std::span<const Run> runs, std::size_t begin,
                            std::size_t end, float em_px) {
     if (end <= begin) return 0.0f;
     float total = 0.0f;
@@ -141,7 +149,7 @@ inline float measure_range(const std::vector<Run>& runs, std::size_t begin,
     return total;
 }
 
-inline float advance(const std::vector<Run>& runs, float em_px) {
+inline float advance(std::span<const Run> runs, float em_px) {
     return measure_range(runs, 0, total_bytes(runs), em_px);
 }
 
@@ -153,7 +161,7 @@ struct Line {
 // The library's greedy wrapper over these runs. `text` is the joined visible
 // text the caller already holds, so nothing here rebuilds it.
 inline std::vector<Line> wrap(const std::string& text,
-                              const std::vector<Run>& runs, float max_width,
+                              std::span<const Run> runs, float max_width,
                               float em_px) {
     std::vector<Line> out;
     if (runs.empty()) {
@@ -175,8 +183,8 @@ inline std::vector<Line> wrap(const std::string& text,
 
 // The runs a line holds, cut by byte range. A run a break fell inside comes
 // back as its piece of this line, face and all.
-inline std::vector<Run> slice(const std::vector<Run>& runs, Line line) {
-    std::vector<Run> out;
+inline Runs slice(std::span<const Run> runs, Line line) {
+    Runs out;
     std::size_t at = 0;
     for (const Run& run : runs) {
         const std::size_t next = at + run.text.size();

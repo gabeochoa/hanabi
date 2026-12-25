@@ -233,7 +233,7 @@ inline std::vector<RectangleType> rects_for_spans(
 // on_draw_fg so the rule sits over the element's own fill, under nothing.
 inline std::vector<RectangleType> rects_for_runs(
     RectangleType rect, const std::string& text,
-    const std::vector<run_text::Run>& runs, size_t off, size_t len,
+    std::span<const run_text::Run> runs, size_t off, size_t len,
     float fontPx, float lineH, const find_highlight::Leading& lead = {}) {
     std::vector<RectangleType> out;
     const auto lay = hanabi::text_select::detail::layout_of(
@@ -260,7 +260,7 @@ inline void draw_underlines(
     const find_highlight::Leading& lead = {},
     const std::vector<afterhours::ui::TextSpan>& spans = {},
     const std::string& face = {}, float lineH = 0.0f,
-    const std::vector<run_text::Run>& runs = {}) {
+    std::span<const run_text::Run> runs = {}) {
     if (links.empty()) return;
     for (const Link& l : links) {
         const theme::Color c = l.id.rfind("http", 0) == 0
@@ -311,7 +311,7 @@ inline std::string hit(
     const find_highlight::Leading& lead = {},
     const std::vector<afterhours::ui::TextSpan>& spans = {},
     const std::string& face = {}, float lineH = 0.0f,
-    const std::vector<run_text::Run>& runs = {}) {
+    std::span<const run_text::Run> runs = {}) {
     for (const Link& l : links)
         for (const RectangleType& r :
              !runs.empty()

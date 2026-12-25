@@ -111,7 +111,7 @@ struct Layout {
 inline Layout layout_of(RectangleType rect, const std::string& text,
                         float fontPx,
                         const find_highlight::Leading& lead = {},
-                        const std::vector<run_text::Run>& runs = {},
+                        std::span<const run_text::Run> runs = {},
                         float pinnedLineH = 0.0f,
                         const std::string& face = {}) {
     Layout out;
@@ -129,7 +129,7 @@ inline Layout layout_of(RectangleType rect, const std::string& text,
     const float maxW = rect.width - find_highlight::kWrapInset;
     if (maxW <= 0.0f) return out;
     if (!runs.empty()) {
-        out.runs = runs;
+        out.runs.assign(runs.begin(), runs.end());
         for (const auto line : run_text::wrap(text, runs, maxW, fontPx)) {
             out.lines.push_back(text.substr(line.begin, line.end - line.begin));
             out.begins.push_back(line.begin);
@@ -239,7 +239,7 @@ inline std::pair<size_t, size_t> word_at(const std::string& text, size_t off) {
 inline void draw(afterhours::EntityID id, RectangleType rect,
                  const std::string& text, float fontPx,
                  const find_highlight::Leading& lead = {},
-                 const std::vector<run_text::Run>& runs = {},
+                 std::span<const run_text::Run> runs = {},
                  float pinnedLineH = 0.0f, const std::string& face = {}) {
     const State& s = state();
     if (s.owner != id || !s.has_range()) return;
@@ -318,7 +318,7 @@ inline void update(afterhours::EntityID id, RectangleType rect,
                    const std::string& text, float fontPx,
                    float mx, float my, bool leftDown, bool justPressed,
                    const find_highlight::Leading& lead = {},
-                   const std::vector<run_text::Run>& runs = {},
+                   std::span<const run_text::Run> runs = {},
                    float pinnedLineH = 0.0f, const std::string& face = {}) {
     // Hit-tested here rather than read off the context's hot element. The
     // transcript builds its widgets during the update phase, and the hit
