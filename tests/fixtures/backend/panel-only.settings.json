@@ -1,0 +1,11 @@
+{
+  "web_panels": [
+    {
+      "id": "notes",
+      "name": "Notes",
+      "url": "http://127.0.0.1:9/notes",
+      "placement": "panel",
+      "width": 640
+    }
+  ]
+}

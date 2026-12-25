@@ -76,9 +76,14 @@ struct PluginSystem : afterhours::System<UIContext<InputAction>> {
         // A windowed run syncs installs at launch; a headless one only goes
         // to the network when a script opens the Store pane.
         plugins::drive(hanabi_native_has_window() != 0);
-        // The ordinary launch has no store and no install. Don't search
-        // AppKit's windows or build a context every frame to learn that again.
-        if (plugins::state().installs.empty()) return;
+        // The ordinary launch has no store, no install and no panel. Don't
+        // search AppKit's windows or build a context every frame to learn
+        // that again. A panel on its own is a whole settings file, though,
+        // and a view that's still standing needs one more sync to retire it
+        // after its panel closes or its last install goes away.
+        if (plugins::state().installs.empty() && app->webPanelOpen.empty() &&
+            plugins::native::mounted().empty())
+            return;
 
         for (const plugins::native::Action& action : plugins::native::take_actions()) {
             if (action.kind == "toast")
