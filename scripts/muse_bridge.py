@@ -43,6 +43,7 @@ run alone, which is how the tests drive it:
 import base64
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -154,13 +155,37 @@ class Config:
 
 
 def thread_chat_id(url):
-    """The local chat name for a thread address, stable across syncs."""
-    found = re.search(r"/thread/([A-Za-z0-9][A-Za-z0-9-]{2,120})",
-                      urllib.parse.urlparse(url).path)
-    if found:
-        return "muse-" + found.group(1)
-    return "muse-main"
+    """The local chat name for a thread address, stable across syncs.
 
+    The root is the main chat and nothing else is. An address shape this
+    code doesn't recognize still gets its own stable name from the whole
+    address, because calling every unfamiliar thread "muse-main" would
+    fold a sidebar full of conversations into one store file -- which
+    looks exactly like finding them all and saving one.
+    """
+    parts = urllib.parse.urlparse(url)
+    query = urllib.parse.parse_qs(parts.query)
+    for key in ("thread", "chat", "conversation", "id"):
+        if query.get(key):
+            return _chat_name(query[key][0])
+    held = parts.path + "#" + parts.fragment
+    found = re.search(r"/(?:thread|chat|conversation|t)/([A-Za-z0-9._-]{3,120})",
+                      held)
+    if found and found.group(1) != "new":
+        return _chat_name(found.group(1))
+    found = re.search(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+        held, re.I)
+    if found:
+        return _chat_name(found.group(0))
+    if parts.path in ("", "/") and not parts.query:
+        return "muse-main"
+    return "muse-" + hashlib.sha256(url.encode()).hexdigest()[:20]
+
+
+def _chat_name(raw):
+    clean = re.sub(r"[^A-Za-z0-9._-]", "-", raw).strip(".-") or "chat"
+    return ("muse-" + clean)[:128]
 
 # --- The Chrome DevTools Protocol, in the standard library ----------------
 #
@@ -641,9 +666,22 @@ class Browser:
               " return {x: Math.round(r.x + r.width / 2),"
               "         y: Math.round(r.y + r.height / 2)}; })()"
             % (index, index, index))
+        before = self.snapshot()
+        mark = (before.get("url"),
+                json.dumps(before.get("messages") or []))
         if not self._click_at(point):
             return None
-        time.sleep(0.4)
+        # The old conversation keeps its composer through a soft
+        # navigation, so "ready" can still mean the previous chat. Wait
+        # for the address or the transcript to actually move before
+        # believing anything on the page.
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            shot = self.snapshot()
+            if (shot.get("url"),
+                    json.dumps(shot.get("messages") or [])) != mark:
+                break
+            time.sleep(0.25)
         self.wait_composer()
         return self.settled()
 
@@ -962,46 +1000,57 @@ def write_chat(config, chat, document):
     os.replace(held, directory / (chat + ".json"))
 
 
+def readable_chats(config):
+    """Store files Hanabi will actually show, judged the way the app judges.
+
+    The app drops a file it can't read without saying so, so counting
+    writes isn't evidence anybody will see a chat. This reads the store
+    back with the app's own rules: the name matches the file, every
+    message carries a numeric id and a role the transcript knows.
+    """
+    directory = config.store_dir() / "muse"
+    out = set()
+    if not directory.is_dir():
+        return out
+    for path in directory.glob("*.json"):
+        try:
+            held = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if (not isinstance(held, dict) or held.get("chat") != path.stem
+                or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", path.stem)
+                or not isinstance(held.get("messages"), list)
+                or any(not isinstance(m, dict)
+                       or not isinstance(m.get("id"), int) or m["id"] <= 0
+                       or isinstance(m.get("id"), bool)
+                       or m.get("role") not in ("user", "assistant")
+                       or not isinstance(m.get("text"), str)
+                       for m in held["messages"])):
+            continue
+        out.add(path.stem)
+    return out
+
+
 def sync(config, say=lambda text: None):
-    """Bring the chats home. Returns (seen, written).
+    """Bring the chats home. Returns (chats in the store, chats that changed).
 
     The conversation the home page is already showing comes first and
-    doesn't depend on any list, because it's right there whether the chat
-    list is collapsed, slow, or reshaped by a redesign. Then the list
-    itself: rows that carry a real link open by address, and the rest open
-    the way a person opens them, by reopening the drawer and clicking that
-    row. The address the page lands on is the thread's name from then on.
+    doesn't depend on any list. Then every row in the list gets a store
+    file, full stop: one whose transcript loads gets its words, and one
+    that won't open or won't fill in yet gets its title and its thread
+    address, so it stands in the sidebar and the next launch can finish
+    the job. A row the reader can see on muse.ai shouldn't be missing
+    from Hanabi because its transcript was slow.
     """
-    seen = written = 0
+    stored, changed_count = set(), 0
     diagnostics = {}
     with browser_lock(config):
         state = load_state(config)
         with Browser(config) as browser:
             done = set()
 
-            def import_shot(shot, title):
-                nonlocal seen, written
-                if not shot or not shot.get("composer"):
-                    return
-                url = shot.get("url") or config.site_url
-                if not config.same_site(url) or url in done:
-                    return
-                done.add(url)
-                messages = clean_messages(shot.get("messages"))
-                if not messages:
-                    # A slow thread can show its composer well before its
-                    # transcript. An empty import would fix itself next
-                    # run, which is exactly the kind of almost-working
-                    # nobody should have to notice.
-                    deadline = time.monotonic() + 10
-                    while time.monotonic() < deadline and not messages:
-                        time.sleep(0.4)
-                        messages = clean_messages(
-                            browser.snapshot().get("messages"))
-                if not messages:
-                    return
-                seen += 1
-                chat = thread_chat_id(url)
+            def save(chat, url, title, messages):
+                nonlocal changed_count
                 path = config.store_dir() / "muse" / (chat + ".json")
                 held = None
                 try:
@@ -1012,44 +1061,108 @@ def sync(config, say=lambda text: None):
                     pass
                 document, changed = merge_chat(
                     held, title or "Main chat", messages)
-                state.setdefault("threads", {})[chat] = url
+                if url:
+                    state.setdefault("threads", {})[chat] = url
+                # Write it whether or not the words moved. Hanabi drops a
+                # store file it can't read without saying so, and a
+                # rewrite is what repairs one an older version left in a
+                # shape the app won't take.
+                write_chat(config, chat, document)
+                stored.add(chat)
                 if changed or held is None:
-                    write_chat(config, chat, document)
-                    written += 1
+                    changed_count += 1
+                return chat
 
-            # Home first, with hydration already waited for. Whatever
-            # conversation Muse opens on -- the main chat, at the root or
-            # at its own thread address -- is a chat the reader has.
+            def import_shot(shot, title):
+                if not shot or not shot.get("composer"):
+                    return None
+                url = shot.get("url") or config.site_url
+                if not config.same_site(url) or url in done:
+                    return None
+                done.add(url)
+                messages = clean_messages(shot.get("messages"))
+                if not messages:
+                    deadline = time.monotonic() + 10
+                    while time.monotonic() < deadline and not messages:
+                        time.sleep(0.4)
+                        messages = clean_messages(
+                            browser.snapshot().get("messages"))
+                if not messages:
+                    return None
+                return save(thread_chat_id(url), url, title, messages)
+
+            def stub(index, row):
+                """A row whose transcript didn't arrive, kept as a chat."""
+                href = row.get("href") or ""
+                title = (row.get("title") or "").strip() or "Muse chat"
+                if href and config.same_site(href):
+                    return save(thread_chat_id(href), href, title, [])
+                name = "muse-row-" + hashlib.sha256(
+                    ("%d\0%s" % (index, title)).encode()).hexdigest()[:16]
+                return save(name, "", title, [])
+
+            # Home first, with hydration already waited for.
             import_shot(browser.home(), "Main chat")
             rows = browser.threads()[:config.sync_limit]
             diagnostics = dict(browser.diagnostics)
             for index, row in enumerate(rows):
                 href = row.get("href") or ""
-                if href in done:
+                title = (row.get("title") or "").strip()
+                if href and thread_chat_id(href) in stored:
                     continue
-                try:
-                    shot = (browser.goto(href)
-                            if href and config.same_site(href)
-                            else browser.open_row(index))
-                except BridgeError:
-                    continue  # one chat that won't open isn't the sync
-                import_shot(shot, (row.get("title") or "").strip())
+                shot, already = None, False
+                for _ in range(2):
+                    try:
+                        shot = (browser.goto(href)
+                                if href and config.same_site(href)
+                                else browser.open_row(index))
+                    except BridgeError:
+                        shot = None
+                    # A click the page swallowed leaves the previous chat
+                    # on screen, and its address is one we've already
+                    # saved. That's worth one more try, not a stub.
+                    if shot and (shot.get("url") or "") not in done:
+                        break
+                    already = bool(shot)
+                    shot = None
+                if already:
+                    # The row lands on a conversation that's already in
+                    # the store -- the main chat's row does this every
+                    # run. Stubbing it would duplicate it every run too.
+                    continue
+                chat = import_shot(shot, title) if shot else None
+                if chat is None:
+                    chat = stub(index, row)
+                else:
+                    # A stub from an earlier slow run shouldn't stand
+                    # beside the real chat it was holding the place of.
+                    earlier = "muse-row-" + hashlib.sha256(
+                        ("%d\0%s" % (index, title or "Muse chat")).encode()
+                    ).hexdigest()[:16]
+                    if earlier != chat:
+                        (config.store_dir() / "muse"
+                         / (earlier + ".json")).unlink(missing_ok=True)
+                        stored.discard(earlier)
             browser.home()
         save_state(config, state)
+    # Evidence, not bookkeeping: how many of this run's chats the app
+    # will read back out of the store, and where that store is.
+    stored &= readable_chats(config)
+    seen = len(stored)
     if seen:
-        say("==> muse: %d chat%s found, %d updated here"
-            % (seen, "" if seen == 1 else "s", written))
+        say("==> muse: %d chat%s in Hanabi's store at %s "
+            "(%d changed this run)"
+            % (seen, "" if seen == 1 else "s",
+               config.store_dir() / "muse", changed_count))
         if not diagnostics.get("rows"):
             say("    The chat list itself showed no rows (%s), so side chats "
                 "may be missing this run." % _diagnostic(diagnostics))
     else:
-        # A bare zero sent somebody hunting once already. Say what the
-        # page actually looked like, so the next fix starts from evidence.
         say("==> muse: found no chats to import (%s). The page may still be "
             "loading or may have changed shape; new chats still work, and "
             "the next launch will try the import again."
             % _diagnostic(diagnostics))
-    return seen, written
+    return seen, changed_count
 
 
 def _diagnostic(held):

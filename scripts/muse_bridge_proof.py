@@ -55,6 +55,7 @@ import run_muse  # noqa: E402
 
 GARDEN = "11111111-3333-4444-5555-666666666666"
 BREAD = "22222222-3333-4444-5555-666666666666"
+SLOW = "33333333-3333-4444-5555-666666666666"
 
 THREADS = {
     "main": {"title": "Main chat", "messages": [
@@ -85,6 +86,9 @@ THREADS = {
                       "problem wearing a recipe costume. Check the starter "
                       "first: it should double within six hours of feeding."),
     ]},
+    # A chat whose transcript never arrives. It still belongs in the
+    # sidebar, with its title and its thread address.
+    SLOW: {"title": "Train trip notes", "messages": []},
 }
 SENT = []  # (thread, words the bridge actually typed)
 LOCK = threading.Lock()
@@ -235,10 +239,12 @@ class Site(BaseHTTPRequestHandler):
                     {"title": THREADS[GARDEN]["title"],
                      "href": "/thread/" + GARDEN},
                     {"title": THREADS[BREAD]["title"],
-                     "go": "/thread/" + BREAD}]
+                     "go": "/thread/" + BREAD},
+                    {"title": THREADS[SLOW]["title"],
+                     "href": "/thread/" + SLOW}]
             rows += [{"title": t["title"], "go": "/thread/" + key}
                      for key, t in THREADS.items()
-                     if key not in ("main", GARDEN, BREAD)]
+                     if key not in ("main", GARDEN, BREAD, SLOW)]
             state = {"thread": thread, "rows": rows,
                      "messages": [list(m) for m in held["messages"]]}
         self._send(PAGE % json.dumps(state), "text/html; charset=utf-8")
@@ -429,12 +435,12 @@ def main():
               "the stale settings row now points at the bridge")
         store = {p.stem: json.loads(p.read_text())
                  for p in (config.store_dir() / "muse").glob("*.json")}
-        check(set(store) == {"muse-main", "muse-" + GARDEN, "muse-" + BREAD},
-              "the sidebar import landed the main chat and both side chats")
+        check(set(store) == {"muse-main", "muse-" + GARDEN, "muse-" + BREAD, "muse-" + SLOW},
+              "every row landed, including the chat whose transcript never loaded")
         check(store["muse-" + GARDEN]["title"] == "Balcony garden plan"
               and "earns its space" in store["muse-" + GARDEN]["messages"][1]["text"],
               "an imported chat kept its title and its transcript")
-        check(muse_bridge.sync(config) == (3, 0),
+        check(muse_bridge.sync(config) == (4, 0),
               "a second import finds the same chats and rewrites none of them")
         models = json.loads(urllib.request.urlopen(
             config.base_url + "/models", timeout=5).read())

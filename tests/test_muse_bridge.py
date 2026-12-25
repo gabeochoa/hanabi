@@ -143,6 +143,27 @@ class Syncing(unittest.TestCase):
         self.assertEqual(muse_bridge.thread_chat_id("https://muse.ai/"),
                          "muse-main")
 
+    def test_unfamiliar_thread_addresses_never_fold_into_one_chat(self):
+        # The bug behind "23 chats found, 1 updated": anything the id
+        # reader doesn't recognize used to become the main chat.
+        shapes = [
+            "https://muse.ai/thread/11111111-3333-4444",
+            "https://muse.ai/chat/abcdef123456",
+            "https://muse.ai/?thread=xyz789",
+            "https://muse.ai/#/thread/qqq111",
+            "https://muse.ai/workspace/7/conversation-9",
+            "https://muse.ai/workspace/7/conversation-10",
+            "https://muse.ai/",
+        ]
+        names = [muse_bridge.thread_chat_id(url) for url in shapes]
+        self.assertEqual(len(set(names)), len(shapes), names)
+        self.assertEqual(names[-1], "muse-main")
+        for name in names:
+            self.assertLessEqual(len(name), 128)
+            self.assertRegex(name, r"^[A-Za-z0-9._-]+$")
+        # Stable across runs, or every launch would duplicate the sidebar.
+        self.assertEqual(names, [muse_bridge.thread_chat_id(u) for u in shapes])
+
     def test_the_pages_role_labels_arent_words_anybody_said(self):
         self.assertEqual(
             muse_bridge.clean_messages([
