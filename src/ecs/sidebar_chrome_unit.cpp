@@ -1267,7 +1267,8 @@ void SidebarSystem::render_multiplexes(UIContext<InputAction>& ctx, Entity& pare
                              std::max(16.0f, panelW - 32.0f), 18.0f,
                              theme::text_secondary());
     }
-    const float h = std::min(224.0f, static_cast<float>(groups.size()) * kRowHeight);
+    const float h = std::min(kSbBandScrollH,
+                             static_cast<float>(groups.size()) * kRowHeight);
     auto scroll = div(ctx, mk(parent, 202),
         preset::ScrollPanel()
             .with_size(ComponentSize{percent(1.0f), pixels(h)})
@@ -1334,6 +1335,7 @@ void SidebarSystem::render_web_panels(UIContext<InputAction>& ctx, Entity& paren
     int at = 0;
     for (const api::WebPanel& panel : app.backendSettings.web_panels) {
         const int base = 300 + at++ * 10;
+        if (web_panel_yielded(app, panel)) continue;
         struct Row {
             std::string label;
             hanabi::web_panel::Payload payload;
@@ -1381,7 +1383,7 @@ void SidebarSystem::render_web_panels(UIContext<InputAction>& ctx, Entity& paren
                                  theme::text_secondary());
         }
         const float h =
-            std::min(224.0f, static_cast<float>(rows.size()) * kRowHeight);
+            std::min(kSbBandScrollH, static_cast<float>(rows.size()) * kRowHeight);
         auto scroll = div(ctx, mk(parent, base + 1),
             preset::ScrollPanel()
                 .with_size(ComponentSize{percent(1.0f), pixels(h)})

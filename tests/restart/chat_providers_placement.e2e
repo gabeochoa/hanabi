@@ -1,0 +1,63 @@
+# The chats stand where the web panel used to.
+#
+# The driver seeds twenty-three stored Muse chats, a Muse web panel
+# with the same id, another web panel, and a Multiplex. The native
+# section has to take the band under Multiplexes, keep its rows
+# scrolling inside the same cap the panels use, and leave only one
+# Muse heading in the column. The other panel and Saved views still
+# stand below it, because taking the prime spot shouldn't cost the
+# rest of the sidebar its place.
+#
+# settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1,"session_grouping":"status","collapsed_sections":["needs_you","recent","archived"]}
+wait_wall 3
+expect_text "MULTIPLEXES"
+expect_text "MUSE"
+expect_text "Balcony tomatoes, week one"
+assert_ui sb_chat_scroll_muse h=224 hidden=false
+assert_ui sb_chat_new_muse hidden=false
+expect_no_ui sb_web_section_muse
+assert_ui sb_web_section_notes hidden=false
+expect_ui_rel folder_head_Muse outside_below folder_head_Multiplexes
+expect_ui_rel sb_web_section_notes outside_below sb_chat_scroll_muse
+expect_ui_rel sb_chat_scroll_muse above sb_saved_row
+expect_web_mounts 0 within=180
+mouse_move 750 860
+wait_frames 30
+screenshot /tmp/hanabi_chat_providers_placement.png
+
+# Twenty-three chats are still usable: the section scrolls to its
+# last row without growing, and its header folds it away and back.
+mouse_move 140 450
+scroll_wheel 0 -20
+wait_frames 20
+expect_text "Preserving the last peppers"
+assert_ui sb_chat_scroll_muse h=224 hidden=false
+scroll_wheel 0 20
+wait_frames 20
+expect_text "Balcony tomatoes, week one"
+click_ui folder_head_Muse
+wait_frames 12
+expect_no_ui sb_chat_scroll_muse
+assert_ui sb_chat_new_muse hidden=false
+click_ui folder_head_Muse
+wait_frames 12
+assert_ui sb_chat_scroll_muse h=224 hidden=false
+
+# Ordinary rows, not a likeness of them: the row menu still knows this
+# chat can be renamed, pinned and deleted.
+right_click_ui chat_row_id_cp4_muse_c1
+wait_frames 12
+assert_ui row_menu_rename hidden=false
+assert_ui row_menu_pin hidden=false
+assert_ui row_menu_delete_chat hidden=false
+key ESCAPE
+wait_frames 12
+
+# A search hides the band, so the chats go back among the results
+# rather than becoming unfindable for as long as the query stands.
+click_ui sb_search_text
+type "Preserving the last peppers"
+wait_frames 30
+expect_no_ui sb_chat_scroll_muse
+expect_text "Preserving the last peppers"
+assert_ui chat_row_id_cp4_muse_c23 hidden=false

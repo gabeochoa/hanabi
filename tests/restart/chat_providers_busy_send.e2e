@@ -1,0 +1,57 @@
+# A slow provider turn doesn't own the rest of the app.
+#
+# The provider server holds the sourdough reply for twelve seconds with
+# the connection open. While it does, this sends plain words and then a
+# file to the mock backend's thread, and both have to land in that
+# backend before the provider answers. A second provider chat has no
+# server queue to go to, so it stands in the visible local queue and
+# drains when the slow turn finally lets go.
+#
+# The timing is the assertion. A backend message that only arrived
+# after the provider finished would satisfy a patient script and prove
+# nothing, so the landed messages are checked while the slow reply's
+# words still aren't anywhere on screen.
+wait_wall 3
+expect_layout "row(tabs(t2,cp4_muse_c1),tabs(cp4_muse_c2))"
+expect_text_drawn "Fix the proof before the recipe" within=540
+
+click_ui chat_row_id_cp4_muse_c2
+wait_frames 20
+click_ui composer_reply_input
+type "Take your time with the tomatoes"
+key ENTER
+wait_frames 20
+expect_text_drawn "Take your time with the tomatoes" within=180
+
+click_ui tab_t2
+wait_frames 20
+click_ui composer_reply_input
+type "send this while Muse is still thinking"
+key ENTER
+wait_until_wall 5 expect_backend_message t2 send this while Muse is still thinking
+wait_until_wall 5 expect_text "working on: send this while Muse is still thinking"
+expect_no_text "The slow tomatoes finally answered"
+
+drop_files_at 420 350 tests/fixtures/attachments/sample.txt
+wait_frames 12
+expect_text "sample.txt"
+click_ui composer_reply_input
+type "and this file too"
+key ENTER
+wait_until_wall 5 expect_backend_message t2 and this file too
+wait_until_wall 5 expect_backend_attachment t2 sample.txt
+expect_no_text "The slow tomatoes finally answered"
+
+click_ui chat_row_id_cp4_muse_c1
+wait_frames 20
+click_ui composer_reply_input
+type "Where should the queued herbs go?"
+key ENTER
+wait_until_wall 5 expect_queued cp4_muse_c1 Where should the queued herbs go?
+assert_ui queued_card_0 hidden=false
+expect_no_text "The slow tomatoes finally answered"
+
+wait_until_wall 25 expect_text "The slow tomatoes finally answered"
+wait_until_wall 10 expect_text "Herbs by the door, finally"
+wait_until_wall 5 expect_queued cp4_muse_c1 none
+expect_web_mounts 0 within=180

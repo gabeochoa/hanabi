@@ -100,6 +100,11 @@ inline bool is_origin_section(const std::string& key) { return key.rfind("origin
 inline bool is_node_section(const std::string& key) { return key.rfind("node:", 0) == 0; }
 inline bool is_space_section(const std::string& key) { return key.rfind("space:", 0) == 0; }
 inline bool is_web_folder_section(const std::string& key) { return key.rfind("folder:", 0) == 0; }
+// A configured provider's chats. The carve files them; the renderer only
+// asks which sections belong in the fixed band instead of the list.
+inline bool is_chat_section(const std::string& key) {
+    return api::chat_provider::provider_of_section(key).has_value();
+}
 
 // The single section a thread belongs to where the grouping has one. Node
 // is deliberately absent: a thread attached to several machines appears

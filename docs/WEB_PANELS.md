@@ -58,8 +58,12 @@ backend before you can open a page, so a fresh clone keeps its sample data.
 
 ## Opening several things
 
-The sidebar sections sit under MULTIPLEXES, and they behave like it: they
-aren't on the folded rail, and a live search hides them. A click opens that
+The sidebar sections sit under MULTIPLEXES and any native chat providers,
+and they behave like the rest of the band: they aren't on the folded rail,
+and a live search hides them. A panel that shares an id with a chat provider
+gives that heading to the native chats, since one service configured twice
+shouldn't draw twice. Tabs already open still resolve by id and keep
+working. A click opens that
 page as a tab, or finds the tab that already holds it wherever that tab lives.
 Option-click opens another copy in a split, so the page you're reading doesn't
 move to make room for the new one.

@@ -712,10 +712,11 @@ int main() {
     }
 
     {
-        // Provider chats are catalog rows, and the carve owns the rest:
-        // their section stands after the backend groups and before
-        // Archived, an empty provider keeps its Home heading, and the
-        // reader's filing still wins over where a chat came from.
+        // Provider chats are catalog rows, and the carve owns the rest.
+        // The renderer lifts their sections into the fixed band, so the
+        // carve's own order only has to keep them whole and named: an
+        // empty provider keeps its Home heading, and the reader's filing
+        // still wins over where a chat came from.
         std::vector<SessionSummary> rows;
         rows.push_back(sess("backend", 50));
         rows.push_back(sess("cp4_muse_c1", 90));
@@ -741,9 +742,17 @@ int main() {
         CHECK(ids(find(got, "archived")) == std::vector<std::string>{"cp4_muse_c4"});
         CHECK(find(got, "chat:empty")->emptyNote.find("+") != std::string::npos);
         CHECK(find(got, "chat:ghost")->title == "ghost");
-        // A search doesn't need a heading for nothing.
+        CHECK(is_chat_section("chat:muse"));
+        CHECK(!is_chat_section("pinned"));
+        CHECK(!is_chat_section("chat:"));
+        // A search doesn't need a heading for nothing, but a chat it
+        // matched stays in its section among the results. The band is
+        // hidden then, and this is what keeps the chat findable.
         got.rebuild(100, rows, "backend", c, kNone);
         CHECK(find(got, "chat:empty") == nullptr);
+        got.rebuild(101, rows, "cp4_muse_c1", c, kNone);
+        CHECK(ids(find(got, "chat:muse")) ==
+              std::vector<std::string>{"cp4_muse_c1"});
         // The sections are part of the memo key.
         ListOptions other = c;
         other.chatSections.clear();

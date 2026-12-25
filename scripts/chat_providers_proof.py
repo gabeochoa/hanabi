@@ -12,6 +12,12 @@ API, and a private home stands in for the reader. Two processes:
    transcripts can only have come from the store and layout the first
    process wrote. The model picker asks the server what it serves, and
    one follow-up proves the history goes back exactly once.
+3. The same home once more, while this server holds a provider reply
+   open for twelve seconds. Plain words and a file have to reach the
+   backend in that window, and a second provider chat has to wait in
+   the open rather than in a request nobody can see.
+4. A separate home holding twenty-three stored chats, so the sidebar
+   band can be photographed at the size a real history gives it.
 
 Between the processes this script reads the store and the layout itself.
 The layout may hold chat ids and nothing more: no address, no key, no
@@ -24,8 +30,8 @@ provider chats has to make none at all, and a picture can't say that.
         --exe output/dev/hanabi_uitest.exe
 
 Pictures and logs land in output/chat-providers-proof/. A Mac whose screen
-is locked, or whose shell has no Screen Recording grant, still runs both
-processes and says which pictures it couldn't take.
+is locked, or whose shell has no Screen Recording grant, still runs every
+process and says which pictures it couldn't take.
 """
 
 import argparse
@@ -87,6 +93,43 @@ leave it until the top inch feels dry. On a sunny balcony that usually
 means every morning for the tomatoes and every other day for the herbs.
 Shallow daily sips are what make roots lazy and lettuce bitter."""
 
+SLOW = """### The slow tomatoes finally answered
+
+They were never in trouble. The nights were cold, the pots were wet, and
+the plants were waiting for a week that felt like summer."""
+
+HERBS = """### Herbs by the door, finally
+
+Put the basil where you'll brush it on the way past. You'll water what
+you notice, and you'll cook with what you can reach."""
+
+# A real history's worth of chats for the placement picture, newest first.
+PLACEMENT_TITLES = [
+    "Balcony tomatoes, week one",
+    "Why the sourdough won't rise",
+    "A watering schedule for July",
+    "Herbs that survive August",
+    "Two accounts that don't reconcile",
+    "Refactoring the settlement job",
+    "What to plant after the lettuce",
+    "The ferry schedule, explained",
+    "A better name for the release",
+    "Reading the harvest ledger",
+    "Cold nights and warm pots",
+    "The queue that ate a message",
+    "Packing for a rainy weekend",
+    "How the sidebar should read",
+    "Starter, fed and forgotten",
+    "A trellis from spare cedar",
+    "What the shadow comparison said",
+    "Dinner from three containers",
+    "The last of the cherry tomatoes",
+    "Notes on a long-running turn",
+    "Soil for next spring",
+    "A window box for the kitchen",
+    "Preserving the last peppers",
+]
+
 
 class Provider(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -118,12 +161,21 @@ class Provider(BaseHTTPRequestHandler):
             self.end_headers()
             return
         last = payload.get("messages", [{}])[-1].get("content", "")
-        reply = (WATERING if "water" in last.lower()
+        slow = "take your time" in last.lower()
+        reply = (SLOW if slow
+                 else HERBS if "queued herbs" in last.lower()
+                 else WATERING if "water" in last.lower()
                  else SOURDOUGH if "sourdough" in last.lower() else GARDEN)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
+        if slow:
+            # Headers out, connection open, nothing else for twelve
+            # seconds. The app has a real streamed turn in flight for
+            # the whole window the busy-send script works in.
+            self.wfile.flush()
+            time.sleep(12)
         # Several chunks with real pauses, split wherever they fall. A
         # reply that arrived in one write wouldn't prove streaming, and
         # the parser shouldn't get to assume tidy boundaries either.
@@ -180,7 +232,8 @@ class Sidecar(threading.Thread):
             time.sleep(0.05)
 
 
-def run_process(exe, script, home, settings, out, name, windowed=True):
+def run_process(exe, script, home, settings, out, name, windowed=True,
+                extra_env=None):
     log = out / (name + ".log")
     env = dict(os.environ)
     # A private home only counts if nothing in the environment points
@@ -200,6 +253,7 @@ def run_process(exe, script, home, settings, out, name, windowed=True):
         "HANABI_PASTEBOARD_NAME": "hanabi-e2e-chat-providers-%d-1" % os.getpid(),
         "MUSE_API_KEY": KEY,
         "TZ": "UTC",
+        **(extra_env or {}),
     })
     sidecar = Sidecar(log, out / (name + ".png"))
     with open(log, "wb") as handle:
@@ -249,7 +303,7 @@ def main():
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    for name in ("two_chats", "model_picker", "restored"):
+    for name in ("two_chats", "model_picker", "restored", "placement"):
         Path("/tmp/hanabi_chat_providers_%s.png" % name).unlink(missing_ok=True)
     work = Path(tempfile.mkdtemp(prefix="hanabi-chat-proof.", dir="/tmp"))
     server = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
@@ -263,14 +317,36 @@ def main():
         found = re.search(r"^# settings:[ \t]*(.*)$", first.read_text(), re.M)
         (held / "settings.json").write_text(found.group(1) + "\n")
         settings = work / "settings.json"
-        settings.write_text(json.dumps({"chat_providers": [{
-            "id": "muse", "name": "Muse", "kind": "openai_compat",
-            "base_url": "http://127.0.0.1:%d/v1" % port,
-            "api_key_env": "MUSE_API_KEY",
-            "model": "muse-spark", "models": ["muse-spark"],
-        }]}, indent=2) + "\n")
-        print("=== chat providers proof: loopback completions server on %d, "
-              "two real windows ===" % port)
+        # The Muse web panel is the leftover this feature replaced: same
+        # id, four links, and it shouldn't draw a second heading. Notes
+        # stands beside it so the band can't pass by hiding every panel.
+        settings.write_text(json.dumps({
+            "chat_providers": [{
+                "id": "muse", "name": "Muse", "kind": "openai_compat",
+                "base_url": "http://127.0.0.1:%d/v1" % port,
+                "api_key_env": "MUSE_API_KEY",
+                "model": "muse-spark", "models": ["muse-spark"],
+            }],
+            "web_panels": [
+                {"id": "muse", "name": "Muse",
+                 "url": "http://127.0.0.1:%d/" % port,
+                 "placement": "panel",
+                 "links": [
+                     {"id": "home", "name": "Home", "path": "/"},
+                     {"id": "new", "name": "New chat", "path": "/new"},
+                     {"id": "spaces", "name": "Spaces", "path": "/spaces"},
+                     {"id": "library", "name": "Library", "path": "/library"},
+                 ]},
+                {"id": "notes", "name": "Notes",
+                 "url": "http://127.0.0.1:%d/" % port,
+                 "placement": "panel",
+                 "links": [
+                     {"id": "today", "name": "Today", "path": "/today"},
+                     {"id": "archive", "name": "Archive", "path": "/archive"},
+                 ]},
+            ]}, indent=2) + "\n")
+        print("=== chat providers proof: loopback completions server on %d ==="
+              % port)
 
         shots = {}
         got = run_process(exe, first, home, settings, out, "01-two-chats")
@@ -357,11 +433,69 @@ def main():
             if made.is_file():
                 shutil.move(str(made), out / ("%s.png" % name))
                 print("  %s.png: app frame captured" % name)
+        got = run_process(exe, ROOT / "tests/restart/chat_providers_busy_send.e2e",
+                          home, settings, out, "04-busy-send")
+        if got is None:
+            return 1
+        shots.update(got)
+        if len(chats()) != 5:
+            print("the busy window sent %d completions requests, not two more"
+                  % len(chats()))
+            return 1
+        garden = json.loads((store / "c1.json").read_text())
+        bread = json.loads((store / "c2.json").read_text())
+        if (len(garden["messages"]) != 6 or len(bread["messages"]) != 4
+                or "Herbs by the door" not in garden["messages"][-1]["text"]
+                or "slow tomatoes" not in bread["messages"][-1]["text"]):
+            print("the slow turn or the chat behind it isn't in the store")
+            return 1
+        print("  the backend took both sends during the slow turn; the "
+              "queued chat drained after it")
+
+        # A separate home for the band at full size. The chats go in as
+        # store files in the app's own format, because twenty-three
+        # conversations through the composer would prove the composer
+        # again and tell us nothing new about the sidebar.
+        placed = work / "placed-home"
+        placed_held = placed / "Library" / "Application Support" / "hanabi"
+        placed_store = placed_held / "chat-providers" / "muse"
+        placed_store.mkdir(parents=True)
+        (placed_held / "settings.json").write_text(found.group(1) + "\n")
+        for at, title in enumerate(PLACEMENT_TITLES):
+            when = 1781524800 - at * 3600
+            (placed_store / ("c%d.json" % (at + 1))).write_text(json.dumps({
+                "version": 1, "provider": "muse", "chat": "c%d" % (at + 1),
+                "title": title, "title_is_human": True,
+                "model": "muse-spark", "created_at": when - 600,
+                "updated_at": when, "archived": False, "next_seq": 3,
+                "preview": "A short answer, kept where it was had.",
+                "messages": [
+                    {"id": 1, "role": "user", "text": title + "?",
+                     "created_at": when - 600, "local_id": "", "complete": True},
+                    {"id": 2, "role": "assistant",
+                     "text": "A short answer, kept where it was had.",
+                     "created_at": when, "local_id": "", "complete": True},
+                ]}, indent=2) + "\n")
+        got = run_process(
+            exe, ROOT / "tests/restart/chat_providers_placement.e2e",
+            placed, settings, out, "05-placement", windowed=False,
+            extra_env={"HANABI_SHELL_DEMO": "multiplex:t2,t1",
+                       "HANABI_OPEN": "t2", "HANABI_WIN_W": "1500",
+                       "HANABI_WIN_H": "900"})
+        if got is None:
+            return 1
+        if len(chats()) != 5:
+            print("the placement process sent a completions request")
+            return 1
+        made = Path("/tmp/hanabi_chat_providers_placement.png")
+        if made.is_file():
+            shutil.move(str(made), out / "placement.png")
+            print("  placement.png: twenty-three chats under Multiplexes")
         for name, shot in shots.items():
             print("  %s: %s" % (name, "captured" if shot else
                                  "not captured (locked screen, or no Screen "
                                  "Recording grant for this shell)"))
-        print("chat providers proof: both processes passed; logs in %s" % out)
+        print("chat providers proof: every process passed; logs in %s" % out)
         return 0
     finally:
         server.shutdown()

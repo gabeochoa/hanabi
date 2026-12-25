@@ -147,8 +147,13 @@ between machines.
 
 ## Chatting
 
-The `+` on the section heading starts a chat, and an empty provider keeps its
-heading on Home so there's always somewhere to press it. The first prompt
+Each provider's section stands under Multiplexes, above Saved views, with
+its rows scrolling inside the same cap a web panel uses. A long history
+doesn't push the rest of the sidebar off the window, and folding a section
+keeps its heading and `+` in place. A search hides the band, so matched
+chats return among the results instead. The `+` on the section heading
+starts a chat, and an empty provider keeps its heading on Home so there's
+always somewhere to press it. The first prompt
 names the chat. Option-click any chat row, provider or backend, to open it in
 a split beside what you're reading, and two provider chats answer side by
 side the way any two conversations do.
@@ -207,10 +212,12 @@ with a notice saying the reply was cut short.
 
 ## The honest ceiling
 
-One reply streams at a time across the whole app. Several panes can hold
-several chats, and a second send for a busy chat waits in this Mac's queue
-and goes when the current turn ends, but the stream slot itself is shared
-with the backend. Attachments don't work yet, and the composer says so rather
+One reply streams in this client at a time. That slot doesn't hold the rest
+of the app hostage, though: a backend with its own queue gets your input
+immediately while a provider turn runs, files included, and starts or queues
+the run itself. A provider has no queue to offer, so a second provider send
+stands as a visible card in this Mac's queue and goes when the stream lets
+go. Attachments don't work yet for provider chats, and the composer says so rather
 than accepting a file it can't send. There's no steering, no Spaces or
 folders, no artifacts, no compaction and no live events for these chats,
 because the completions API and a folder of JSON files don't have them. The

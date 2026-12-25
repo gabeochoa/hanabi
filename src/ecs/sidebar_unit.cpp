@@ -16,6 +16,123 @@ std::unique_ptr<afterhours::SystemBase> make_sidebar_system() {
 
 void render_backdrop_gpu_pass() { shell::render_gpu_fields(); }
 
+// One carve for the whole column. The chat sections now stand in the
+// fixed band and the rest scroll below, but membership still has one
+// owner: carving the band separately would give a pin, a saved view or
+// a search two chances to disagree about where a chat lives. Returns
+// the shelf the carve used, which the list's own notes still need.
+std::string SidebarSystem::rebuild_list_buckets(AppComponent& app,
+                                                const std::string& q) {
+    const hanabi::views::SavedView* userView =
+        app.savedViewId.empty()
+            ? nullptr
+            : Settings::get().saved_views().find(app.savedViewId);
+    if (userView != nullptr && userView->builtIn) userView = nullptr;
+    model::SidebarBuckets::KeepFn keep;
+    model::SidebarBuckets::KeepProbeFn keepProbe;
+    if (userView != nullptr) {
+        hanabi::views::SavedView effective = *userView;
+        if (!effective.alsoFiltersSidebar) {
+            effective.scope = hanabi::views::Scope::Catalog;
+            effective.attention = hanabi::views::Attention::Any;
+        }
+        keep = [effective](const api::SessionSummary& s,
+                           const hanabi::sidebar_query::Query::Facts& f) {
+            return hanabi::views::keeps(
+                effective, s, f,
+                static_cast<std::int64_t>(std::time(nullptr)));
+        };
+        keepProbe = [effective](
+                        const api::catalog_packed::Probe& s,
+                        const hanabi::sidebar_query::Query::Facts& f) {
+            return hanabi::views::keeps(
+                effective, s, f,
+                static_cast<std::int64_t>(std::time(nullptr)));
+        };
+    }
+    std::string keepKey;
+    if (userView != nullptr) {
+        keepKey += userView->id;
+        keepKey += '\x1f';
+        keepKey += hanabi::views::scope_name(userView->scope);
+        keepKey += '\x1f';
+        keepKey += hanabi::views::attention_name(userView->attention);
+        keepKey += '\x1f';
+        keepKey += userView->workspace;
+        keepKey += '\x1f';
+        keepKey += userView->query;
+        keepKey += userView->grouping.value_or("");
+        keepKey += userView->sort.value_or("");
+        keepKey += std::to_string(userView->schema);
+    }
+    model::ListOptions options;
+    options.shelf = userView != nullptr ? "custom" : app.sidebarPanel;
+    options.grouping = model::grouping_from(
+        app.sidebarGroupingOverride.empty()
+            ? Settings::get().get_session_grouping()
+            : app.sidebarGroupingOverride);
+    options.onlyUngrouped = Settings::get().get_only_ungrouped() &&
+                            model::grouping_has_ungrouped(options.grouping);
+    options.visibility = visibility_rules(app);
+    options.sortOrder = Settings::get().get_sort_order();
+    options.needsYouFirst = Settings::get().get_needs_you_first();
+    options.snoozed = parked_snoozes(app);
+    for (const auto& sp : app.spaces) options.spaceKeys.push_back("space:" + sp.id);
+    for (const auto& f : app.webFolders.folders)
+        options.folderKeys.push_back("folder:" + f.id);
+    for (const auto& provider : app.backendSettings.chat_providers)
+        options.chatSections.push_back(
+            {api::chat_provider::section_key(provider.id), provider.name});
+    if (userView != nullptr) {
+        if (userView->grouping)
+            options.grouping = model::grouping_from(*userView->grouping);
+        if (userView->sort) options.sortOrder = *userView->sort;
+        if (userView->needsYouFirst)
+            options.needsYouFirst = *userView->needsYouFirst;
+        if (userView->showOnlyUngrouped)
+            options.onlyUngrouped = *userView->showOnlyUngrouped &&
+                model::grouping_has_ungrouped(options.grouping);
+        // "Also filter sidebar" off: the same query and arrangement
+        // stand on Home, without touching the stored record.
+        if (!userView->alsoFiltersSidebar) options.shelf = "custom";
+    }
+    options.searchContent = Settings::get().get_search_content();
+    options.includeSubagents =
+        Settings::get().get_search_include_subagents();
+    options.includeArchived =
+        Settings::get().get_search_include_archived();
+    const int archivedPages = std::max(1, sectionPages_["archived"]);
+    auto cold = cold_rows(
+        app,
+        q.empty()
+            ? static_cast<std::size_t>(model::kArchivedPage * archivedPages)
+            : 0,
+        app.rowOrder.count("archived") ? app.rowOrder["archived"]
+                                        : std::vector<std::string>{});
+    const bool carved = buckets_.rebuild(
+        app.sessionCatalogRevision, app.sessions, q, options,
+        search_hooks(app), keep, keepKey, &app.subagentSessions, &cold,
+        keepProbe);
+    // The keyboard order is what is drawn, sections unfolded and
+    // all: a visible row cannot be missing from it. It only moves
+    // when the carve does -- rebuilding its de-duplication set every
+    // frame was a hash node per hit for a list that hadn't changed.
+    if (q.empty()) app.searchDrawnIds.clear();
+    if (!q.empty() &&
+        (carved || (app.searchDrawnIds.empty() && buckets_.total_rows() > 0))) {
+        app.searchDrawnIds.clear();
+        std::unordered_set<std::string_view> seen;
+        seen.reserve(buckets_.total_rows());
+        for (const auto& section : buckets_.sections())
+            for (const auto* row : section.members)
+                if (seen.insert(row->id).second)
+                    app.searchDrawnIds.push_back(row->id);
+    }
+    app.automationCount = buckets_.automation_count();
+    listCarved_ = true;
+    return options.shelf;
+}
+
 void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) {
     hanabi::prof::Scope _sys("system.sidebar");
     auto* layout = find_singleton<LayoutComponent>();
@@ -271,9 +388,12 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     }
     railHover_.close();
 
-    // The reference's column order: brand, search, panels, Multiplexes,
-    // the configured web panels, Saved views and Filter, then the list the
-    // lit panel carves.
+    // The column's order: brand, search, panels, Multiplexes, the native
+    // chat providers, any configured web panels left, Saved views and
+    // Filter, then the list the lit panel carves. The chats took the web
+    // panels' place on purpose: they're conversations, and burying them
+    // under Personal made a reader scroll a backend's worth of threads
+    // to reach a chat they'd just had.
     const bool viewsOpen = true;
 
     // Settings swaps the LOWER HALF of the column and nothing above it.
@@ -301,16 +421,40 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
 
     app->bulkVisibleOrderShown.swap(app->bulkVisibleOrder);  // both keep capacity
     app->bulkVisibleOrder.clear();
-    columnTop_ = measure_column(*app, false);
+    listCarved_ = false;
+    dragClipH_ = 0.0f;
+    int shown = 0;
+    rowsRendered_ = 0;
+    rowsMatched_ = 0;
+    rowsFirst_ = 0;
+    listContentY_ = 0.0f;
+    listRowIndex_ = 0;
+    auditFirstSet_ = false;
     if (app->bulk.selecting) render_bulk_bar(ctx, panel.ent(), *app, r.width);
     else render_search(ctx, panel.ent(), *app, r.width);
-    // Any non-empty query hides the panels outright: filtering the
-    // shelf by name lost to hiding it, and the results get the room.
-    if (app->searchQuery.find_first_not_of(" \t") == std::string::npos) {
+    const std::string q = app->searchQuery;
+    // Any real query hides the fixed band outright: filtering the shelf
+    // by name lost to hiding it, and the results get the room. Provider
+    // chats aren't lost with it -- the carve below puts their sections
+    // back in the results while a query stands.
+    const bool searching =
+        q.find_first_not_of(" \t") != std::string::npos;
+    if (!searching) {
         render_smart_views(ctx, panel.ent(), *app, folded, r.width);
         render_multiplexes(ctx, panel.ent(), *app, r.width);
+    }
+    // After the panels, so a panel click carves the list it just lit in
+    // this same frame; before the band, which draws its chat sections.
+    std::string listShelf;
+    if (!app->subagentSidebarOpen)
+        listShelf = rebuild_list_buckets(*app, q);
+    if (!searching) {
+        shown += render_chat_sections(ctx, panel.ent(), *app, q, r.width);
         render_web_panels(ctx, panel.ent(), *app, r.width);
     }
+    // Measured after the band, because a chat section's own header can
+    // have folded it on this frame's click.
+    columnTop_ = measure_column(*app, false);
     render_saved_views_row(ctx, panel.ent(), *app, r.width);
     render_catalog_failure(ctx, panel.ent(), *app, r.width);
     spacer(ctx, panel.ent(), 9, kSbListGap);
@@ -370,14 +514,6 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     // Live search filter: when the query is non-empty, only matching rows
     // render. Track whether ANY row survived so we can show a no-results
     // empty state.
-    const std::string q = app->searchQuery;
-    int shown = 0;
-    rowsRendered_ = 0;
-    rowsMatched_ = 0;
-    rowsFirst_ = 0;
-    listContentY_ = 0.0f;
-    listRowIndex_ = 0;
-    auditFirstSet_ = false;
     if (!app->subagentSidebarOpen && subagentAllRevision_ != 0) {
         // The archived half goes back to disk with the mode.
         subagentCold_.clear();
@@ -390,114 +526,8 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     if (app->subagentSidebarOpen) {
         shown += render_subagent_sidebar(ctx, scroll.ent(), *app, q, r.width);
     } else {
-        const hanabi::views::SavedView* userView =
-            app->savedViewId.empty()
-                ? nullptr
-                : Settings::get().saved_views().find(app->savedViewId);
-        if (userView != nullptr && userView->builtIn) userView = nullptr;
-        model::SidebarBuckets::KeepFn keep;
-        model::SidebarBuckets::KeepProbeFn keepProbe;
-        if (userView != nullptr) {
-            hanabi::views::SavedView effective = *userView;
-            if (!effective.alsoFiltersSidebar) {
-                effective.scope = hanabi::views::Scope::Catalog;
-                effective.attention = hanabi::views::Attention::Any;
-            }
-            keep = [effective](const api::SessionSummary& s,
-                               const hanabi::sidebar_query::Query::Facts& f) {
-                return hanabi::views::keeps(
-                    effective, s, f,
-                    static_cast<std::int64_t>(std::time(nullptr)));
-            };
-            keepProbe = [effective](
-                            const api::catalog_packed::Probe& s,
-                            const hanabi::sidebar_query::Query::Facts& f) {
-                return hanabi::views::keeps(
-                    effective, s, f,
-                    static_cast<std::int64_t>(std::time(nullptr)));
-            };
-        }
-        std::string keepKey;
-        if (userView != nullptr) {
-            keepKey += userView->id;
-            keepKey += '\x1f';
-            keepKey += hanabi::views::scope_name(userView->scope);
-            keepKey += '\x1f';
-            keepKey += hanabi::views::attention_name(userView->attention);
-            keepKey += '\x1f';
-            keepKey += userView->workspace;
-            keepKey += '\x1f';
-            keepKey += userView->query;
-            keepKey += userView->grouping.value_or("");
-            keepKey += userView->sort.value_or("");
-            keepKey += std::to_string(userView->schema);
-        }
-        model::ListOptions options;
-        options.shelf = userView != nullptr ? "custom" : app->sidebarPanel;
-        options.grouping = model::grouping_from(
-            app->sidebarGroupingOverride.empty()
-                ? Settings::get().get_session_grouping()
-                : app->sidebarGroupingOverride);
-        options.onlyUngrouped = Settings::get().get_only_ungrouped() &&
-                                model::grouping_has_ungrouped(options.grouping);
-        options.visibility = visibility_rules(*app);
-        options.sortOrder = Settings::get().get_sort_order();
-        options.needsYouFirst = Settings::get().get_needs_you_first();
-        options.snoozed = parked_snoozes(*app);
-        for (const auto& sp : app->spaces) options.spaceKeys.push_back("space:" + sp.id);
-        for (const auto& f : app->webFolders.folders)
-            options.folderKeys.push_back("folder:" + f.id);
-        for (const auto& provider : app->backendSettings.chat_providers)
-            options.chatSections.push_back(
-                {api::chat_provider::section_key(provider.id), provider.name});
-        if (userView != nullptr) {
-            if (userView->grouping)
-                options.grouping = model::grouping_from(*userView->grouping);
-            if (userView->sort) options.sortOrder = *userView->sort;
-            if (userView->needsYouFirst)
-                options.needsYouFirst = *userView->needsYouFirst;
-            if (userView->showOnlyUngrouped)
-                options.onlyUngrouped = *userView->showOnlyUngrouped &&
-                    model::grouping_has_ungrouped(options.grouping);
-            // "Also filter sidebar" off: the same query and arrangement
-            // stand on Home, without touching the stored record.
-            if (!userView->alsoFiltersSidebar) options.shelf = "custom";
-        }
-        options.searchContent = Settings::get().get_search_content();
-        options.includeSubagents =
-            Settings::get().get_search_include_subagents();
-        options.includeArchived =
-            Settings::get().get_search_include_archived();
-        const int archivedPages = std::max(1, sectionPages_["archived"]);
-        auto cold = cold_rows(
-            *app,
-            q.empty()
-                ? static_cast<std::size_t>(model::kArchivedPage * archivedPages)
-                : 0,
-            app->rowOrder.count("archived") ? app->rowOrder["archived"]
-                                            : std::vector<std::string>{});
-        const bool carved = buckets_.rebuild(
-            app->sessionCatalogRevision, app->sessions, q, options,
-            search_hooks(*app), keep, keepKey, &app->subagentSessions, &cold,
-            keepProbe);
-        // The keyboard order is what is drawn, sections unfolded and
-        // all: a visible row cannot be missing from it. It only moves
-        // when the carve does -- rebuilding its de-duplication set every
-        // frame was a hash node per hit for a list that hadn't changed.
-        if (q.empty()) app->searchDrawnIds.clear();
-        if (!q.empty() &&
-            (carved || (app->searchDrawnIds.empty() && buckets_.total_rows() > 0))) {
-            app->searchDrawnIds.clear();
-            std::unordered_set<std::string_view> seen;
-            seen.reserve(buckets_.total_rows());
-            for (const auto& section : buckets_.sections())
-                for (const auto* row : section.members)
-                    if (seen.insert(row->id).second)
-                        app->searchDrawnIds.push_back(row->id);
-        }
         if (!q.empty()) render_search_notes(ctx, scroll.ent(), *app, r.width);
-        app->automationCount = buckets_.automation_count();
-        if (options.shelf == "pinned")
+        if (listShelf == "pinned")
             if (const auto note = app->pinSync.note()) {
                 div(ctx, mk(scroll.ent(), 899),
                     ComponentConfig{}
@@ -515,6 +545,9 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
         hanabi::prof::Scope _plist("sidebar.list");
         bool firstSection = true;
         for (const auto& section : buckets_.sections()) {
+            // The band above already drew these; a search is the one
+            // state that puts them back among the results.
+            if (!searching && model::is_chat_section(section.key)) continue;
             if (!firstSection) {
                 spacer(ctx, scroll.ent(), folder_base(section.key) + 196, 4.0f);
                 listContentY_ += 4.0f;

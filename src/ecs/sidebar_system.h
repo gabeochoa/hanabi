@@ -368,9 +368,12 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                           AppComponent& app, const LayoutComponent::Rect& r,
                           float scrollH) {
         if (!app.rowDrag.live) return;
-        const float top =
-            r.y + scroll_top_offset(app.collapsedFolders.count(kViewsKey) == 0);
-        float y = std::clamp(app.rowDrag.lineY, top, top + scrollH - 2.0f);
+        const float top = dragClipH_ > 0.0f
+                              ? dragClipTop_
+                              : r.y + scroll_top_offset(
+                                          app.collapsedFolders.count(kViewsKey) == 0);
+        const float height = dragClipH_ > 0.0f ? dragClipH_ : scrollH;
+        float y = std::clamp(app.rowDrag.lineY, top, top + height - 2.0f);
         div(ctx, mk(uiRoot, 8890),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(r.width - kRowLeftInset - 8.0f),
@@ -655,6 +658,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kSbHiddenH = 26.0f;
     static constexpr float kSbSavedH = 38.0f;  // 5 + 28 + 5
     static constexpr float kSbSectionH = 25.0f;
+    // A fixed band's scroller, however many rows it holds: eight whole
+    // rows and enough of the ninth to say there's more. The band is prime
+    // space, so a long provider history scrolls inside its section
+    // rather than pushing Saved views and the list off the window.
+    static constexpr float kSbBandScrollH = 224.0f;
     static constexpr float kSbRuleH = theme::chrome::SPACE_1;
     static constexpr float kSbSearchH = 37.0f;
     static constexpr float kSbFieldH = 27.0f;
@@ -1597,7 +1605,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     float listContentY_ = 0.0f;
     int listRowIndex_ = 0;
     bool auditFirstSet_ = false;
+    // Whether buckets_ answers for this frame. The sub-agent list doesn't
+    // carve it, and last frame's chat sections must not measure or draw
+    // over that mode.
+    bool listCarved_ = false;
+    // The scroller a live row drag is inside, for its drop line. A chat
+    // band is above the list, so clamping every drag to the list would
+    // paint its line somewhere the row can't land.
+    float dragClipTop_ = 0.0f;
+    float dragClipH_ = 0.0f;
     std::unordered_map<std::string, int> sectionPages_;
+
+    std::string rebuild_list_buckets(AppComponent& app, const std::string& q);
 
     // The locked panels, in the store's order. A panel click carves the
     // list below it and leaves the main pane where it was, except the rows
@@ -1653,11 +1672,46 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (n == 0) return 0.0f;
         // A header and its rows, scrolling in its own bounded scroller past
         // eight rows and capped at 224.
-        return kSbSectionH + std::min(224.0f, static_cast<float>(n) * kRowHeight) + 4.0f;
+        return kSbSectionH +
+               std::min(kSbBandScrollH, static_cast<float>(n) * kRowHeight) + 4.0f;
     }
 
     void render_multiplexes(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, float panelW);
+
+    // The native chat sections the carve filed, drawn in the band under
+    // Multiplexes. They're ordinary folders in every way that matters --
+    // the same header with its +, the same rows, the same menu -- and
+    // only their placement differs, which is why render_folder takes it
+    // as an argument instead of this growing a second row renderer.
+    static float band_rows_h(std::size_t rows) {
+        return std::min(kSbBandScrollH,
+                        static_cast<float>(rows) * kRowHeight);
+    }
+
+    float chat_sections_height(const AppComponent& app) const {
+        if (!listCarved_) return 0.0f;
+        float h = 0.0f;
+        for (const auto& section : buckets_.sections()) {
+            if (!model::is_chat_section(section.key)) continue;
+            h += kSbSectionH + 4.0f;
+            // A query unfolds sections without touching the stored fold,
+            // and a query of spaces still leaves the band up.
+            if (app.searchQuery.empty() &&
+                app.collapsedFolders.count(section.key) != 0)
+                continue;
+            if (section.members.empty()) {
+                if (!section.emptyNote.empty()) h += 36.0f;
+            } else {
+                h += band_rows_h(section.members.size());
+            }
+        }
+        return h;
+    }
+
+    int render_chat_sections(UIContext<InputAction>& ctx, Entity& parent,
+                             AppComponent& app, const std::string& q,
+                             float panelW);
 
     // One section per configured web panel, with a row per link and one
     // row for a panel that names no links. It copies MULTIPLEXES rather
@@ -1668,13 +1722,26 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         return std::max<std::size_t>(1, panel.links.size());
     }
 
+    // A web panel and a chat provider sharing an id are one service
+    // configured twice, usually because the page came first. The native
+    // chats win the spot -- two identical headings, one of them holding
+    // links to the conversations the other one lists, helps nobody.
+    // Only the sidebar row goes: a tab already open still finds its
+    // panel by id and keeps working.
+    static bool web_panel_yielded(const AppComponent& app,
+                                  const api::WebPanel& panel) {
+        return app.backendSettings.chat_provider(panel.id) != nullptr;
+    }
+
     float web_panels_height(const AppComponent& app) const {
         float h = 0.0f;
-        for (const api::WebPanel& panel : app.backendSettings.web_panels)
+        for (const api::WebPanel& panel : app.backendSettings.web_panels) {
+            if (web_panel_yielded(app, panel)) continue;
             h += kSbSectionH +
-                 std::min(224.0f, static_cast<float>(web_panel_rows(panel)) *
+                 std::min(kSbBandScrollH, static_cast<float>(web_panel_rows(panel)) *
                                        kRowHeight) +
                  4.0f;
+        }
         return h;
     }
 
@@ -1736,7 +1803,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             if (!Settings::get().saved_views().hidden_panels().empty()) h += kSbHiddenH;
         }
         if (settingsMode) return h + kSbListGap;
-        h += (searching ? 0.0f : multiplex_height(app) + web_panels_height(app)) +
+        h += (searching ? 0.0f : multiplex_height(app) + chat_sections_height(app) +
+                     web_panels_height(app)) +
              kSbSavedH +
              failure_height(app) + kSbListGap;
         return h;
@@ -1931,6 +1999,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void render_resize_handle(UIContext<InputAction>& ctx, Entity& uiRoot,
                               LayoutComponent& layout, AppComponent& app);
 
+    // Where a section stands. A band section's header is fixed and its
+    // rows scroll inside their own capped scroller; it contributes
+    // nothing to the main list's content height or row index.
+    enum class SectionPlacement { List, Band };
+
     // ---- folder group ----
     // Renders a collapsible folder from the members `SidebarBuckets` filed
     // under this key in its single pass over the catalog. Returns the number
@@ -1947,7 +2020,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                       AppComponent& app, const std::string& q, float panelW,
                       bool archivedStyle = false, bool catchAll = false,
                       bool headerless = false, int cap = kBucketCap,
-                      const model::ListSection* section = nullptr);
+                      const model::ListSection* section = nullptr,
+                      SectionPlacement placement = SectionPlacement::List);
 
     struct VisibleKey {
         std::string folder;
@@ -2011,7 +2085,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                      const std::vector<const api::SessionSummary*>& members,
                      AppComponent& app, const std::string& q, float panelW,
                      bool archived, bool headerless, int, int limit,
-                     const RowWindow& win, const model::FolderState& folderState);
+                     const RowWindow& win, const model::FolderState& folderState,
+                     SectionPlacement placement = SectionPlacement::List);
 
 
 

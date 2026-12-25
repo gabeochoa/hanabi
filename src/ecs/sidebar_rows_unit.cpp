@@ -236,14 +236,35 @@ void SidebarSystem::render_resize_handle(UIContext<InputAction>& ctx, Entity& ui
     }
 }
 
+int SidebarSystem::render_chat_sections(UIContext<InputAction>& ctx,
+                                        Entity& parent, AppComponent& app,
+                                        const std::string& q, float panelW) {
+    if (!listCarved_) return 0;
+    int shown = 0;
+    for (const auto& section : buckets_.sections()) {
+        if (!model::is_chat_section(section.key)) continue;
+        const std::string name = section.title.empty()
+                                     ? section_display_name(app, section.key)
+                                     : section.title;
+        shown += render_folder(ctx, parent, folder_base(section.key), name,
+                               section.key, section.members, app, q, panelW,
+                               section.archived, true, section.headerless,
+                               section.page > 0 ? section.page : kBucketCap,
+                               &section, SectionPlacement::Band);
+    }
+    return shown;
+}
+
 int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, int base,
                   const std::string& name, const std::string& key,
                   const std::vector<const api::SessionSummary*>& collected,
                   AppComponent& app, const std::string& q, float panelW,
                   bool archivedStyle, bool catchAll,
                   bool headerless, int cap,
-                  const model::ListSection* section) {
+                  const model::ListSection* section,
+                  SectionPlacement placement) {
     (void)catchAll;
+    const bool band = placement == SectionPlacement::Band;
     std::vector<const api::SessionSummary*>& members = members_;
     members.assign(collected.begin(), collected.end());
     sectionTotalBefore_ = section != nullptr ? section->totalBeforeQuery : -1;
@@ -260,7 +281,7 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
                 collapsed = render_group_header(
                     ctx, parent, base, name, key, folderState,
                     theme::text_secondary(), app, q, panelW);
-                listContentY_ += kSbSectionH;
+                if (!band) listContentY_ += kSbSectionH;
             }
             if (!collapsed && section != nullptr && !section->emptyNote.empty()) {
                 div(ctx, mk(parent, base + 195),
@@ -277,9 +298,10 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
                         // was the differential harness's step 03.
                         .with_text_overflow(TextOverflow::Wrap)
                         .with_debug_name("sb_empty_note"));
-                listContentY_ += 36.0f;
+                if (!band) listContentY_ += 36.0f;
             }
         }
+        if (band) spacer(ctx, parent, base + 194, 4.0f);
         return 0;
     }
     // Archived pages fifty at a time; ordinary sections are whole.
@@ -310,6 +332,42 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
         vc.key = vk;
     }
     visible_ = &vc.rows;
+    if (band) {
+        // The header stays put and the rows scroll under it, so it can't
+        // live inside their scroller. Widget ids keep the section's own
+        // block: the header at base, the scroller at base+196 (the list's
+        // separator slot, unused here) and the band's trailing space at
+        // base+194, with the rows inside the scroller as usual.
+        const bool collapsed = render_group_header(
+            ctx, parent, base, name, key, folderState,
+            theme::text_secondary(), app, q, panelW);
+        if (collapsed) {
+            spacer(ctx, parent, base + 194, 4.0f);
+            return total;
+        }
+        const auto provider = api::chat_provider::provider_of_section(key);
+        auto scroll = div(ctx, mk(parent, base + 196),
+            preset::ScrollPanel()
+                .with_size(ComponentSize{percent(1.0f),
+                                         pixels(band_rows_h(members.size()))})
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_debug_name("sb_chat_scroll_" +
+                                 (provider ? *provider : key)));
+        hanabi::apply_scroll_prefs(scroll.ent());
+        if (scroll.ent().has<afterhours::ui::HasScrollView>())
+            scroll.ent().get<afterhours::ui::HasScrollView>().show_scrollbar =
+                vc.rows.size() > 8;
+        // Headerless here only means the header above already drew it.
+        const int shown = render_group(
+            ctx, scroll.ent(), base, name, key, members, app, q, panelW,
+            archivedStyle, true, cap, limit,
+            row_window(scroll.ent(), static_cast<int>(vc.rows.size()),
+                       q.empty()),
+            folderState, placement);
+        spacer(ctx, parent, base + 194, 4.0f);
+        return shown;
+    }
     const float rowsTop = listContentY_ + (headerless ? 0.0f : kSbSectionH);
     return render_group(ctx, parent, base, name, key, members, app, q,
                         panelW, archivedStyle, headerless, cap, limit,
@@ -468,8 +526,10 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
                  const std::vector<const api::SessionSummary*>& members,
                  AppComponent& app, const std::string& q, float panelW,
                  bool archived, bool headerless, int, int limit,
-                 const RowWindow& win, const model::FolderState& folderState) {
+                 const RowWindow& win, const model::FolderState& folderState,
+                 SectionPlacement placement) {
     if (members.empty()) return 0;
+    const bool band = placement == SectionPlacement::Band;
     // Headerless: unfoldered sessions render as a plain flat list with NO
     // folder header (per the owner: "only keep the real folders" — no invented
     // "Recent" folder). Still capped with a "show more" so it can't dump a
@@ -489,13 +549,15 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
 
     const int total = folderState.total;
     rowsRendered_ += win.last - win.first;
-    if (win.last > win.first && !auditFirstSet_) {
-        rowsFirst_ = listRowIndex_ + win.first;
-        auditFirstSet_ = true;
+    if (!band) {
+        if (win.last > win.first && !auditFirstSet_) {
+            rowsFirst_ = listRowIndex_ + win.first;
+            auditFirstSet_ = true;
+        }
+        const int sectionRows = static_cast<int>(visible_->size());
+        listContentY_ += static_cast<float>(sectionRows) * kRowHeight;
+        listRowIndex_ += sectionRows;
     }
-    const int sectionRows = static_cast<int>(visible_->size());
-    listContentY_ += static_cast<float>(sectionRows) * kRowHeight;
-    listRowIndex_ += sectionRows;
 
     int i = 0;
     // ---- drag-to-reorder over the RENDERED band ----------------------
@@ -637,6 +699,12 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
         // The line sits on the leading edge of the slot being dropped into,
         // which is where the row will actually come to rest.
         drag.lineY = bandY + kRowHeight * static_cast<float>(visualGap);
+        if (band && parent.has<afterhours::ui::UIComponent>()) {
+            const RectangleType clip =
+                parent.get<afterhours::ui::UIComponent>().rect();
+            dragClipTop_ = clip.y;
+            dragClipH_ = clip.height;
+        }
     }
 
     // Drop. The manual order is sidebar-owned state (not the shared
@@ -658,7 +726,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
     // body row id (base + 1 .. base + total).
     if (limit < total) {
         const int hidden = total - limit;
-        listContentY_ += kRowHeight;
+        if (!band) listContentY_ += kRowHeight;
         const std::string hiddenText = std::to_string(hidden);
         auto more = div(ctx, mk(parent, base + kMoreRowIdOffset),
             ComponentConfig{}
