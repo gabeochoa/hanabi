@@ -977,7 +977,7 @@ id g_edge_monitor = nil;
 // 320pt card with nothing interactive underneath doesn't show it; a panel
 // covering the workspace would hand every click in the page to the
 // conversation behind it.
-extern "C" int hanabi_web_view_at(long window_number, double x, double y);
+extern "C" int hanabi_web_view_press(long window_number, double x, double y);
 extern "C" void metal_pointer_edges_install(void) {
     if (g_edge_monitor != nil) return;
     const NSEventMask mask = NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp |
@@ -1014,7 +1014,9 @@ extern "C" void metal_pointer_edges_install(void) {
             if (at.x < NSMinX(content) + kResizeEdge || at.x > NSMaxX(content) - kResizeEdge ||
                 at.y < NSMinY(content) + kResizeEdge || at.y > NSMaxY(content) - kResizeEdge)
                 return e;
-            if (hanabi_web_view_at(static_cast<long>(win.windowNumber), at.x, at.y))
+            // The page takes the press. The host notes which mount it was,
+            // so pane focus can follow a click the UI never sees.
+            if (hanabi_web_view_press(static_cast<long>(win.windowNumber), at.x, at.y))
                 return e;
             for (NSWindowButton button : {NSWindowCloseButton, NSWindowMiniaturizeButton,
                                           NSWindowZoomButton}) {

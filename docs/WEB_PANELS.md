@@ -131,6 +131,21 @@ asked for. The pages stay loaded behind them, and Hanabi takes the keyboard
 back as it hides them. A native menu doesn't hide anything, because AppKit
 puts that above every subview already.
 
+A toast doesn't hide a page. It takes the nearest room no native view holds,
+which is usually the conversation beside a page, the sidebar when pages hold
+the workspace, or the band of strips above them. It doesn't shrink its message
+into a narrower gap, because a notice you can't finish reading isn't visible in
+any sense that matters. A held notice in a window where it fits nowhere clear
+keeps its ordinary place instead, and Hanabi gives up only the views under it
+until you copy or dismiss it. The pages come back loaded. That trade is
+deliberate: the notice exists because your words couldn't be sent.
+
+Clicking into a page moves Hanabi's pane focus to that pane, mini cells
+included, so the ring, splits and Cmd+W all mean the page you just clicked.
+The page keeps your keyboard. Hanabi only learns which pane the press landed
+in, and its menu chords still win while the page has the keyboard, so Cmd+K
+stays the palette.
+
 Popups open as real windows with their opener intact, so a sign-in that expects
 one works. Files go up through the ordinary open panel and downloads land in
 Downloads, with the page naming the file but never the path. Anything that
@@ -165,13 +180,8 @@ an endpoint row in the same local file is where a native client belongs; the
 
 ## What isn't here
 
-A toast can sit under a page. Hiding a whole pane for ten seconds costs more
-than a transient bar, and the web host doesn't offer a hole to clip in a page.
-Clicking into a page gives the page your keyboard, but Hanabi's pane focus
-doesn't follow that click yet, and its menu chords still win while the page has
-the keyboard, so Cmd-K stays the palette. There's no way to clear a panel's
-site data from inside the app, either. Quitting and deleting that panel's
-folder under `~/Library/WebKit/` does it.
+There's no way to clear a panel's site data from inside the app. Quitting and
+deleting that panel's folder under `~/Library/WebKit/` does it.
 
 Session expiry isn't Hanabi's to control. When a login lapses, you'll sign in
 again in the panel, the way you would in a browser.

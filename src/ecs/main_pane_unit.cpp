@@ -2841,7 +2841,7 @@ void MainPaneSystem::render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
                 model::resolve_web_panel_tab(app.backendSettings, pane.selectedId)
                     .ready() &&
                 transcriptW > 0.0f && transcriptH > model::kWebPanelNavH)
-                app.webHosts.push_back({pane.selectedId, card.x,
+                app.webHosts.push_back({pane.selectedId, i, card.x,
                                         card.y + stripH + model::kWebPanelNavH,
                                         transcriptW,
                                         transcriptH - model::kWebPanelNavH});

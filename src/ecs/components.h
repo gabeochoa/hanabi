@@ -1146,6 +1146,9 @@ struct AppComponent : public afterhours::BaseComponent {
     // background page loaded instead of reloading it on every tab switch.
     struct WebHost {
         std::string tabId;
+        // The shell's pane number, mini cells included. A press in the
+        // page names its mount, and this is how that becomes pane focus.
+        int pane = -1;
         float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
     };
     std::vector<WebHost> webHosts;
@@ -1170,6 +1173,21 @@ struct AppComponent : public afterhours::BaseComponent {
     // about background tabs staying mounted.
     int webMountsRequested = -1;
     int webMountsHosted = 0;
+    // The native views actually standing in the main window this frame:
+    // pages and plugin placements with room, once the visibility rule and
+    // the toast have had their say. Picture in picture isn't here, since
+    // it's another window and can't cover anything this one draws. The
+    // toast reads these to stand where no subview does.
+    struct NativeViewRect {
+        float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    };
+    std::vector<NativeViewRect> nativeViewRects;
+    // Views the mount pass gave up because the toast fit nowhere clear of
+    // them, and where the toast itself last drew. Both are frame state a
+    // script has to be able to ask about: a bar under a page looks exactly
+    // like a bar that isn't there.
+    int toastHiddenNativeViews = 0;
+    NativeViewRect toastRect;
     std::string settingsPane;
     std::string settingsRoute;
     std::string settingsQuery;
@@ -3849,9 +3867,9 @@ inline bool composer_strip_surface_up(const AppComponent& app) {
 // while a sheet, a drawn menu, a composer popover or a floating board is
 // up. A native menu isn't here: AppKit puts that above every subview, and
 // blinking a page away under one would be its own bug. A toast isn't here
-// either. Hiding a whole page for ten seconds costs more than a transient
-// bar sitting under it, and clipping a hole in a web view is not a thing
-// the host offers.
+// either, because this flag hides everything at once. The bar moves to
+// room no view holds, and the mount pass gives up only the views under its
+// ordinary place in the rare window where it fits nowhere clear.
 inline bool web_views_hidden(const AppComponent& app,
                              const TabStripComponent* strip) {
     const bool drawnMenu =

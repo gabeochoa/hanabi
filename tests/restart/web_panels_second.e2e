@@ -1,11 +1,13 @@
 # Second process of the web panels proof, in the same home with nothing
-# reseeded. The split, the copies and the selections can only have come from
-# the layout the first process wrote, and every open page mounts again.
+# reseeded. The first process closed Spaces with Cmd+W after clicking inside
+# it, so the split that comes back holds Home beside its copy. That tree can
+# only have come from the layout the first process wrote, and both pages
+# mount again.
 wait_wall 4
-expect_layout "row(tabs(t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:spaces),tabs(hanabi:surface/browser?q=notes;l:home;n:2))"
-assert_ui web_panel_notes_spaces_header hidden=false
+expect_layout "row(tabs(t2,hanabi:surface/browser?q=notes;l:home),tabs(hanabi:surface/browser?q=notes;l:home;n:2))"
+assert_ui web_panel_notes_home_header hidden=false
 assert_ui web_panel_notes_home_2_header hidden=false
-expect_web_panel notes count=3 visible=2 within=600
+expect_web_panel notes count=2 visible=2 within=600
 mouse_move 700 830
 wait_frames 20
 capture_receipt web_panel_notes_home_2

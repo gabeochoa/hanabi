@@ -821,13 +821,42 @@ void command(const std::string& key, const std::string& what) {
 // before they latch anything. An extern "C" seam keeps the store contract
 // and its JSON out of the file that compiles Sokol. Coordinates are window
 // base points, the spelling an NSEvent already carries.
-extern "C" int hanabi_web_view_at(long window_number, double x, double y) {
+//
+// Only a view standing in the main window can answer. A background tab is
+// hidden at zero size, so no point is inside it. A popup isn't in this list
+// at all, and a picture in picture panel has a window number of its own.
+namespace {
+hanabi::plugins::native::View* web_view_at(long window_number, double x,
+                                            double y) {
     using namespace hanabi::plugins::native;
-    for (const View& view : host().views) {
+    // Last mount first: pages mount after plugin placements, so the view a
+    // stale frame during a divider drag left under another one shouldn't
+    // claim a press the reader aimed at the page on top.
+    for (auto it = host().views.rbegin(); it != host().views.rend(); ++it) {
+        View& view = *it;
         if (view.web == nil || view.web.hidden || view.web.window == nil) continue;
         if (static_cast<long>(view.web.window.windowNumber) != window_number) continue;
         const NSRect frame = [view.web.superview convertRect:view.web.frame toView:nil];
-        if (NSPointInRect(NSMakePoint(x, y), frame)) return 1;
+        if (NSPointInRect(NSMakePoint(x, y), frame)) return &view;
     }
-    return 0;
+    return nullptr;
+}
+}  // namespace
+
+extern "C" int hanabi_web_view_at(long window_number, double x, double y) {
+    return web_view_at(window_number, x, y) != nullptr ? 1 : 0;
+}
+
+// A press, rather than a question. The monitor still hands the event to
+// AppKit untouched -- the page takes the click and keeps the keyboard --
+// and this only queues which mount it landed in, so the core can move pane
+// focus to the pane that hosts it. A plugin placement isn't a pane, so it
+// claims the press without queueing anything.
+extern "C" int hanabi_web_view_press(long window_number, double x, double y) {
+    using namespace hanabi::plugins::native;
+    View* view = web_view_at(window_number, x, y);
+    if (view == nullptr) return 0;
+    if (view->mount.web_panel && view->panel == nil)
+        host().actions.push_back({"web_panel_press", view->mount.key, ""});
+    return 1;
 }

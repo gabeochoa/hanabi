@@ -78,6 +78,7 @@
 #include "../api/attachments.h"
 #include "../api/disk_cache.h"
 #include "../api/mock_client.h"
+#include "../ui/secondary_surface_geometry.h"
 #include "../api/mock_hooks.h"
 #include "../util/gpu_mem.h"
 #include <mach/mach.h>
@@ -4929,6 +4930,9 @@ inline void register_hanabi_pre_handlers(afterhours::SystemManager& sm) {
 //   expect_toast_holds <text...>              the toast is up, holding, and its
 //                                             message contains <text>
 //   expect_no_toast                           no toast is showing
+//   raise_toast <text...>                     an ordinary toast, mock only
+//   expect_toast_clear [views=N] [hidden=N]   its drawn rect overlaps no
+//                                             native view standing
 //   expect_outbox_attachment <id> <name>      a kept record under <id> carries
 //                                             an attachment called <name>
 //   expect_outbox_retry_count <id> <n>        the retry queue holds <n> entries
@@ -5179,10 +5183,76 @@ struct HandleExpectToastCommand
         const bool holds = cmd.is("expect_toast_holds");
         const bool none = cmd.is("expect_no_toast");
         const bool any = cmd.is("expect_toast");
-        if (cmd.is_consumed() || (!holds && !none && !any)) return;
+        const bool raise = cmd.is("raise_toast");
+        const bool clear = cmd.is("expect_toast_clear");
+        if (cmd.is_consumed() || (!holds && !none && !any && !raise && !clear)) return;
         ecs::AppComponent* app = app_component();
         if (app == nullptr) {
             cmd.fail("toast assertion: no app");
+            return;
+        }
+        if (raise) {
+            // The menus that raise a toast for real are native in a windowed
+            // run, and the windowed proof needs a bar up while its pages
+            // are. This is the same call those menus make, and nothing else.
+            if (app->backend_label != "mock" || !cmd.has_args(1)) {
+                cmd.fail("raise_toast requires <text> on the mock backend");
+                return;
+            }
+            app->raise_toast(joined_args(cmd, 0), "",
+                             ecs::AppComponent::ToastUndo::None);
+            cmd.consume();
+            return;
+        }
+        if (clear) {
+            int wantViews = -1;
+            int wantHidden = -1;
+            bool bad = false;
+            for (std::size_t i = 0; i < cmd.args.size(); ++i) {
+                const std::string& arg = cmd.arg(i);
+                if (arg.rfind("within=", 0) == 0) continue;
+                if (arg.rfind("views=", 0) == 0) wantViews = std::atoi(arg.substr(6).c_str());
+                else if (arg.rfind("hidden=", 0) == 0) wantHidden = std::atoi(arg.substr(7).c_str());
+                else bad = true;
+            }
+            if (bad) {
+                cmd.fail("expect_toast_clear takes [views=N] [hidden=N]");
+                return;
+            }
+            const hanabi::surface::Rect bar{app->toastRect.x, app->toastRect.y,
+                                            app->toastRect.w, app->toastRect.h};
+            std::string seen;
+            bool overlaps = false;
+            for (const auto& view : app->nativeViewRects) {
+                seen += std::format(" [{:.0f},{:.0f},{:.0f}x{:.0f}]", view.x, view.y,
+                                    view.w, view.h);
+                overlaps = overlaps || hanabi::surface::rects_overlap(
+                                           bar, {view.x, view.y, view.w, view.h});
+            }
+            const bool ok = bar.width > 0.0f && bar.height > 0.0f && !overlaps &&
+                            (wantViews < 0 ||
+                             static_cast<int>(app->nativeViewRects.size()) == wantViews) &&
+                            (wantHidden < 0 || app->toastHiddenNativeViews == wantHidden);
+            if (ok) {
+                std::printf("[toast-proof] rect=%.0f,%.0f,%.0fx%.0f views=%zu "
+                            "hidden=%d native=%s\n",
+                            bar.x, bar.y, bar.width, bar.height,
+                            app->nativeViewRects.size(), app->toastHiddenNativeViews,
+                            seen.empty() ? "(none)" : seen.c_str());
+                std::fflush(stdout);
+                cmd.consume();
+                return;
+            }
+            if (cmd.frames_alive < kGiveUpFrame) {
+                cmd.retry();
+                return;
+            }
+            cmd.fail(std::format("expect_toast_clear: toast {:.0f},{:.0f},{:.0f}x{:.0f} "
+                                 "overlaps={} views={} hidden={} native{}",
+                                 bar.x, bar.y, bar.width, bar.height, overlaps ? 1 : 0,
+                                 app->nativeViewRects.size(),
+                                 app->toastHiddenNativeViews,
+                                 seen.empty() ? " (none)" : seen));
             return;
         }
         bool ok = false;

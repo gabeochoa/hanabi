@@ -48,10 +48,14 @@ struct Context {
     bool operator==(const Context&) const = default;
 };
 
-// Something a plugin asked the app itself to do. The frame loop drains these,
-// because the composer, the toast and the clipboard belong to the core.
+// Something a page asked the app itself to do. The frame loop drains these,
+// because the composer, the toast and the clipboard belong to the core. A
+// configured page has no bridge to ask through, so the one action it can
+// produce is the host's own note that a press landed in it, by mount key
+// and with nothing about the page attached.
 struct Action {
-    std::string kind;  // toast, composer_insert, clipboard_write, open_external, hide_pip
+    std::string kind;  // toast, composer_insert, clipboard_write, open_external,
+                       // hide_pip, web_panel_press
     std::string key;
     std::string text;
 };

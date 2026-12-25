@@ -10,7 +10,10 @@ private home stands in for the reader. Two processes:
    it's loaded at zero size, which is what keeps a tab switch from
    reloading it. The server sets a cookie on the first page and the driver
    checks the other pages sent it back, because one login across a panel's
-   tabs is a claim about a data store and nothing else can prove it.
+   tabs is a claim about a data store and nothing else can prove it. It then
+   presses inside a page with the real cursor, checks that pane focus moved
+   and that a toast stands clear of both views, and closes the clicked page
+   with Cmd+W while the page still holds the keyboard.
 2. The same home again. Nothing is reseeded, so the split and the copies
    can only have come from the layout the first process wrote.
 
@@ -119,7 +122,12 @@ class Sidecar(threading.Thread):
                     r"\[capture-receipt\] name=(\S+) .* window=(\d+) owned=1",
                     line)
                 if receipt:
-                    self.shot = capture(int(receipt.group(2)), self.out) or self.shot
+                    # The toast gets a picture of its own. Photographing it
+                    # over the pages shot would leave the run with one claim
+                    # and no evidence for the other.
+                    out = (self.out.with_name(self.out.stem + "-toast.png")
+                           if receipt.group(1) == "toast" else self.out)
+                    self.shot = capture(int(receipt.group(2)), out) or self.shot
             time.sleep(0.05)
 
 
@@ -159,7 +167,7 @@ def run_process(exe, script, home, settings, out, name):
         sidecar.join(timeout=5)
     text = log.read_text(errors="replace")
     for line in text.splitlines():
-        if "[web-panel-proof]" in line or "E2E ERROR" in line:
+        if "[web-panel-proof]" in line or "[toast-proof]" in line or "E2E ERROR" in line:
             print("  " + line)
     if code != 0:
         print("web panels proof: %s failed with %s; log at %s" % (name, code, log))

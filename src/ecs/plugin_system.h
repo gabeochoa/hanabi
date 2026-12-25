@@ -29,6 +29,7 @@
 #include "../ui/link_detect.h"
 #include "../util/clipboard.h"
 #include "ui_imports.h"
+#include "toast_geometry.h"
 #include "web_panel_tabs.h"
 
 namespace ecs {
@@ -72,6 +73,8 @@ struct PluginSystem : afterhours::System<UIContext<InputAction>> {
         plugins::drive(hanabi_native_has_window() != 0);
         app->webMountsRequested = -1;
         app->webMountsHosted = 0;
+        app->nativeViewRects.clear();
+        app->toastHiddenNativeViews = 0;
         // Every Browser tab the document holds that the local file can
         // still resolve, drawn or not.
         std::vector<std::pair<std::string, model::WebPanelTab>> pages;
@@ -103,6 +106,29 @@ struct PluginSystem : afterhours::System<UIContext<InputAction>> {
                 hanabi::links::open(action.text);
             else if (action.kind == "hide_pip")
                 plugins::set_placement(action.key, st::Placement::PictureInPicture, false);
+            else if (action.kind == "web_panel_press") {
+                // Pane focus follows a click in a page, on the same terms as
+                // a click anywhere else in a pane. The key is all the host
+                // sent; this frame's hosts say which pane stands there now,
+                // so a tab that moved since the press takes focus where it
+                // lives and one that closed takes nothing. Nothing here
+                // touches first responder. WebKit has the keyboard, and
+                // Hanabi only learns which pane it's in, which is what the
+                // ring and Cmd+W need.
+                const auto* strip = find_singleton<TabStripComponent>();
+                const bool menuOwnsPress = app->menuOpenAtFrameStart ||
+                                           app->rowMenuOpen ||
+                                           (strip != nullptr && strip->menuOpen);
+                if (!menuOwnsPress)
+                    for (const AppComponent::WebHost& host : app->webHosts)
+                        if (model::web_mount_key(host.tabId) == action.key &&
+                            host.pane >= 0 &&
+                            host.pane < static_cast<int>(app->active_pane_count())) {
+                            app->focusedPane = host.pane;
+                            app->paneFocusPending = host.pane;
+                            break;
+                        }
+            }
         }
 
         std::vector<plugins::native::Mount> mounts;
@@ -167,9 +193,43 @@ struct PluginSystem : afterhours::System<UIContext<InputAction>> {
         for (const auto& mount : mounts)
             if (mount.web_panel && mount.w > 0.0f && mount.h > 0.0f)
                 ++app->webMountsHosted;
+        const bool visible =
+            !web_views_hidden(*app, find_singleton<TabStripComponent>());
+        if (visible) {
+            // The toast stands where no view does, so the ordinary case
+            // costs a page nothing. Only a bar that fits nowhere clear --
+            // a held notice wrapping taller than the strip band, in a
+            // window whose sidebar is folded and whose panes are all pages
+            // -- keeps its ordinary place, and then the views under it
+            // alone go to zero size until the reader deals with it. That's
+            // honest rather than tidy. The notice exists because words
+            // couldn't be sent, and a page that comes back loaded beats a
+            // notice nobody could read or dismiss.
+            if (!app->toastMessage.empty() &&
+                (app->toastHolds || app->toastSecondsLeft > 0.0f)) {
+                std::vector<hanabi::surface::Rect> native;
+                for (const auto& mount : mounts)
+                    if (mount.placement != st::Placement::PictureInPicture)
+                        native.push_back({mount.x, mount.y, mount.w, mount.h});
+                const ToastGeometry toast = toast_geometry(*app, layout, native);
+                if (!toast.placement.clear)
+                    for (auto& mount : mounts)
+                        if (mount.placement != st::Placement::PictureInPicture &&
+                            hanabi::surface::rects_overlap(
+                                toast.placement.rect,
+                                {mount.x, mount.y, mount.w, mount.h})) {
+                            mount.w = 0.0f;
+                            mount.h = 0.0f;
+                            ++app->toastHiddenNativeViews;
+                        }
+            }
+            for (const auto& mount : mounts)
+                if (mount.placement != st::Placement::PictureInPicture &&
+                    mount.w > 0.0f && mount.h > 0.0f)
+                    app->nativeViewRects.push_back({mount.x, mount.y, mount.w, mount.h});
+        }
         plugins::native::sync(mounts, hanabi::viewport::width(), hanabi::viewport::height(),
-                              context_of(*app),
-                              !web_views_hidden(*app, find_singleton<TabStripComponent>()));
+                              context_of(*app), visible);
     }
 
     static void draw(UIContext<InputAction>& ctx, Entity& root, int id,

@@ -33,3 +33,34 @@ mouse_move 700 830
 wait_frames 20
 capture_receipt web_panel_notes_home_2
 wait_wall 3
+
+# A real press inside the left page. The painted placeholder rect gives the
+# point, and the native view standing over it takes the event, so the UI
+# never sees this click at all. Pane focus still has to move from the split
+# the Option-click focused to the pane that was clicked.
+native_mode on
+native_raise_window
+wait_frames 20
+expect_groups t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:spaces|hanabi:surface/browser?q=notes;l:home;n:2 1
+native_click_ui web_panel_notes_spaces_body
+wait_frames 20
+expect_groups t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:spaces|hanabi:surface/browser?q=notes;l:home;n:2 0 hanabi:surface/browser?q=notes;l:spaces,hanabi:surface/browser?q=notes;l:home;n:2
+
+# Pages hold the whole workspace, so the toast can't have its ordinary
+# place. It stands clear of both views instead of hiding either of them.
+raise_toast Toast beside the pages
+wait_frames 20
+expect_toast_clear views=2 hidden=0
+expect_web_panel notes count=3 visible=2 within=600
+capture_receipt toast
+wait_wall 3
+
+# The keyboard belongs to the page that was clicked, and the menu chord
+# still wins. Cmd+W has to close Spaces, the clicked pane's tab, rather
+# than the copy in the split that held focus before the press.
+native_key 13 w cmd
+wait_frames 30
+expect_layout "row(tabs(t2,hanabi:surface/browser?q=notes;l:home),tabs(hanabi:surface/browser?q=notes;l:home;n:2))"
+expect_web_panel notes count=2 visible=2 within=600
+native_mode off
+wait_frames 20

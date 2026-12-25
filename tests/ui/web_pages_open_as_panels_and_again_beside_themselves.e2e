@@ -58,3 +58,10 @@ expect_no_ui web_panel_notes_spaces_header
 # Four open pages, three of them in a drawn pane. The background one still
 # mounts, at zero size, which is what keeps a tab switch from reloading it.
 expect_web_mounts 4 hosted=3 within=180
+
+# Three pages hold the workspace, so a toast stands over the sidebar rather
+# than under a page or behind ten seconds of blank pane.
+raise_toast Toast beside the pages
+wait_frames 12
+expect_toast_clear views=3 hidden=0
+expect_text "Toast beside the pages"

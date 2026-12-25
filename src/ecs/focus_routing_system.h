@@ -41,15 +41,22 @@ struct FocusRoutingSystem : afterhours::System<UIContext<InputAction>> {
 
         const int pending = app->paneFocusPending;
         app->paneFocusPending = -1;
-        if (pending >= 0 && pending == app->clamp_pane(app->focusedPane) &&
+        // A pane showing a SURFACE has no composer, so a click in one must
+        // not leave a focus request standing for the next conversation to
+        // collect. For a page it's plainer than that: WebKit took the click
+        // and holds the keyboard, and Hanabi only moved its own focus.
+        const bool surface = model::is_surface_tab(app->pane().selectedId) &&
+                             !model::is_new_panel(app->pane().selectedId);
+        if (!surface && pending >= 0 &&
+            pending == app->clamp_pane(app->focusedPane) &&
             (model::pane_click_takes_caret(in) ||
              (in.typingLive && in.chatView && caretInComposer)))
             app->request_composer_focus();
 
-        // A pane showing a SURFACE has no composer to seed: a keystroke
-        // here would be stashed for the new-thread composer and appear in a
-        // box the reader is not looking at, the next time they open one.
-        if (model::is_surface_tab(app->pane().selectedId) && !model::is_new_panel(app->pane().selectedId)) return;
+        // A keystroke here would be stashed for the new-thread composer and
+        // appear in a box the reader is not looking at, the next time they
+        // open one.
+        if (surface) return;
 
         // A row click has asked for another thread and the tab system has
         // not consumed it yet: characters typed in that gap belong to the

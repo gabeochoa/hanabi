@@ -20,6 +20,7 @@
 #include "../settings.h"
 #include "../ui/secondary_surface.h"
 #include "../ui/icons.h"
+#include "toast_geometry.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -27,6 +28,7 @@ namespace ecs {
 struct ToastSystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override {
         auto* app = find_singleton<AppComponent>();
+        if (app != nullptr) app->toastRect = {};
         if (!app || app->toastMessage.empty()) return;
 
         if (!app->toastHolds) {
@@ -38,50 +40,25 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
         }
 
         Entity& uiRoot = ui_imm::getUIRootEntity();
-        const float sw =
-            hanabi::viewport::width();
-        const float sh =
-            hanabi::viewport::height();
-
-        const bool copyable = app->toastUndoKind == AppComponent::ToastUndo::CopyText;
-        const bool undoable = !app->toastUndoSessionId.empty();
-        const float barW = hanabi::surface::toast_width(
-            sw, app->toastMessage.size(), undoable || copyable);
-        // Copy is an action like Undo is, and the bar has to price it. It
-        // didn't, so the message took Copy's room as well as its own and
-        // both buttons painted past the bar's edge.
-        const float actionW = undoable || copyable ? 76.0f : 0.0f;
-        const float closeW = 28.0f;
-        const float messageW =
-            std::max(72.0f, barW - actionW - closeW - 28.0f);
-        // A held notice wraps, and the bar grows to the lines it needs. The
-        // blocked-unsent sentence is 103 characters explaining that a
-        // message was never sent and is kept -- the one toast that exists to
-        // explain something -- and a capped width with a one-line height
-        // clipped it to whatever fit. A toast that fits on one line keeps
-        // the 50 it always had, held or not.
-        float messageH = 28.0f;
-        float barH = 50.0f;
-        if (app->toastHolds) {
-            const auto wrapped = afterhours::ui::measure_text_wrapped(
-                app->toastMessage,
-                std::max(24.0f, messageW - 2.0f * afterhours::ui::kTextInset),
-                afterhours::ui::UIComponent::DEFAULT_FONT, theme::type::ROW);
-            if (wrapped.line_count > 1) {
-                messageH = std::ceil(wrapped.height);
-                barH = std::max(50.0f, messageH + 16.0f);
-            }
-        }
-        const auto* layout = find_singleton<LayoutComponent>();
-        const float desiredY = layout == nullptr
-            ? sh - barH - 44.0f
-            : layout->composer.y - barH - 12.0f;
-        const float y =
-            std::clamp(desiredY, 12.0f, std::max(12.0f, sh - barH - 12.0f));
+        // The mount pass already measured this bar against every native
+        // view and gave up the ones it couldn't dodge, if any. Measuring it
+        // again against the views that survived lands on the same rect, and
+        // a toast raised by a later system still finds clear room on the
+        // frame it appears.
+        const ToastGeometry geometry = toast_geometry(
+            *app, find_singleton<LayoutComponent>(), native_view_rects(*app));
+        const hanabi::surface::Rect rect = geometry.placement.rect;
+        const float barW = rect.width;
+        const float barH = rect.height;
+        const float messageW = geometry.messageW;
+        const float messageH = geometry.messageH;
+        const bool copyable = geometry.copyable;
+        const bool undoable = geometry.undoable;
+        app->toastRect = {rect.x, rect.y, rect.width, rect.height};
 
         auto barConfig = hanabi::surface::menu(barW, barH, 20);
         barConfig.with_absolute_position()
-            .with_translate((sw - barW) * 0.5f, y)
+            .with_translate(rect.x, rect.y)
             .with_flex_direction(FlexDirection::Row)
             .with_align_items(AlignItems::Center)
             .with_padding(Padding{.top = pixels(8), .left = pixels(12),
@@ -195,7 +172,7 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
         auto close = button(ctx, mk(bar.ent(), 3),
             ComponentConfig{}
 
-                .with_size(ComponentSize{pixels(closeW), pixels(34)})
+                .with_size(ComponentSize{pixels(geometry.closeW), pixels(34)})
                 .with_margin(Margin{.left = pixels(4)})
                 .with_transparent_bg()
                 .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
