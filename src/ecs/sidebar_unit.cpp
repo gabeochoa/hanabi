@@ -94,10 +94,12 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
                 app->apply_archived(s.id, nowArchived);
                 Settings::get().set_archived(s.id, nowArchived);
                 app->queue_archive_write(s.id, nowArchived);
-                if (!directed)
-                    app->raise_toast(nowArchived ? "Session archived"
-                                                 : "Session unarchived",
-                                     s.id, AppComponent::ToastUndo::Archive);
+                // No toast for one thread. The reference reserves the
+                // archive Undo for a multi-target archive, where finding
+                // every row again is the hard part; one row moving out of
+                // the list in front of you says what happened, and the
+                // Archived view holds the way back. A write that doesn't
+                // land still raises its own Retry toast.
             }
             break;
         }

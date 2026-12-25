@@ -12,12 +12,19 @@ click_ui tab_menu_archive_close
 wait_frames 8
 assert_ui tab_menu hidden=false
 expect_tab t9 pinned
-expect_no_text "Session archived"
+expect_no_ui toast
 key ESCAPE
 wait_frames 6
 right_click_ui tab_t9
 wait_frames 8
 click_ui tab_menu_archive
-expect_text_drawn "Session archived" within=60
+wait_frames 8
+expect_no_ui toast
+# The menu itself is the oracle now: the same row reads Unarchive.
+right_click_ui tab_t9
+wait_frames 8
+expect_text "Unarchive"
+key ESCAPE
+wait_frames 6
 expect_tab t9 pinned
 expect_open t2

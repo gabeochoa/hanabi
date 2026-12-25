@@ -16,9 +16,18 @@ right_click_text "SKU backfill" under=sidebar
 wait_frames 6
 click_ui row_menu_archive
 wait_frames 4
-click_ui toast_undo
+# One thread gets no Undo toast, so the quick way back is the Archived
+# view's own row menu while the first write is still held.
+click_text Archived
+wait_frames 8
+right_click_text "SKU backfill" under=sidebar
+wait_frames 6
+click_ui row_menu_archive
 wait_frames 10
-expect_text "SKU backfill"
+expect_no_text "SKU backfill"
+click_text Home under=sidebar
+wait_frames 8
+expect_text "PERSONAL (11)"
 mock_release_archive
 wait_frames 30
 expect_overlay_write archive t6 true

@@ -1,8 +1,7 @@
-# Undo is offered for mute and pin, not only for archive — and it undoes the
+# Undo is offered for mute and pin — one archived thread gets none — and it undoes the
 # thing that was actually done.
 #
-# The bar already existed and archive already raised it, so what is under test
-# here is the other two actions and, more importantly, WHICH toggle the Undo
+# What is under test here is WHICH toggle the Undo
 # button re-runs. The bar used to hardcode unarchive, so a mute toast handed to
 # the same button would have filed the thread away instead of unmuting it; the
 # assertion that catches that is not "the toast said unmuted" but that the

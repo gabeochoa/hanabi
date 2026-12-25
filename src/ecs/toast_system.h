@@ -3,11 +3,12 @@
 // The toast: one transient bar at the bottom of the window carrying a message
 // and, optionally, a single action.
 //
-// Archive, star and mute are what raise it today. Each is easy to do by
-// accident and none of them announces itself where the user is looking —
-// archive files the thread into a view nobody is watching, and a mute is
-// invisible until the notification it swallowed never arrives — so the action
-// has to be takeable back without going to find it. The bar counts itself down
+// Star, mute and a bulk archive are what raise it with an Undo today.
+// One archived thread doesn't: its row leaving the list is the receipt, and
+// the reference keeps the archive Undo for the multi-target case, where
+// nobody can retrace the rows by eye. A mute is invisible until the
+// notification it swallowed never arrives, so that one has to be takeable
+// back without going to find it. The bar counts itself down
 // and disappears; Undo re-runs the toggle named by the toast's undo kind, which
 // is why undoing an undo is simply doing the thing again.
 
@@ -154,9 +155,6 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
                     // and never has an undo session. Named so the switch
                     // stays exhaustive.
                     case AppComponent::ToastUndo::CopyText:
-                        break;
-                    case AppComponent::ToastUndo::Archive:
-                        app->requestToggleArchive = app->toastUndoSessionId;
                         break;
                     case AppComponent::ToastUndo::Mute:
                         app->requestToggleMute = app->toastUndoSessionId;

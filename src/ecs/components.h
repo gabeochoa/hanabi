@@ -2608,9 +2608,9 @@ struct AppComponent : public afterhours::BaseComponent {
     }
 
     // ==== Toast (a transient bar with one action) ==========================
-    // Archive raises one so the action can be taken back: filing a thread away
-    // is easy to do by accident, and the Archived view is not where the user is
-    // looking. Never persisted — a toast that outlived the launch that raised
+    // A bulk archive raises one so the action can be taken back without
+    // retracing every row; one thread doesn't, because its row leaving the
+    // list is receipt enough. Never persisted — a toast that outlived the launch that raised
     // it would offer to undo something already forgotten.
     //
     // Star and mute raise one for the same reason from the other direction:
@@ -2621,7 +2621,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // Which toggle Undo re-runs is carried HERE rather than inferred from the
     // message text: the bar knew only how to unarchive, so a mute toast wired
     // to the same button would have archived the thread instead of unmuting it.
-    enum class ToastUndo { None, Archive, Mute, Star, CopyText, FolderDelete, BulkArchive, RetryArchive };
+    enum class ToastUndo { None, Mute, Star, CopyText, FolderDelete, BulkArchive, RetryArchive };
     static constexpr float kToastSeconds = 10.0f;
     std::string toastMessage;
     std::string toastUndoSessionId;  // empty = no Undo affordance

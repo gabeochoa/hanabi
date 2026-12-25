@@ -362,7 +362,7 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
         }
         case Command::ArchiveCurrentConversation:
             // The conversation on screen, archived where it sits: the tab
-            // stays open, and the ordinary archive toast offers Undo. Never a
+            // stays open, and one thread gets no archive toast. Never a
             // toggle -- the command is disabled on an archived thread, and
             // this re-checks so a stale chord cannot unarchive one.
             if (const auto id = archivable_on_screen(app); !id.empty())

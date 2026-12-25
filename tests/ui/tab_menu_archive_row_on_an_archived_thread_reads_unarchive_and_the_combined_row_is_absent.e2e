@@ -12,7 +12,14 @@ expect_text "Unarchive"
 expect_no_ui tab_menu_archive_close
 assert_ui tab_menu_close hidden=false
 click_ui tab_menu_archive
-expect_text_drawn "Session unarchived" within=60
+wait_frames 8
+expect_no_ui toast
+# Reopening the menu proves it landed: the combined row is back.
+right_click_ui tab_active
+wait_frames 8
+assert_ui tab_menu_archive_close hidden=false
+key ESCAPE
+wait_frames 6
 expect_tab r4 kept
 expect_open r4
 click_ui sb_settings

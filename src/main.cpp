@@ -2814,8 +2814,8 @@ static void apply_test_knobs(ecs::AppComponent* app) {
             state.slashArmed = true;  // the capture stands in for typing it
         }
         else if (os == "toast")
-            app->raise_toast("Conversation archived", "t2",
-                             ecs::AppComponent::ToastUndo::Archive);
+            app->raise_toast("2 threads archived", "bulk-archive",
+                             ecs::AppComponent::ToastUndo::BulkArchive);
         else if (os == "row-menu") {
             app->rowMenuOpen = true;
             app->rowMenuSessionId = "t2";

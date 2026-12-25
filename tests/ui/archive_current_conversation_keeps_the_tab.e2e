@@ -1,5 +1,5 @@
 # File > Archive Current Conversation (the reference's 0.8.3): archives the thread on
-# screen WITHOUT closing its tab, offers the ordinary archive Undo, and is
+# screen WITHOUT closing its tab, raises no toast for one thread, and is
 # disabled on a thread that is already archived -- it never toggles back.
 # It ships with no key (the reference sets none), so the fixture records one
 # the way a user would, through the shortcut overrides.
@@ -13,7 +13,7 @@ assert_ui chat_row_id_t2 hidden=false
 
 key CMD+E
 wait_frames 12
-expect_text "Session archived"
+expect_no_ui toast
 # The thread left the list; its tab did not close and still shows it.
 expect_no_ui chat_row_id_t2
 assert_ui tab_active hidden=false
@@ -23,13 +23,16 @@ expect_open t2
 # unarchives.
 key CMD+E
 wait_frames 12
-expect_no_text "Session unarchived"
+expect_no_ui toast
 expect_no_ui chat_row_id_t2
 
-# Undo puts it back where it was.
-click_ui toast_undo
+# The tab menu is the way back, since one thread gets no Undo toast.
+right_click_ui tab_active
 wait_frames 8
-expect_text "Session unarchived"
+expect_text "Unarchive"
+click_ui tab_menu_archive
+wait_frames 8
+expect_no_ui toast
 assert_ui chat_row_id_t2 hidden=false
 expect_open t2
 
