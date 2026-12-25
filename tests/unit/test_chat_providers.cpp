@@ -202,7 +202,7 @@ int main() {
         R"({"chat_providers":[)"
         R"({"id":"muse","name":"Muse","kind":"openai_compat",)"
         R"("base_url":"http://127.0.0.1:8000/v1","api_key_env":"MUSE_API_KEY",)"
-        R"("model":"muse-spark","models":["muse-spark"]},)"
+        R"("model":"muse-spark","models":["muse-spark"],"send_chat_id":true},)"
         R"({"id":"hosted","name":"Hosted","base_url":"https://models.example.com/v1",)"
         R"("models":["big","fast"]}]})",
         "/tmp/x/.settings.json");
@@ -211,6 +211,10 @@ int main() {
     CHECK(good.chat_providers[1].default_model() == "big");
     CHECK(good.chat_provider("muse") != nullptr &&
           good.chat_provider("gone") == nullptr);
+    // A loopback bridge may ask for the local chat id; the hosted row
+    // beside it didn't ask and couldn't have it if it had.
+    CHECK(good.chat_providers[0].send_chat_id &&
+          !good.chat_providers[1].send_chat_id);
     // A bad row drops alone, and the error never repeats a value: one of
     // these fields can be a key.
     const auto mixed = parse_backend_settings(
@@ -221,6 +225,8 @@ int main() {
         R"({"id":"query","name":"Query","base_url":"https://x.example/v1?k=qq-secret-123","model":"m"},)"
         R"({"id":"kind","name":"Kind","kind":"other","base_url":"https://x.example/v1","model":"m"},)"
         R"({"id":"stray","name":"Stray","base_url":"https://x.example/v1","model":"m","nope":1},)"
+        R"({"id":"curious","name":"Curious","base_url":"https://x.example/v1","model":"m","send_chat_id":true},)"
+        R"({"id":"vague","name":"Vague","base_url":"http://127.0.0.1:8000/v1","model":"m","send_chat_id":"yes"},)"
         R"({"id":"kept","name":"Kept","base_url":"https://x.example/v1","model":"m"}]})",
         "/tmp/x/.settings.json");
     CHECK(mixed.chat_providers.size() == 1 && mixed.chat_providers[0].id == "kept");
@@ -303,6 +309,7 @@ int main() {
     muse.api_key_env = "CHAT_TEST_KEY";
     muse.model = "muse-spark";
     muse.models = {"muse-spark"};
+    muse.send_chat_id = true;
     ChatProvider dark;  // configured, never answering
     dark.id = "dark";
     dark.name = "Dark";
@@ -355,6 +362,8 @@ int main() {
         CHECK(server.last_auth == "Bearer qq-secret-123");
         CHECK(holds(server.last_body, "\"stream\":true"));
         CHECK(holds(server.last_body, "\"model\":\"muse-spark\""));
+        // The local bridge hears which chat this is, by its local name.
+        CHECK(holds(server.last_body, "\"hanabi_chat\":\"c1\""));
     }
     auto held = client->get_session(id);
     CHECK(held.ok && held.value.messages.size() == 2);

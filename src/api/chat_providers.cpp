@@ -1230,9 +1230,15 @@ inline void ProviderClient::send_message_streaming(
         }
     };
     auto last_save = std::chrono::steady_clock::now();
-    const json body = {{"model", turn.model},
-                       {"messages", std::move(turn.history)},
-                       {"stream", true}};
+    json body = {{"model", turn.model},
+                 {"messages", std::move(turn.history)},
+                 {"stream", true}};
+    // Only a loopback bridge that asked in its settings row hears this,
+    // and the parser is what keeps that true. The id is the chat's local
+    // name alone -- no backend, no account, nothing a bridge could use
+    // anywhere else -- and it's what lets two chats holding identical
+    // words stay two conversations on the other side.
+    if (config_.send_chat_id) body["hanabi_chat"] = turn.chat;
     const HttpStreamAnswer answer = http_stream_request(
         "POST", base(), "/chat/completions", key(), body.dump(),
         [&](const char* data, std::size_t len) {

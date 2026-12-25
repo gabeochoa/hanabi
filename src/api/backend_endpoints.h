@@ -142,6 +142,12 @@ struct ChatProvider {
     std::string api_key_env;
     std::string model;                  // empty takes models.front()
     std::vector<std::string> models;    // what the picker offers
+    // A bridge running on this Mac may need to know which of Hanabi's
+    // chats a completion belongs to, because the service behind it keeps
+    // conversations of its own and two chats can hold identical words.
+    // The row asks outright, and the parser only allows it on a loopback
+    // address, so a hosted server never learns a local chat id.
+    bool send_chat_id = false;
 
     [[nodiscard]] std::string default_model() const {
         if (!model.empty()) return model;

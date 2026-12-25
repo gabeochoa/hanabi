@@ -4,8 +4,9 @@ A chat provider is a model server you name yourself, and its chats are
 ordinary Hanabi conversations. They sit in the sidebar under the provider's
 own heading, open in real panes with the real transcript and composer, split
 beside each other, and come back after a restart. There's no web view in any
-of it. Hanabi ships no providers and knows no addresses, and the address you
-configure lives in your gitignored `.settings.json`.
+of it. Hanabi ships one setup, for Muse, and it's below. Every other provider is
+yours to name, and the address you configure lives in your gitignored
+`.settings.json`.
 
 The server has to speak the widely used OpenAI-shaped chat completions API,
 the one local model servers and many hosted ones publish. Hanabi sends a
@@ -14,6 +15,74 @@ far and `stream: true`, and reads the reply as it streams back. A server that
 answers with one JSON document instead still works. It asks
 `GET {base_url}/models` when you open the model picker, and falls back to the
 models you wrote in the file when the server doesn't answer.
+
+## Muse, in one command
+
+```bash
+make muse
+```
+
+Muse (https://muse.ai) publishes no chat API, so there's no server to
+point a row at. `make muse` builds the missing piece on your own Mac instead,
+and there's nothing to set first:
+
+1. **The first time**, a Chrome window opens on muse.ai and the terminal
+   waits while you sign in. That's Hanabi's own Chrome profile,
+   `~/.config/hanabi/muse-profile`, so your everyday Chrome and the sign-ins
+   in it aren't touched, read or copied. Signing in is the one step nobody
+   should automate, so it's yours.
+2. Hanabi imports the chats already in Muse's sidebar -- the main chat and up
+   to 30 side chats -- into the same provider store every other chat lives in.
+3. A small bridge starts on `http://127.0.0.1:18610/v1` (or an already-healthy
+   one is reused), and `.settings.json`'s muse row is pointed at it.
+4. Hanabi launches, with those chats standing under **MUSE** in the sidebar.
+   When you quit, the bridge and the Chrome this run started stop with it.
+
+Every run after the first opens that profile headless, because it stayed
+signed in, so you won't see a window at all. If the session has expired, the
+visible window comes back on its own and the terminal says why.
+
+The bridge is what makes the chats native rather than a page in a frame. To
+Hanabi it's an ordinary completions server. Behind that it drives your
+signed-in Muse tab over the Chrome DevTools Protocol -- typing into the real
+composer, pressing Enter, and reading the rendered reply back as it arrives --
+so Muse's own page performs its own sign-in and encryption, and no cookie,
+token or password ever leaves it. There's no stealth in it either: Chrome runs
+as Chrome, with its ordinary flags and a debugging port on loopback, because
+this is you using your own account from your own computer. The bridge listens
+only on loopback, refuses any request carrying a web page's `Origin`, and
+never logs a prompt or a reply.
+
+A new chat under MUSE becomes a new side chat on muse.ai, and a follow-up
+returns to the thread it belongs to, imported chats included. Hanabi tells the
+bridge which chat a completion is for through `"send_chat_id": true` on the
+row, and the app honors that only for a loopback address, so no hosted server
+ever learns how you file your chats locally. A fork, or a chat from before the
+bridge existed, carries its history into a fresh side chat in plain words once
+and is known from then on.
+
+The honest limits are worth stating plainly. Chrome has to stay running --
+headless, in the background -- for as long as you want Muse to answer, and
+`make muse` is what arranges that; plain `make run` shows your Muse chats but
+can't send to them until a bridge is up. Replies arrive as the words the page
+renders, so attachments, generated images and approval cards don't come across
+as themselves; when Muse wants an approval, the reply says so and you answer it
+in the Chrome window. If you leave an unsent draft in that window, the bridge
+won't type over it and tells you instead. The import reads the sidebar Muse
+shows, so a chat that isn't in that sidebar, or one beyond the first 30, won't
+appear until it is. And because the bridge reads a live page rather than a
+published API, a redesign of muse.ai can break it until the selectors in
+`scripts/muse_bridge.py` catch up -- it uses the site's own data attributes to
+give them the best chance of surviving.
+
+Those selectors, and the rule that only text which has stopped changing goes
+into an append-only stream, follow the MIT-licensed
+[Muse-Chat-MCP](https://github.com/duclm1x1/Muse-Chat-MCP) project. Hanabi's
+bridge is its own implementation in Python's standard library, so `make muse`
+doesn't need Node, npm or a downloaded browser. `scripts/muse_bridge_proof.py`
+runs the whole loop -- real Chrome, real bridge, Hanabi's own composer --
+against a fixture site, since nobody should run a proof against their real
+account.
 
 ## Naming one
 
@@ -53,9 +122,12 @@ repeating what you wrote, and your backend and your other providers keep
 working. A provider on its own is a whole settings file, so a fresh clone
 keeps its sample data and gains the section beside it.
 
-`make muse` writes the first row above if it isn't there. `MUSE_BASE_URL`
-names a different server and `MUSE_MODEL` a different model. A row already in
-the file keeps every value it has, and your web panels stay exactly as they
+`scripts/open_chat_provider.py` writes a row like the first one above if it
+isn't there, with `MUSE_BASE_URL` naming a different server and `MUSE_MODEL` a
+different model. `make muse` runs it with `--local-bridge` instead, and that
+mode owns the address outright -- a row left over from an older setup shouldn't
+turn a one-command launch into a chat that can't answer. The name and model you
+picked, your web panels, your endpoints and your look all stay exactly as they
 were.
 
 ## Your key
@@ -152,5 +224,6 @@ section doesn't appear during a search that matches nothing in it.
 
 If what you want is a service's own pages instead, with its sign-in and
 features intact, that's a [web panel](WEB_PANELS.md). A provider is for a
-server that publishes this API, and in exchange its chats get Hanabi's
-transcript, composer, search and layout.
+server that speaks this API -- one that publishes it, or the Muse bridge
+running on your Mac -- and in exchange its chats get Hanabi's transcript,
+composer, search and layout.

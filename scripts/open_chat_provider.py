@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
 """Make sure the local settings file names one native chat provider.
 
-    python3 scripts/open_chat_provider.py
+    python3 scripts/open_chat_provider.py [--local-bridge ADDRESS]
 
-The `make muse` target runs this before it launches anything. The provider
-is an ordinary OpenAI-compatible server: `MUSE_BASE_URL` names it, or
-`http://127.0.0.1:8000/v1` stands in for a server running on this Mac,
-and `MUSE_MODEL` names the model or `muse-spark` does. There's no
-private address anywhere in this script, and it doesn't print the one
+`make muse` runs this with `--local-bridge`, naming the bridge it just
+started on this Mac (scripts/muse_bridge.py). That address is the one
+thing the target owns outright: a row left over from an older setup, or
+pointed at a server nobody runs any more, shouldn't turn a one-command
+launch into a chat that can't answer. The row also gains
+`"send_chat_id": true`, which is how the bridge knows which of Hanabi's
+chats a completion belongs to; the app only honors that on a loopback
+address.
+
+Without the flag, the provider is whatever OpenAI-compatible server
+`MUSE_BASE_URL` names, or `http://127.0.0.1:8000/v1` for one running on
+this Mac, and `MUSE_MODEL` names the model or `muse-spark` does. There's
+no private address anywhere in this script, and it doesn't print the one
 it was given, because a build log shouldn't keep it.
 
 The key itself never goes near the file. The row names the environment
 variable it lives in, `MUSE_API_KEY`, and Hanabi reads that at request
-time. A row already in `.settings.json` keeps every value it has and
-gains only the fields it's missing, so a model somebody picked by hand
-survives the next `make muse`. Web panels, endpoints, tokens and the
-look all survive too.
+time; the local bridge needs no key at all, since Chrome is already signed
+in. A row already in `.settings.json` keeps the rest of what it has and
+gains only the fields it's missing, so a name or model somebody picked by
+hand survives. Web panels, endpoints, tokens and the look all survive too.
 """
 
 import json
@@ -28,6 +36,14 @@ from backend_settings import find  # noqa: E402
 
 
 def main(argv):
+    bridge = ""
+    args = argv[1:]
+    if args[:1] == ["--local-bridge"] and len(args) == 2:
+        bridge = args[1]
+    elif args:
+        print("open_chat_provider.py: it takes --local-bridge ADDRESS, "
+              "or nothing", file=sys.stderr)
+        return 2
     root = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
     path = find(os.getcwd(), root)
     settings = {}
@@ -58,14 +74,24 @@ def main(argv):
         "id": "muse",
         "name": "Muse",
         "kind": "openai_compat",
-        "base_url": os.environ.get("MUSE_BASE_URL") or "http://127.0.0.1:8000/v1",
+        "base_url": bridge or os.environ.get("MUSE_BASE_URL")
+                    or "http://127.0.0.1:8000/v1",
         "api_key_env": "MUSE_API_KEY",
         "model": os.environ.get("MUSE_MODEL") or "muse-spark",
     }
+    if bridge:
+        wanted["send_chat_id"] = True
     held = next((row for row in providers
                  if isinstance(row, dict) and row.get("id") == "muse"), None)
     if held is not None:
         missing = []
+        if bridge:
+            # The two fields `make muse` owns. Everything else on the row
+            # is the reader's, including how they named it.
+            for key in ("base_url", "send_chat_id"):
+                if held.get(key) != wanted[key]:
+                    held[key] = wanted[key]
+                    missing.append(key)
         for key, value in wanted.items():
             if key in held:
                 continue
@@ -81,7 +107,7 @@ def main(argv):
             print("==> chat provider muse: already in .settings.json, "
                   "left as it is")
             return 0
-        said = ("==> chat provider muse: filled in "
+        said = ("==> chat provider muse: set "
                 f"{', '.join(missing)} on the row already in .settings.json")
     else:
         providers.append(wanted)

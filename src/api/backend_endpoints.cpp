@@ -101,6 +101,45 @@ bool web_panel_url(const std::string& url) {
     return scheme == "https" || loopback;
 }
 
+bool loopback_url(const std::string& url) {
+    // web_panel_url has already judged the shape by the time this runs.
+    // Plain http only survives that check on this Mac, and an https
+    // address naming this Mac is still this Mac.
+    const std::size_t start = url.find("://");
+    if (start == std::string::npos) return false;
+    const std::size_t from = start + 3;
+    const std::size_t end = url.find_first_of("/?#", from);
+    std::string authority =
+        url.substr(from, (end == std::string::npos ? url.size() : end) - from);
+    std::string host = authority;
+    if (!authority.empty() && authority.front() == '[') {
+        const std::size_t close = authority.find(']');
+        host = close == std::string::npos ? authority
+                                          : authority.substr(0, close + 1);
+    } else if (const std::size_t colon = authority.rfind(':');
+               colon != std::string::npos) {
+        host = authority.substr(0, colon);
+    }
+    std::string lower = host;
+    for (char& c : lower) c = static_cast<char>(std::tolower((unsigned char)c));
+    if (lower == "localhost" || lower == "[::1]") return true;
+    // A hostname that merely starts with those digits isn't this Mac.
+    std::size_t from_part = 0;
+    for (int part = 0; part < 4; ++part) {
+        const std::size_t dot = lower.find('.', from_part);
+        if ((part < 3) != (dot != std::string::npos)) return false;
+        const std::string piece = lower.substr(
+            from_part, (dot == std::string::npos ? lower.size() : dot) - from_part);
+        if (piece.empty() || piece.size() > 3 ||
+            !std::all_of(piece.begin(), piece.end(),
+                         [](unsigned char c) { return std::isdigit(c) != 0; }) ||
+            (part == 0 && piece != "127"))
+            return false;
+        from_part = dot + 1;
+    }
+    return true;
+}
+
 std::string where(const std::string& path, const std::string& what) {
     return ".settings.json: " + what + " (" + path + ")";
 }
@@ -527,7 +566,7 @@ BackendSettings parse_backend_settings(const std::string& text,
                     if (key != "id" && key != "name" && key != "kind" &&
                         key != "base_url" && key != "api_key" &&
                         key != "api_key_env" && key != "model" &&
-                        key != "models")
+                        key != "models" && key != "send_chat_id")
                         unknown = true;
                 }
                 if (unknown) { drop("has a key this build doesn't know"); continue; }
@@ -606,6 +645,20 @@ BackendSettings parse_backend_settings(const std::string& text,
                 if (provider.model.empty() && provider.models.empty()) {
                     drop("needs a \"model\", or \"models\" to take the "
                          "first from"); continue;
+                }
+                if (row.contains("send_chat_id")) {
+                    if (!row.at("send_chat_id").is_boolean()) {
+                        drop("needs \"send_chat_id\" to be true or false");
+                        continue;
+                    }
+                    provider.send_chat_id = row.at("send_chat_id").get<bool>();
+                    // The id exists for a bridge on this Mac. A hosted
+                    // server gets the history and the key, and nothing
+                    // about how Hanabi files the chat locally.
+                    if (provider.send_chat_id && !loopback_url(provider.base_url)) {
+                        drop("can only set \"send_chat_id\" for a server "
+                             "on this Mac"); continue;
+                    }
                 }
                 out.chat_providers.push_back(std::move(provider));
             }

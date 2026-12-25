@@ -23,8 +23,10 @@
 //     primary backend. Global calls forward untouched, the backend
 //     label included.
 //
-// There's no web view anywhere in this, no cookie, and no scraping. The
-// wire is the published API shape and nothing else.
+// There's no web view anywhere in this, and no cookie. The wire is the
+// published API shape and nothing else, even when the server on the other
+// end is the Muse bridge in scripts/ -- that bridge drives the reader's
+// own signed-in Chrome, and the app neither knows nor needs to.
 
 #include <filesystem>
 #include <memory>

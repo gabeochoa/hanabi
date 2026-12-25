@@ -67,9 +67,13 @@ live:
 	@$(ZIG) build $@ $(ZIG_FLAGS)
 
 
+# `muse` is the whole consumer Muse setup in one command, with nothing to
+# set first. The script owns the dedicated Chrome profile, the one
+# interactive sign-in, the sidebar import, the local bridge and the
+# settings row, then launches Hanabi the ordinary way and cleans up what
+# it started when Hanabi exits. This rule builds nothing; `run` still does.
 muse:
-	@/usr/bin/python3 scripts/open_chat_provider.py
-	@$(MAKE) run
+	@/usr/bin/python3 scripts/run_muse.py $(MAKE) run
 
 # Personal aliases live in .makefile.local, which is gitignored. It's
 # included before the catch-all so its targets win; the empty rule stops

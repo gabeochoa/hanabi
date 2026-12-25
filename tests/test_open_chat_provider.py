@@ -13,7 +13,7 @@ SCRIPT = ROOT / "scripts" / "open_chat_provider.py"
 
 
 class OpenChatProvider(unittest.TestCase):
-    def run_script(self, settings, **extra_env):
+    def run_script(self, settings, *args, **extra_env):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / ".settings.json"
             path.write_text(json.dumps(settings), encoding="utf-8")
@@ -22,7 +22,7 @@ class OpenChatProvider(unittest.TestCase):
                 env.pop(name, None)
             env.update(extra_env)
             done = subprocess.run(
-                [sys.executable, str(SCRIPT)], cwd=tmp, env=env,
+                [sys.executable, str(SCRIPT), *args], cwd=tmp, env=env,
                 capture_output=True, text=True)
             return done, json.loads(path.read_text(encoding="utf-8"))
 
@@ -68,6 +68,37 @@ class OpenChatProvider(unittest.TestCase):
         self.assertNotIn("api_key_env", row)
         self.assertNotIn("model", row)
         self.assertEqual(settings["web_panels"], before["web_panels"])
+
+    def test_the_local_bridge_owns_the_address_and_the_reader_owns_the_rest(self):
+        before = {
+            "web_panels": [{"id": "notes", "name": "Notes",
+                            "url": "https://notes.example.com/"}],
+            "chat_providers": [{
+                "id": "muse", "name": "Mine", "kind": "openai_compat",
+                "base_url": "http://127.0.0.1:8000/v1",
+                "api_key_env": "MUSE_API_KEY", "model": "muse-spark",
+            }],
+        }
+        done, settings = self.run_script(
+            before, "--local-bridge", "http://127.0.0.1:18610/v1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        row = settings["chat_providers"][0]
+        # A stale address shouldn't turn a one-command launch into a chat
+        # that can't answer, and the bridge needs to know which chat a
+        # completion belongs to.
+        self.assertEqual(row["base_url"], "http://127.0.0.1:18610/v1")
+        self.assertTrue(row["send_chat_id"])
+        self.assertEqual(row["name"], "Mine")
+        self.assertEqual(settings["web_panels"], before["web_panels"])
+
+    def test_a_fresh_bridge_row_needs_no_environment_at_all(self):
+        done, settings = self.run_script(
+            {}, "--local-bridge", "http://127.0.0.1:18610/v1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        row = settings["chat_providers"][0]
+        self.assertEqual(row["base_url"], "http://127.0.0.1:18610/v1")
+        self.assertTrue(row["send_chat_id"])
+        self.assertNotIn("api_key", row)
 
 
 if __name__ == "__main__":
