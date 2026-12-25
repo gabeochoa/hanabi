@@ -441,6 +441,7 @@ bool same_identity(const Mount& a, const Mount& b) {
 void sync(const std::vector<Mount>& mounts, float viewport_w, float viewport_h,
           const Context& context, bool visible) {
     Host& h = host();
+    if (mounts.empty() && h.views.empty()) return;
     const bool context_changed = !h.context_known || !(h.context == context);
     h.context = context;
     h.context_known = true;
