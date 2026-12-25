@@ -1,0 +1,33 @@
+# The drawer remembered one panel by id. Launch turns that into a tab at
+# the panel's first link, once, and the layout document is the persistence
+# from there. The tab it made is an ordinary surface tab, so its menu
+# carries the layout verbs a conversation gets rather than leaving a drag
+# as the only way to arrange a page.
+#
+# settings: {"window_width":1400,"window_height":860,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","web_panel":"notes"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/linked-panel.settings.json
+
+wait_frames 40
+expect_layout "tabs(t2,hanabi:surface/browser?q=notes;l:home)"
+assert_ui web_panel_notes_home_header hidden=false
+expect_web_mounts 1 hosted=1 within=180
+
+right_click_ui tab_active
+wait_frames 10
+expect_text "Keep Tab Open"
+assert_ui tab_menu_split hidden=false
+assert_ui tab_menu_multiplex hidden=false
+expect_no_ui tab_menu_mute
+click_ui tab_menu_split
+wait_frames 12
+expect_layout "row(tabs(t2),tabs(hanabi:surface/browser?q=notes;l:home))"
+assert_ui web_panel_notes_home_header hidden=false
+
+right_click_ui tab_active
+wait_frames 10
+click_ui tab_menu_multiplex
+wait_frames 12
+expect_layout "row(tabs(t2),tabs(group(tabs(hanabi:surface/browser?q=notes;l:home))))"
+# The cell is a drawn pane, so the page still has a host to stand in.
+assert_ui web_panel_notes_home_header hidden=false
+expect_web_mounts 1 hosted=1 within=180

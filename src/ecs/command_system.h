@@ -498,13 +498,15 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             app.requestOpenTabKeep = true;
             break;
         case Command::ToggleWebPanel: {
-            // The first configured panel. Several panels and a picker for
-            // them is a later question; a toggle that cycles would make
-            // closing one mean opening another.
+            // The first configured panel, opened or found where its tab
+            // already lives. The sidebar sections are the picker now, and
+            // the tab strip is what closes a page, so there's nothing left
+            // for a toggle to toggle. The command keeps its shortcut id,
+            // since a chord somebody recorded for it still means this.
             const auto& panels = app.backendSettings.web_panels;
-            app.webPanelOpen =
-                !app.webPanelOpen.empty() || panels.empty() ? "" : panels[0].id;
-            Settings::get().set_web_panel(app.webPanelOpen);
+            if (!panels.empty())
+                model::request_open_web_tab(app,
+                                            model::web_entrance_tab_id(panels.front()));
             break;
         }
         case Command::Count:

@@ -39,6 +39,7 @@
 #include "tab_groups_json.h"
 #include "layout_json.h"
 #include "shell_layout.h"
+#include "web_panel_tabs.h"
 #include "tab_keep_flash.h"
 #include "ui_clock.h"
 #include "../resize_drive.h"
@@ -146,12 +147,28 @@ inline std::string_view tab_label_view_for(const AppComponent& app,
     return id;
 }
 
+// A Browser tab's name is composed from the local file -- the panel, then
+// the link, then which copy -- so it's a string rather than a view of
+// anything that outlives the call. It has to come before the reserved
+// title, or every page a reader opens is a chip that says "Browser".
 inline std::string tab_label_for(const AppComponent& app,
                                  const std::string& id) {
+    if (is_web_panel_tab(id))
+        return resolve_web_panel_tab(app.backendSettings, id).title;
     return std::string(tab_label_view_for(app, id));
 }
 
 inline const std::string& refresh_tab_label(const AppComponent& app, Tab& tab) {
+    if (is_web_panel_tab(tab.sessionId)) {
+        const std::string title =
+            resolve_web_panel_tab(app.backendSettings, tab.sessionId).title;
+        if (tab.label != title) {
+            tab.label = title;
+            tab.accessibleLabel.clear();
+            tab.closeAccessibleLabel.clear();
+        }
+        return tab.label;
+    }
     const std::string_view title = tab_label_view_for(app, tab.sessionId);
     if (tab.label != title) {
         tab.label.assign(title);

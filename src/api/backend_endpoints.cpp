@@ -1,6 +1,7 @@
 #include "backend_endpoints.h"
 
 #include "store_wire.h"
+#include "../web_panel_payload.h"
 
 #include <algorithm>
 #include <cctype>
@@ -348,7 +349,8 @@ BackendSettings parse_backend_settings(const std::string& text,
                 for (const auto& [key, value] : row.items()) {
                     (void)value;
                     if (key != "id" && key != "name" && key != "url" &&
-                        key != "placement" && key != "width")
+                        key != "placement" && key != "width" &&
+                        key != "links")
                         unknown = true;
                 }
                 if (unknown) { drop("has a key this build doesn't know"); continue; }
@@ -390,6 +392,82 @@ BackendSettings parse_backend_settings(const std::string& text,
                 }
                 if (panel.width < 480 || panel.width > 1400) {
                     drop("has a width outside 480 to 1400 points"); continue;
+                }
+                // The panel's sidebar rows. A link takes the row's own
+                // standard -- a bad one drops the panel rather than
+                // quietly leaving a sidebar that's missing a page the
+                // reader named -- and its path may only name a route on
+                // the panel's own origin.
+                if (row.contains("links")) {
+                    const json& links = row.at("links");
+                    if (!links.is_array() || links.size() > 32) {
+                        drop("needs \"links\" to be an array of at most 32 "
+                             "links");
+                        continue;
+                    }
+                    std::set<std::string> seenLinks;
+                    bool badLink = false;
+                    for (std::size_t k = 0; k < links.size() && !badLink; ++k) {
+                        const json& held = links.at(k);
+                        const std::string whereLink =
+                            at + ".links[" + std::to_string(k) + "]";
+                        const auto refuseLink = [&](const std::string& what) {
+                            refuse(whereLink + " " + what +
+                                   "; that panel isn't open, and the rest "
+                                   "of the file still applies");
+                            badLink = true;
+                        };
+                        if (!held.is_object()) {
+                            refuseLink("must be an object");
+                            break;
+                        }
+                        bool unknownLinkKey = false;
+                        for (const auto& [key, value] : held.items()) {
+                            (void)value;
+                            if (key != "id" && key != "name" && key != "path")
+                                unknownLinkKey = true;
+                        }
+                        if (unknownLinkKey) {
+                            refuseLink("has a key this build doesn't know");
+                            break;
+                        }
+                        WebPanelLink link;
+                        const auto linkText = [&](const char* key,
+                                                  std::string& dst) {
+                            if (!held.contains(key) || !held.at(key).is_string())
+                                return false;
+                            dst = held.at(key).get<std::string>();
+                            return true;
+                        };
+                        if (!linkText("id", link.id) ||
+                            !linkText("name", link.name) ||
+                            !linkText("path", link.path)) {
+                            refuseLink("needs an id, a name and a path, each "
+                                       "a string");
+                            break;
+                        }
+                        if (!endpoint_id(link.id)) {
+                            refuseLink("needs an id of letters, digits, dots, "
+                                       "underscores or dashes");
+                            break;
+                        }
+                        if (!seenLinks.insert(link.id).second) {
+                            refuseLink("shares an id with a link above it");
+                            break;
+                        }
+                        if (link.name.empty() || link.name.size() > 120) {
+                            refuseLink("needs a name to put in the sidebar");
+                            break;
+                        }
+                        if (!hanabi::web_panel::valid_path(link.path)) {
+                            refuseLink("needs a path that starts with one "
+                                       "slash and stays on the panel's own "
+                                       "address, with no query or fragment");
+                            break;
+                        }
+                        panel.links.push_back(std::move(link));
+                    }
+                    if (badLink) continue;
                 }
                 out.web_panels.push_back(std::move(panel));
             }

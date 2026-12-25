@@ -32,7 +32,12 @@
       "name": "Notes",
       "url": "https://notes.example.com/",
       "placement": "panel",
-      "width": 920
+      "width": 920,
+      "links": [
+        { "id": "home", "name": "Home", "path": "/" },
+        { "id": "spaces", "name": "Spaces", "path": "/spaces" },
+        { "id": "artifacts", "name": "Artifacts", "path": "/library/artifacts" }
+      ]
     }
   ]
 }

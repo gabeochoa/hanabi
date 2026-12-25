@@ -1,0 +1,19 @@
+# A restored tab doesn't vanish because the local file changed, and it
+# doesn't pretend a page is loading either. A link the panel no longer has
+# and a panel that isn't there at all are two different sentences, and
+# neither one mounts anything.
+#
+# settings: {"window_width":1400,"window_height":860,"open_tabs":["t2","hanabi:surface/browser?q=notes;l:gone","hanabi:surface/browser?q=gone;l:home"],"active_tab":"hanabi:surface/browser?q=notes;l:gone","theme":"dark"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/linked-panel.settings.json
+
+wait_frames 40
+expect_layout "tabs(t2,hanabi:surface/browser?q=notes;l:gone,hanabi:surface/browser?q=gone;l:home)"
+assert_ui web_panel_notes_gone_missing hidden=false
+expect_text "Notes doesn't have this link anymore."
+expect_no_ui web_panel_notes_gone_header
+
+click_ui tab_hanabi:surface/browser?q=gone;l:home
+wait_frames 12
+assert_ui web_panel_gone_home_missing hidden=false
+expect_text "This panel isn't in your local file."
+expect_no_ui web_panel_gone_home_header

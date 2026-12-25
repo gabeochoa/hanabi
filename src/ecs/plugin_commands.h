@@ -29,41 +29,153 @@ struct HandlePluginCommands
         const bool storage = cmd.is("expect_plugin_storage");
         const bool eval = cmd.is("plugin_eval");
         const bool panel = cmd.is("expect_web_panel");
-        if (!expect && !storage && !eval && !panel) return;
+        const bool mounts = cmd.is("expect_web_mounts");
+        if (!expect && !storage && !eval && !panel && !mounts) return;
         const ecs::AppComponent* app = app_component();
-        if (app == nullptr || app->backend_label != "mock") {
+        // A count carries nothing about a page, and a backend switch is
+        // exactly what a script needs it across. Everything that reads or
+        // runs a page stays mock-only.
+        if (app == nullptr || (!mounts && app->backend_label != "mock")) {
             within::fail_terminal(cmd, "the plugin commands refuse a non-mock backend");
             return;
         }
-        if (panel) {
-            // expect_web_panel <id>: the reader's page is loaded, visible
-            // and wide, and it has called no bridge because there isn't one
-            // in it. The printed address stops at the path, the way mounted()
-            // hands it over.
-            std::string seen;
-            for (const auto& m : hanabi::plugins::native::mounted()) {
-                seen += std::format(" [{} {} loaded={} visible={} bridge={} "
-                                    "window={} {}]",
-                                    m.key, m.url, m.loaded, m.visible,
-                                    m.bridge_calls, m.window_number, m.error);
-                if (m.web_panel && m.key == "web:" + cmd.arg(0) && m.loaded &&
-                    m.visible && m.bridge_calls == 0 && m.w > 300 && m.h > 200) {
-                    std::printf("[web-panel-proof] id=%s window=%ld "
-                                "frame=%.0f,%.0f,%.0fx%.0f bridge=%llu url=%s\n",
-                                cmd.arg(0).c_str(), m.window_number, m.x, m.y, m.w,
-                                m.h, static_cast<unsigned long long>(m.bridge_calls),
-                                m.url.c_str());
-                    std::fflush(stdout);
-                    cmd.consume();
-                    return;
+        if (mounts) {
+            // expect_web_mounts <count> [hosted=N]: what the mount pass
+            // asked the native host for, background tabs included, and how
+            // many of them had a drawn pane. This is the headless half of
+            // expect_web_panel -- it says the pass ran and what it asked
+            // for, never that a page loaded, because no window did.
+            int wantHosted = -1;
+            bool bad = !cmd.has_args(1);
+            for (std::size_t i = 1; i < cmd.args.size(); ++i) {
+                const std::string& arg = cmd.arg(i);
+                if (arg.rfind("within=", 0) == 0) continue;
+                if (arg.rfind("hosted=", 0) != 0 || arg.size() <= 7) {
+                    bad = true;
+                    continue;
                 }
+                wantHosted = 0;
+                for (const char c : arg.substr(7)) {
+                    if (c < '0' || c > '9') bad = true;
+                    else wantHosted = wantHosted * 10 + (c - '0');
+                }
+            }
+            if (bad) {
+                within::fail_terminal(cmd,
+                                      "expect_web_mounts requires <count> [hosted=N]");
+                return;
+            }
+            if (app->webMountsRequested == cmd.arg_as<int>(0) &&
+                (wantHosted < 0 || app->webMountsHosted == wantHosted)) {
+                cmd.consume();
+                return;
             }
             if (within::budget_open(e.id, cmd)) {
                 cmd.retry();
                 return;
             }
             within::fail_terminal(
-                cmd, std::format("expect_web_panel {}: mounted{}", cmd.arg(0),
+                cmd, std::format("expect_web_mounts {}: requested={} hosted={} "
+                                 "(-1 means the mount pass took its shortcut)",
+                                 cmd.arg(0), app->webMountsRequested,
+                                 app->webMountsHosted));
+            return;
+        }
+        if (panel) {
+            // expect_web_panel <id> [count=N] [visible=N]: the reader's
+            // pages for one configured panel. Bare, it asks for a loaded
+            // page somebody can see; the count form asks for exactly that
+            // many loaded mounts, background tabs included, which is what
+            // a windowed proof needs to say two pages are really two views
+            // rather than one view moved twice. `visible=` counts the ones
+            // in a drawn pane. No page may have called a bridge, because
+            // there isn't one in it, and the printed addresses stop at the
+            // path, the way mounted() hands them over.
+            int wantCount = -1;
+            int wantVisible = -1;
+            bool bad = !cmd.has_args(1);
+            for (std::size_t i = 1; i < cmd.args.size(); ++i) {
+                const std::string& arg = cmd.arg(i);
+                if (arg.rfind("within=", 0) == 0) continue;
+                const auto number = [&](const char* name, int& dst) {
+                    const std::string prefix = std::string(name) + "=";
+                    if (arg.rfind(prefix, 0) != 0) return false;
+                    const std::string value = arg.substr(prefix.size());
+                    if (value.empty() || value.size() > 3) { bad = true; return true; }
+                    int held = 0;
+                    for (const char c : value) {
+                        if (c < '0' || c > '9') { bad = true; return true; }
+                        held = held * 10 + (c - '0');
+                    }
+                    dst = held;
+                    return true;
+                };
+                if (!number("count", wantCount) &&
+                    !number("visible", wantVisible))
+                    bad = true;
+            }
+            if (bad) {
+                within::fail_terminal(
+                    cmd, "expect_web_panel requires <id> [count=N] [visible=N]");
+                return;
+            }
+            std::string seen;
+            std::vector<hanabi::plugins::native::Mounted> pages;
+            for (const auto& m : hanabi::plugins::native::mounted()) {
+                seen += std::format(" [{} {} {} loaded={} visible={} bridge={} "
+                                    "window={} {:.0f}x{:.0f} {}]",
+                                    m.key, m.plugin_id, m.url, m.loaded, m.visible,
+                                    m.bridge_calls, m.window_number, m.w, m.h,
+                                    m.error);
+                if (m.web_panel && m.plugin_id == cmd.arg(0)) pages.push_back(m);
+            }
+            const auto count = [&](auto&& holds) {
+                int held = 0;
+                for (const auto& m : pages)
+                    if (holds(m)) ++held;
+                return held;
+            };
+            const int loaded = count([](const auto& m) { return m.loaded; });
+            const int visible = count([](const auto& m) {
+                return m.loaded && m.visible && m.w > 0 && m.h > 0;
+            });
+            const bool quiet = count([](const auto& m) {
+                                   return m.bridge_calls != 0;
+                               }) == 0;
+            // A Multiplex cell is a real pane for a page, so the floor is
+            // a cell's, not the drawer's.
+            const bool roomy = count([](const auto& m) {
+                                   return m.loaded && m.visible && m.w > 100 &&
+                                          m.h > 80;
+                               }) > 0;
+            const bool ok = quiet &&
+                            (wantCount < 0
+                                 ? roomy
+                                 : loaded == wantCount &&
+                                       static_cast<int>(pages.size()) == wantCount) &&
+                            (wantVisible < 0 || visible == wantVisible);
+            if (ok) {
+                for (const auto& m : pages)
+                    std::printf("[web-panel-proof] id=%s key=%s window=%ld "
+                                "frame=%.0f,%.0f,%.0fx%.0f loaded=%d visible=%d "
+                                "bridge=%llu url=%s\n",
+                                cmd.arg(0).c_str(), m.key.c_str(), m.window_number,
+                                m.x, m.y, m.w, m.h, m.loaded ? 1 : 0,
+                                m.visible ? 1 : 0,
+                                static_cast<unsigned long long>(m.bridge_calls),
+                                m.url.c_str());
+                std::fflush(stdout);
+                cmd.consume();
+                return;
+            }
+            if (within::budget_open(e.id, cmd)) {
+                cmd.retry();
+                return;
+            }
+            within::fail_terminal(
+                cmd, std::format("expect_web_panel {}: loaded={} visible={} "
+                                 "mounted{}",
+                                 cmd.arg(0), loaded, visible,
                                  seen.empty() ? " (nothing)" : seen));
             return;
         }

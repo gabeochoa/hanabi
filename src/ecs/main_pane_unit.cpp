@@ -13,6 +13,7 @@
 
 #include "bidi_preview.h"
 #include "main_pane_system.h"
+#include "../plugins/native_plugins.h"
 
 namespace ecs {
 
@@ -45,6 +46,18 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     auto* layout = find_singleton<LayoutComponent>();
     auto* app = find_singleton<AppComponent>();
     if (!layout || !app) return;
+    // The shell records this frame's Browser hosts as it draws them, and a
+    // digest view records none -- which is how the mount pass knows every
+    // open page belongs at zero size rather than in a rect from last frame.
+    app->webHosts.clear();
+    app->webMountStates.clear();
+    app->gridMenuOpen = false;  // the tab bar says so again if it draws one
+    if (!app->backendSettings.web_panels.empty())
+        for (const auto& mounted : hanabi::plugins::native::mounted())
+            if (mounted.web_panel)
+                app->webMountStates[mounted.key] = {mounted.url, mounted.error,
+                                                    mounted.can_back,
+                                                    mounted.can_forward};
     if (!markdown_host::host().ready()) {
         markdown_host::host().height = [](const std::string& text, float w) {
             return rich_body_h(text, w);
@@ -978,6 +991,147 @@ void MainPaneSystem::panel_placeholder(UIContext<InputAction>& ctx, Entity& pare
                 .with_debug_name("panel_placeholder_action"));
         if (action) app.requestNewThread = true;
     }
+}
+
+void MainPaneSystem::render_web_panel_pane(UIContext<InputAction>& ctx, Entity& parent,
+                                   AppComponent& app, const std::string& tabId,
+                                   float paneW, float paneH) {
+    const model::WebPanelTab tab =
+        model::resolve_web_panel_tab(app.backendSettings, tabId);
+    const std::string name =
+        "web_panel_" + (tab.payload ? model::web_debug_slug(*tab.payload)
+                                    : std::string("unreadable"));
+    auto wrap = div(ctx, mk(parent, 89),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(paneW), pixels(paneH)})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_custom_background(theme::panel_bg())
+            .with_roundness(0.0f)
+            .with_debug_name(name));
+    if (!tab.ready()) {
+        // The missing Space's manners: the tab doesn't vanish because the
+        // file changed, and it doesn't pretend a page is loading either.
+        const std::string title =
+            tab.state == model::WebPanelTab::State::MissingLink
+                ? tab.panel->name + " doesn't have this link anymore."
+            : tab.state == model::WebPanelTab::State::MissingPanel
+                ? "This panel isn't in your local file."
+                : "This panel can't be read.";
+        auto body = div(ctx, mk(wrap.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), percent(1.0f)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(name + "_missing"));
+        div(ctx, mk(body.ent(), 1),
+            ComponentConfig{}
+                .with_label(title)
+                .with_size(ComponentSize{pixels(std::max(40.0f, paneW - 32.0f)), pixels(24)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::LG)
+                .with_alignment(TextAlignment::Center)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(name + "_missing_title"));
+        div(ctx, mk(body.ent(), 2),
+            ComponentConfig{}
+                .with_label("Its place in your layout is kept. Put it back in "
+                            ".settings.json, or close the tab.")
+                .with_size(ComponentSize{pixels(std::max(40.0f, paneW - 32.0f)), pixels(20)})
+                .with_margin(Margin{.top = pixels(6)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_faint())
+                .with_font_size(theme::type::BODY)
+                .with_alignment(TextAlignment::Center)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(name + "_missing_body"));
+        return;
+    }
+
+    const std::string key = model::web_mount_key(tabId);
+    const auto held = app.webMountStates.find(key);
+    const AppComponent::WebMountState state =
+        held == app.webMountStates.end() ? AppComponent::WebMountState{}
+                                         : held->second;
+    auto bar = div(ctx, mk(wrap.ent(), 1),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(paneW), pixels(model::kWebPanelNavH)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_padding(Padding{.left = pixels(6), .right = pixels(8)})
+            .with_custom_background(theme::header())
+            .with_roundness(0.0f)
+            .with_render_layer(2)
+            .with_debug_name(name + "_header"));
+    const auto nav = [&](int id, const std::string& label, float width,
+                         bool live, const std::string& dbg,
+                         const std::string& spoken) {
+        auto heldButton = button(ctx, mk(bar.ent(), id),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{pixels(width), pixels(24)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(theme::header()))
+                .with_custom_text_color(live ? theme::text_secondary()
+                                             : theme::text_tertiary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_cursor(live ? afterhours::ui::CursorType::Pointer
+                                  : afterhours::ui::CursorType::Default)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_render_layer(2)
+                .with_debug_name(dbg));
+        hanabi::a11y::set_name(heldButton.ent(), spoken);
+        return live && static_cast<bool>(heldButton);
+    };
+    // No address bar, on purpose: the address is in the local file, and a
+    // field showing it would put a sign-in callback's code on screen. No
+    // title or close button either, since the strip above already has both.
+    if (nav(1, "\xe2\x80\xb9", 30, state.canBack, name + "_back", "Back"))
+        hanabi::plugins::native::command(key, "back");
+    if (nav(2, "\xe2\x80\xba", 30, state.canForward, name + "_forward", "Forward"))
+        hanabi::plugins::native::command(key, "forward");
+    if (nav(3, "\xe2\x86\xbb", 30, true, name + "_reload", "Reload"))
+        hanabi::plugins::native::command(key, "reload");
+    if (nav(4, "Home", 54, true, name + "_home",
+            "Back to the page this tab opened"))
+        hanabi::plugins::native::command(key, "home");
+    // The discoverable way to have two of a thing. It copies the page the
+    // view is actually on, so a thread followed from a list gets a pane of
+    // its own beside the list rather than replacing it.
+    const bool roomy = paneW >= 300.0f;
+    if (nav(5, roomy ? "Open another" : "+ Copy", roomy ? 104.0f : 64.0f,
+            true, name + "_another",
+            "Open another copy of this page in a split"))
+        model::request_web_copy_in_split(app, model::web_copy_base(tab, state.url));
+    // The body the web view covers. It names what's loading rather than
+    // spinning, because a page that's down leaves this on screen, and a
+    // headless capture stays honest about the room the page holds.
+    div(ctx, mk(wrap.ent(), 2),
+        ComponentConfig{}
+            .with_label(state.error.empty()
+                            ? "Loading " + tab.title + "\xe2\x80\xa6"
+                            : tab.title + " couldn't load: " + state.error)
+            .with_size(ComponentSize{pixels(std::max(40.0f, paneW - 24.0f)),
+                                     pixels(std::max(20.0f, paneH - model::kWebPanelNavH))})
+            .with_margin(Margin{.left = pixels(12)})
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_secondary())
+            .with_font_size(theme::type::SM)
+            .with_alignment(TextAlignment::Left)
+            .with_roundness(0.0f)
+            .with_debug_name(name + "_body"));
 }
 
 void MainPaneSystem::render_welcome_pane(UIContext<InputAction>& ctx, Entity& parent,
@@ -2680,6 +2834,17 @@ void MainPaneSystem::render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
             app.settingsHostW = card.width;
             app.settingsHostH = bodyH;
         } else {
+            // A page gets the body under its navigation row, inside the
+            // card, so the divider gutters beside it stay grabbable and
+            // the strip keeps its title and its close button.
+            if (model::is_web_panel_tab(pane.selectedId) &&
+                model::resolve_web_panel_tab(app.backendSettings, pane.selectedId)
+                    .ready() &&
+                transcriptW > 0.0f && transcriptH > model::kWebPanelNavH)
+                app.webHosts.push_back({pane.selectedId, card.x,
+                                        card.y + stripH + model::kWebPanelNavH,
+                                        transcriptW,
+                                        transcriptH - model::kWebPanelNavH});
             const PaneTextScope paneText(pane_factor(leaf.mini));
             render_transcript(ctx, col.ent(), app, pane, transcriptW, transcriptH);
         }

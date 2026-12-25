@@ -1,0 +1,17 @@
+{
+  "web_panels": [
+    {
+      "id": "notes",
+      "name": "Notes",
+      "url": "http://127.0.0.1:9/",
+      "placement": "panel",
+      "width": 640,
+      "links": [
+        { "id": "home", "name": "Home", "path": "/" },
+        { "id": "new-chat", "name": "New chat", "path": "/thread/new" },
+        { "id": "spaces", "name": "Spaces", "path": "/spaces" },
+        { "id": "artifacts", "name": "Artifacts", "path": "/library/artifacts" }
+      ]
+    }
+  ]
+}

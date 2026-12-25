@@ -2,7 +2,8 @@
 """Make sure the local settings file names one web panel, and nothing else.
 
     python3 scripts/open_web_panel.py --id notes --name Notes \\
-        --url https://notes.example.com/ --width 920
+        --url https://notes.example.com/ --width 920 \\
+        --link home Home / --link spaces Spaces /spaces
 
 A make target in the gitignored `.makefile.local` runs this before it
 launches anything, so a page somebody wants beside their conversations is
@@ -10,10 +11,13 @@ one word from a fresh clone. The address arrives as an argument from that
 local target. This script doesn't know any address of its own, and it never
 prints one, because a shared link isn't something a build log should keep.
 
-An id that's already in the file is left exactly as it is. Somebody who
-pasted a deeper link by hand meant it, and a setup step that quietly put
-the front page back would be worse than no setup step at all. Everything
-else in the file survives too: endpoints, tokens, the look, all of it.
+An id that's already in the file keeps its address, its name and every
+link it already has. Somebody who pasted a deeper link by hand meant it,
+and a setup step that quietly put the front page back would be worse than
+no setup step at all. What it does gain is any link id it doesn't have
+yet, because a row written before links existed shouldn't leave the
+sidebar with one row where the target now names four. Everything else in
+the file survives too: endpoints, tokens, the look, all of it.
 """
 
 import argparse
@@ -32,6 +36,9 @@ def main(argv):
     parser.add_argument("--name", required=True)
     parser.add_argument("--url", required=True)
     parser.add_argument("--width", type=int, default=920)
+    parser.add_argument("--link", action="append", default=[], nargs=3,
+                        metavar=("ID", "NAME", "PATH"),
+                        help="one sidebar row under the panel; repeat it")
     parser.add_argument("--cwd", default=os.getcwd())
     args = parser.parse_args(argv[1:])
 
@@ -60,12 +67,41 @@ def main(argv):
         print(f'.settings.json: "web_panels" must be an array, so nothing '
               f"was changed ({path})", file=sys.stderr)
         return 2
-    if any(isinstance(row, dict) and row.get("id") == args.id for row in panels):
-        print(f"==> web panel {args.id}: already in .settings.json, left as it is")
-        return 0
+    # The target's links, first spelling of an id winning. The app is the
+    # validator -- it refuses a path with a query or another host in it, in
+    # words, at launch -- so this doesn't keep a second copy of that rule.
+    wanted = []
+    for link_id, name, link_path in args.link:
+        if all(link["id"] != link_id for link in wanted):
+            wanted.append({"id": link_id, "name": name, "path": link_path})
 
-    panels.append({"id": args.id, "name": args.name, "url": args.url,
-                   "placement": "panel", "width": args.width})
+    held = next((row for row in panels
+                 if isinstance(row, dict) and row.get("id") == args.id), None)
+    if held is not None:
+        links = held.get("links", [])
+        if not isinstance(links, list):
+            print(f'.settings.json: this panel\'s "links" must be an array, '
+                  f"so nothing was changed ({path})", file=sys.stderr)
+            return 2
+        have = {link.get("id") for link in links if isinstance(link, dict)}
+        missing = [link for link in wanted if link["id"] not in have]
+        if not missing:
+            print(f"==> web panel {args.id}: already in .settings.json, "
+                  f"left as it is")
+            return 0
+        # Appended, never rewritten: the address, the name and the links
+        # already there are exactly what they were.
+        held["links"] = links + missing
+        said = (f"==> web panel {args.id}: added "
+                f"{', '.join(link['id'] for link in missing)} to the row "
+                f"already in .settings.json")
+    else:
+        row = {"id": args.id, "name": args.name, "url": args.url,
+               "placement": "panel", "width": args.width}
+        if wanted:
+            row["links"] = wanted
+        panels.append(row)
+        said = f"==> web panel {args.id}: added to .settings.json"
     settings["web_panels"] = panels
 
     # Whole file or no file, and the permissions it already had. This one
@@ -84,7 +120,7 @@ def main(argv):
         if os.path.exists(temporary):
             os.unlink(temporary)
         raise
-    print(f"==> web panel {args.id}: added to .settings.json")
+    print(said)
     return 0
 
 

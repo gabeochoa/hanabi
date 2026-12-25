@@ -216,10 +216,14 @@ can't see a thread, a theme, a backend credential or another panel's cookies.
 Schemes stay a line in both directions. A configured address is https, or http
 on this Mac, with no credentials in it, and navigation that isn't http or
 https is refused, so a page can't reach a file or another app through Hanabi.
-A download's filename comes from the page and its folder doesn't. Nothing
-Hanabi prints about a panel goes past host and path, because a sign-in callback
-carries its code in the query, and the settings file remembers only the panel
-id. Beyond that, the page has what any browser tab has: it can see what somebody
+A link under a panel is narrower still: an absolute path on that panel's own
+origin, with no other host, query or fragment in it. A download's filename
+comes from the page and its folder doesn't. Nothing Hanabi prints about a
+panel goes past host and path, because a sign-in callback carries its code in
+the query. The layout document stores panel and link ids, and at most a
+same-origin path for a page somebody copied. It never stores an address.
+Every tab of one panel shares that panel's data store, which is what one login
+means; two panels don't share one, and Hanabi doesn't read either. Beyond that, the page has what any browser tab has: it can see what somebody
 types into it, talk to its own servers, draw whatever it likes inside its rect,
 and exploit a WebKit bug if one exists. Naming a page is the decision, the same
 as bookmarking it.

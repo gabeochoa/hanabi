@@ -1325,4 +1325,129 @@ void SidebarSystem::render_multiplexes(UIContext<InputAction>& ctx, Entity& pare
     spacer(ctx, parent, 203, 4.0f);
 }
 
+void SidebarSystem::render_web_panels(UIContext<InputAction>& ctx, Entity& parent,
+                        AppComponent& app, float panelW) {
+    // Widget ids under the sidebar are hand-allocated and a collision is
+    // silent. Multiplexes holds 201-203, the saved-views row 220 and the
+    // failure card 229-230, so each configured panel takes a block of ten
+    // from 300 and its rows live inside its own scroller.
+    int at = 0;
+    for (const api::WebPanel& panel : app.backendSettings.web_panels) {
+        const int base = 300 + at++ * 10;
+        struct Row {
+            std::string label;
+            hanabi::web_panel::Payload payload;
+        };
+        std::vector<Row> rows;
+        if (panel.links.empty()) {
+            rows.push_back({panel.name, {panel.id, "", 1, ""}});
+        } else {
+            for (const api::WebPanelLink& link : panel.links)
+                rows.push_back({link.name, {panel.id, link.id, 1, ""}});
+        }
+        std::string heading = panel.name;
+        for (char& c : heading)
+            if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+        auto head = div(ctx, mk(parent, base),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), pixels(kSbSectionH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.left = pixels(8)})
+                .with_custom_background(theme::wash(theme::roles().tab_ink, 0.05))
+                .with_roundness(0.0f)
+                .with_debug_name("sb_web_section_" + panel.id));
+        div(ctx, mk(head.ent(), 1),
+            ComponentConfig{}
+
+                .with_size(ComponentSize{pixels(16), pixels(18)})
+                .with_transparent_bg()
+                .with_on_draw_fg([](RectangleType rect) {
+                    draw_chevron(rect, false, theme::text_secondary());
+                })
+                .with_debug_name("folder_chevron"));
+        {
+            const std::string count = std::to_string(rows.size());
+            auto title = div(ctx, mk(head.ent(), 2),
+                count_row(std::max(16.0f, panelW - 32.0f), 18.0f)
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_debug_name("folder_name"));
+            hanabi::a11y::set_name(title.ent(), heading + " (" + count + ")",
+                                   hanabi::a11y::Role::Heading);
+            render_section_title(ctx, title.ent(), heading,
+                                 " (" + count + ")",
+                                 std::max(16.0f, panelW - 32.0f), 18.0f,
+                                 theme::text_secondary());
+        }
+        const float h =
+            std::min(224.0f, static_cast<float>(rows.size()) * kRowHeight);
+        auto scroll = div(ctx, mk(parent, base + 1),
+            preset::ScrollPanel()
+                .with_size(ComponentSize{percent(1.0f), pixels(h)})
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_debug_name("sb_web_scroll_" + panel.id));
+        hanabi::apply_scroll_prefs(scroll.ent());
+        if (scroll.ent().has<afterhours::ui::HasScrollView>())
+            scroll.ent().get<afterhours::ui::HasScrollView>().show_scrollbar =
+                rows.size() > 8;
+        int i = 0;
+        for (const Row& held : rows) {
+            const std::string dbg =
+                "sb_web_row_" + model::web_debug_slug(held.payload);
+            auto row = div(ctx, mk(scroll.ent(), 10 + i++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(panelW - 8.0f), pixels(kRowHeight)})
+                    .with_margin(Margin{.left = pixels(4), .right = pixels(4)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_padding(Padding{.left = pixels(8), .right = pixels(8)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::row_hover_wash())
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_corner_radius(6.0f)
+                    .with_debug_name(dbg));
+            row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+                [](Entity&) {});
+            hanabi::a11y::set_name(row.ent(), panel.name + " " + held.label);
+            // A plain click opens the page or finds the tab that already
+            // holds it, wherever that tab lives. Option-click mints
+            // another copy and splits it in, because the split door refuses
+            // an id the document already holds and moving the open page
+            // would be the opposite of what the reader asked for. The row
+            // never lights: the tab is where a page says it's showing.
+            if (pointer_click(ctx, row.ent())) {
+                if (hanabi::keys::option_down())
+                    model::request_web_copy_in_split(app, held.payload);
+                else
+                    model::request_open_web_tab(app, model::web_tab_id(held.payload));
+            }
+            div(ctx, mk(row.ent(), 1),
+                ComponentConfig{}
+
+                    .with_size(ComponentSize{pixels(16), pixels(18)})
+                    .with_transparent_bg()
+                    .with_on_draw_fg([](RectangleType rect) {
+                        draw_sidebar_glyph("external", rect, theme::text_secondary(),
+                                           theme::chrome::sidebar(), 13.0f);
+                    })
+                    .with_debug_name("sb_web_icon"));
+            div(ctx, mk(row.ent(), 2),
+                ComponentConfig{}
+                    .with_label(held.label)
+                    .with_size(ComponentSize{pixels(panelW - 48.0f), pixels(18)})
+                    .with_margin(Margin{.left = pixels(6)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::CHROME_BODY)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_debug_name(dbg + "_name"));
+        }
+        spacer(ctx, parent, base + 2, 4.0f);
+    }
+}
+
 }  // namespace ecs

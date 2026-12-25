@@ -38,6 +38,9 @@ inline std::string_view text_for(std::string_view control) {
     if (control.starts_with("tab_preview_pin")) return "Pin this preview";
     if (control.starts_with("mini_tab_preview_pin")) return "Pin this preview";
     if (control == "toast_close") return "Dismiss this notice";
+    if (control.starts_with("sb_web_row_"))
+        return "Open this page as a panel. Option-click opens another copy "
+               "in a split.";
     return {};
 }
 

@@ -114,10 +114,12 @@ enum class Command : int {
     // Help > Welcome Tour. Unassigned: a tour somebody opens once
     // hasn't earned a chord, and the palette lists it by name.
     OpenWelcome,
-    // View > Toggle Web Panel. Unassigned, and disabled outright until the
-    // local file names a panel, so the palette doesn't offer a page nobody
-    // configured. One command rather than one per panel: these are an enum,
-    // and the reader's links aren't.
+    // View > Open Web Panel: the first configured panel, opened or found.
+    // Unassigned, and disabled outright until the local file names a panel,
+    // so the palette doesn't offer a page nobody configured. One command
+    // rather than one per panel: these are an enum, and the reader's links
+    // aren't, so the sidebar sections do the picking. It keeps the
+    // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
     Count,
 };
@@ -628,7 +630,7 @@ inline constexpr std::array<Definition,
          {},},
         {Command::ToggleWebPanel,
          "toggle_web_panel",
-         "Toggle Web Panel",
+         "Open Web Panel",
          "View",
          {},},
     }};

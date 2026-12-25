@@ -461,10 +461,6 @@ struct AppComponent : public afterhours::BaseComponent {
     // Where a work-tracker id in a message points (from config
     // tracker_base_url / env HANABI_TRACKER_BASE_URL). Empty => ids in the
     // transcript are prose, not links.
-    // The web panel that's open, by its id in the local file, or empty.
-    // The address itself stays in backendSettings: a surface that needs to
-    // know whether a panel is up doesn't need to know where it points.
-    std::string webPanelOpen;
     std::string trackerBaseUrl;
     std::string codeBaseUrl;
 
@@ -1141,6 +1137,39 @@ struct AppComponent : public afterhours::BaseComponent {
     float settingsHostY = 0.0f;
     float settingsHostW = 0.0f;
     float settingsHostH = 0.0f;
+    // The Browser panes the shell actually drew this frame, and the room
+    // each one left under its navigation row. The shell records them for
+    // the reason it records the Settings host: it knows the exact card it
+    // gave a leaf, mini cells included, so a native view can't disagree
+    // with the card around it. The mount pass later in the frame adds
+    // every other open Browser tab at zero size, which is what keeps a
+    // background page loaded instead of reloading it on every tab switch.
+    struct WebHost {
+        std::string tabId;
+        float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    };
+    std::vector<WebHost> webHosts;
+    // What the native host said about each mounted page at the top of this
+    // frame, by mount key, read once rather than once per pane. The address
+    // is the host's redacted one: scheme, host and path, never a query.
+    struct WebMountState {
+        std::string url;
+        std::string error;
+        bool canBack = false;
+        bool canForward = false;
+    };
+    std::map<std::string, WebMountState> webMountStates;
+    // The Multiplex grid picker drew this frame. Its state belongs to the
+    // tab bar, but a native page would stand over it, so the mount pass
+    // that runs afterwards needs the one fact.
+    bool gridMenuOpen = false;
+    // What the mount pass asked the native host for last frame, and how
+    // many of those pages had a drawn pane to stand in. -1 means the pass
+    // took its ordinary-launch shortcut. A headless run has no window for a
+    // view to load in, so this is the only honest thing a script can say
+    // about background tabs staying mounted.
+    int webMountsRequested = -1;
+    int webMountsHosted = 0;
     std::string settingsPane;
     std::string settingsRoute;
     std::string settingsQuery;
@@ -3628,16 +3657,6 @@ struct LayoutComponent : public afterhours::BaseComponent {
     // in picture has no rect here: it is its own floating panel.
     Rect pluginSidebar;
     Rect pluginPanel;
-    // The reader's web panel. Wide, because a signed-in page carries its
-    // own list beside its own content and a plugin's 320 points would show
-    // one of them. `webPanelCovers` says the window couldn't hold the panel
-    // and a readable conversation at once, so the panel stands over the
-    // workspace instead of beside it -- the workspace keeps the rects it
-    // always had, because carving it to nothing would take the tab strip
-    // and the composer down with it.
-    Rect webPanel;
-    bool webPanelCovers = false;
-
     // Sidebar collapse model. `collapsed` picks the thin rail width; the
     // animated width is `sidebarAnimWidth`, tweened toward the target each
     // frame with a smoothstep ease (mirrors a sibling app's approach).
@@ -3821,6 +3840,30 @@ inline bool composer_strip_surface_up(const AppComponent& app) {
            app.planPopoverOpen || app.foldPopoverOpen || app.nodePopoverOpen ||
            app.changesPopoverOpen || app.serverDrafts.open || app.folderPopoverOpen ||
            app.optionsPopoverOpen || app.newChatSpacePickerOpen;
+}
+
+// Would a native web view stand over something this app drew? A subview
+// always draws above the Metal in its rect, whatever layer the drawn thing
+// asked for, and a page in a pane can't dodge the way the drawer could. So
+// the pages hide -- they stay loaded, with their scroll and their sign-in --
+// while a sheet, a drawn menu, a composer popover or a floating board is
+// up. A native menu isn't here: AppKit puts that above every subview, and
+// blinking a page away under one would be its own bug. A toast isn't here
+// either. Hiding a whole page for ten seconds costs more than a transient
+// bar sitting under it, and clipping a hole in a web view is not a thing
+// the host offers.
+inline bool web_views_hidden(const AppComponent& app,
+                             const TabStripComponent* strip) {
+    const bool drawnMenu =
+        (app.rowMenuOpen && !app.nativeRowMenu.open()) ||
+        (app.messageMenuOpen && !app.nativeMessageMenu.open()) ||
+        (strip != nullptr && strip->menuOpen && !strip->nativeMenu.open()) ||
+        app.gridMenuOpen;
+    const bool suggestions = !app.searchQuery.empty() && app.searchFieldFocused &&
+                             app.searchSuggestionsClosedFor != app.searchQuery;
+    return overlay_up(app) || drawnMenu || composer_strip_surface_up(app) ||
+           app.mentionMenuOpen || suggestions || app.boards.catchOpen ||
+           app.boards.liveOpen || app.companionRosterOpen;
 }
 
 inline hanabi::ask::KeyOwnership key_ownership(const AppComponent& app,

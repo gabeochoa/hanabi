@@ -8,8 +8,9 @@
 // by ids another backend also uses, tabs and a closed-tab stack naming
 // threads that don't exist here. So a switch stops every socket, retires
 // every future whole (their answers have nowhere to land), moves the disk
-// cache to the new endpoint's namespace, and rebuilds the layout around
-// the Settings tab the reader is standing in.
+// cache to the new endpoint's namespace, and prunes the old backend's
+// conversations out of the layout. Settings and the reader's configured
+// pages aren't that backend's data, so they keep their places.
 //
 // Futures retire into a detached holder rather than being destroyed here,
 // because a std::async future's destructor blocks until its network call
@@ -345,8 +346,9 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     if (id != api::kMockEndpointId && endpoint == nullptr) return false;
     if (id == app.backendEndpointId && app.backendError.empty()) return false;
 
-    // Where the reader is standing. Settings is the one tab that isn't
-    // this backend's data, so it's the one tab a switch keeps.
+    // Where the reader is standing, with the document holding this
+    // frame's selections and pins before anything prunes it.
+    if (!app.layoutDocumentPending) model::sync_layout_from_ui(strip, app);
     const bool inSettings = app.showSettings ||
         model::is_settings_tab(app.pane().selectedId);
     const std::string settingsId =
@@ -381,29 +383,41 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
                                     : api::issues::RunFn{};
 #endif
 
-    // Panes and layout, rebuilt rather than pruned: a group, a Multiplex
-    // cell or the closed-tab stack can all name an old thread without a
-    // tab entity anywhere near it.
-    const auto sidebar = app.layoutDocument.sidebar;
+    // The layout, pruned rather than rebuilt. A group, a Multiplex cell
+    // or the closed-tab stack can all name an old thread without a tab
+    // entity anywhere near it, which is why the prune walks the document
+    // instead of the strip -- and a page beside that thread keeps its
+    // split, its cell and its place, because switching to Mock closing
+    // somebody's tabs would arrive as a bug report. Empty cells ride along
+    // as a surviving group's shape, and unknown nodes go, since nothing
+    // here can say whose data one holds.
     for (Pane& pane : app.panes) reset(pane);
     while (app.panes.size() > 2) app.panes.pop_back();
     while (app.panes.size() < 2) app.panes.emplace_back();
-    app.layoutDocument = model::empty_layout_document();
-    app.layoutDocument.sidebar = sidebar;
+    if (!model::layout_prune_panels(app.layoutDocument, [](std::string_view item) {
+            return model::is_web_panel_tab(item) || model::is_settings_tab(item) ||
+                   model::is_empty_cell(item);
+        })) {
+        // A refused prune leaves the old document whole, threads included,
+        // and that's the one outcome a switch may not have.
+        const auto sidebar = app.layoutDocument.sidebar;
+        app.layoutDocument = model::empty_layout_document();
+        app.layoutDocument.sidebar = sidebar;
+    }
     app.layoutDocument.extra["backend_endpoint"] = id;
     app.layoutDocumentPending = false;
     // The switch emptied this, not the reader closing tabs, so the save
-    // may not put it over the layout the old endpoint left on disk.
+    // may not put an empty document over the layout the old endpoint left
+    // on disk.
     app.layoutEmptyIsReaders = false;
-    app.groupCount = 1;
-    app.visiblePaneCount = 1;
     app.focusedPane = 0;
-    app.splitOpen = false;
     strip.close_menu();
     strip.clear_drag();
     model::materialize_layout(strip, app, false, false);
     if (inSettings) model::open_session_in_tab(strip, app, settingsId);
-    app.view = inSettings ? SmartView::Chat : SmartView::Home;
+    app.view = inSettings || !model::browser_tab_ids(app.layoutDocument).empty()
+                   ? SmartView::Chat
+                   : SmartView::Home;
     app.requestListRefresh = true;
     app.raise_toast("Backend: " + endpoint_name(app, id), std::string(),
                     AppComponent::ToastUndo::None);

@@ -1,0 +1,60 @@
+# A configured service is a sidebar section, and its pages are panels like
+# everything else. Two rows open two tabs in the focused pane, Option-click
+# mints another copy of a page that's already open and splits it in, and
+# the navigation row's Open another does the same from the pane. The loopback
+# address doesn't answer on purpose: the tree and the drawn chrome are the
+# oracle here, and a windowed proof is what can say the views loaded.
+#
+# settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/linked-panel.settings.json
+
+wait_frames 40
+assert_ui sb_web_section_notes hidden=false
+assert_ui sb_web_row_notes_home hidden=false
+assert_ui sb_web_row_notes_spaces hidden=false
+assert_ui sb_web_row_notes_artifacts hidden=false
+
+click_ui sb_web_row_notes_home
+wait_frames 12
+expect_layout "tabs(t2,hanabi:surface/browser?q=notes;l:home)"
+assert_ui web_panel_notes_home_header hidden=false
+assert_ui web_panel_notes_home_another hidden=false
+expect_text "Notes Home"
+expect_no_ui web_panel_close
+
+# A second page is a second tab, not a drawer swapping what it holds.
+click_ui sb_web_row_notes_spaces
+wait_frames 12
+expect_layout "tabs(t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:spaces)"
+assert_ui web_panel_notes_spaces_header hidden=false
+expect_text "Notes Spaces"
+
+# Option-click on a page that's already open mints the next copy. The open
+# page doesn't move to make room for it.
+hold_modifier alt
+click_ui sb_web_row_notes_home
+release_modifier alt
+wait_frames 12
+expect_layout "row(tabs(t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:spaces),tabs(hanabi:surface/browser?q=notes;l:home;n:2))"
+assert_ui web_panel_notes_spaces_header hidden=false
+assert_ui web_panel_notes_home_2_header hidden=false
+expect_text "Notes Home (2)"
+
+# Open another, from the pane the reader is standing in. Nothing has loaded
+# headlessly, so the copy falls back to the page that tab was configured for.
+click_ui web_panel_notes_home_2_another
+wait_frames 12
+expect_layout "row(tabs(t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:spaces),tabs(hanabi:surface/browser?q=notes;l:home;n:2),tabs(hanabi:surface/browser?q=notes;l:home;n:3))"
+assert_ui web_panel_notes_home_3_header hidden=false
+
+# A plain click on an open page finds it where it lives. The tree doesn't
+# gain a tab, and the first pane shows Home again.
+click_ui sb_web_row_notes_home
+wait_frames 12
+expect_layout "row(tabs(t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:spaces),tabs(hanabi:surface/browser?q=notes;l:home;n:2),tabs(hanabi:surface/browser?q=notes;l:home;n:3))"
+assert_ui web_panel_notes_home_header hidden=false
+expect_no_ui web_panel_notes_spaces_header
+
+# Four open pages, three of them in a drawn pane. The background one still
+# mounts, at zero size, which is what keeps a tab switch from reloading it.
+expect_web_mounts 4 hosted=3 within=180
