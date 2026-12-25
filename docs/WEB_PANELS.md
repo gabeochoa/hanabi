@@ -148,9 +148,10 @@ stays the palette.
 
 Popups open as real windows with their opener intact, so a sign-in that expects
 one works. Files go up through the ordinary open panel and downloads land in
-Downloads, with the page naming the file but never the path. Anything that
-isn't http or https is refused, so a page can't hand Hanabi a file or another
-app's address.
+Downloads, with the page naming the file but never the path. The small apps a
+service fetches and renders in a frame work too, since the content a page
+makes for itself isn't a file or another app's address; those stay refused,
+along with a top-frame data document.
 
 Each panel id gets its own website data store, derived from the id rather than
 stored anywhere, and every tab of that panel shares it. Sign in once and Home,

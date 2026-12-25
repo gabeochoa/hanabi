@@ -71,6 +71,36 @@ bool web_scheme(NSURL* url) {
     return [scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"];
 }
 
+// What the reader's own page may navigate to, popups included.
+//
+// A service's small apps rarely have an address. The shell fetches one and
+// puts the result in a frame as srcdoc, a blob it made from the response, or
+// a data document, so cancelling those schemes leaves the rail standing
+// around an app that never runs. The loopback proof measured exactly that:
+// none of the three frames produced a beacon under the old http-only line.
+//
+// A blob stays allowed in the main frame too, because the page that made it
+// names its origin, an export preview is an ordinary use, and a download is
+// still a download. Data is narrower: frames and downloads get it, while a
+// top-frame data document doesn't replace the service with an addressless
+// page in a pane that deliberately has no address bar. Files and other
+// apps' addresses stay refused. Those aren't content a page made for
+// itself, and they're the line the docs promise.
+bool panel_navigation_allowed(WKNavigationAction* action) {
+    NSURL* url = action.request.URL;
+    if (url == nil) return false;
+    if (web_scheme(url)) return true;
+    const std::string absolute = string_of(url.absoluteString);
+    if (absolute == "about:blank") return true;
+    const bool subframe = action.targetFrame != nil && !action.targetFrame.mainFrame;
+    if (absolute == "about:srcdoc") return subframe;
+    NSString* scheme = url.scheme.lowercaseString;
+    if ([scheme isEqualToString:@"blob"]) return true;
+    if ([scheme isEqualToString:@"data"])
+        return subframe || action.shouldPerformDownload;
+    return false;
+}
+
 // Scheme, host and path. A sign-in callback carries its code in the query,
 // and nothing that prints a mounted panel -- a proof command, a log line --
 // gets to see it.
@@ -353,9 +383,8 @@ NSString* bridge_script() {
     if ((view != nullptr && view->mount.web_panel) || popup_for(web) != nullptr) {
         // The reader's own page goes where its sign-in sends it, which the
         // proof measured at four other origins before the login form would
-        // even render. Schemes are the line that stays: a page doesn't get
-        // to hand this program a file or another app's address.
-        if (url == "about:blank" || web_scheme(action.request.URL)) {
+        // even render. The navigation helper holds the scheme line.
+        if (panel_navigation_allowed(action)) {
             decisionHandler(action.shouldPerformDownload
                                 ? WKNavigationActionPolicyDownload
                                 : WKNavigationActionPolicyAllow);
@@ -395,9 +424,7 @@ NSString* bridge_script() {
             host().actions.push_back({"open_external", view->mount.key, url});
         return nil;  // a plugin doesn't get to open windows of its own
     }
-    if (!web_scheme(action.request.URL) &&
-        ![action.request.URL.absoluteString isEqualToString:@"about:blank"])
-        return nil;
+    if (!panel_navigation_allowed(action)) return nil;
     // The configuration WebKit hands over carries the opener and the same
     // data store, so it's used as it is. Building a fresh one here is how a
     // sign-in popup loses the session it just made.

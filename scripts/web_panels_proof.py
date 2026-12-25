@@ -13,7 +13,11 @@ private home stands in for the reader. Two processes:
    tabs is a claim about a data store and nothing else can prove it. It then
    presses inside a page with the real cursor, checks that pane focus moved
    and that a toast stands clear of both views, and closes the clicked page
-   with Cmd+W while the page still holds the keyboard.
+   with Cmd+W while the page still holds the keyboard. The Spaces page also
+   renders three small apps the way a real one does -- srcdoc, a blob made
+   from fetched HTML, and a data frame -- and each frame's script beacons
+   this server, because a loaded shell says nothing about whether the app
+   inside it ran.
 2. The same home again. Nothing is reseeded, so the split and the copies
    can only have come from the layout the first process wrote.
 
@@ -57,8 +61,54 @@ PAGES = {
 REQUESTS = []
 
 
+def space_frame(origin, kind, label, color):
+    """A tiny app whose script paints itself and beacons only if it ran."""
+    return (
+        "<!doctype html><body style='margin:0;background:%s;color:#fff;"
+        "font:20px -apple-system;padding:18px'><div id='app'>%s didn't run</div>"
+        "<script>document.getElementById('app').textContent='%s rendered';"
+        "new Image().src='%s/beacon/%s';</script></body>"
+        % (color, label, label, origin, kind))
+
+
+def spaces_apps(origin):
+    docs = {
+        "srcdoc": space_frame(origin, "srcdoc", "Srcdoc space", "#16794c"),
+        "data": space_frame(origin, "data", "Data space", "#b45309"),
+    }
+    return (
+        "<div id='spaces'></div><script>"
+        "const docs=%s;"
+        "const frame=()=>{const f=document.createElement('iframe');"
+        "f.style='display:block;width:100%%;height:72px;border:0;margin-top:12px';"
+        "document.getElementById('spaces').appendChild(f);return f;};"
+        "frame().srcdoc=docs.srcdoc;"
+        "const blob=frame();"
+        "fetch('/space-app').then(r=>r.text()).then(html=>{"
+        "blob.src=URL.createObjectURL(new Blob([html],{type:'text/html'}));});"
+        "frame().src='data:text/html;charset=utf-8,'+encodeURIComponent(docs.data);"
+        # The frame documents carry scripts of their own, and an unescaped
+        # closing tag would end this one and spill the rest onto the page.
+        "</script>" % json.dumps(docs).replace("</", "<\\/"))
+
+
 class Service(BaseHTTPRequestHandler):
     def do_GET(self):
+        origin = "http://" + self.headers["Host"]
+        if self.path.startswith("/beacon/"):
+            REQUESTS.append((self.path, self.headers.get("Cookie", "")))
+            self.send_response(204)
+            self.end_headers()
+            return
+        if self.path == "/space-app":
+            REQUESTS.append((self.path, self.headers.get("Cookie", "")))
+            body = space_frame(origin, "blob", "Blob space", "#2563eb").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         title, color, said = PAGES.get(
             self.path, ("Missing", "#333333", "Nothing here."))
         cookie = self.headers.get("Cookie", "")
@@ -71,9 +121,10 @@ class Service(BaseHTTPRequestHandler):
             "<p style='opacity:.7;font-size:16px'>%s</p><h1>%s</h1>"
             "<p>%s</p><p>%s</p>"
             "<p><a style='color:#fff' href='/thread/abc'>Open a thread</a></p>"
-            "</body>" % (title, color, self.path, title, said,
+            "%s</body>" % (title, color, self.path, title, said,
                          "Signed in: the cookie came back." if known
-                         else "First visit: setting the cookie now.")
+                         else "First visit: setting the cookie now.",
+                         spaces_apps(origin) if self.path == "/spaces" else "")
         ).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -236,6 +287,15 @@ def main():
                     print("no second tab sent the first tab's cookie: %r" % REQUESTS)
                     return 1
                 print("  Spaces sent the cookie Home was given: one login")
+                beaconed = [path for path, _ in REQUESTS
+                            if path.startswith("/beacon/")]
+                missing = [kind for kind in ("srcdoc", "blob", "data")
+                           if "/beacon/" + kind not in beaconed]
+                if missing:
+                    print("space frames that never ran: %s (beacons %r)"
+                          % (", ".join(missing), beaconed))
+                    return 1
+                print("  srcdoc, blob and data space frames all ran their scripts")
 
         for name, shot in shots.items():
             print("  %s.png: %s" % (name, "captured" if shot else
