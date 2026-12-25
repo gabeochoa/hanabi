@@ -27,6 +27,7 @@
 #include <chrono>
 #include <cstddef>
 #include <future>
+#include <span>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -185,8 +186,8 @@ struct SearchIndexState {
         const std::vector<api::SessionSummary>& sessions,
         const std::vector<api::SessionSummary>& children,
         std::uint64_t revision, std::uint64_t child_revision,
-        const std::unordered_set<std::string>& open,
-        const std::vector<const api::Session*>& held,
+        std::span<const std::string_view> open,
+        std::span<const api::Session* const> held,
         const api::ColdCatalog* cold = nullptr,
         const std::function<const api::SessionSummary*(const std::string&)>&
             lookup = {},
@@ -300,7 +301,7 @@ struct SearchIndexState {
         const std::vector<api::SessionSummary>& sessions,
         const std::vector<api::SessionSummary>& children,
         std::uint64_t revision, std::uint64_t child_revision,
-        const std::unordered_set<std::string>& open, std::uint64_t generation,
+        std::span<const std::string_view> open, std::uint64_t generation,
         const api::ColdCatalog* cold,
         const std::function<const api::SessionSummary*(const std::string&)>&
             lookup,
@@ -453,7 +454,7 @@ struct SearchIndexState {
                 const std::int64_t at = row->updated_at;
                 const bool child = !row->parent_id.empty();
                 candidates.push_back(
-                    {id, at, open.count(id) ? 0 : (child ? 2 : 1), head});
+                    {id, at, std::find(open.begin(), open.end(), id) != open.end() ? 0 : (child ? 2 : 1), head});
             }
         }
         std::sort(candidates.begin(), candidates.end(),

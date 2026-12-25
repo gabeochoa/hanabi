@@ -60,17 +60,18 @@ inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app,
         for (const auto& ask : pending) asks += ask.id() + ',';
         asks += ';';
     }
-    std::string key =
-        std::to_string(app.sessionCatalogRevision) + ":" +
-        std::to_string(app.subagentCatalogRevision) + ":" +
-        std::to_string(app.spacesRevision) + ":" +
-        std::to_string(app.nodeRosterRevision) + ":" +
-        std::to_string(Settings::get().read_revision()) + ":" +
-        std::to_string(Settings::get().get_notify_subagents()) + ":" +
-        std::to_string(Settings::get().get_show_hidden_sessions()) + ":" +
-        std::to_string(app.showAutomation) + "\x1f" +
-        Settings::get().get_hide_sessions_matching() + "\x1f" + asks + "\x1f";
-    for (const std::string& id : snoozed) key += id + ',';
+    AppComponent::CatalogBoards::Key key;
+    key.sessions = app.sessionCatalogRevision;
+    key.children = app.subagentCatalogRevision;
+    key.spaces = app.spacesRevision;
+    key.nodes = app.nodeRosterRevision;
+    key.reads = Settings::get().read_revision();
+    key.notifySubagents = Settings::get().get_notify_subagents();
+    key.showHidden = Settings::get().get_show_hidden_sessions();
+    key.showAutomation = app.showAutomation;
+    key.hidePattern = Settings::get().get_hide_sessions_matching();
+    key.asks = std::move(asks);
+    key.snoozed = snoozed;
 
     AppComponent::CatalogBoards& boards = app.boards;
     const auto derive_nodes = [&] {
@@ -131,7 +132,7 @@ inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app,
     boards.spaces = hanabi::boards::space_cards(app.spaces, app.sessions, o);
     boards.nodes.clear();
     boards.coldNodeRows.clear();
-    boards.nodesKey.clear();
+    boards.nodesKey.reset();
     derive_nodes();
     return boards;
 }

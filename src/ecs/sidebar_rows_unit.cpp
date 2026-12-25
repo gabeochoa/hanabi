@@ -1202,8 +1202,9 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         if (kids == 0) {
             hanabi::a11y::set_name(row.ent(), title, hanabi::a11y::Role::Row);
         } else {
-            std::string spoken(title);
+            std::string spoken;
             spoken.reserve(title.size() + 32);
+            spoken = title;
             spoken += ", ";
             spoken += std::to_string(kids);
             spoken += kids == 1 ? " sub-agent, " : " sub-agents, ";

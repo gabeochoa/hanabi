@@ -788,7 +788,7 @@ inline void materialize_layout(TabStripComponent& strip, AppComponent& app, bool
     // standing in a bigger rect.
     std::vector<const LayoutNode*> cells;
     {
-        const std::vector<std::string> order =
+        const ShellPaneOrder order =
             shell_pane_order(doc, *window, effective_pane_zoom(app));
         for (std::size_t i = panes.size(); i < order.size(); ++i)
             if (const LayoutNode* node = layout_find(window->root, order[i]))
@@ -864,7 +864,7 @@ inline void repair_groups(TabStripComponent& strip, AppComponent& app) {
     const LayoutWindow* window = app.layoutDocument.live_window();
     if (window == nullptr) return;
     const auto panes = layout_panes(*window);
-    const std::vector<std::string> leaves =
+    const auto leaves =
         shell_pane_order(app.layoutDocument, *window, effective_pane_zoom(app));
     bool same = static_cast<int>(panes.size()) == app.groupCount &&
                 app.visiblePaneCount == static_cast<int>(leaves.size()) &&

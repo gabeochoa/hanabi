@@ -512,7 +512,7 @@ struct HandleTabFuzzCommand
         // numbers them. A selection that brings cells on screen without
         // materialising them is invisible to the sanitizers and fatal a few
         // clicks later, so it is stated here rather than hoped for.
-        const std::vector<std::string> leaves =
+        const auto leaves =
             M::shell_pane_order(app.layoutDocument, *window,
                                 M::effective_pane_zoom(app));
         if (app.visiblePaneCount != static_cast<int>(leaves.size()))

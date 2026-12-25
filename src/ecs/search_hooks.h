@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "../settings.h"
+#include "../util/small_vector.h"
 #include "../ui/read_cursor.h"
 #include "components.h"
 #include "sidebar_buckets.h"
@@ -20,12 +21,20 @@ namespace ecs {
 inline void drive_search_index(AppComponent& app) {
     hanabi::prof::Scope _p("sidebar.search_index");
     app.sync_message_index_limit();
-    std::unordered_set<std::string> open;
-    std::vector<const api::Session*> held;
-    std::unordered_set<std::string> heldIds;
+    // A few panes and a few cached transcripts don't need two hash
+    // tables rebuilt every frame to say which ids are already here.
+    hanabi::SmallVector<std::string_view, 8> open;
+    hanabi::SmallVector<const api::Session*, 12> held;
+    const auto held_id = [&](std::string_view id) {
+        for (const api::Session* s : held)
+            if (s->summary.id == id) return true;
+        return false;
+    };
     for (const auto& pane : app.panes) {
-        if (!pane.selectedId.empty()) open.insert(pane.selectedId);
-        if (pane.openSession && heldIds.insert(pane.openSession->summary.id).second)
+        if (!pane.selectedId.empty() &&
+            std::find(open.begin(), open.end(), pane.selectedId) == open.end())
+            open.push_back(pane.selectedId);
+        if (pane.openSession && !held_id(pane.openSession->summary.id))
             held.push_back(&*pane.openSession);
     }
     // One copy a thread, pane first. The cache often holds an older copy
@@ -33,7 +42,7 @@ inline void drive_search_index(AppComponent& app) {
     // signatures alternate every frame, so a 3,842-message thread was
     // fully reindexed on every frame beside whatever the reader clicked.
     for (const std::string& id : app.transcriptCache.order())
-        if (heldIds.insert(id).second)
+        if (!held_id(id))
             if (const api::Session* s = app.transcriptCache.peek(id)) held.push_back(s);
     app.searchIndex.drive(
         app.sessions, app.subagentSessions, app.sessionCatalogRevision,

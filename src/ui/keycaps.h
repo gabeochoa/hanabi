@@ -2,7 +2,9 @@
 
 #include <string>
 #include <string_view>
-#include <vector>
+#include <span>
+
+#include "../util/small_vector.h"
 
 namespace hanabi::keycaps {
 
@@ -48,7 +50,7 @@ inline bool is_key_word(std::string_view token) {
     return false;
 }
 
-inline void push_token(std::vector<Cap>& out, std::string_view token) {
+inline void push_token(SmallVector<Cap, 8>& out, std::string_view token) {
     if (token.empty()) return;
     if (const std::string_view g = glyph_for(token); !g.empty()) {
         out.push_back(Cap{Kind::Modifier, std::string(g)});
@@ -76,8 +78,8 @@ inline void push_token(std::vector<Cap>& out, std::string_view token) {
     out.push_back(Cap{Kind::Text, std::string(token)});
 }
 
-inline std::vector<Cap> split(std::string_view display) {
-    std::vector<Cap> out;
+inline SmallVector<Cap, 8> split(std::string_view display) {
+    SmallVector<Cap, 8> out;
     if (display.empty() || display == "Unassigned") return out;
     std::size_t i = 0;
     while (i < display.size()) {
@@ -89,7 +91,7 @@ inline std::vector<Cap> split(std::string_view display) {
     return out;
 }
 
-inline std::string joined(const std::vector<Cap>& caps) {
+inline std::string joined(std::span<const Cap> caps) {
     std::string out;
     for (const Cap& c : caps) {
         if (!out.empty()) out += " ";

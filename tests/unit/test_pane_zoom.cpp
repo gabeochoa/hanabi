@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,7 @@ static int failures = 0;
 
 namespace M = ecs::model;
 
-static std::string joined(const std::vector<std::string>& parts) {
+static std::string joined(std::span<const std::string> parts) {
     std::string out;
     for (const std::string& part : parts)
         out += (out.empty() ? "" : ",") + part;

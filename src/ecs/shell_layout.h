@@ -20,9 +20,11 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "../util/small_vector.h"
 #include "layout_geometry.h"
 #include "pane_zoom.h"
 
@@ -60,10 +62,13 @@ struct ShellStage {
     int pane = 0;
 };
 
+// A frame table is rebuilt by the tab bar and the pane renderer every
+// frame, and an ordinary window holds one leaf and nothing else. Inline
+// room keeps that case off the heap; a wall of panes spills.
 struct ShellFrame {
-    std::vector<ShellLeaf> leaves;
-    std::vector<ShellDivider> dividers;
-    std::vector<ShellStage> stages;
+    hanabi::SmallVector<ShellLeaf, 4> leaves;
+    hanabi::SmallVector<ShellDivider, 4> dividers;
+    hanabi::SmallVector<ShellStage, 2> stages;
     int top_count = 0;
     // The semantic node this frame roots at, empty for the whole window.
     // A trailing panel roots at its strip, so this names the strip there.
@@ -90,7 +95,7 @@ struct Walk {
     // the document, the tab entities and every pane's transcript stay
     // exactly where they were, and a zoomed cell is still the pane that
     // was already loading it.
-    const std::vector<std::string>& pane_order;
+    std::span<const std::string> pane_order;
     bool drew_outer = false;
 
     int pane_for(const std::string& tabs) const {
@@ -191,8 +196,10 @@ struct Walk {
 
 // Every strip a node shows: its own leaves, then the cells of whichever
 // Multiplex each one has selected, all the way down.
+using ShellPaneOrder = hanabi::SmallVector<std::string, 8>;
+
 inline void shell_visible_tabs_into(const LayoutNode& node,
-                                    std::vector<std::string>& out) {
+                                    ShellPaneOrder& out) {
     if (node.kind == LayoutNode::Kind::Split) {
         for (const LayoutNode& child : node.children)
             shell_visible_tabs_into(child, out);
@@ -215,12 +222,12 @@ inline void shell_visible_tabs_into(const LayoutNode& node,
 // outside the zoom -- a sidebar open, a chord -- moves an ancestor's
 // selection: the zoomed mini window is still on screen, so its cells still
 // need panes even though the whole window no longer selects them.
-[[nodiscard]] inline std::vector<std::string> shell_pane_order(
+[[nodiscard]] inline ShellPaneOrder shell_pane_order(
     const LayoutDocument& doc, const LayoutWindow& window,
     const PaneZoomPath& zoom = {}) {
-    std::vector<std::string> out;
+    ShellPaneOrder out;
     for (const LayoutNode* leaf : layout_leaves(window.root)) out.push_back(leaf->id);
-    std::vector<std::string> visible;
+    ShellPaneOrder visible;
     shell_visible_tabs_into(window.root, visible);
     for (const std::string& tabs : visible)
         if (std::find(out.begin(), out.end(), tabs) == out.end()) out.push_back(tabs);
@@ -230,7 +237,7 @@ inline void shell_visible_tabs_into(const LayoutNode& node,
             parent != nullptr && parent->kind == LayoutNode::Kind::Tabs &&
             std::find(out.begin(), out.end(), parent->id) == out.end())
             out.push_back(parent->id);
-        std::vector<std::string> zoomed;
+        ShellPaneOrder zoomed;
         shell_visible_tabs_into(*root, zoomed);
         for (const std::string& tabs : zoomed)
             if (std::find(out.begin(), out.end(), tabs) == out.end()) out.push_back(tabs);
@@ -246,7 +253,7 @@ inline void shell_visible_tabs_into(const LayoutNode& node,
                                             const PaneZoomPath& zoom = {}) {
     ShellFrame out;
     out.top_count = static_cast<int>(layout_leaves(window.root).size());
-    const std::vector<std::string> order = shell_pane_order(doc, window, zoom);
+    const ShellPaneOrder order = shell_pane_order(doc, window, zoom);
     shell_detail::Walk walk{out, doc.settings.minFraction, outer_strip, mini_strip,
                             order};
     const LayoutNode* root = pane_zoom_root(zoom, doc);

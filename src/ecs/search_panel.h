@@ -250,12 +250,10 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
     // One Home carve with archived included; model::search_hits says why
     // a second Archived carve can't add a row.
     std::vector<const api::SessionSummary*> hits;
-    const std::string hitsKey =
-        st.draft + "\x1f" + std::to_string(app.sessionCatalogRevision) + ":" +
-        std::to_string(app.subagentCatalogRevision) + ":" +
-        std::to_string(app.searchIndex.index.version()) + ":" +
-        std::to_string(app.spacesRevision) + ":" +
-        Settings::get().get_session_grouping();
+    const AppComponent::SearchPanel::HitsKey hitsKey{
+        st.draft, app.sessionCatalogRevision, app.subagentCatalogRevision,
+        app.searchIndex.index.version(), app.spacesRevision,
+        Settings::get().get_session_grouping()};
     if (st.hitsKey == hitsKey) {
         for (const std::string& id : st.hitIds)
             if (const auto* row = app.find_summary(id)) hits.push_back(row);

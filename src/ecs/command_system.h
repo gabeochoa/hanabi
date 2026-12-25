@@ -438,7 +438,7 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
         }
         case Command::NextView:
         case Command::PreviousView: {
-            const auto shelves = Settings::get().saved_views().shelves();
+            const auto& shelves = Settings::get().saved_views().shelves();
             if (shelves.empty()) break;
             const std::string here = current_view_id(app);
             int at = -1;
@@ -451,7 +451,7 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
                                  ? (delta > 0 ? 0 : static_cast<int>(shelves.size()) - 1)
                                  : (at + delta + static_cast<int>(shelves.size())) %
                                        static_cast<int>(shelves.size());
-            select_view(app, layout, shelves[static_cast<std::size_t>(next)].id);
+            select_view(app, layout, std::string(shelves[static_cast<std::size_t>(next)].id));
             break;
         }
         case Command::Back: walk_journey(app, -1); break;
@@ -501,9 +501,9 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             break;
         default: {
             if (const int slot = hanabi::shortcuts::view_slot_for(command); slot > 0) {
-                const auto shelves = Settings::get().saved_views().shelves();
+                const auto& shelves = Settings::get().saved_views().shelves();
                 if (slot <= static_cast<int>(shelves.size()))
-                    select_view(app, layout, shelves[static_cast<std::size_t>(slot - 1)].id);
+                    select_view(app, layout, std::string(shelves[static_cast<std::size_t>(slot - 1)].id));
                 break;
             }
             // The eight divider nudges. The shell frame owns the dividers, so
@@ -600,7 +600,7 @@ struct System : afterhours::System<> {
             const auto& boards = catalog_boards(*app);
             enable(C::CatchUp, !boards.catchQueue.empty());
             enable(C::LiveAgents, !boards.live.empty());
-            const auto shelves = Settings::get().saved_views().shelves();
+            const auto& shelves = Settings::get().saved_views().shelves();
             for (int slot = 1; slot <= 9; ++slot)
                 enable(hanabi::shortcuts::command_for_view_slot(slot),
                        slot <= static_cast<int>(shelves.size()));

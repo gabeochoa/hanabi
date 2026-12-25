@@ -181,7 +181,8 @@ int main(int argc, char** argv) {
         auto open = row("open", "ordinary");
         open.preview = "ordinary preview";
         api::Session held = session("secret", "the sensitive sentence");
-        state.drive({secret, open}, {}, 1, 1, {}, {&held});
+        const api::Session* heldRows[] = {&held};
+        state.drive({secret, open}, {}, 1, 1, {}, heldRows);
         CHECK(state.index.doc("secret") == nullptr);
         CHECK(state.index.doc("open") != nullptr);
         CHECK(!state.index.matches(

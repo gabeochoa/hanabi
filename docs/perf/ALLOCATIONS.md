@@ -518,3 +518,34 @@ sites. They are, once more, in that order: a `std::string` over 22 characters
 built per widget per frame; a pure derivation recomputed instead of memoized; a
 `std::function` capture over 24 bytes; a container rebuilt by value or grown
 without `reserve()`.
+
+### The lists Hanabi still owned
+
+A later pass profiled the same arms and took the heap lists that were still
+ours, without touching the library. A parsed line's spans and styles live
+inline at ordinary sizes, resolving or slicing a line makes its runs the
+same way, and readers take a span so the draw state's copies keep their
+reused capacity. Around the transcript, the shell frame table and pane
+order, the board and search memo keys, the search index's few held
+transcripts, and a chord's keycaps all stopped building heap containers
+every frame; the command system also stopped copying every saved view to
+count the shelves.
+
+| arm | before | after |
+| --- | ---: | ---: |
+| home20 | 1,206.0 | 1,191.0 |
+| home2000 | 1,304.0 | 1,290.0 |
+| tabs20 | 1,047.0 | 1,024.0 |
+| thread480 | 2,278.1 | 2,121.0 |
+| draft6 | 1,269.0 | 1,254.0 |
+| search2000 | 1,649.7 | 1,633.0 |
+| palette2000 | 1,395.0 | 1,369.0 |
+| askbig | 1,430.0 | 1,394.0 |
+| asknarrow | 1,061.0 | 1,040.0 |
+
+Every arm moved down, and the thread moved most because that's where the
+lines are. The ceilings still fail where they failed before — #622 and
+#613 still own most of the frame — so they didn't change. The RAM gate
+passed at 374.2 MiB phys footprint, idle stayed at 20 full frames over
+1,200 callbacks, and all 245 screenshots stayed within threshold before
+the generated captures were deleted.

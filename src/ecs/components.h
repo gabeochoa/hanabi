@@ -1522,7 +1522,15 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string frozenFor;
         std::uint64_t frozenRevision = 0;
         bool funnelOpen = false;
-        std::string hitsKey;  // the carve is cached, not redone a frame
+        // The carve is cached, not redone a frame, and asking whether it
+        // still stands shouldn't build a string to find out.
+        struct HitsKey {
+            std::string draft;
+            std::uint64_t sessions = 0, children = 0, index = 0, spaces = 0;
+            std::string grouping;
+            bool operator==(const HitsKey&) const = default;
+        };
+        std::optional<HitsKey> hitsKey;
         std::vector<std::string> hitIds;
     };
     std::map<std::string, SearchPanel> searchPanels;
@@ -1533,13 +1541,23 @@ struct AppComponent : public afterhours::BaseComponent {
     // pointers into the catalogs, safe for exactly as long as the revisions
     // in the key stand.
     struct CatalogBoards {
-        std::string key;
+        struct Key {
+            std::uint64_t sessions = 0, children = 0, spaces = 0, nodes = 0;
+            std::uint64_t reads = 0;
+            bool notifySubagents = false, showHidden = false;
+            bool showAutomation = false;
+            std::string hidePattern;
+            std::string asks;
+            std::set<std::string> snoozed;
+            bool operator==(const Key&) const = default;
+        };
+        std::optional<Key> key;
         hanabi::boards::Options options;
         std::vector<hanabi::boards::Stop> catchQueue;
         std::vector<hanabi::boards::LiveRow> live;
         std::vector<hanabi::boards::SpaceCard> spaces;
         std::vector<hanabi::boards::NodeRow> nodes;
-        std::string nodesKey;
+        std::optional<Key> nodesKey;
         std::deque<api::SessionSummary> coldNodeRows;
         std::uint64_t coldAttachedGeneration = 0;
         std::uint64_t coldChildAttachedGeneration = 0;
@@ -1553,7 +1571,7 @@ struct AppComponent : public afterhours::BaseComponent {
         bool liveKeyboard = false;
         hanabi::boards::Walk walk;
         struct RosterState {
-            std::string key;
+            std::optional<Key> key;
             hanabi::boards::Roster roster;
             bool finishedOpen = false;
         };
