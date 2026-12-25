@@ -211,7 +211,11 @@ class StickyPromptMemo {
             case TranscriptMutationKind::Reset:
                 return false;
             case TranscriptMutationKind::Prepend: {
-                if (m.count > messages.size()) return false;
+                // A prepend planned against another count isn't a shift
+                // of this list (transcript_ledger.h says how one happens).
+                if (messageCount_ > messages.size() ||
+                    m.count != messages.size() - messageCount_)
+                    return false;
                 for (StickyPrompt& p : prompts_) p.row += m.count;
                 std::vector<StickyPrompt> head;
                 for (std::size_t i = 0; i < m.count; ++i) {

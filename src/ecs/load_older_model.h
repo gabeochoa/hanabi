@@ -47,8 +47,15 @@ inline bool apply_load_older_completion(Pane& pane,
     }
     if (!load_older_completion_matches(pane, completion)) return false;
     const std::size_t previousCount = completion.previousMessageCount;
-    const bool prepended =
-        completion.result.value.messages.size() > previousCount;
+    // Only a pane still holding what the fetch started from got a
+    // prepend. A refetch can replace the window while the older page
+    // flies, and a count taken at the start then describes rows that
+    // aren't there; the ledger refuses such a note now, but the honest
+    // note for a list that moved is a reset.
+    const std::size_t currentCount =
+        pane.openSession ? pane.openSession->messages.size() : 0;
+    const bool prepended = currentCount == previousCount &&
+                           completion.result.value.messages.size() > previousCount;
     const std::size_t added = prepended
                                   ? completion.result.value.messages.size() -
                                         previousCount

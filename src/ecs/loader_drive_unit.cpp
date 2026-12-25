@@ -516,8 +516,16 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
         const auto it = std::find_if(
             app.subagentSessions.begin(), app.subagentSessions.end(),
             [&](const auto& s) { return s.id == child.id; });
+        // Where the child stood, taken before the cap can move end().
+        // A new child at a full cap pops the hot tail, and an iterator
+        // that equalled the old end() then points one slot past the
+        // destroyed tail -- no longer equal to end(), so the branches
+        // below move-assigned a summary over unconstructed memory.
+        const bool wasHot = it != app.subagentSessions.end();
+        const auto hotAt = static_cast<std::size_t>(
+            std::distance(app.subagentSessions.begin(), it));
         std::optional<api::SessionSummary> before;
-        if (it != app.subagentSessions.end())
+        if (wasHot)
             before = *it;
         else
             before = app.coldChildren.find(child.id);
@@ -553,13 +561,15 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
             }
         }
         if (app.child_goes_cold(child)) {
-            if (it != app.subagentSessions.end())
-                app.subagentSessions.erase(it);
+            if (wasHot)
+                app.subagentSessions.erase(
+                    app.subagentSessions.begin() +
+                    static_cast<std::ptrdiff_t>(hotAt));
             app.coldChildren.upsert(std::move(child));
         } else {
             app.coldChildren.erase(child.id);
-            if (it != app.subagentSessions.end())
-                *it = std::move(child);
+            if (wasHot)
+                app.subagentSessions[hotAt] = std::move(child);
             else
                 app.insert_hot_child(std::move(child));
         }

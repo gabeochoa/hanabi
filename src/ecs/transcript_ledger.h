@@ -350,6 +350,12 @@ class TranscriptLedger {
                 // of the current list, which is the anchor crash one step
                 // later. Rebuild from what is actually here.
                 reset = true;
+            } else if (rows_.size() > message_count) {
+                // The list shrank without a reset saying so. Every note
+                // ahead was planned against rows that aren't here, and an
+                // update would read past the end on its way to the
+                // disagreement check below.
+                reset = true;
             } else {
                 for (; k < entries.size() && !reset; ++k) {
                     const TranscriptMutation& m = entries[k];
@@ -357,6 +363,20 @@ class TranscriptLedger {
                     switch (m.kind) {
                         case TranscriptMutationKind::Reset: reset = true; break;
                         case TranscriptMutationKind::Prepend:
+                            // A prepend planned against another count. A
+                            // load-older fetch takes its count when it starts,
+                            // a refetch can put more rows in the pane while
+                            // it flies, and the note it lands then describes
+                            // a list that never existed: trusting it built
+                            // rows past the end and id_of read transcript
+                            // text as a string's size, which is the launch
+                            // bad_alloc. Nothing here shrinks a list but a
+                            // reset, so a prepend past the final count can't
+                            // be a step toward it.
+                            if (m.count > message_count - rows_.size()) {
+                                reset = true;
+                                break;
+                            }
                             prepend(m.count, rows_.size() + m.count, classify, id_of);
                             break;
                         case TranscriptMutationKind::Append:

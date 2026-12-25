@@ -1141,6 +1141,48 @@ static void test_anchor_survives_a_shorter_transcript() {
     CHECK(led.rows() == 10);
 }
 
+static void test_a_stale_prepend_never_reads_past_the_list() {
+    std::printf("test_a_stale_prepend_never_reads_past_the_list\n");
+    // The launch crash: a load-older fetch started while the pane held 20
+    // rows, a refetch put 40 there and the ledger synced them, and then
+    // the older page landed 100 rows whole and noted the prepend it had
+    // planned against the old count -- 80. The ledger trusted it, built
+    // 120 rows for a 100-row list, and id_of read messages[100], where
+    // transcript text stood in for a string's size. Notes describe a
+    // list; when the list isn't the one they describe, the ledger has to
+    // rebuild from what is actually here, the way it already does for a
+    // reset standing ahead of an update.
+    FakeThread t = FakeThread::heterogeneous(40, 11);
+    TranscriptLedger led;
+    const LedgerFacts f = facts_at(700.0f);
+    Anchor a;
+    frame(led, t, reset_mut(1), f, a, 600.0f);
+    CHECK(led.rows() == 40);
+    t = FakeThread::heterogeneous(100, 12);
+    bool pastEnd = false;
+    const auto guarded_classify = [&](std::size_t i) {
+        pastEnd = pastEnd || i >= t.msgs.size();
+        return t.classify(std::min(i, t.msgs.size() - 1));
+    };
+    const auto guarded_id = [&](std::size_t i) {
+        pastEnd = pastEnd || i >= t.msgs.size();
+        return t.id_of(std::min(i, t.msgs.size() - 1));
+    };
+    led.sync(t.msgs.size(),
+             TranscriptMutation{1, 2, TranscriptMutationKind::Prepend, 0, 80},
+             f, guarded_classify, guarded_id);
+    CHECK(!pastEnd);
+    CHECK(led.rows() == 100);
+    // An append past the end gets the same answer, not a clamp that leaves
+    // the ledger agreeing by accident.
+    pastEnd = false;
+    led.sync(t.msgs.size(),
+             TranscriptMutation{2, 3, TranscriptMutationKind::Append, 100, 30},
+             f, guarded_classify, guarded_id);
+    CHECK(!pastEnd);
+    CHECK(led.rows() == 100);
+}
+
 int main() {
     test_pinned_bottom_top_is_the_clamped_top_not_the_total();
     std::printf("=== test_transcript_ledger ===\n");
@@ -1163,6 +1205,7 @@ int main() {
     test_the_ledgers_hold_every_visible_pane();
     test_an_anchor_taken_before_sync_names_the_old_row();
     test_anchor_survives_a_shorter_transcript();
+    test_a_stale_prepend_never_reads_past_the_list();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;
