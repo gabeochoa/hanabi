@@ -54,7 +54,7 @@ COMP = "src/ecs/components.h"
 MP = "src/ecs/main_pane_system.h"
 # The main pane's large methods live in units now, a level of indentation
 # out from where they sat in the header, so their anchors name the unit.
-MPU = "src/ecs/main_pane_unit.cpp"
+MPU = "src/ecs/main_pane_home_unit.cpp"  # Home moved here in the build-speed split
 MPC = "src/ecs/main_pane_composer_unit.cpp"
 MPT = "src/ecs/main_pane_text_unit.cpp"
 SBR = "src/ecs/sidebar_rows_unit.cpp"

@@ -301,3 +301,138 @@ didn't price is that those targets are also how a person uses Hanabi all day,
 where an unoptimised frame missed a 120 Hz budget outright. `make run-dev`
 keeps the fast edit loop for somebody who asks for it by name, and
 `DAILY_DRIVER.md` has the paired frame numbers.
+
+## A cache every checkout shares, December 2026
+
+The ask was twenty times faster, with `make run` staying at `-O2` because
+the frames are the point. The honest result is that no single build got
+twenty times faster, and the builds people actually repeat got most of
+the way there. A clean app whose objects this machine has made before
+takes about eight seconds instead of fifty, reverting a header edit that
+touched half the app takes under four instead of recompiling it, and a
+genuinely new edit to a message bubble takes ten seconds instead of
+twenty-one. A tree nobody has ever compiled still costs a minute of
+clang. That last number is a floor, not a lack of effort, and the end of
+this section says exactly what it's made of.
+
+### The numbers
+
+An Apple M4 Max with 16 cores, Apple clang 21.0.0 and zig 0.16.0, the
+baseline at `a64e2d5a` in its own worktree and everything measured while
+holding every core, because the first pass timed the queue for cores
+rather than the build and produced a 200-second no-op. Neighbours still
+show up in the load average, so treat a second either way as noise. The
+baseline clean build ran at 50.1, 49.6 and 56.0 seconds across three
+windows; the table uses the first window throughout, where the
+incremental rows came from too.
+
+| Build | Before | After |
+|---|---:|---:|
+| Clean app, objects never compiled on this machine | 50.1 s | 62.7 s |
+| Clean app, fresh worktree, objects compiled before | 50.1 s | 8.1 s |
+| Reverting edits to `components.h` and five more files | about a clean build | 3.9 s |
+| Clean test executables (232), compiled before | 57.4 s | 15.4 s |
+| Clean test executables, never compiled | 57.4 s | 60.4 s |
+| One novel line in the sidebar rows | 10.4 s | 8.5 s |
+| One novel line in a message bubble | 20.6 s | 9.9 s |
+| One novel line in `render_transcript` itself | 20.6 s | 17.9 s |
+| One novel line in `chat_providers.cpp` | 4.9 s | 5.3 s |
+| One novel line in `main_pane_system.h` | 33.2 s | 31.3 s |
+| One novel line in `components.h` | 46.9 s | 52.5 s |
+| No-op app / tests | 0.9 / 2.1 s | 1.1 / 1.7 s |
+
+Two rows got worse and they deserve naming rather than burying. Splitting
+units means each new one re-optimises the shared UI inlines it uses, so a
+cold-cache clean build and a `components.h` edit both pay more compiler
+CPU than before. That's the trade the first half of this file already
+described, taken again on purpose: edits and reverts are what a person
+does all day, and a tree nobody has compiled happens once per commit at
+most, after which every checkout on the machine shares the result.
+
+### The cache
+
+Zig's cache is per checkout and keeps one manifest per step, which this
+file noted as a known limit: a second clone recompiled everything, and
+flipping branches back and forth recompiled the changed files every time.
+`scripts/compile_object.py` now keeps a content-addressed cache in
+`~/Library/Caches/hanabi/compile-v1`, shared by every checkout, in the
+shape ccache calls direct mode. A manifest keyed by the compiler, the
+normalised command and the source's contents lists the exact headers the
+last compile read, and a hit re-hashes those files before handing back
+anything. Several entries live under one manifest, so flipping between
+branches finds each branch's objects rather than whichever one ran last.
+`HANABI_COMPILE_CACHE=0` turns it off, and a size ceiling prunes the
+oldest objects at most hourly, because preludes are big and a laptop disk
+isn't.
+
+Three details make an object safe to move. `-ffile-prefix-map` takes the
+checkout path out of the debug info and out of `source_location` — widget
+identity hashes the call site's file, so until now the same widget had a
+different id in every checkout, and mixing cached objects would have
+given one binary two answers for one call site. The manifest records the
+names of every header in the tree, since a new header that shadows an
+include changes a compile without changing any file the old compile read.
+And warnings are stored and replayed, so a hit under `-Dwerror=false`
+says what a compile would have said.
+
+Preludes are never restored, and finding out why cost the most interesting
+hour of this work. Apple clang records absolute input paths in a PCH, and
+`-relocatable-pch` doesn't change that: a prelude from one worktree
+redefines every enumerator in another. Even in one checkout, a restored
+prelude breaks `#pragma once` as soon as a header's mtime moves, content
+validation notwithstanding — the exact shape of reverting a header edit.
+`-fpch-codegen` looked like the bigger prize and isn't usable either; it
+cut the transcript unit from 20.2 to 13.4 seconds and its object from
+14.6 MB to 1.7 MB, and then clang couldn't compile the PCH object itself,
+losing `initializer_list` on the way. So when the cache knows a prelude's
+exact inputs, the prelude step writes a small placeholder carrying the
+command that would build it, and the first unit that actually misses
+builds the real prelude under a lock. A build whose units all hit never
+pays for a prelude at all, which was most of what a clean build had left.
+
+### The units, and what didn't help
+
+`-ftime-trace` said where a novel edit goes, and it isn't parsing. The
+main pane rows unit spent 18.6 of 21.9 seconds in the backend, 8.9 of
+those in the inliner, with the frontend at about three seconds because
+the prelude already does its job. Linking the app takes 0.13 seconds.
+Dropping debug info saved a tenth, `-O1` saved a fifth and would have
+broken the mode checker's promise that gates measure `-O2`, and
+visibility, warning and vectorisation flags were all noise. What remains
+is smaller units, so the transcript, bubbles, tool rows and notices
+compile apart now, as do Home, the shell and the find bar, and the
+sidebar's rows, search, chat row and menus. A wider split was measured
+and trimmed back: taking the text, popover, settings, command and overlay
+units apart too pushed a cold clean build further out for edits people
+make less often.
+
+The tests didn't need consolidating. Linking 232 executables costs about
+14 CPU-seconds in total, and the objects behind them were already shared
+through the graph; the cold cost was always compiling, which is what the
+cache removes. Caching the links themselves was rejected because a linked
+executable records the absolute paths of its objects for the debugger, so
+a restored test would point lldb at another checkout's cache.
+
+### Checking it
+
+Unit tests pass 223/223, and the mode checker confirms both binaries are
+`-O2`. The scripted-UI suite passes 846 of 850 selected scripts; the four
+failures are queue scripts that fail identically on a plain `a64e2d5a`
+build, which I checked by building one rather than assuming, because
+widget ids moved in this change and that was exactly the kind of breakage
+to rule out. The real window passes its smoke scenes except the ones that
+need an Accessibility grant this machine doesn't give the process.
+Runtime didn't move: hovering the sidebar is 1.80 ms p95, typing 1.87 and
+2.00, scrolling a long transcript 1.80, all under a load average of 13.
+`tests/test_compile_object.py` covers the cache itself — a fresh checkout
+hitting, a header edit missing, flipping back hitting again, a new header
+missing, and a lazy prelude turning real only when a novel unit needs it.
+
+What's left is zig and clang. A fresh `.zig-cache` spends about 3.3
+seconds compiling `build.zig` before the graph exists, which an empty
+`build.zig` does too, and each cache hit still costs zig roughly a quarter
+second of hashing. Together they're most of the eight seconds a warm clean
+build takes. Sharing zig's own cache directory across checkouts would
+remove the first part — I checked that the build runner hits — but it also
+means an unbounded cache that `make clean` no longer cleans, and that
+deserves its own decision rather than a ride-along here.

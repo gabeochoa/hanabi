@@ -35,8 +35,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # The class's header and the units that define its large methods. The walks
 # moved with the methods, so reading the header alone would report a clean
 # sidebar while the rows walked the catalog in another file.
-TARGETS = ("src/ecs/sidebar_system.h", "src/ecs/sidebar_unit.cpp",
-           "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp")
+TARGETS = ("src/ecs/sidebar_system.h",
+           *sorted(str(q.relative_to(ROOT)) for q in (ROOT / "src/ecs").glob("sidebar*_unit.cpp")))
 TARGET = ", ".join(TARGETS)
 
 # Rule 1: these may not touch the catalog at all.

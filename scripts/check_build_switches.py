@@ -54,7 +54,8 @@ VARIANTS = {
         "src/ecs/backend_switch.h", "src/ecs/bug_report_open.h", "src/ecs/capture_marker_system.h",
         "src/ecs/main_pane_system.h", "src/ecs/sidebar_system.h",
         # MainPaneSystem's frame moved out of its header; the branches came with it.
-        "src/ecs/main_pane_unit.cpp", "src/ecs/sidebar_chrome_unit.cpp",
+        "src/ecs/main_pane_unit.cpp", "src/ecs/main_pane_find_unit.cpp",
+        "src/ecs/sidebar_chrome_unit.cpp",
         # Restart-to-update must not relaunch anything under the harness.
         "src/ecs/settings_system.h", "src/keys.h", "src/main.cpp",
         # The scripted commands in their own unit; empty without the define.

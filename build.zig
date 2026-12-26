@@ -519,6 +519,9 @@ const app_sources = [_][]const u8{
     "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
     "src/ecs/settings_rows_unit.cpp", "src/ecs/settings_store_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
     "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp",
+    "src/ecs/main_pane_bubble_unit.cpp", "src/ecs/main_pane_toolrow_unit.cpp", "src/ecs/main_pane_notice_unit.cpp", "src/ecs/main_pane_home_unit.cpp",
+    "src/ecs/main_pane_shell_unit.cpp", "src/ecs/main_pane_find_unit.cpp", "src/ecs/sidebar_menu_unit.cpp", "src/ecs/sidebar_listmenu_unit.cpp",
+    "src/ecs/sidebar_search_unit.cpp", "src/ecs/sidebar_chatrow_unit.cpp",
     "src/ecs/element_unit.cpp",
     // The scripted commands. Empty without the e2e define, so a shipping
     // binary carries no test vocabulary (ecs/e2e_unit.h).
@@ -580,6 +583,9 @@ const e2e_sources = [_][]const u8{
     "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp",
     "src/ecs/settings_rows_unit.cpp", "src/ecs/settings_store_unit.cpp", "src/ecs/loader_drive_unit.cpp", "src/ecs/tab_bar_menu_unit.cpp",
     "src/ecs/sidebar_chrome_unit.cpp", "src/ecs/sidebar_rows_unit.cpp",
+    "src/ecs/main_pane_bubble_unit.cpp", "src/ecs/main_pane_toolrow_unit.cpp", "src/ecs/main_pane_notice_unit.cpp", "src/ecs/main_pane_home_unit.cpp",
+    "src/ecs/main_pane_shell_unit.cpp", "src/ecs/main_pane_find_unit.cpp", "src/ecs/sidebar_menu_unit.cpp", "src/ecs/sidebar_listmenu_unit.cpp",
+    "src/ecs/sidebar_search_unit.cpp", "src/ecs/sidebar_chatrow_unit.cpp",
 };
 
 pub fn build(b: *std.Build) void {

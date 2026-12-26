@@ -1324,7 +1324,7 @@ NSText standard key bindings.
 
 
 
-**Hanabi reference.** `src/ecs/main_pane_rows_unit.cpp` (`Hoverable only because of this listener`) — turn containers still add a no-op click listener solely to become hover-test candidates. `src/ecs/main_pane_system.h::ctx.mouse_was_in_subtree(turn.id)` — message actions are revealed through subtree hover state. Tests: `tests/ui/message_copy_on_hover.e2e` — scripted coverage that hovering a message reveals the Copy action.
+**Hanabi reference.** `src/ecs/main_pane_bubble_unit.cpp` (`Hoverable only because of this listener`) — turn containers still add a no-op click listener solely to become hover-test candidates. `src/ecs/main_pane_system.h::ctx.mouse_was_in_subtree(turn.id)` — message actions are revealed through subtree hover state. Tests: `tests/ui/message_copy_on_hover.e2e` — scripted coverage that hovering a message reveals the Copy action.
 
 - **What the library could offer instead.** Two small additions:
 
@@ -2794,7 +2794,7 @@ frame, a focus ring, an overlay or a selection band over a subtree it owns hits
 this. Every one of them can add a trailing absolute child.
 
 
-**Hanabi reference.** `src/ecs/main_pane_unit.cpp` (`Where the viewport is, drawn LAST`) — minimap scrubber is a trailing absolute child so it draws over mark children. `src/ecs/main_pane_unit.cpp` (`.with_debug_name("minimap_scrubber")`) — extra overlay entity carries the over-subtree draw. Tests: `tests/ui/minimap_navigator.e2e` (`The rail on the right edge takes you to the message you point at.`) — minimap behavior is covered even though the scrubber itself is drawn.
+**Hanabi reference.** `src/ecs/main_pane_home_unit.cpp` (`Where the viewport is, drawn LAST`) — minimap scrubber is a trailing absolute child so it draws over mark children. `src/ecs/main_pane_home_unit.cpp` (`.with_debug_name("minimap_scrubber")`) — extra overlay entity carries the over-subtree draw. Tests: `tests/ui/minimap_navigator.e2e` (`The rail on the right edge takes you to the message you point at.`) — minimap behavior is covered even though the scrubber itself is drawn.
 
 
 **Minimal upstream fix.** An `on_draw_over` callback on `HasOnDraw` enqueued by
@@ -4201,7 +4201,7 @@ is pinned by `tests/ui/user_turn_hugs_the_right_edge.e2e` (`user_avatar y=137`
 against `user_bubble y=131`), which at least makes the rot loud.
 
 
-**Hanabi reference.** `src/ecs/main_pane_system.h` (`kAvatarTop = 6.0f`) — keeps the user avatar top offset as a measured app constant. `src/ecs/main_pane_rows_unit.cpp` (`with_margin(Margin{.top = pixels(kAvatarTop)`) — applies the offset to the user avatar beside the bubble. Tests: `tests/ui/user_turn_hugs_the_right_edge.e2e` (`assert_ui user_avatar x=620 y=141 w=20 h=20`) — pins the avatar's top alignment relative to the bubble.
+**Hanabi reference.** `src/ecs/main_pane_system.h` (`kAvatarTop = 6.0f`) — keeps the user avatar top offset as a measured app constant. `src/ecs/main_pane_bubble_unit.cpp` (`with_margin(Margin{.top = pixels(kAvatarTop)`) — applies the offset to the user avatar beside the bubble. Tests: `tests/ui/user_turn_hugs_the_right_edge.e2e` (`assert_ui user_avatar x=620 y=141 w=20 h=20`) — pins the avatar's top alignment relative to the bubble.
 
 
 **Minimal upstream fix.** `AlignItems::Baseline` / `SelfAlign::Baseline`, where
@@ -4382,7 +4382,7 @@ field, which exists solely because the sidebar had to shout its colour at the
 whole frame to reach one placeholder.
 
 
-**Hanabi reference.** `src/ecs/sidebar_system.h` (`setting it here brightens every muted label in the frame unless the next system re-asserts its own`) — sidebar still writes global font_muted for its search placeholder. `src/ecs/main_pane_unit.cpp` (`ctx.theme.font_muted = theme::text_faint()`) — main pane reasserts muted text color so it does not inherit sidebar state.
+**Hanabi reference.** `src/ecs/sidebar_system.h` (`setting it here brightens every muted label in the frame unless the next system re-asserts its own`) — sidebar still writes global font_muted for its search placeholder. `src/ecs/main_pane_find_unit.cpp` (`ctx.theme.font_muted = theme::text_faint()`) — main pane reasserts muted text color so it does not inherit sidebar state.
 
 
 **Minimal upstream fix.** Either honour the per-widget colours in `text_input`
@@ -8233,7 +8233,7 @@ will also have the parent-relative numbers in hand and no reason to distrust
 them.
 
 
-**Hanabi reference.** `src/ecs/main_pane_unit.cpp` (`const auto railRect = rail.ent().get<afterhours::ui::UIComponent>().rect()`) — The minimap rail reads the laid-out retained rect rather than hit-testing against configured parent-relative translate values. Tests: `tests/ui/minimap_drag.e2e` (`The rail is at x=1072..1082`) — The UI test records the measured absolute rail rect used by coordinate gestures.
+**Hanabi reference.** `src/ecs/main_pane_home_unit.cpp` (`const auto railRect = rail.ent().get<afterhours::ui::UIComponent>().rect()`) — The minimap rail reads the laid-out retained rect rather than hit-testing against configured parent-relative translate values. Tests: `tests/ui/minimap_drag.e2e` (`The rail is at x=1072..1082`) — The UI test records the measured absolute rail rect used by coordinate gestures.
 
 
 **Minimal upstream fix.** Either resolve `with_translate` against the parent's
@@ -8406,7 +8406,7 @@ start of every drag; a scrubber wants a smaller threshold than a list row does
 and cannot ask for one.
 
 
-**Hanabi reference.** `src/ecs/main_pane_unit.cpp` (`if (ctx.mouse.just_pressed) drag.armed = onRail;`) — The minimap rail hand-rolls drag state from raw mouse fields. `src/ecs/main_pane_system.h::drag.live` — The app maintains its own drag-in-progress state and scrolls while live. Tests: `tests/ui/minimap_drag.e2e` (`Releasing OUTSIDE the rail ends the drag`) — The UI test covers held drag behavior, off-rail release, and click-without-drag.
+**Hanabi reference.** `src/ecs/main_pane_home_unit.cpp` (`if (ctx.mouse.just_pressed) drag.armed = onRail;`) — The minimap rail hand-rolls drag state from raw mouse fields. `src/ecs/main_pane_system.h::drag.live` — The app maintains its own drag-in-progress state and scrolls while live. Tests: `tests/ui/minimap_drag.e2e` (`Releasing OUTSIDE the rail ends the drag`) — The UI test covers held drag behavior, off-rail release, and click-without-drag.
 
 
 **Minimal upstream fix.** `ComponentConfig::with_drag_listener()` (or a bare
@@ -9160,7 +9160,7 @@ reaches. A consumer has to know which of the two shapes they are holding before
 they can pick, and nothing in the API distinguishes them.
 
 
-**Hanabi reference.** `src/ecs/main_pane_unit.cpp` (`.with_padding(Padding{.left = pixels(16)})`) — chip row indent uses padding rather than margin. Tests: `tests/ui/subagent_chips_stay_inside_the_rollup.e2e` (`The sub-agent chip row is indented by PADDING, not by a left margin`) — e2e pins containment.
+**Hanabi reference.** `src/ecs/main_pane_home_unit.cpp` (`.with_padding(Padding{.left = pixels(16)})`) — chip row indent uses padding rather than margin. Tests: `tests/ui/subagent_chips_stay_inside_the_rollup.e2e` (`The sub-agent chip row is indented by PADDING, not by a left margin`) — e2e pins containment.
 
 
 **Minimal upstream fix.** Subtract the child's `computed_margin[axis]` in the
@@ -15124,7 +15124,7 @@ CLASS: UI / FOOTGUN
 
 **What was wanted.** A border style carrying an on/off pattern, drawn as one dashed polyline around the rounded outline the fill and the solid stroke already share. Per-side borders can keep their straight runs, since a single side has no corner to follow.
 
-**Hanabi reference.** `src/ecs/main_pane_rows_unit.cpp` (`A dashed rounded edge, sampled here`) samples the bubble's arcs and carries the phase across segments, and `src/ecs/element_renderer.h` (`border_style`) hand-rolls the card patterns a second time, straight sides and all.
+**Hanabi reference.** `src/ecs/main_pane_bubble_unit.cpp` (`A dashed rounded edge, sampled here`) samples the bubble's arcs and carries the phase across segments, and `src/ecs/element_renderer.h` (`border_style`) hand-rolls the card patterns a second time, straight sides and all.
 
 **Cost of the workaround.** Two dash implementations in one app, drawn from `on_draw_fg` where they don't get the renderer's clip, opacity or border insets.
 
@@ -15678,7 +15678,7 @@ Hanabi now orders a card's preview sub-line in the app, and that's where the wor
 
 **What was wanted.** UAX #9 in the text stack, where wrapping already lives. Concretely: bidi classes for the scripts the library ships shaping for plus Hebrew, first-strong paragraph direction with a caller override, the weak and neutral rules, implicit levels, and L2 reordering applied to each line the wrapper produces rather than to the paragraph. A laid-out line should carry its runs in visual order alongside the logical offset each run came from, so measurement, drawing, hit testing, selection and the caret all read one answer. Bracket mirroring belongs in the same pass; bracket-pair resolution, isolates and explicit controls can follow, since chat text needs the implicit algorithm far more often than it needs those. Keeping `shape_arabic` as the shaper underneath is fine, provided it stops deciding order — an app that hands it a pure Arabic run gets the right glyphs today, and that's what Hanabi's preview depends on.
 
-**Hanabi reference.** `src/ecs/bidi_preview.h` implements the implicit algorithm for one plain line and states its border, `src/ecs/main_pane_unit.cpp` (`dc_sub_run`) draws the runs, and `tests/unit/test_bidi_preview.cpp` pins the order. Nothing else in the app reorders: the transcript, the sidebar, tab titles and the boards all take the library's answer.
+**Hanabi reference.** `src/ecs/bidi_preview.h` implements the implicit algorithm for one plain line and states its border, `src/ecs/main_pane_home_unit.cpp` (`dc_sub_run`) draws the runs, and `tests/unit/test_bidi_preview.cpp` pins the order. Nothing else in the app reorders: the transcript, the sidebar, tab titles and the boards all take the library's answer.
 
 **Cost of the workaround.** The most-read surface is the wrong one. A card preview now reads correctly while the conversation it opens doesn't, so the app contradicts itself, and every other consumer with user text in it has to discover the same border before finding out that labels can't carry them past it.
 

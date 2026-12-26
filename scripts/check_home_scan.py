@@ -12,10 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # The header and every unit defining part of the class, for the same reason
 # check_sidebar_scan.py reads its units: the catalog accesses moved with the
 # methods, and a header-only read would call that a cleanup.
-TARGETS = ("src/ecs/main_pane_system.h", "src/ecs/main_pane_unit.cpp",
-           "src/ecs/main_pane_popover_unit.cpp",
-           "src/ecs/main_pane_composer_unit.cpp",
-           "src/ecs/main_pane_text_unit.cpp", "src/ecs/main_pane_rows_unit.cpp")
+TARGETS = ("src/ecs/main_pane_system.h",
+           *sorted(str(q.relative_to(ROOT)) for q in (ROOT / "src/ecs").glob("main_pane*_unit.cpp")))
 TARGET = ", ".join(TARGETS)
 COMPONENTS = "src/ecs/components.h"
 # render_composer: the @ picker's one catalog read, memoised on the draft and
