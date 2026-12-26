@@ -53,7 +53,7 @@
 #include <afterhours/src/plugins/files.h>
 
 #include "../api/disk_cache.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "../settings.h"
 #include "../text_zoom.h"
 #include "../util/prof.h"
@@ -88,7 +88,7 @@
 #include "../ui/settings_transfer.h"
 #include "../line_spacing.h"
 #include "../ui/minimap_marks.h"
-#include "../ui/model_menu.h"
+#include "../core/model_menu.h"
 #include "../ui/effort_menu.h"
 #include "../ui/slash_commands.h"
 #include "../util/scroll_prefs.h"

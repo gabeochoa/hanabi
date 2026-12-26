@@ -31,7 +31,7 @@
 #include "../../src/util/format.h"
 #include "../../src/util/textscan.h"
 #include "../../src/ui/slash_commands.h"
-#include "../../src/ui/model_menu.h"
+#include "../../src/core/model_menu.h"
 #include "../../src/ui/transcript_copy.h"
 #include "../../src/launch_policy.h"
 #include "../../src/api/artifact_sniff.h"

@@ -1,11 +1,11 @@
 // Where a session started, whether a machine started it, and what the
-// sidebar does with both (api/session_origin.h, ecs/sidebar_buckets.h):
+// sidebar does with both (core/session_origin.h, ecs/sidebar_buckets.h):
 // the reference's AutomationOrigin precedence and its Group by Origin.
 #include <cstdio>
 #include <string>
 #include <vector>
 
-#include "../../src/api/session_origin.h"
+#include "../../src/core/session_origin.h"
 #include "../../src/ecs/sidebar_buckets.h"
 #include "../../src/ui/slash_commands.h"
 

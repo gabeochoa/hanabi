@@ -50,7 +50,7 @@
 #include <vector>
 
 #include "client.h"
-#include "../ui/model_menu.h"
+#include "../core/model_menu.h"
 #include "compaction.h"
 #include "inbox_state_wire.h"
 #include "wire_clock.h"

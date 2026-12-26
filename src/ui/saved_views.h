@@ -34,14 +34,14 @@
 
 #include "../util/small_vector.h"
 #include "../api/types.h"
-#include "../ecs/surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "../ecs/thread_model.h"
 #include "../util/format.h"
 
 namespace hanabi::views {
 
 // Which list a shelf reads from -- or, for a board, no list at all. A Pane
-// shelf names a reserved surface id (ecs/surface_tabs.h) and opening it opens
+// shelf names a reserved surface id (core/surface_tabs.h) and opening it opens
 // that pane and leaves the sidebar selection alone, which is the whole
 // difference between a board row and a view row. The rows themselves arrive
 // with the sidebar lane; the scope exists now so their ids are written once.

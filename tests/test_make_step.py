@@ -15,7 +15,9 @@ class MakeStep(unittest.TestCase):
             "#!/bin/sh\n"
             "if [ \"$2\" = --help ]; then\n"
             "  printf 'Steps:\\n  install (default)  x\\n  run  x\\n  run-mock  x\\n"
-            "  run-dev  x\\n  live  x\\n  test  x\\n  gate  x\\n\\nGeneral Options:\\n'\n"
+            "  run-dev  x\\n  live  x\\n  test  x\\n  gate  x\\n  core  x\\n"
+            "  client  x\\n  ui  x\\n  test-core  x\\n  test-client  x\\n"
+            "  test-ui  x\\n\\nGeneral Options:\\n'\n"
             "else\n"
             "  printf 'ran:%s\\n' \"$*\"\n"
             "fi\n",
@@ -56,7 +58,7 @@ class MakeStep(unittest.TestCase):
     def test_check_requires_the_forwarded_launch_and_gate_steps(self):
         done = self.run_step("--check")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("all 7 forwarded names are real", done.stdout)
+        self.assertIn("all 13 forwarded names are real", done.stdout)
 
 
 if __name__ == "__main__":

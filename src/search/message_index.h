@@ -70,7 +70,7 @@
 #include <vector>
 
 #include "../message_index_limits.h"
-#include "../ui/sidebar_query.h"
+#include "../core/sidebar_query.h"
 
 namespace hanabi::search {
 

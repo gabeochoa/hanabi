@@ -33,7 +33,7 @@
 #include "../api/drafts_wire.h"
 #include "../api/session_catalog.h"
 #include "../api/backend_endpoints.h"
-#include "../api/chat_provider_id.h"
+#include "../core/chat_provider_id.h"
 #include "../api/client.h"
 #include "../api/cold_catalog.h"
 #include "memory_page.h"
@@ -54,8 +54,8 @@
 #include "composer_escape.h"
 #include "focus_routing.h"
 #include "pane_layout.h"
-#include "tab_groups.h"
-#include "layout_tree.h"
+#include "../core/tab_groups.h"
+#include "../core/layout_tree.h"
 #include "pane_zoom.h"
 #include "inbox_sync_driver.h"
 #include "../ui/snooze_custom_flow.h"
@@ -70,7 +70,7 @@
 #include "stream_queue.h"
 #include "send_routing.h"
 
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "workspace_switcher.h"
 #include "model_menu_cache.h"
 

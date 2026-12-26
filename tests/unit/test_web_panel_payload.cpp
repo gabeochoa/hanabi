@@ -9,8 +9,8 @@
 #include <string>
 #include <vector>
 
-#include "../../src/ecs/surface_tabs.h"
-#include "../../src/web_panel_payload.h"
+#include "../../src/core/surface_tabs.h"
+#include "../../src/core/web_panel_payload.h"
 
 static int g_failures = 0;
 #define CHECK(...)                                                     \

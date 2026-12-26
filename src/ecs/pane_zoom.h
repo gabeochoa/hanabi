@@ -27,7 +27,7 @@
 #include <vector>
 
 #include "../ui/design_tokens.h"
-#include "layout_geometry.h"
+#include "../core/layout_geometry.h"
 
 namespace ecs::model {
 

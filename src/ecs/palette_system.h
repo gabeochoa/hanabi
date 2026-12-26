@@ -31,7 +31,7 @@
 
 #include "../entity_lookup.h"
 #include "../keys.h"
-#include "../palette_rank.h"
+#include "../core/palette_rank.h"
 #include "../palette_rows.h"
 #include "../settings.h"
 #include "../ui/accessibility.h"
@@ -50,7 +50,7 @@
 #include "numeric_text.h"
 #include "plain_preview.h"
 #include "sidebar_buckets.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "../ui/edged_field.h"
 #include "../util/prof.h"
 #include "ui_imports.h"

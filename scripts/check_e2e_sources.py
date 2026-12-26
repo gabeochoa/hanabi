@@ -111,7 +111,8 @@ def reaches(root: pathlib.Path, src: str, prelude: str | None = None) -> tuple[b
 def check(root: pathlib.Path) -> list[str]:
     text = (root / "build.zig").read_text()
     sources = []
-    for name in ("app_sources", "app_objc_sources", "app_arc_sources",
+    for name in ("core_sources", "client_sources", "client_arc_sources", "ui_sources",
+                 "ui_objc_sources", "ui_arc_sources", "app_sources",
                  "app_stamp_source"):
         sources += source_list(text, name)
     listed = set(source_list(text, "e2e_sources"))

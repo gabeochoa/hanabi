@@ -30,7 +30,7 @@
 #include "../test_hooks.h"
 #include "../util/capture_clock.h"
 #include "../native_snooze_prompt.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "transcript_reconcile.h"
 #include "pane_state.h"
 #include "tab_model.h"  // model::merge_panes

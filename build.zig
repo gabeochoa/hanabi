@@ -499,13 +499,91 @@ const run_by_default = [_][]const u8{
     "test_perf",
 };
 
-const app_sources = [_][]const u8{
-    "src/api/journal_auth.cpp",  "src/api/journal_client.cpp", "src/api/auth.cpp",
-    "src/api/backend_endpoints.cpp", "src/api/chat_providers.cpp",   "src/api/config.cpp",           "src/api/disk_cache.cpp",        "src/api/http_client.cpp",
-    "src/api/mock_client.cpp",
-    "src/api/token_store.cpp",      "src/main.cpp",                  "src/preload.cpp",
-    "src/settings.cpp", "src/plugins/plugin_host.cpp", "src/ui/font_system.cpp",        "src/util/process.cpp",
-    "src/util/alloc_counters.cpp",
+// The tests whose whole include closure stays in core (scripts/check_layers.py
+// recomputes it). They link libhanabi_core.a and nothing else of hanabi's, so
+// `zig build test-core` never compiles a socket or a window. A test that
+// isn't listed here or below is a UI test, which is the safe default for a
+// new one; listing it is a claim the checker then holds it to.
+const core_tests = [_][]const u8{
+    "test_notify_events", "test_diff", "test_trend",
+    "test_heap_walk", "test_ellipsize", "test_sidebar_query",
+    "test_search_index", "test_palette_ranking", "test_update_ready",
+    "test_switch_probe", "test_quit_confirmation", "test_text_zoom",
+    "test_line_spacing", "test_paste_image", "test_web_panel_payload",
+    "test_blocked_recovery", "test_downscale", "test_click_latch",
+    "test_latency", "test_tab_groups", "test_tab_groups_json",
+    "test_small_vector",
+};
+// The same claim one layer up: core plus the client, no UI header, no
+// Afterhours, no AppKit or Metal. They link libhanabi_core.a and
+// libhanabi_client.a.
+const client_tests = [_][]const u8{
+    "test_auth", "test_send", "test_tools",
+    "test_elicitation", "test_compaction", "test_outbox",
+    "test_session_catalog", "test_cold_catalog", "test_session_changes",
+    "test_memory_wire", "test_issues", "test_spaces_wire",
+    "test_companion_wire", "test_folders_wire", "test_pins_wire",
+    "test_synced_preferences", "test_link_preview", "test_space_manage",
+    "test_transcript_writer", "test_create_title", "test_list_failure",
+    "test_element_table", "test_element_kinds", "test_element_tree",
+    "test_shortcode", "test_halt_state", "test_mock_scale",
+    "test_drafts_wire", "test_tool_kinds", "test_notice_kinds",
+    "test_journal_auth", "test_session_cache_clocks", "test_transcript_export",
+    "test_resume_paging", "test_mock_knobs", "test_message_fixture",
+    "test_inbox_state_client", "test_artifact_policy", "test_surface_never_sends",
+    "test_draft_key", "test_store_wire", "test_backend_endpoints",
+    "test_chat_providers", "test_chat_widgets",
+};
+
+// ---- three static libraries, and a thin app on top ------------------------
+//
+// Hanabi is the client -- whatever it talks to is the server -- so the
+// layers are:
+//
+//   hanabi_core    shared, pure code with no window and no network in it:
+//                  the layout document, the query grammar, search, palette
+//                  ranking, and the utilities under src/util that draw
+//                  nothing. Most of it is header-only on purpose (there's no
+//                  LTO here, so a helper called per line shouldn't trade
+//                  inlining for a build saving), which is why this archive
+//                  is small and `zig build test-core` is where the headers
+//                  get proved on their own.
+//   hanabi_client  src/api plus the socket: HTTP, the journal client, the
+//                  provider clients, the mock, the disk cache and the outbox.
+//                  It depends on core and on Foundation, and on nothing that
+//                  can draw.
+//   hanabi_ui      everything that draws or takes input: the ECS units,
+//                  the font system, plugins, the native macOS bridges, and
+//                  settings, which reads the UI's own tables.
+//   hanabi         main.cpp, the build stamp, and the allocation counters.
+//                  The counters stay here rather than in core because they
+//                  define the global operator new; in an archive every test
+//                  links, the linker would pull them into every test.
+//
+// src/core holds the headers both sides need, so the client no longer
+// reaches into src/ui for a model list or a palette table and the layout
+// document no longer lives with the systems that draw it. tab_model.h and
+// components.h stayed UI: both include Afterhours, so calling them core
+// would have been a label rather than a boundary.
+//
+// scripts/check_layers.py holds all of this to the tree -- every compiled
+// source's include closure, the shared headers, and the test lists above.
+// The archives themselves are per flag set, so the app, the scripted twin,
+// the dev app and the tests each get the objects their own flags made, and
+// an object nobody recompiled is still the cross-checkout cache's object.
+const core_sources = [_][]const u8{"src/util/process.cpp"};
+const client_sources = [_][]const u8{
+    "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/api/auth.cpp",
+    "src/api/backend_endpoints.cpp", "src/api/chat_providers.cpp", "src/api/config.cpp",
+    "src/api/disk_cache.cpp", "src/api/http_client.cpp", "src/api/mock_client.cpp",
+    "src/api/token_store.cpp",
+};
+// The socket is Foundation, compiled under ARC. It's the client's one
+// Objective-C++ file, and it imports no AppKit.
+const client_arc_sources = [_][]const u8{"src/ws_socket.mm"};
+const ui_sources = [_][]const u8{
+    "src/preload.cpp",
+    "src/settings.cpp", "src/plugins/plugin_host.cpp", "src/ui/font_system.cpp",
     "src/afterhours_files.cpp",     "src/ui_context.cpp",
     // The app's systems, a unit apiece where they're big and a unit per
     // neighbourhood where they aren't (ecs/system_units.h). main.cpp used to
@@ -527,13 +605,15 @@ const app_sources = [_][]const u8{
     // binary carries no test vocabulary (ecs/e2e_unit.h).
     "src/ecs/e2e_unit.cpp",
 };
-// Compiled on its own with the commit hash as a define; see build_stamp.h.
-const app_stamp_source = [_][]const u8{"src/build_stamp.cpp"};
-const app_objc_sources = [_][]const u8{
+const ui_objc_sources = [_][]const u8{
     "src/native_snooze_prompt.mm", "src/a11y_bridge.mm", "src/gpu_mem.mm", "src/menubar.mm", "src/native_capture_probe.mm", "src/native_extras.mm", "src/pointer_probe.mm", "src/resize_drive.mm", "src/pinch_bridge.mm", "src/return_keys.mm", "src/sokol_impl.mm",
 };
 // The ObjC++ files compiled under ARC (native_menu.mm needs __weak).
-const app_arc_sources = [_][]const u8{ "src/native_menu.mm", "src/ws_socket.mm", "src/plugins/native_plugins.mm" };
+const ui_arc_sources = [_][]const u8{ "src/native_menu.mm", "src/plugins/native_plugins.mm" };
+// What's left of the app itself.
+const app_sources = [_][]const u8{ "src/main.cpp", "src/util/alloc_counters.cpp" };
+// Compiled on its own with the commit hash as a define; see build_stamp.h.
+const app_stamp_source = [_][]const u8{"src/build_stamp.cpp"};
 
 const frameworks = [_][]const u8{
     "CoreFoundation", "CoreServices", "CoreText",           "Metal",        "MetalKit",
@@ -720,7 +800,7 @@ pub fn build(b: *std.Build) void {
         .stamp_define = stamp_define,
     });
     // `output/hanabi.exe`: the extension the whole repo keys on.
-    const install_app = b.addInstallFileWithDir(app, .prefix, "hanabi.exe");
+    const install_app = b.addInstallFileWithDir(app.exe, .prefix, "hanabi.exe");
     const resources = b.addInstallDirectory(.{ .source_dir = b.path("resources"), .install_dir = .prefix, .install_subdir = "resources" });
     b.getInstallStep().dependOn(&install_app.step);
     b.getInstallStep().dependOn(&resources.step);
@@ -736,10 +816,30 @@ pub fn build(b: *std.Build) void {
         .branding_dir = branding_dir,
         .stamp_define = stamp_define,
     });
-    const install_uitest = b.addInstallFileWithDir(uitest, .prefix, "hanabi_uitest.exe");
+    const install_uitest = b.addInstallFileWithDir(uitest.exe, .prefix, "hanabi_uitest.exe");
     const uitest_build = b.step("uitest-build", "Build output/hanabi_uitest.exe (the scripted-UI harness) without running it");
     uitest_build.dependOn(&install_uitest.step);
     uitest_build.dependOn(&resources.step);
+
+    // ---- the libraries on their own ------------------------------------------
+    // The app's own archives, at the app's flags, installed where a person
+    // can look at them. `client` brings core with it and `ui` brings both,
+    // because that's the dependency each one states -- but neither compiles
+    // anything above itself, which is the whole reason to ask for one.
+    {
+        const install_core = b.addInstallFileWithDir(app.core, .{ .custom = "lib" }, "libhanabi_core.a");
+        const install_client = b.addInstallFileWithDir(app.client, .{ .custom = "lib" }, "libhanabi_client.a");
+        const install_ui = b.addInstallFileWithDir(app.ui, .{ .custom = "lib" }, "libhanabi_ui.a");
+        const core_step = b.step("core", "Build output/lib/libhanabi_core.a alone: no window, no network");
+        core_step.dependOn(&install_core.step);
+        const client_step = b.step("client", "Build output/lib/libhanabi_client.a (and core under it): the API, the socket, the providers and the mock, with nothing that draws");
+        client_step.dependOn(&install_client.step);
+        client_step.dependOn(&install_core.step);
+        const ui_step = b.step("ui", "Build output/lib/libhanabi_ui.a (and the client and core under it): the ECS units, fonts, plugins and the native bridges");
+        ui_step.dependOn(&install_ui.step);
+        ui_step.dependOn(&install_client.step);
+        ui_step.dependOn(&install_core.step);
+    }
 
     // ---- the development build ----------------------------------------------
     // `zig build dev` is the app at -O0 and `zig build dev-uitest` the
@@ -792,7 +892,7 @@ pub fn build(b: *std.Build) void {
             .branding_dir = branding_dir,
             .stamp_define = stamp_define,
         });
-        dev_step.dependOn(&b.addInstallFileWithDir(dev_app, .{ .custom = "dev" }, "hanabi.exe").step);
+        dev_step.dependOn(&b.addInstallFileWithDir(dev_app.exe, .{ .custom = "dev" }, "hanabi.exe").step);
         dev_step.dependOn(&dev_resources.step);
     }
     const dev_uitest_step = b.step("dev-uitest", "Build output/dev/hanabi_uitest.exe unoptimised, for running a few scripts while editing (HANABI_UI_EXE=output/dev/hanabi_uitest.exe; the suite still builds -O2)");
@@ -808,7 +908,7 @@ pub fn build(b: *std.Build) void {
             .branding_dir = branding_dir,
             .stamp_define = stamp_define,
         });
-        dev_uitest_step.dependOn(&b.addInstallFileWithDir(dev_uitest, .{ .custom = "dev" }, "hanabi_uitest.exe").step);
+        dev_uitest_step.dependOn(&b.addInstallFileWithDir(dev_uitest.exe, .{ .custom = "dev" }, "hanabi_uitest.exe").step);
         dev_uitest_step.dependOn(&dev_resources.step);
     }
 
@@ -904,6 +1004,37 @@ pub fn build(b: *std.Build) void {
         const r2 = command(b, argv.items, null);
         for (run_by_default) |n| r2.step.dependOn(installed.get(n).?);
         ue.dependOn(&r2.step);
+    }
+
+    // One layer's tests at a time. test-core compiles no socket and no
+    // window, test-client adds the API and still draws nothing, and test-ui
+    // is everything left -- the tests that name a UI header, which is most
+    // of them and is worth knowing rather than rounding away. Together
+    // they're unit-e2e, and check_layers.py keeps the lists honest.
+    {
+        const subsets = [_]struct { name: []const u8, desc: []const u8, names: ?[]const []const u8 }{
+            .{ .name = "test-core", .desc = "The core tests alone, linking libhanabi_core.a and nothing else of hanabi's", .names = &core_tests },
+            .{ .name = "test-client", .desc = "The client tests alone, linking libhanabi_core.a and libhanabi_client.a", .names = &client_tests },
+            .{ .name = "test-ui", .desc = "Every other test executable: the ones whose closure names a UI header", .names = null },
+        };
+        for (subsets) |subset| {
+            var names = std.ArrayList([]const u8).empty;
+            if (subset.names) |listed| {
+                names.appendSlice(b.allocator, listed) catch @panic("oom");
+            } else {
+                for (run_by_default) |n| {
+                    if (std.mem.eql(u8, n, "test_perf")) continue;
+                    if (inList(n, &core_tests) or inList(n, &client_tests)) continue;
+                    names.append(b.allocator, n) catch @panic("oom");
+                }
+            }
+            var argv = std.ArrayList([]const u8).empty;
+            argv.appendSlice(b.allocator, &.{ "bash", "scripts/run_unit_tests.sh" }) catch @panic("oom");
+            for (names.items) |n| argv.append(b.allocator, b.fmt("output/tests/{s}", .{n})) catch @panic("oom");
+            const r = command(b, argv.items, null);
+            for (names.items) |n| r.step.dependOn(installed.get(n).?);
+            b.step(subset.name, subset.desc).dependOn(&r.step);
+        }
     }
 
     // ---- the gates -----------------------------------------------------------
@@ -1329,14 +1460,91 @@ fn compileObject(b: *std.Build, src: []const u8, flags: []const []const u8, incl
     return obj;
 }
 
-// One link: the objects are file inputs, the executable the output.
-fn linkExecutable(b: *std.Build, name: []const u8, objects: []const std.Build.LazyPath, link_flags: []const []const u8) std.Build.LazyPath {
+// One link: the objects and archives are file inputs, the executable the
+// output.
+//
+// `forced` archives go in whole. A macOS linker drops an archive member
+// nothing references yet, and the app has members that exist for their
+// side effects -- the scripted commands, an Objective-C category, a
+// registration a header declares and main only reaches through a factory.
+// Dropping one wouldn't fail the link; it would give a window that's
+// quietly missing something, which is the exact shape of breakage this
+// project keeps refusing. So the app forces all three libraries and gets
+// exactly the objects it linked before they were libraries, and a test
+// takes them the ordinary way, where the linker pulling only what the
+// test references is the point.
+fn linkExecutable(b: *std.Build, name: []const u8, objects: []const std.Build.LazyPath, forced: []const std.Build.LazyPath, archives: []const std.Build.LazyPath, link_flags: []const []const u8) std.Build.LazyPath {
     const r = b.addSystemCommand(&.{cxx});
     r.setName(b.fmt("link {s}", .{name}));
     for (objects) |o| r.addFileArg(o);
+    for (forced) |a| r.addPrefixedFileArg("-Wl,-force_load,", a);
+    for (archives) |a| r.addFileArg(a);
     r.addArgs(link_flags);
     r.addArg("-o");
     return r.addOutputFileArg(name);
+}
+
+// Archives already asked for, by library and the exact flags that made its
+// objects. Two hundred tests share one client archive between them, and the
+// app and test_real share another, because they compile it the same way.
+var archives_by_command: ?std.StringHashMap(std.Build.LazyPath) = null;
+
+// How a library's sources compile: the app's way, with its preludes and the
+// e2e define where that define changes the translation, or a test's way,
+// with the test prelude and no graphics backend declared.
+const LayerOpts = struct {
+    flags: []const []const u8,
+    includes: []const []const u8,
+    branding_dir: std.Build.LazyPath,
+    app: ?AppOpts = null,
+    test_prelude: ?Prelude = null,
+};
+
+fn makeLibrary(b: *std.Build, name: []const u8, sources: []const []const u8, objc_sources: []const []const u8, arc_sources: []const []const u8, opts: LayerOpts) std.Build.LazyPath {
+    if (archives_by_command == null) archives_by_command = std.StringHashMap(std.Build.LazyPath).init(b.allocator);
+    const mode: []const u8 = if (opts.app) |a| (if (a.e2e) "app-e2e" else "app") else "test";
+    const key = commandKey(b, &.{ "library", name, mode }, opts.flags, opts.includes);
+    if (archives_by_command.?.get(key)) |a| return a;
+
+    var objects = std.ArrayList(std.Build.LazyPath).empty;
+    for ([_][]const []const u8{ sources, objc_sources, arc_sources }, [_]Lang{ .by_extension, .by_extension, .objcpp_arc }) |group, lang| {
+        for (group) |src| {
+            const obj = if (opts.app) |a|
+                compileAppObject(b, src, opts.flags, opts.includes, a, lang)
+            else
+                compileObject(b, src, opts.flags, opts.includes, opts.branding_dir, lang, if (std.mem.endsWith(u8, src, ".cpp")) opts.test_prelude else null);
+            objects.append(b.allocator, obj) catch @panic("oom");
+        }
+    }
+    // The shipping e2e unit is empty on purpose; libtool doesn't need to
+    // announce that on every archive.
+    const r = b.addSystemCommand(&.{ "/usr/bin/libtool", "-static", "-no_warning_for_no_symbols", "-o" });
+    r.setName(b.fmt("archive lib{s}.a", .{name}));
+    const archive = r.addOutputFileArg(b.fmt("lib{s}.a", .{name}));
+    for (objects.items) |o| r.addFileArg(o);
+    archives_by_command.?.put(b.dupe(key), archive) catch @panic("oom");
+    return archive;
+}
+
+fn coreLibrary(b: *std.Build, opts: LayerOpts) std.Build.LazyPath {
+    return makeLibrary(b, "hanabi_core", &core_sources, &.{}, &.{}, opts);
+}
+fn clientLibrary(b: *std.Build, opts: LayerOpts) std.Build.LazyPath {
+    return makeLibrary(b, "hanabi_client", &client_sources, &.{}, &client_arc_sources, opts);
+}
+fn uiLibrary(b: *std.Build, opts: LayerOpts) std.Build.LazyPath {
+    return makeLibrary(b, "hanabi_ui", &ui_sources, &ui_objc_sources, &ui_arc_sources, opts);
+}
+
+fn inList(name: []const u8, list: []const []const u8) bool {
+    for (list) |n| if (std.mem.eql(u8, n, name)) return true;
+    return false;
+}
+fn isCoreSource(src: []const u8) bool {
+    return inList(src, &core_sources);
+}
+fn isClientSource(src: []const u8) bool {
+    return inList(src, &client_sources) or inList(src, &client_arc_sources);
 }
 
 // One app object, with the e2e define only where e2e_sources says it changes
@@ -1360,13 +1568,22 @@ fn compileAppObject(b: *std.Build, src: []const u8, flags: []const []const u8, i
     return compileObject(b, src, own, includes, opts.branding_dir, lang, prelude);
 }
 
-fn makeApp(b: *std.Build, opts: AppOpts) std.Build.LazyPath {
+const App = struct {
+    exe: std.Build.LazyPath,
+    core: std.Build.LazyPath,
+    client: std.Build.LazyPath,
+    ui: std.Build.LazyPath,
+};
+
+fn makeApp(b: *std.Build, opts: AppOpts) App {
     const flags = appFlags(b, opts);
     const includes = appIncludes(b);
+    const layer = LayerOpts{ .flags = flags, .includes = includes, .branding_dir = opts.branding_dir, .app = opts };
+    const core = coreLibrary(b, layer);
+    const client = clientLibrary(b, layer);
+    const ui = uiLibrary(b, layer);
     var objects = std.ArrayList(std.Build.LazyPath).empty;
     for (app_sources) |src| objects.append(b.allocator, compileAppObject(b, src, flags, includes, opts, .by_extension)) catch @panic("oom");
-    for (app_objc_sources) |src| objects.append(b.allocator, compileAppObject(b, src, flags, includes, opts, .by_extension)) catch @panic("oom");
-    for (app_arc_sources) |src| objects.append(b.allocator, compileAppObject(b, src, flags, includes, opts, .objcpp_arc)) catch @panic("oom");
     {
         var f = std.ArrayList([]const u8).empty;
         f.appendSlice(b.allocator, flags) catch @panic("oom");
@@ -1378,7 +1595,11 @@ fn makeApp(b: *std.Build, opts: AppOpts) std.Build.LazyPath {
         f.append(b.allocator, b.fmt("-DHANABI_BUILD_SANITIZE_VALUE={d}", .{@intFromBool(opts.sanitize)})) catch @panic("oom");
         for (app_stamp_source) |src| objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, .by_extension, null)) catch @panic("oom");
     }
-    return linkExecutable(b, b.fmt("{s}.exe", .{opts.name}), objects.items, appLinkFlags(b, opts.tls, opts.sanitize));
+    // Core last: the client and the UI both depend on it, and a linker that
+    // searched the other way would still be right here only because the
+    // archives are forced whole.
+    const exe = linkExecutable(b, b.fmt("{s}.exe", .{opts.name}), objects.items, &.{ ui, client, core }, &.{}, appLinkFlags(b, opts.tls, opts.sanitize));
+    return .{ .exe = exe, .core = core, .client = client, .ui = ui };
 }
 
 const TestOpts = struct {
@@ -1449,14 +1670,55 @@ fn makeTest(b: *std.Build, spec: TestSpec, opts: TestOpts) std.Build.LazyPath {
     // app kind: those sources have to stay the app's own commands exactly,
     // or the graph stops handing back the app's objects.
     const test_prelude = if (spec.kind != .app) precompiledPrelude(b, "tests/test_prelude.h", f.items, includes, opts.branding_dir) else null;
+    // A test links the libraries below it and compiles only what's its own.
+    //
+    // The row still names the client sources it needs, because that's the
+    // claim check_layers.py reads and it says what the test is about; the
+    // graph answers it with libhanabi_client.a, and the linker pulls those
+    // members and no others. Core goes into every test for the same reason
+    // a test with no sources of hanabi's is still a core test. A UI test
+    // that names a native bridge compiles that bridge, rather than linking
+    // libhanabi_ui.a: the UI archive at a test's flags would mean compiling
+    // every ECS unit with no graphics backend declared, and at the app's
+    // flags it would mean a cold `zig build unit` building the whole app
+    // before running a menubar test. `zig build ui` is where that archive
+    // gets built and checked.
     var objects = std.ArrayList(std.Build.LazyPath).empty;
+    var wants_client = inList(spec.name, &client_tests);
     for (spec.srcs) |src| {
+        if (isCoreSource(src)) continue;
+        if (isClientSource(src)) {
+            wants_client = true;
+            continue;
+        }
         const lang: Lang = if (spec.arc and std.mem.endsWith(u8, src, ".mm")) .objcpp_arc else .by_extension;
         const prelude = if (std.mem.endsWith(u8, src, ".cpp")) test_prelude else null;
         objects.append(b.allocator, compileObject(b, src, f.items, includes, opts.branding_dir, lang, prelude)) catch @panic("oom");
     }
+    const layer = LayerOpts{
+        .flags = f.items,
+        .includes = includes,
+        .branding_dir = opts.branding_dir,
+        // The app kind compiles its libraries the app's way, so test_real
+        // links the app's own client archive instead of a second copy of it.
+        .app = if (spec.kind == .app) .{
+            .name = spec.name,
+            .opt_flag = opts.opt_flag,
+            .tls = opts.tls,
+            .e2e = false,
+            .werror = opts.werror,
+            .sanitize = opts.sanitize,
+            .debug_flag = opts.debug_flag,
+            .branding_dir = opts.branding_dir,
+            .stamp_define = "",
+        } else null,
+        .test_prelude = test_prelude,
+    };
+    var archives = std.ArrayList(std.Build.LazyPath).empty;
+    if (wants_client) archives.append(b.allocator, clientLibrary(b, layer)) catch @panic("oom");
+    archives.append(b.allocator, coreLibrary(b, layer)) catch @panic("oom");
     for (spec.frameworks) |fw| link.appendSlice(b.allocator, &.{ "-framework", fw }) catch @panic("oom");
-    return linkExecutable(b, spec.name, objects.items, link.items);
+    return linkExecutable(b, spec.name, objects.items, &.{}, archives.items, link.items);
 }
 
 // A command run from the repo root that always runs (tests and gates observe

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """build.zig names its sources explicitly. This holds the lists to the tree:
 
-  * every .cpp/.mm under src/ is in exactly one of the app's three groups,
+  * every .cpp/.mm under src/ is in exactly one library, or the app,
     and nothing in a group is missing from the tree;
   * every tests/unit/*.cpp|.mm and tests/e2e/*.cpp is the first source of one
     TestSpec row, and every row's sources exist;
@@ -29,11 +29,14 @@ def strings(s: str) -> list[str]:
 
 failures: list[str] = []
 
-app = strings(block("app_sources")) + strings(block("app_objc_sources")) + strings(block("app_arc_sources")) + strings(block("app_stamp_source"))
+app = [s for name in ("core_sources", "client_sources", "client_arc_sources",
+                      "ui_sources", "ui_objc_sources", "ui_arc_sources",
+                      "app_sources", "app_stamp_source")
+       for s in strings(block(name))]
 tree = sorted(str(p.relative_to(ROOT)) for p in ROOT.glob("src/**/*") if p.suffix in (".cpp", ".mm"))
 for f in tree:
     if f not in app:
-        failures.append(f"{f}: in the tree, not in build.zig's app source lists")
+        failures.append(f"{f}: in the tree, not in any of build.zig's library or app source lists")
 for f in app:
     if not (ROOT / f).exists():
         failures.append(f"{f}: in build.zig, not in the tree")

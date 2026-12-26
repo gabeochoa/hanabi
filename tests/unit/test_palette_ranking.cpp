@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "../../src/palette_rank.h"
+#include "../../src/core/palette_rank.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \

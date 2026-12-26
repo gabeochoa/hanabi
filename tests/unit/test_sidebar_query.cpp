@@ -3,7 +3,7 @@
 #include <ctime>
 #include <string>
 
-#include "../../src/ui/sidebar_query.h"
+#include "../../src/core/sidebar_query.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \

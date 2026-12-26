@@ -58,7 +58,7 @@
 #include <vector>
 
 #include "../../vendor/nlohmann/json.hpp"
-#include "../api/chat_provider_id.h"
+#include "chat_provider_id.h"
 #include "../util/small_vector.h"
 #include "surface_tabs.h"
 

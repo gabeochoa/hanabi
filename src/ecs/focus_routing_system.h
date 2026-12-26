@@ -13,7 +13,7 @@
 #include "components.h"
 #include "focus_routing.h"
 #include "keyboard_focus.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "ui_imports.h"
 
 namespace ecs {

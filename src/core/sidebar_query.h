@@ -54,7 +54,7 @@
 #include <utility>
 #include <vector>
 
-#include "../api/session_origin.h"
+#include "session_origin.h"
 #include "../util/small_vector.h"
 
 namespace hanabi::sidebar_query {

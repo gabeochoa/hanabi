@@ -24,7 +24,7 @@
 #include "../util/format.h"
 #include "catalog_board_ui.h"
 #include "components.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "ui_imports.h"
 
 namespace ecs {

@@ -17,7 +17,7 @@
 #include <string>
 #include <vector>
 
-#include "../../src/ecs/layout_import.h"
+#include "../../src/core/layout_import.h"
 #include "../../src/ecs/shell_layout.h"
 
 static int failures = 0;

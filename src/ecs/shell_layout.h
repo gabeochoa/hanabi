@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "../util/small_vector.h"
-#include "layout_geometry.h"
+#include "../core/layout_geometry.h"
 #include "pane_zoom.h"
 
 namespace ecs::model {

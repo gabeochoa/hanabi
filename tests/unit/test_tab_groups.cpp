@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 
-#include "../../src/ecs/tab_groups.h"
+#include "../../src/core/tab_groups.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \

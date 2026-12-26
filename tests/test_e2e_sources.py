@@ -11,9 +11,13 @@ checker = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(checker)
 
 BUILD = '''
-const app_sources = [_][]const u8{ "src/a.cpp", "src/b.cpp" };
-const app_objc_sources = [_][]const u8{};
-const app_arc_sources = [_][]const u8{};
+const core_sources = [_][]const u8{};
+const client_sources = [_][]const u8{};
+const client_arc_sources = [_][]const u8{};
+const ui_sources = [_][]const u8{ "src/a.cpp", "src/b.cpp" };
+const ui_objc_sources = [_][]const u8{};
+const ui_arc_sources = [_][]const u8{};
+const app_sources = [_][]const u8{};
 const app_stamp_source = [_][]const u8{};
 const e2e_sources = [_][]const u8{ E2E };
 const library_prelude_sources = [_][]const u8{};

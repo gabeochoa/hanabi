@@ -36,7 +36,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "../ui/sidebar_query.h"
+#include "../core/sidebar_query.h"
 #include "../test_hooks.h"
 #include "../settings.h"
 #include "../ui/session_theme.h"
@@ -67,7 +67,7 @@
 #include "view_editor.h"
 #include "../search/suggestions.h"
 #include "../ui/settings_catalog.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "folder_state.h"
 #include "line_draw_state.h"
 #include "subagent_parent_index.h"

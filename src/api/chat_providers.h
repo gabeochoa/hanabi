@@ -35,7 +35,7 @@
 #include <vector>
 
 #include "backend_endpoints.h"
-#include "chat_provider_id.h"
+#include "../core/chat_provider_id.h"
 #include "client.h"
 
 namespace api {

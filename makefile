@@ -48,7 +48,7 @@ all output:
 
 clean:
 	@echo "make clean -> rm -rf .zig-cache output/objs* output/tests output/hanabi*.exe"
-	@rm -rf .zig-cache output/objs* output/tests output/dev output/hanabi.exe output/hanabi_uitest.exe
+	@rm -rf .zig-cache output/objs* output/tests output/lib output/dev output/hanabi.exe output/hanabi_uitest.exe
 
 clean-all:
 	@echo "make clean-all -> rm -rf .zig-cache output"

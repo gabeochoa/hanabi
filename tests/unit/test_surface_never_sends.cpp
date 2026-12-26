@@ -9,7 +9,7 @@
 #include <string>
 
 #include "../../src/api/types.h"
-#include "../../src/ecs/surface_tabs.h"
+#include "../../src/core/surface_tabs.h"
 
 static int failures = 0;
 #define CHECK(cond)                                                          \

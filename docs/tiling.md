@@ -7,8 +7,8 @@ key that outlives renumbering, widths are equal shares with a 480 px floor and t
 
 | file | what |
 |---|---|
-| `src/ecs/tab_groups.h` | the model: open, preview reuse, select, close, split_off, reserve_group, move_to_group, move_group, merge_all, step, pane_step, kept run, group keys |
-| `src/ecs/tab_groups_json.h` | layout to and from JSON, dropping what is gone; a saved mirror split becomes two panes |
+| `src/core/tab_groups.h` | the model: open, preview reuse, select, close, split_off, reserve_group, move_to_group, move_group, merge_all, step, pane_step, kept run, group keys |
+| `src/core/tab_groups_json.h` | layout to and from JSON, dropping what is gone; a saved mirror split becomes two panes |
 | `src/ecs/pane_layout.h` | shares per pane, drag stopping at the floor, widths past the floor, window extent needed |
 | `src/ecs/pane_geometry.h` | pane widths and origins, and the half of a pane a drop lands on |
 | `src/ecs/tab_model.h` | the app side: groups_of / apply_groups / repair_groups, split_tab, move_tab_to_group, open_in_split, merge_panes, group-aware open / close / bulk close |

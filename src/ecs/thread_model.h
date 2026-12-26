@@ -18,7 +18,7 @@
 
 #include "../api/catalog_packed.h"
 #include "../api/types.h"
-#include "../ui/sidebar_query.h"
+#include "../core/sidebar_query.h"
 
 namespace ecs::model {
 

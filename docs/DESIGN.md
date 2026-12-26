@@ -42,6 +42,16 @@ sit beside those owners when a decision can be tested without graphics: search
 ranking, outbox retries, settings transfer, store wire validation, theme
 contrast, and frame activity all follow that pattern.
 
+The build follows the same seams. Three static libraries sit under a thin
+app: `hanabi_core` for the shared, pure code in `src/core`, search and the
+utilities that draw nothing; `hanabi_client` for `src/api` and the socket,
+which talk to whatever server is configured and can't draw; and `hanabi_ui`
+for the ECS units, fonts, plugins and native bridges. Dependencies point
+one way, and `scripts/check_layers.py` refuses a file that reaches up a
+layer. `make core`, `make client`, `make ui` and the matching `test-`
+targets build and test one layer at a time; `docs/perf/BUILD_SPEED.md` has
+the costs.
+
 ## Frame work and concurrency
 
 The frame thread owns app state. Network, disk, search, and capture work that

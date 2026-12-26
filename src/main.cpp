@@ -78,8 +78,8 @@
 #include "api/http_client.h"
 #include "api/token_store.h"
 #include "ecs/system_prelude.h"  // the components and the UI layer, precompiled
-#include "ecs/surface_tabs.h"
-#include "ecs/layout_import.h"
+#include "core/surface_tabs.h"
+#include "core/layout_import.h"
 #include "ecs/catalog_board_data.h"
 #include "ecs/snooze_wake.h"
 #include "ecs/keyboard_focus.h"

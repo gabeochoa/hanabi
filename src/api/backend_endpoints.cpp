@@ -1,7 +1,7 @@
 #include "backend_endpoints.h"
 
 #include "store_wire.h"
-#include "../web_panel_payload.h"
+#include "../core/web_panel_payload.h"
 
 #include <algorithm>
 #include <cctype>

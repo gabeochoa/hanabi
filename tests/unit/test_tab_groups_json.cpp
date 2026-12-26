@@ -1,7 +1,7 @@
 #include <cstdio>
 #include <string>
 
-#include "../../src/ecs/tab_groups_json.h"
+#include "../../src/core/tab_groups_json.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \

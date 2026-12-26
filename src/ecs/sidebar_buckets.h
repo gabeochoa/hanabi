@@ -54,10 +54,10 @@
 #include <utility>
 #include <vector>
 
-#include "../api/chat_provider_id.h"
+#include "../core/chat_provider_id.h"
 #include "../api/types.h"
 #include "../search/message_index.h"
-#include "../ui/sidebar_query.h"
+#include "../core/sidebar_query.h"
 #include "../util/format.h"
 #include "../util/prof.h"
 #include "thread_model.h"

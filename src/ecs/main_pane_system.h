@@ -85,7 +85,7 @@
 #include "transcript_render_cache.h"
 #include "redact_secrets.h"
 #include "composer_strip.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "search_panel.h"
 #include "catalog_boards_pane.h"
 #include "artifacts_pane.h"
@@ -116,7 +116,7 @@
 #include "scroll_keep.h"
 #include "../api/session_changes.h"
 #include "../ui/syntax_highlighter.h"
-#include "../ui/model_menu.h"
+#include "../core/model_menu.h"
 #include "../ui/effort_menu.h"
 #include "../ui/fold_menu.h"
 #include "../ui/measure_probe.h"
@@ -2641,7 +2641,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // can't reply (an unconfigured http backend), the button stays disabled-
     // styled with an honest caption instead of faking it.
     // The model picker: a popover over the composer strip listing the models
-    // this deployment serves (src/ui/model_menu.h says where the list comes
+    // this deployment serves (src/core/model_menu.h says where the list comes
     // from), with the current one marked. Choosing writes the default-model
     // preference and nothing else — there is no in-flight state to show a
     // spinner for, because there is no per-session model verb in this client

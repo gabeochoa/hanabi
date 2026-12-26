@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-#include "session_origin.h"
+#include "../core/session_origin.h"
 
 namespace api {
 
@@ -1563,7 +1563,7 @@ struct Result {
 // one automation origin -- MEDI and Butterfly fire unattended under it -- and
 // it is also what a person's own chat in a Space carries, which
 // `title_is_human` separates. A row with no recorded origin is never an
-// automation. The rule itself lives in api/session_origin.h.
+// automation. The rule itself lives in core/session_origin.h.
 inline bool is_automation_born(const SessionSummary& s) {
     return origin::is_automation_born(s.origin_application, s.title, s.title_is_human);
 }

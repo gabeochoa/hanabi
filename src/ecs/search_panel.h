@@ -35,7 +35,7 @@
 #include "components.h"
 #include "search_hooks.h"
 #include "sidebar_buckets.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "ui_imports.h"
 
 namespace ecs {

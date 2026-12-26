@@ -9,7 +9,7 @@
 // keys that do, without teaching the program where anybody else keeps
 // their state or what their preferences are called:
 //
-//   theme              a filed preset key (ui/theme_presets.h), night/day
+//   theme              a filed preset key (core/theme_presets.h), night/day
 //                      for the defaults, or system
 //   background_kind    shader, solid, photo, off
 //   shader_preset      a scene key below, including lavaLamp and the
@@ -28,7 +28,7 @@
 // it, Settings applies what changed, and a unit test can hold both halves
 // to the same table.
 
-#include "ui/theme_presets.h"
+#include "core/theme_presets.h"
 
 #include <algorithm>
 #include <cmath>

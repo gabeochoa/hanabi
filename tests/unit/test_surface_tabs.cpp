@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <string>
 
-#include "../../src/ecs/surface_tabs.h"
+#include "../../src/core/surface_tabs.h"
 #include "../../src/ecs/thread_model.h"
 #include "../../src/ui/saved_views_codec.h"
 

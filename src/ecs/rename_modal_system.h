@@ -11,7 +11,7 @@
 
 #include <string>
 
-#include "../ui/sidebar_query.h"
+#include "../core/sidebar_query.h"
 #include "../keys.h"
 #include "../ui/overlay_lifecycle.h"
 #include "../ui/secondary_surface.h"

@@ -23,7 +23,7 @@
 #include <string_view>
 #include <vector>
 
-#include "../web_panel_payload.h"
+#include "../core/web_panel_payload.h"
 #include "components.h"
 
 namespace ecs::model {

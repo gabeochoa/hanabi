@@ -11,7 +11,7 @@
 #include "components.h"
 #include "catalog_board_data.h"
 #include "bug_report_open.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "thread_model.h"
 #include "ui_imports.h"
 #include "../native_extras.h"

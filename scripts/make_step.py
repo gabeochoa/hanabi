@@ -80,7 +80,8 @@ def main(argv):
         # Every name the makefile forwards must be a step Zig really has.
         # The wildcard accepts this list and nothing else, while `live`
         # also has an explicit make rule in front of its step.
-        required = {"live", "test", "gate"} | LAUNCH
+        required = {"live", "test", "gate", "core", "client", "ui",
+                    "test-core", "test-client", "test-ui"} | LAUNCH
         missing = sorted(required - set(known))
         if missing:
             print(f"make targets missing from build.zig: {', '.join(missing)}", file=sys.stderr)

@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-#include "../ui/sidebar_query.h"
+#include "../core/sidebar_query.h"
 
 namespace hanabi::search {
 

@@ -92,6 +92,8 @@ placements, bridge, permissions, and lifecycle.
 zig build              # optimized app
 zig build dev          # unoptimized app for editing
 zig build unit         # unit, e2e, and perf executables
+zig build core         # one library: core, client, or ui
+zig build test-client  # one layer's tests: test-core, test-client, test-ui
 zig build uitest       # scripted UI suite
 zig build tab-fuzz     # randomized tab and pane moves
 zig build gate         # full tests plus screenshot baselines

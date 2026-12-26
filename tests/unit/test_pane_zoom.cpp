@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "../../src/ecs/layout_json.h"
+#include "../../src/core/layout_json.h"
 #include "../../src/ecs/shell_layout.h"
 
 static int failures = 0;

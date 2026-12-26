@@ -40,7 +40,7 @@
 #include "../menubar.h"
 #include "../resize_drive.h"
 #include "../shortcuts.h"
-#include "surface_tabs.h"
+#include "../core/surface_tabs.h"
 #include "../keys.h"
 #include "shell_chrome.h"
 #include "shell_layout.h"

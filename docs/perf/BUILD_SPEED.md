@@ -436,3 +436,83 @@ build takes. Sharing zig's own cache directory across checkouts would
 remove the first part — I checked that the build runner hits — but it also
 means an unbounded cache that `make clean` no longer cleans, and that
 deserves its own decision rather than a ride-along here.
+
+## Three libraries, December 2026
+
+Hanabi compiles as three static libraries now, with the app thin on top of
+them. Hanabi is the client — whatever it talks to is the server — so they're
+`libhanabi_core.a`, `libhanabi_client.a` and `libhanabi_ui.a`, and the
+dependencies point one way: the client needs core, the UI needs both, and
+nothing below reaches up.
+
+The honest headline isn't that the app builds faster. Depfiles already made
+an edit rebuild the thing you edited, and an archive step adds a fraction of
+a second to that. What changed is that you can ask for one layer at all, and
+that the boundary is checked rather than remembered. `make core`,
+`make client` and `make ui` build each archive, and `make test-core`,
+`make test-client` and `make test-ui` run its tests.
+
+Core is small as an archive, and that's the shape of this codebase rather
+than a shortfall in the split. The layout document, the query grammar,
+search, palette ranking and most utilities are headers on purpose, because
+there's no LTO here and a helper called per line shouldn't trade inlining
+for a build saving. Those headers live in `src/core` now when both sides need
+them, so the client no longer reaches into `src/ui` for a model list or a
+palette table, and `test-core` is where they get proved with no socket and
+no window anywhere in the build. Two files people might expect in core
+stayed UI on purpose: `tab_model.h` and `components.h` both include
+Afterhours, so calling them core would have been a label.
+
+### The numbers
+
+Measured with four cores on a machine other work was using throughout, at
+load averages between 6 and 12, so treat a second either way as noise. The
+clean rows are a fresh `.zig-cache` and `output/` with the shared compile
+cache warm, which is the build a person actually repeats. The cold rows
+turn that cache off as well.
+
+| Build | Before | After |
+|---|---:|---:|
+| Core alone | the whole app | 5.6 s clean, 4.6 s cold |
+| Core tests, 22 of them | every test | 2.7 s clean, 7.2 s cold |
+| Client alone, after core | the whole app | 4.0 s clean, 41.3 s cold |
+| Client tests, 44 of them | every test | 17.5 s clean, 67.3 s cold |
+| UI library, after the client | — | 23.6 s clean |
+| App on top of the three | — | 2.5 s |
+| One line in `chat_providers.cpp`, app | one compile, by depfile | 5.8 s, one compile |
+| One line in `sidebar_rows_unit.cpp`, app | one compile, by depfile | 9.8 s, one compile |
+| No-op app | about a second | 1.1 s |
+
+The compile counts come from the cache's own hit and miss lines rather than
+from reading the graph and hoping. A client edit compiled
+`chat_providers.cpp` and nothing else — no UI unit moved — and a sidebar
+edit compiled the sidebar rows and nothing else. Reverting either took
+about a second, because the shared cache still had the object.
+
+Tests link the libraries below them instead of naming client sources into
+each executable. A row still says which client sources it's about, and the
+linker pulls those members out of the archive and no others, so 44 client
+tests share one archive. A UI test that names a native bridge still compiles
+that bridge rather than linking the whole UI archive: at a test's flags that
+archive would mean every ECS unit with no graphics backend declared, and at
+the app's flags it would mean a cold unit run building the app before
+running a menubar test.
+
+### What holds it, and what didn't change
+
+`scripts/check_layers.py` runs in source checks with a selftest that plants
+six defects. Every file under `src/` has a layer, and the checker refuses a
+core file that names a socket, a client file that names anything that draws,
+a source no library compiles, and a core or client test whose whole include
+closure has quietly grown a UI header. Most tests do name a UI header. The
+checker doesn't argue with that; it holds the 66 that claim otherwise to
+their claim.
+
+The app forces all three archives in whole, because a macOS linker drops an
+archive member nothing references yet and some members exist for their side
+effects. That keeps the binary exactly the objects it linked before, which
+the allocation counts confirm better than an argument would: every arm
+matches the untouched baseline, including the four arms that were already
+over their ceilings. Unit tests pass 223/223, the scroll gate passes, and
+the real-window pane identity and chat provider proofs both pass at `-O2`,
+with the mode checker confirming the binary.
