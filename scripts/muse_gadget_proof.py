@@ -127,6 +127,19 @@ class Reference:
         self.seq = 100
         self.history = history if history is not None else self.default_history()
         self.sessions = {None: [], GARDEN: []}
+        self.histories = {GARDEN: [
+            {"seq": 11, "event_name": "message.user", "message_id": "g-old",
+             "role": "user", "display_text": "old", "session_id": GARDEN,
+             "created_at": 1781001000},
+            {"seq": 12, "event_name": "message.assistant",
+             "message_id": "g-reply", "role": "assistant",
+             "display_text": "older", "session_id": GARDEN,
+             "created_at": 1781001060},
+            {"seq": 13, "event_name": "message.assistant",
+             "message_id": "g-new", "role": "assistant",
+             "display_text": "The tomatoes ripened while Hanabi was closed.",
+             "session_id": GARDEN, "created_at": 1781009000}]}
+        self.active = None
         self.sessions.update({name: [] for name in (known or [])})
         self.queued = {}
         self.files = {
@@ -176,6 +189,10 @@ class Reference:
             {"seq": 3, "event_name": "message.user", "message_id": "u-next",
              "role": "user", "display_text": "Keep it simple in July",
              "created_at": "2026-06-09T12:00:00Z"},
+            {"seq": 4, "event_name": "message.assistant",
+             "message_id": "a-tip", "role": "assistant",
+             "display_text": "July stays simple, and this is the tip.",
+             "created_at": 1781010000},
         ]
 
     def _account(self):
@@ -259,7 +276,14 @@ class Reference:
         wire.send(second)
         send_cipher, receive_cipher = responder.finish(wire.receive(), keys)
         session = _Session(self, wire, send_cipher, receive_cipher)
+        self.active = session
         session.run()
+
+    def push(self, session, event):
+        """A message from the phone, down the live subscription."""
+        target = self.active.subscriptions[session]
+        self.active.transmit(chunk_frame(
+            target, json.dumps(event).encode() + b"\n"))
 
 
 class _Wire:
@@ -426,9 +450,24 @@ class _Session:
             query = urllib.parse.parse_qs(parsed.query)
             limit = int(query.get("limit", ["1"])[0])
             after = int(query.get("after_seq", ["0"])[0])
+            before = int(query.get("before_seq", ["0"])[0])
+            session = query.get("session_id", [None])[0]
+            if session and session not in ref.sessions:
+                self.transmit(response_frame(stream, 404, b""))
+                return
             with ref.lock:
-                rows = [r for r in ref.history if r["seq"] > after]
-            page = rows[:limit]
+                held = ref.histories.get(session, ref.history if not session else [])
+                rows = list(held)
+            if after:
+                rows = [r for r in rows if r["seq"] > after]
+                page = rows[:limit]
+            elif before:
+                rows = [r for r in rows if r["seq"] < before]
+                page = rows[-limit:]
+            else:
+                # The SDK's limit=1 is the latest message: a plain page is
+                # the newest window, never the beginning.
+                page = rows[-limit:]
             raw = json.dumps({"ok": True, "result": {
                 "chat_events": page, "has_more": len(rows) > len(page)}}).encode()
             # Split the body, so reassembly gets exercised on ordinary reads.
@@ -640,6 +679,18 @@ def main():
         os.environ["HANABI_MUSE_GADGET_NOISE_URL"] = reference.noise_url
         config = muse_bridge.Config()
         seed_pairing(gadget.gadget_dir(config), reference.api_url)
+        stale = config.store_dir() / "muse"
+        stale.mkdir(parents=True, exist_ok=True)
+        (stale / ("muse-%s.json" % GARDEN)).write_text(json.dumps({
+            "version": 1, "provider": "muse", "chat": "muse-" + GARDEN,
+            "title": "Balcony garden plan", "title_is_human": False,
+            "model": "muse-spark", "created_at": 1781100000,
+            "updated_at": 1781100000, "archived": False, "next_seq": 3,
+            "messages": [
+                {"id": 1, "role": "user", "text": "old",
+                 "created_at": 1781100000, "local_id": "", "complete": True},
+                {"id": 2, "role": "assistant", "text": "older",
+                 "created_at": 1781100000, "local_id": "", "complete": True}]}))
         print("=== muse gadget proof: reference VM, Noise, scratch home ===")
         _, bridge = run_muse.setup_gadget(config)
         check(reference.refreshes == 1,
@@ -652,10 +703,37 @@ def main():
               and reference.registered["params"]["device_family"] == "gadget",
               "the bridge registered on POST /api/gadget/control")
         store = json.loads((config.store_dir() / "muse" / "muse-main.json").read_text())
-        check(len(store["messages"]) == 3
+        check(len(store["messages"]) == 4
               and store["messages"][1]["local_id"] == "muse-gadget:assistant-msg-a-old"
               and store["messages"][1]["created_at"] == 1781000060,
-              "history paged with after_seq and kept Muse's ids and times")
+              "history paged both ways to the tip and kept Muse's ids and times")
+        check(store["messages"][-1]["text"].endswith("this is the tip.")
+              and store["updated_at"] == 1781010000,
+              "the chat's time is its newest message, not the import")
+        garden = json.loads((config.store_dir() / "muse"
+                             / ("muse-%s.json" % GARDEN)).read_text())
+        check(garden["messages"][-1]["text"].startswith("The tomatoes ripened")
+              and garden["updated_at"] == 1781009000
+              and len(garden["messages"]) == 3,
+              "a stale web side chat refreshed by session_id on startup")
+        for _ in range(50):
+            if reference.active and None in reference.active.subscriptions:
+                break
+            time.sleep(0.1)
+        reference.push(None, {"type": "event", "event": "message.user",
+                              "seq": 500,
+                              "payload": {"message_id": "phone-1",
+                                          "display_text": "Typed on the phone just now",
+                                          "created_at": 1781020000}})
+        for _ in range(50):
+            store = json.loads((config.store_dir() / "muse"
+                                / "muse-main.json").read_text())
+            if store["messages"][-1]["text"].startswith("Typed on the phone"):
+                break
+            time.sleep(0.1)
+        check(store["messages"][-1]["text"] == "Typed on the phone just now"
+              and store["updated_at"] == 1781020000,
+              "a phone message arrived live in the store, no relaunch")
         spaces = urllib.request.urlopen(
             "http://127.0.0.1:%d/spaces/" % config.port).read().decode()
         page = urllib.request.urlopen(

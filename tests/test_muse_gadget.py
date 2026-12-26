@@ -278,6 +278,32 @@ class History(unittest.TestCase):
         self.assertEqual(document["messages"][-1]["text"], "From the phone")
 
 
+    def test_web_import_times_cant_park_old_words_after_the_tip(self):
+        # Gabe's live bug: every web row carried import time, so old rows
+        # sorted after the newest fetched window.
+        held, _ = muse_bridge.merge_chat(None, "Main chat", [
+            {"role": "user", "text": "Plan it"},
+            {"role": "assistant", "text": "an old copy Muse has since corrected"}],
+            now=1781100000)
+        rows = [r for r in self.rows() if r] + [{
+            "role": "assistant", "text": "The tip", "message_id": "tip",
+            "seq": 9, "created_at": 1781009000, "widgets": []}]
+        document, _ = gadget.merge_main(held, rows, now=1781100000)
+        self.assertEqual(document["messages"][-1]["text"], "The tip")
+        self.assertEqual(document["updated_at"], 1781009000)
+        self.assertEqual(len(document["messages"]), 4)  # nothing deleted
+
+    def test_a_side_chat_never_takes_the_main_chats_rows(self):
+        client = gadget.Client(config(HANABI_MUSE_CONFIG_DIR="/tmp/x-fresh"),
+                               crypto=object())
+        client.main_ids = {"u1"}
+        client.fetch_history = lambda session=None, after=None: ([{
+            "role": "user", "text": "Plan it", "message_id": "u1", "seq": 1,
+            "created_at": 1781000000, "widgets": []}], 1)
+        with self.assertRaises(gadget.BridgeError):
+            client.sync_chat("muse-x", "11111111-3333-4444-5555-666666666666")
+
+
 class Turns(unittest.TestCase):
     def test_only_the_answer_to_this_message_counts(self):
         turn = gadget.Turn()

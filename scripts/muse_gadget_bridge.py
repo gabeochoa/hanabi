@@ -1905,9 +1905,9 @@ def history_row(row):
     role = held.get("role")
     if event == "message.user":
         role = "user"
-    elif event == "message.assistant":
+    elif event in ("message.assistant", "delta.message_done"):
         role = "assistant"
-    elif event and event not in ("message.user", "message.assistant"):
+    elif event:
         return None
     if role not in ("user", "assistant"):
         return None
@@ -1934,6 +1934,7 @@ def history_row(row):
     return {"role": role, "text": text, "message_id": message_id,
             "seq": held.get("seq") if isinstance(held.get("seq"), int) else 0,
             "created_at": _timestamp(held, payload, meta),
+            "session_id": held.get("session_id") or payload.get("session_id") or "",
             "widgets": held.get("widgets") or payload.get("widgets") or []}
 
 
@@ -1962,105 +1963,143 @@ def spaces_in(rows):
     return found
 
 
-def merge_main(held, rows, now=None):
-    """Fold Muse's main chat into Hanabi's file without losing local words.
+def _same_words(text):
+    # A web import holds rendered words; Muse holds markdown. Bold markers,
+    # links and spacing aren't a different conversation.
+    return re.sub(r"[^0-9a-z]+", " ", (text or "").lower()).strip()
 
-    Message ids do the joining when both sides have them. Older web imports
-    haven't, so an exact role-and-text match adopts Muse's id and time in
-    place instead of duplicating the conversation. Anything local that
-    Muse doesn't name stays where it was: an unsent message and a message
-    older than the history window both look like that, and neither should
-    disappear because a sync ran.
+
+def merge_rows(held, rows, now=None, authoritative=False, title="Main chat"):
+    """Fold Muse's rows into Hanabi's file, in Muse's order.
+
+    Message ids do the joining when both sides have them, and the words
+    themselves when a web import hasn't got an id. The order matters more
+    than it looks: a web import stamped every message with the import time,
+    so sorting local-only rows by those times parked old chats after the
+    newest fetched window and made a fresh import read as out of date.
+    Fetched rows therefore keep their own sequence, while a local row Muse
+    doesn't name stays beside the neighbours it already had. An unsent tail
+    stays at the end, where Hanabi left it.
     """
     now = int(time.time()) if now is None else now
     if not isinstance(held, dict):
-        held = {"version": 1, "provider": "muse", "title": "Main chat",
+        held = {"version": 1, "provider": "muse", "title": title,
                 "title_is_human": False, "model": MODEL,
                 "created_at": now, "updated_at": now, "archived": False,
                 "messages": []}
-    messages = [dict(m) for m in held.get("messages") or []
-                if isinstance(m, dict) and m.get("role") in ("user", "assistant")
-                and isinstance(m.get("text"), str)]
-    before = json.dumps(messages, sort_keys=True)
+    local = [dict(m) for m in held.get("messages") or []
+             if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+             and isinstance(m.get("text"), str)]
+    before = json.dumps(local, sort_keys=True)
+    # Rows arrive in conversation order from the pager, but seq is the proof.
+    rows = sorted(rows, key=lambda r: r.get("seq") or 0) \
+        if rows and all(r.get("seq") for r in rows) else list(rows)
     by_id = {}
-    for message in messages:
-        local = message.get("local_id") or ""
-        if isinstance(local, str) and local.startswith("muse-gadget:"):
-            by_id[_bare_id(local[12:])] = message
-    used = set()
-    additions = []
+    for message in local:
+        held_id = message.get("local_id") or ""
+        if isinstance(held_id, str) and held_id.startswith("muse-gadget:"):
+            by_id[_bare_id(held_id[12:])] = message
+    used, fetched = set(), []
     for row in rows:
         bare = _bare_id(row.get("message_id"))
         message = by_id.get(bare) if bare else None
+        if message is not None and id(message) in used:
+            message = None
         if message is None:
-            message = next((m for m in messages
+            words = _same_words(row["text"])
+            message = next((m for m in local
                             if id(m) not in used and not str(
                                 m.get("local_id") or "").startswith("muse-gadget:")
                             and m["role"] == row["role"]
-                            and m["text"].strip() == row["text"].strip()), None)
+                            and words and _same_words(m["text"]) == words), None)
         if message is None:
             message = {"id": 0, "role": row["role"], "text": row["text"],
                        "created_at": row.get("created_at") or now,
                        "local_id": "", "complete": True}
-            additions.append(message)
-            messages.append(message)
         used.add(id(message))
+        fetched.append(message)
         if bare:
             message["local_id"] = "muse-gadget:" + row["message_id"]
             by_id[bare] = message
-        # Muse's copy is the conversation. A row it later corrected should
-        # read the corrected way, while a local row it never names stands.
         message["text"] = row["text"]
         message["complete"] = True
         if row.get("created_at"):
             message["created_at"] = row["created_at"]
-    # Renumber only when something new arrived. Hanabi sorts by id, so the
-    # order here has to become the ids it will read back.
-    if additions:
-        # Put the fetched conversation in its own order, keep unmatched
-        # local rows at the end they already occupied relative to it.
-        fetched = []
-        for row in rows:
-            bare = _bare_id(row.get("message_id"))
-            message = by_id.get(bare) if bare else None
-            if message is None:
-                message = next((m for m in messages if m not in fetched
-                                and m["role"] == row["role"]
-                                and m["text"] == row["text"]), None)
-            if message is not None and message not in fetched:
-                fetched.append(message)
-        rest = [m for m in messages if m not in fetched]
-        if fetched and rest:
-            first = min((m.get("created_at") or 0 for m in fetched
-                         if m.get("created_at")), default=0)
-            before_rows = [m for m in rest if first
-                           and 0 < (m.get("created_at") or 0) < first]
-            after_rows = [m for m in rest if m not in before_rows]
-            # Without times, appending is the honest default: an
-            # incremental page is new words, not a new beginning.
-            messages = (before_rows + fetched + after_rows if first
-                        else rest + fetched)
-        elif fetched:
-            messages = fetched + rest
+
+    rest = [m for m in local if id(m) not in used]
+    if not fetched:
+        messages = local
+    elif not rest:
+        messages = fetched
+    elif not authoritative:
+        # An incremental page or a live row: new words go after what's here,
+        # except rows that matched in place.
+        messages = list(local)
+        for message in fetched:
+            if message not in messages:
+                messages.append(message)
+    else:
+        place = {id(m): i for i, m in enumerate(local)}
+        matched = [(place[id(m)], i) for i, m in enumerate(fetched)
+                   if id(m) in place]
+        if not matched:
+            messages = rest + fetched
+        else:
+            messages, at = [], 0
+            # Local rows before a matched neighbour keep that side of it.
+            # The tail after the last neighbour is the one exception below.
+            for i, message in enumerate(fetched):
+                here = place.get(id(message))
+                if here is not None:
+                    while at < len(rest) and place[id(rest[at])] < here:
+                        messages.append(rest[at]); at += 1
+                messages.append(message)
+            tail = rest[at:]
+            # A prompt Hanabi hasn't sent yet (with its empty reply row) is
+            # genuinely newest. Complete words past the fetched tip aren't:
+            # Muse's window reaches the tip, so they're an old copy the
+            # matcher couldn't join, and leaving them last is exactly what
+            # made the chat look stale. Keep them, but before the tip.
+            unsent = []
+            while tail and (not tail[-1].get("complete", True)
+                            or not tail[-1]["text"].strip()):
+                unsent.insert(0, tail.pop())
+            if tail and tail[-1]["role"] == "user" and unsent:
+                unsent.insert(0, tail.pop())
+            elif tail and len(tail) == 1 and tail[0]["role"] == "user" \
+                    and not str(tail[0].get("local_id") or "").startswith("muse-gadget:"):
+                # One lone prompt with no reply reads as unsent, not stale.
+                unsent = tail; tail = []
+            if tail:
+                messages = messages[:-1] + tail + messages[-1:]
+            messages += unsent
+    # Ids are Hanabi's sort key, so the order above has to become them.
+    # Only renumber when the order or membership actually moved.
+    if [id(m) for m in messages] != [id(m) for m in local] or any(
+            not isinstance(m.get("id"), int) or m["id"] <= 0 for m in messages) \
+            or len({m.get("id") for m in messages}) != len(messages):
         for index, message in enumerate(messages, 1):
             message["id"] = index
-    else:
-        # Repair ids a hand edit left unusable, without churn otherwise.
-        if any(not isinstance(m.get("id"), int) or m["id"] <= 0
-               for m in messages) or len({m.get("id") for m in messages}) != len(messages):
-            for index, message in enumerate(messages, 1):
-                message["id"] = index
     if not held.get("title"):
-        held["title"] = "Main chat"
+        held["title"] = title
     held["messages"] = messages
     held["next_seq"] = max([m["id"] for m in messages] + [0]) + 1
+    fetched_times = [r["created_at"] for r in rows if r.get("created_at")]
     times = [m.get("created_at") or 0 for m in messages if m.get("created_at")]
     if times:
         held["created_at"] = min(times + [held.get("created_at") or min(times)])
-        held["updated_at"] = max(times)
+        # The newest fetched message sets the chat's time on a full refresh.
+        # A web import's stamp would otherwise keep every old chat pinned to
+        # import day, whatever happened in it since.
+        held["updated_at"] = max(fetched_times) if authoritative and fetched_times \
+            else max(times)
     last = next((m["text"] for m in reversed(messages) if m["text"]), "")
     held["preview"] = re.sub(r"\s+", " ", last).strip()[:160]
     return held, before != json.dumps(messages, sort_keys=True)
+
+
+def merge_main(held, rows, now=None):
+    return merge_rows(held, rows, now=now, authoritative=True)
 
 
 class Turn:
@@ -2297,8 +2336,14 @@ class Client:
         self.state_lock = threading.RLock()
         self.turn_locks = {}
         self.state = load_gadget_state(config)
+        self.main_ids = set()
+        self.pending_live = {}
+        self.live_chats = set()
+        self.last_sync = 0
+        self.closed = False
 
     def close(self):
+        self.closed = True
         if self.connection:
             self.connection.close()
         self.crypto.close()
@@ -2364,10 +2409,15 @@ class Client:
             return self.connect(force=True).request(
                 method, path, body, headers, timeout=timeout, limit=limit)
 
-    def history(self, limit=1000, after=None):
-        path = "/chat/history?limit=%d" % limit
+    def history(self, limit=200, after=None, session=None, before=None):
+        query = {"limit": limit}
         if after:
-            path += "&after_seq=%d" % after
+            query["after_seq"] = after
+        if before:
+            query["before_seq"] = before
+        if session:
+            query["session_id"] = session
+        path = "/chat/history?" + urllib.parse.urlencode(query)
         status, _, raw = self.request("GET", path, timeout=60)
         if not 200 <= status < 300:
             raise HttpStatus(status, "/chat/history")
@@ -2381,66 +2431,256 @@ class Client:
             raise ProtocolError("Muse's history hasn't got chat_events")
         return result["chat_events"], bool(result.get("has_more"))
 
-    def sync(self, say=lambda text: None, full=True):
-        limit = int(self.config.env.get("HANABI_MUSE_HISTORY_LIMIT") or 1000)
-        rows, seen = [], {}
-        after = None if full else (self.state.get("history_seq") or None)
+    def _history_page(self, limit, **held):
         while True:
             try:
-                raw, more = self.history(limit, after)
-            except (ProtocolError, HttpStatus):
-                if limit <= 25:
+                return self.history(limit, **held)
+            except (ProtocolError, HttpStatus) as error:
+                # A refused parameter isn't an oversized window. Only a
+                # response this bridge couldn't hold earns a smaller page.
+                if limit <= 25 or held.get("before") or held.get("session"):
                     raise
-                # One enormous message can make a whole window too large.
-                # A smaller window still beats launching with no history.
                 limit = max(25, limit // 4)
-                continue
-            page = [history_row(row) for row in raw]
-            page = [row for row in page if row]
-            for row in page:
+
+    def fetch_history(self, session=None, after=None):
+        """Every row up to the tip, whichever end the first page came from.
+
+        ``limit=1`` is the latest message in the SDK's own client, so a
+        plain page is the newest window and ``after_seq`` walks forward
+        from a cursor. This doesn't trust that reading alone: it probes the
+        tip first, pages forward until the cursor reaches it, and tries
+        ``before_seq`` for older rows while accepting only rows that really
+        are older. A server that ignores or refuses that parameter still
+        leaves us holding the newest window, never an old one.
+        """
+        limit = int(self.config.env.get("HANABI_MUSE_HISTORY_LIMIT") or 200)
+        tip_raw, _ = self.history(1, session=session)
+        tip = max([r.get("seq") or 0 for r in tip_raw
+                   if isinstance(r, dict)] + [0])
+        rows, seen = [], {}
+
+        def take(raw):
+            for row in (history_row(r) for r in raw):
+                if not row:
+                    continue
+                if row.get("session_id") and session \
+                        and row["session_id"] != session:
+                    continue
                 key = _bare_id(row["message_id"]) or (
                     "%s:%s:%s" % (row["seq"], row["role"], row["text"]))
-                if key not in seen:
-                    seen[key] = len(rows)
-                    rows.append(row)
-                else:
+                if key in seen:
                     rows[seen[key]] = row
-            cursor = max([row.get("seq") or 0 for row in page]
-                         + [row.get("seq") or 0 for row in raw
-                            if isinstance(row, dict)
-                            and isinstance(row.get("seq"), int)] + [0])
-            # after_seq pages forward. If the first window was the newest
-            # one, its cursor simply finds nothing more; if it was the
-            # oldest, this loop is what reads the whole conversation.
-            if not cursor or cursor == after or not (more or len(raw) >= limit):
+                else:
+                    seen[key] = len(rows); rows.append(row)
+            return [r.get("seq") or 0 for r in raw if isinstance(r, dict)]
+
+        raw, more = self._history_page(limit, after=after, session=session)
+        seqs = take(raw)
+        cursor = max(seqs + [after or 0])
+        while cursor and (cursor < tip or (more and len(raw) >= limit)):
+            raw, more = self._history_page(limit, after=cursor, session=session)
+            seqs = take(raw)
+            higher = max(seqs + [0])
+            if higher <= cursor:
                 break
-            after = cursor
+            cursor = higher
             if len(rows) > 50000:
                 break
+        if after is None and rows:
+            oldest = min([r["seq"] for r in rows if r["seq"]], default=0)
+            for _ in range(100):
+                if not oldest or len(rows) > 50000:
+                    break
+                try:
+                    raw, _more = self.history(limit, session=session,
+                                              before=oldest)
+                except (ProtocolError, HttpStatus):
+                    break
+                older = [r for r in raw if isinstance(r, dict)
+                         and 0 < (r.get("seq") or 0) < oldest]
+                if not older:
+                    break
+                seqs = take(older)
+                nxt = min([s for s in seqs if s] + [oldest])
+                if nxt >= oldest:
+                    break
+                oldest = nxt
+        rows.sort(key=lambda r: r.get("seq") or 0)
+        return rows, tip
+
+    def known_chats(self):
+        """(chat, session) for the main chat and every side chat on disk."""
+        out = [("muse-main", None)]
+        directory = self.config.store_dir() / "muse"
+        names = set(self.state.get("sessions", {}))
+        if directory.is_dir():
+            names |= {p.stem for p in directory.glob("*.json")}
+        for chat in sorted(names):
+            if chat == "muse-main" or not re.fullmatch(
+                    r"[A-Za-z0-9._-]{1,128}", chat):
+                continue
+            session = self.state.get("sessions", {}).get(chat)
+            if not session:
+                candidate = chat[5:] if chat.startswith("muse-") else ""
+                # Only a real UUID names a chat Muse might know. A counted
+                # local chat with no session yet has nothing to refresh.
+                session = candidate if UUID_TEXT.fullmatch(candidate) else None
+            if session:
+                out.append((chat, session))
+        return out
+
+    def _write_rows(self, chat, session, rows, authoritative=False):
         spaces = spaces_in(rows)
         with self.state_lock:
+            changed = False
             if rows:
-                path = self.config.store_dir() / "muse" / "muse-main.json"
+                path = self.config.store_dir() / "muse" / (chat + ".json")
                 held = None
                 with contextlib.suppress(OSError, ValueError):
                     held = _json_file(path)
-                document, changed = merge_main(held, rows)
-                muse_bridge.write_chat(self.config, "muse-main", document)
-            else:
-                changed = False
+                if held is not None or chat == "muse-main":
+                    document, changed = merge_rows(
+                        held, rows, authoritative=authoritative)
+                    muse_bridge.write_chat(self.config, chat, document)
             self.state["spaces"].update(spaces)
-            cursor = max([row.get("seq") or 0 for row in rows] + [0])
+            cursor = max([r.get("seq") or 0 for r in rows] + [0])
             if cursor:
-                self.state["history_seq"] = max(
-                    cursor, self.state.get("history_seq") or 0)
+                seqs = self.state.setdefault("history_seqs", {})
+                seqs[session or ""] = max(cursor, seqs.get(session or "", 0))
+                if not session:
+                    self.state["history_seq"] = seqs[""]
             save_gadget_state(self.config, self.state)
+        return changed
+
+    def sync_chat(self, chat, session=None, full=True, locked=False):
+        if not locked:
+            with self._turn_lock(session or ""):
+                return self.sync_chat(chat, session, full, locked=True)
+        seqs = self.state.get("history_seqs", {})
+        after = None if full else (seqs.get(session or "")
+                                   or (self.state.get("history_seq")
+                                       if not session else None) or None)
+        rows, _tip = self.fetch_history(session, after=after)
+        if session and rows:
+            # If the machine ignored session_id, these are main-chat rows.
+            # Writing them into a side chat would be far worse than stale.
+            ids = {_bare_id(r["message_id"]) for r in rows if r["message_id"]}
+            if ids and ids <= self.main_ids:
+                raise ProtocolError("Muse answered a side chat with the "
+                                    "main chat, so it wasn't touched")
+        if not session:
+            self.main_ids |= {_bare_id(r["message_id"])
+                              for r in rows if r["message_id"]}
+        return len(rows), self._write_rows(chat, session, rows,
+                                           authoritative=full)
+
+    def sync(self, say=lambda text: None, full=True):
+        count, changed = self.sync_chat("muse-main", None, full=full)
+        refreshed = 0
         if full:
-            say("==> muse: imported %d main-chat message%s and %d Space%s "
-                "directly from Muse" % (
-                    len(rows), "" if len(rows) == 1 else "s",
+            side = self.known_chats()[1:]
+            if side:
+                from concurrent.futures import ThreadPoolExecutor
+                def one(held):
+                    try:
+                        return self.sync_chat(held[0], held[1], full=True)[0] >= 0
+                    except Exception:
+                        return False  # one unknown chat can't stop the rest
+                with ThreadPoolExecutor(max_workers=4) as pool:
+                    refreshed = sum(pool.map(one, side))
+            say("==> muse: imported %d main-chat message%s, refreshed %d "
+                "side chat%s and %d Space%s directly from Muse" % (
+                    count, "" if count == 1 else "s", refreshed,
+                    "" if refreshed == 1 else "s",
                     len(self.state["spaces"]),
                     "" if len(self.state["spaces"]) == 1 else "s"))
-        return len(rows), changed
+        self.last_sync = time.monotonic()
+        return count, changed
+
+    # Live rows. A subscription per known chat means a message typed on the
+    # phone lands in Hanabi's store when it happens, not at the next launch.
+
+    def _live_row(self, chat, session, event):
+        row = history_row(event)
+        if not row:
+            return
+        if row.get("session_id") and session and row["session_id"] != session:
+            return
+        if not row.get("created_at"):
+            row["created_at"] = int(time.time())
+        with self.state_lock:
+            self.pending_live.setdefault(chat, []).append((session, row))
+        self._flush_live(chat)
+
+    def _flush_live(self, chat):
+        session = dict(self.known_chats()).get(chat) \
+            if chat != "muse-main" else None
+        lock = self._turn_lock(session or "")
+        if not lock.acquire(blocking=False):
+            return  # Hanabi owns this file during its own turn
+        try:
+            with self.state_lock:
+                held = self.pending_live.pop(chat, [])
+            for session, row in held:
+                self._write_rows(chat, session, [row])
+        finally:
+            lock.release()
+
+    def _subscribe_loop(self, chat, session):
+        backoff = 1
+        while not self.closed:
+            stream_id = None
+            try:
+                connection = self.connect()
+                stream_id, stream = connection.open(
+                    "POST", "/chat/subscribe",
+                    {"session_id": session} if session else {},
+                    {"Content-Type": "application/json",
+                     "accept": "application/x-ndjson"}, timeout=20)
+                if stream.status == 404:
+                    return  # Muse doesn't know this chat yet
+                if not 200 <= stream.status < 300:
+                    raise HttpStatus(stream.status, "/chat/subscribe")
+                backoff = 1
+                # Whatever arrived while this line was down, in one page.
+                with contextlib.suppress(Exception):
+                    self.sync_chat(chat, session, full=False)
+                def chunks():
+                    while not self.closed:
+                        chunk = stream.chunks.get()
+                        if chunk is None:
+                            return
+                        yield chunk
+                for event in decode_events(chunks()):
+                    self._live_row(chat, session, event)
+            except Exception:
+                pass
+            finally:
+                if stream_id is not None and self.connection:
+                    with contextlib.suppress(Exception):
+                        self.connection.cancel(stream_id)
+            if self.closed:
+                return
+            time.sleep(backoff)
+            backoff = min(backoff * 2, 60)
+
+    def start_live(self):
+        for chat, session in self.known_chats():
+            if chat in self.live_chats:
+                continue
+            self.live_chats.add(chat)
+            threading.Thread(target=self._subscribe_loop,
+                             args=(chat, session), daemon=True).start()
+
+    def refresh_if_stale(self, seconds=15):
+        if time.monotonic() - self.last_sync < seconds:
+            return
+        self.last_sync = time.monotonic()
+        def run():
+            with contextlib.suppress(Exception):
+                self.sync(full=True)
+                self.start_live()
+        threading.Thread(target=run, daemon=True).start()
 
     def session_for(self, chat):
         if not chat or chat == "muse-main":
@@ -2505,7 +2745,16 @@ class Client:
         chat, _, _ = muse_bridge.plan_turn(body, {"threads": {}})
         session = self.session_for(chat)
         with self._turn_lock(session or ""):
-            return self._chat(body, chat, session, on_text, tick)
+            # Opening a chat to send in it is exactly when stale words show.
+            # Hanabi has already saved the prompt, and the merge keeps an
+            # unsent tail, so refreshing here can't eat it.
+            with contextlib.suppress(Exception):
+                self.sync_chat(chat or "muse-main", session, full=True,
+                               locked=True)
+            held = self._chat(body, chat, session, on_text, tick)
+        self._flush_live(chat or "muse-main")
+        self.start_live()
+        return held
 
     def _chat(self, body, chat, session, on_text, tick):
         connection = self.connect()
@@ -2613,7 +2862,8 @@ class Client:
             # Spaces built by this reply should be openable without a
             # restart. A failed refresh doesn't spoil a good answer.
             with contextlib.suppress(Exception):
-                self.sync(full=False)
+                self.sync_chat(chat or "muse-main", session, full=False,
+                               locked=True)
             return sent
         finally:
             if subscription[0] is not None:
@@ -2664,6 +2914,7 @@ class Handler(BaseHTTPRequestHandler):
                                    and self.client.connection.registered.is_set()),
                 "spaces": len(self.client.state.get("spaces", {}))})
         elif path in ("/v1/models", "/models"):
+            self.client.refresh_if_stale()
             self._json(200, {"object": "list", "data": [
                 {"id": MODEL, "object": "model", "owned_by": "muse.ai"}]})
         else:
@@ -2852,17 +3103,15 @@ def main(argv):
             client.close()
             return 0
 
+        client.start_live()
         def refresh_loop():
             while True:
-                time.sleep(300)
-                # Five minutes is often enough for a phone conversation to
-                # show up without turning the VM into a polling target.
+                time.sleep(120)
+                # Subscriptions do the real work. This slower pass catches a
+                # chat Muse started elsewhere and any line that died quietly.
                 with contextlib.suppress(Exception):
-                    if client._turn_lock("").acquire(blocking=False):
-                        try:
-                            client.sync(full=False)
-                        finally:
-                            client._turn_lock("").release()
+                    client.sync(full=True)
+                    client.start_live()
         threading.Thread(target=refresh_loop, daemon=True).start()
         server = serve(config, client)
         print("==> muse gadget bridge: %s (Spaces at "
