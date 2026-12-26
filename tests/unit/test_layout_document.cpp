@@ -95,6 +95,49 @@ static void test_one_preview_for_the_whole_document() {
     CHECK(M::layout_document_for_save(doc).items.count("p3") == 0);
 }
 
+static void test_a_provider_chat_always_gets_its_own_panel() {
+    // A provider chat is never a glance. Opening one while a backend
+    // thread holds the preview slot has to add a panel beside that
+    // thread, and opening a second provider chat can't take the first
+    // one's panel either -- the reader clicked a different conversation,
+    // not a replacement for the one they were reading.
+    M::LayoutDocument doc = chats({"a"});
+    M::LayoutOpen preview;
+    preview.preview = true;
+    CHECK(M::layout_open(doc, "p1", preview));
+    CHECK_EQ(panes(doc), "a,p1");
+    CHECK(M::layout_open(doc, "cp4_muse_c1", preview));
+    CHECK_EQ(panes(doc), "a,p1,cp4_muse_c1");
+    CHECK(doc.item("p1") != nullptr && doc.item("p1")->preview);
+    CHECK(doc.item("cp4_muse_c1") != nullptr &&
+          !doc.item("cp4_muse_c1")->preview);
+    CHECK(M::layout_open(doc, "cp4_muse_c2", preview));
+    CHECK_EQ(panes(doc), "a,p1,cp4_muse_c1,cp4_muse_c2");
+    CHECK(doc.item("cp4_muse_c2") != nullptr &&
+          !doc.item("cp4_muse_c2")->preview);
+    // Asking for one that's already open shows its own panel again. It
+    // doesn't duplicate the chat, and it doesn't spend the preview slot
+    // the backend thread is still holding.
+    CHECK(M::layout_open(doc, "cp4_muse_c1", preview));
+    CHECK_EQ(panes(doc), "a,p1,cp4_muse_c1,cp4_muse_c2");
+    CHECK_EQ(shown(doc), "cp4_muse_c1");
+    CHECK(doc.item("p1") != nullptr && doc.item("p1")->preview);
+    // Backend glances keep their old bargain between themselves: the
+    // next one takes p1's slot and leaves both provider chats alone.
+    CHECK(M::layout_open(doc, "p2", preview));
+    CHECK_EQ(panes(doc), "a,p2,cp4_muse_c1,cp4_muse_c2");
+    // A document an older build wrote could name a provider chat as the
+    // preview. Normalizing keeps that chat, so the next glance has no
+    // claim on its panel.
+    doc.items["p2"].preview = false;
+    doc.items["cp4_muse_c1"].preview = true;
+    M::normalize_document(doc);
+    CHECK(doc.item("cp4_muse_c1") != nullptr &&
+          !doc.item("cp4_muse_c1")->preview);
+    CHECK(M::layout_open(doc, "p3", preview));
+    CHECK_EQ(panes(doc), "a,p2,cp4_muse_c1,cp4_muse_c2,p3");
+}
+
 static void test_splits_nest_in_either_axis() {
     M::LayoutDocument doc = chats({"a", "b", "c", "d"});
     CHECK(M::layout_split(doc, "b", LayoutDirection::Right));
@@ -623,6 +666,7 @@ static void test_pruning_keeps_pages_and_the_tree_around_them() {
 
 int main() {
     test_one_preview_for_the_whole_document();
+    test_a_provider_chat_always_gets_its_own_panel();
     test_splits_nest_in_either_axis();
     test_a_refused_operation_keeps_the_old_document();
     test_closing_returns_you_and_banks_the_node();

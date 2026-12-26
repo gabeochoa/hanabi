@@ -24,6 +24,10 @@ API, and a private home stands in for the reader. Two processes:
    behind the window. The longer transcript and the new row have to
    arrive on their own, because that's what lets `make muse` open
    before it has finished importing.
+6. Preview tabs on, a backend thread holding the preview slot, and
+   real clicks down the Muse rows. Each chat has to get a panel of
+   its own, the + included, because a sidebar click that quietly
+   closes the conversation already open is a click nobody can trust.
 
 Between the processes this script reads the store and the layout itself.
 The layout may hold chat ids and nothing more: no address, no key, no
@@ -566,6 +570,46 @@ def main():
         if made.is_file():
             shutil.move(str(made), out / "late-import.png")
             print("  late-import.png: the import arrived behind the window")
+
+        # A home of its own again, because the claim is about the tabs
+        # one window holds and a restored layout would muddy which
+        # click put what where. Two stored chats are enough: the
+        # script clicks each row, clicks the first row again, starts
+        # a third chat from the +, and only then splits.
+        panels = work / "panels-home"
+        panels_held = panels / "Library" / "Application Support" / "hanabi"
+        panels_store = panels_held / "chat-providers" / "muse"
+        panels_store.mkdir(parents=True)
+        panels_script = ROOT / "tests/restart/chat_providers_panels.e2e"
+        panels_settings = re.search(r"^# settings:[ \t]*(.*)$",
+                                    panels_script.read_text(), re.M)
+        (panels_held / "settings.json").write_text(
+            panels_settings.group(1) + "\n")
+        (panels_store / "c1.json").write_text(json.dumps(stored(
+            "c1", "Balcony tomatoes, week one",
+            [("user", "Where should the tomatoes go?"),
+             ("assistant", "The tomatoes want the deep pot, staked "
+                           "before they ask for it.")]), indent=2))
+        (panels_store / "c2.json").write_text(json.dumps(stored(
+            "c2", "Sourdough that rises",
+            [("user", "Is the starter ready?"),
+             ("assistant", "The starter doubled overnight, so the "
+                           "dough can start this morning.")],
+            when=1781523600), indent=2))
+        before = len(chats())
+        got = run_process(exe, panels_script, panels, settings, out,
+                          "07-panels")
+        if got is None:
+            return 1
+        shots.update(got)
+        if len(chats()) != before:
+            print("the panels process sent a completions request")
+            return 1
+        made = out / "07-panels-sb_chat_new_muse.png"
+        if made.is_file():
+            shutil.move(str(made), out / "panels.png")
+            print("  panels.png: two Muse chats side by side, the "
+                  "preview and the new chat still in the strip")
         for name, shot in shots.items():
             print("  %s: %s" % (name, "captured" if shot else
                                  "not captured (locked screen, or no Screen "

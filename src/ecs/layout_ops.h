@@ -236,15 +236,16 @@ struct LayoutOpen {
 // Open a tab, or show the one that is already open. The rules the flat model
 // got right are the rules here: one preview in the whole document, replaced
 // where it sits by the next plain open; asking for something already open is
-// the second look that keeps it; surfaces and background opens never spend
-// the preview slot.
+// the second look that keeps it; surfaces, provider chats and background
+// opens never spend the preview slot (can_hold_preview_slot).
 inline bool layout_open(LayoutDocument& doc, const std::string& tabId, const LayoutOpen& how = {}) {
     if (tabId.empty()) return false;
     return layout_apply(doc, [&](LayoutDocument& next) {
         using namespace layout_detail;
-        const bool preview = how.preview && !how.background && !is_reserved_tab(tabId);
+        const bool preview = how.preview && !how.background && can_hold_preview_slot(tabId);
         if (const Found existing = find_tab(next, tabId); existing.node != nullptr) {
-            if (!how.preview) clear_preview(next, *existing.node);
+            if (!how.preview || !can_hold_preview_slot(tabId))
+                clear_preview(next, *existing.node);
             if (how.pinned)
                 if (const auto it = next.items.find(tabId); it != next.items.end()) it->second.pinned = true;
             if (!how.background) focus_node(next, *existing.window, existing.node->id);

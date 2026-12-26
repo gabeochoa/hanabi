@@ -210,7 +210,9 @@ inline afterhours::Entity* preview_tab_entity(const TabStripComponent& strip) {
     for (auto tabId : strip.tabOrder) {
         for (const auto& ref : tabs) {
             afterhours::Entity& e = *ref;
-            if (e.id == tabId && !e.get<Tab>().keptOpen) return &e;
+            if (e.id == tabId && !e.get<Tab>().keptOpen &&
+                can_hold_preview_slot(e.get<Tab>().sessionId))
+                return &e;
         }
     }
     return nullptr;
@@ -249,8 +251,11 @@ inline void keep_every_tab(TabStripComponent& strip, AppComponent& app) {
 // Open `id` in a tab: focus if already open, else create a new tab.
 // `keep` false means this is a PREVIEW — a sidebar row clicked once. A preview
 // REUSES the existing preview tab rather than opening another, so browsing a
-// list never leaves a trail of tabs behind. Asking for a thread that is already
-// open always keeps it: the second look is the commitment.
+// list never leaves a trail of tabs behind. Only a backend thread can be
+// that glance, though: a provider chat always opens kept, in a panel of
+// its own, whatever the row click asked for (can_hold_preview_slot).
+// Asking for a thread that is already open always keeps it: the second
+// look is the commitment.
 // `pinned` applies to a NEWLY created tab only. It is a parameter rather than
 // something the caller sets afterwards because an entity created here cannot be
 // found by EntityHelper::getEntityForID until the ECS merges at the end of the
@@ -259,6 +264,7 @@ inline void keep_every_tab(TabStripComponent& strip, AppComponent& app) {
 inline void open_session_in_tab(TabStripComponent& strip, AppComponent& app,
                                 const std::string& id, bool keep = true,
                                 bool pinned = false, int group = -1) {
+    keep = keep || !can_hold_preview_slot(id);
     sync_layout_from_ui(strip, app);
     for (auto tabId : strip.tabOrder) {
         auto opt = afterhours::EntityHelper::getEntityForID(tabId);
@@ -710,7 +716,7 @@ inline void sync_layout_from_ui(const TabStripComponent& strip, AppComponent& ap
         if (is_group_tab(id) || is_unknown_tab(id)) continue;
         LayoutItem& item = doc.items.try_emplace(id, layout_item_for(id)).first->second;
         item.pinned = tab->pinned;
-        item.preview = !tab->keptOpen;
+        item.preview = !tab->keptOpen && can_hold_preview_slot(id);
     }
     for (std::size_t i = 0; i < panes.size() && i < app.panes.size(); ++i)
         layout_note_selection(doc, panes[i].tabs, app.panes[i].selectedId,

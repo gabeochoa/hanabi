@@ -1,0 +1,77 @@
+# Every Muse chat gets a panel of its own.
+#
+# Preview tabs are on, and a backend thread is already holding the one
+# preview slot when the first Muse row is clicked. That click used to
+# take the slot over, so the thread the reader had open simply wasn't
+# in the window anymore, and the next Muse chat did the same thing to
+# the first one. The clicks below are the real sidebar rows, and the
+# layout is asserted whole after each of them because "both chats are
+# somewhere" is exactly the claim.
+#
+# Clicking a chat that's already open shows its own panel again rather
+# than duplicating it. The + in the section heading gets the same
+# check, and Option-click at the end proves the kept chats still split
+# the way they always did, with the new chat left standing in the strip
+# it was opened in.
+#
+# settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1,"session_grouping":"status","collapsed_sections":["needs_you","recent","archived"],"preview_tabs":true}
+wait_wall 2
+expect_text "MUSE"
+expect_layout "tabs(t2)"
+
+# A backend glance first, so there's a preview slot to steal.
+open_thread t1
+wait_frames 30
+expect_tab t1 preview
+expect_layout "tabs(t2,t1)"
+
+click_ui chat_row_id_cp4_muse_c1
+wait_frames 30
+expect_tab t1 preview
+expect_tab cp4_muse_c1 kept
+expect_layout "tabs(t2,t1,cp4_muse_c1)"
+expect_text "The tomatoes want the deep pot"
+
+click_ui chat_row_id_cp4_muse_c2
+wait_frames 30
+expect_tab t1 preview
+expect_tab cp4_muse_c1 kept
+expect_tab cp4_muse_c2 kept
+expect_layout "tabs(t2,t1,cp4_muse_c1,cp4_muse_c2)"
+expect_text "The starter doubled overnight"
+
+# Already open: its own panel comes forward, nothing is added or lost.
+click_ui chat_row_id_cp4_muse_c1
+wait_frames 30
+expect_layout "tabs(t2,t1,cp4_muse_c1,cp4_muse_c2)"
+expect_text "The tomatoes want the deep pot"
+
+# The + starts a third chat beside the two that are open.
+click_ui sb_chat_new_muse
+wait_frames 30
+expect_tab t1 preview
+expect_tab cp4_muse_c1 kept
+expect_tab cp4_muse_c2 kept
+expect_tab cp4_muse_c3 kept
+expect_layout "tabs(t2,t1,cp4_muse_c1,cp4_muse_c2,cp4_muse_c3)"
+expect_text_drawn "Start this conversation"
+
+# Beside each other at last, so the picture shows two Muse transcripts
+# in two panes and the tabs behind them still holding everything else.
+click_ui chat_row_id_cp4_muse_c1
+wait_frames 30
+hold_modifier alt
+click_ui chat_row_id_cp4_muse_c2
+wait_frames 10
+release_modifier alt
+wait_frames 30
+expect_layout "row(tabs(t2,t1,cp4_muse_c1,cp4_muse_c3),tabs(cp4_muse_c2))"
+expect_tab t1 preview
+expect_tab cp4_muse_c3 kept
+expect_text "The tomatoes want the deep pot"
+expect_text "The starter doubled overnight"
+expect_web_mounts 0 within=180
+mouse_move 750 860
+wait_frames 30
+capture_receipt sb_chat_new_muse
+wait_wall 3

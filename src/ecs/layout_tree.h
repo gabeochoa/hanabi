@@ -58,6 +58,7 @@
 #include <vector>
 
 #include "../../vendor/nlohmann/json.hpp"
+#include "../api/chat_provider_id.h"
 #include "../util/small_vector.h"
 #include "surface_tabs.h"
 
@@ -114,13 +115,25 @@ struct LayoutItem {
     return surface_named(kind).has_value();
 }
 
+// Only a backend thread can be the glance. A surface is somewhere the
+// reader went on purpose, and a provider chat is a conversation this Mac
+// holds outright: opening one from its sidebar section has to give it a
+// panel of its own, never the preview slot some other thread is sitting
+// in, and no later glance gets to take that panel back. The rule lives
+// with the document rather than with one click handler, because the tab
+// strip, a mini cell, and a layout an older build wrote all have to
+// agree about which panel a glance may reuse.
+[[nodiscard]] inline bool can_hold_preview_slot(std::string_view id) {
+    return !is_reserved_tab(id) && !api::chat_provider::is_id(id);
+}
+
 [[nodiscard]] inline LayoutItem layout_item_for(std::string id, bool pinned = false,
                                                 bool preview = false) {
     LayoutItem item;
     item.kind = layout_kind_of(id);
     item.key = std::move(id);
     item.pinned = pinned;
-    item.preview = preview;
+    item.preview = preview && can_hold_preview_slot(item.key);
     return item;
 }
 
@@ -739,9 +752,9 @@ inline void normalize_document(LayoutDocument& doc) {
     for (auto& [key, item] : doc.items) {
         item.key = key;
         if (item.kind.empty()) item.kind = layout_kind_of(key);
+        if (item.pinned || !can_hold_preview_slot(key)) item.preview = false;
         if (item.preview && previewSeen) item.preview = false;
         previewSeen = previewSeen || item.preview;
-        if (item.pinned) item.preview = false;
     }
     std::erase_if(doc.previousSelection,
                   [&](const auto& pair) { return !nodeIds.count(pair.first) || !nodeIds.count(pair.second); });
