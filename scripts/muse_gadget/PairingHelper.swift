@@ -1,7 +1,7 @@
 // Adapted from wong2/muse-client (Apache-2.0); see NOTICE in this folder.
-// Hanabi changed only this note and the name of the program it talks to.
-// The CoreBluetooth behavior is theirs, including the name-only advertising
-// that the Muse phone app actually discovers.
+// Hanabi changed the advertisement after the Muse iOS app started refusing
+// name-only gadgets as needing a firmware update. The CoreBluetooth transport
+// is otherwise theirs.
 import AppKit
 import CoreBluetooth
 
@@ -20,6 +20,9 @@ final class PairingHelper: NSObject, NSApplicationDelegate, CBPeripheralManagerD
     var stopping = false
     var completed = false
     var completionScheduled = false
+    var advertisingTimer: Timer?
+    var advertisingUUID = true  // UUID first, so the app has seen it before the name lets anyone tap
+    var announcedAdvertising = false
     var statusItem: NSStatusItem!
 
     func emit(_ value: [String: Any]) {
@@ -98,13 +101,36 @@ final class PairingHelper: NSObject, NSApplicationDelegate, CBPeripheralManagerD
     }
     func peripheralManager(_ peripheral: CBPeripheralManager, didAdd service: CBService, error: Error?) {
         if let error { fail("GATT registration failed: \(error.localizedDescription)"); return }
-        // Name-only advertising was verified with Muse iOS. The GATT service
-        // remains published; adding its UUID to advertising can hide the name.
-        peripheral.startAdvertising([CBAdvertisementDataLocalNameKey: name])
+        // The Muse app needs to see both the local name and the 128-bit setup
+        // service, but they don't fit one legacy advertisement and
+        // CoreBluetooth drops the name when asked for both. The ESP32 firmware
+        // takes turns every 1.5 seconds, and a macOS peripheral doing the same
+        // pairs where a name-only one gets "needs a firmware update"
+        // (meta/muse-gadget-sdk#754). CoreBluetooth offers no manufacturer
+        // data, which that same report found the app doesn't need.
+        advertise(peripheral)
+        advertisingTimer?.invalidate()
+        advertisingTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            guard let self, !self.stopping, let manager = self.manager else { return }
+            self.advertisingUUID.toggle()
+            manager.stopAdvertising()
+            self.advertise(manager)
+        }
+    }
+    func advertise(_ peripheral: CBPeripheralManager) {
+        peripheral.startAdvertising(advertisingUUID
+            ? [CBAdvertisementDataServiceUUIDsKey: [serviceID]]
+            : [CBAdvertisementDataLocalNameKey: name])
+    }
+    func stopAlternating() {
+        advertisingTimer?.invalidate(); advertisingTimer = nil
     }
     func peripheralManagerDidStartAdvertising(_ peripheral: CBPeripheralManager, error: Error?) {
         if let error { fail("Advertising failed: \(error.localizedDescription)"); return }
-        emit(["event": "advertising", "name": name])
+        if !announcedAdvertising {
+            announcedAdvertising = true
+            emit(["event": "advertising", "name": name])
+        }
     }
     func peripheralManager(_ peripheral: CBPeripheralManager, central peer: CBCentral, didSubscribeTo characteristic: CBCharacteristic) {
         guard central == nil || central?.identifier == peer.identifier else { return }
@@ -150,7 +176,7 @@ final class PairingHelper: NSObject, NSApplicationDelegate, CBPeripheralManagerD
     func peripheralManagerIsReady(toUpdateSubscribers peripheral: CBPeripheralManager) { flush() }
     @objc func quit() {
         guard !stopping else { return }
-        stopping = true; manager?.stopAdvertising(); manager?.removeAllServices()
+        stopping = true; stopAlternating(); manager?.stopAdvertising(); manager?.removeAllServices()
         emit(["event": "stopped", "completed": completed])
         NSApplication.shared.terminate(nil)
     }

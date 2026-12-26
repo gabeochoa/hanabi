@@ -73,7 +73,7 @@ class Vectors(unittest.TestCase):
             "0a1608071a1208c8011a0b7b226f6b223a747275657d2001")
 
     def test_pairing_v5_matches_the_public_vector(self):
-        identity = gadget.identity_from_mac("02:00:00:00:00:01")
+        identity = gadget.identity_from_mac("02:00:00:00:00:01", "homelink-000001")
         session = gadget.PairingSession(
             self.crypto, identity, version="1.0.0",
             private=(2).to_bytes(32, "big"),
@@ -97,7 +97,7 @@ class Vectors(unittest.TestCase):
             session.decrypt(finished)  # a replay clears the keys
 
     def test_the_whole_phone_flow_verifies_before_it_saves(self):
-        identity = gadget.identity_from_mac("02:00:00:00:00:01")
+        identity = gadget.identity_from_mac("02:00:00:00:00:01", "homelink-000001")
         session = gadget.PairingSession(
             self.crypto, identity, version="1.0.0",
             private=(2).to_bytes(32, "big"),
@@ -146,10 +146,53 @@ class Vectors(unittest.TestCase):
         self.assertEqual(order, ["verified", "saved", "complete"])
         self.assertEqual(sent[0]["node_id"], "homelink-000001")
 
+    def test_a_new_pairing_offers_the_current_sdk_device_info(self):
+        # Byte for byte in fields with the Linux SDK's SetupController: the
+        # phone said "needs a firmware update" for our old homelink- id with
+        # a name-only advertisement, while protocol 5 and version 0.1.0 were
+        # already exactly what the current SDK sends.
+        session = gadget.PairingSession(
+            self.crypto, gadget.identity_from_mac("02:00:00:00:00:01"))
+        sent = []
+        assembler = gadget.PacketAssembler()
+        controller = gadget.PairingController(
+            session, "mgst_" + "A" * 43,
+            lambda packets: [sent.append(json.loads(raw)) for raw in
+                             (assembler.feed(p) for p in packets) if raw],
+            lambda c: None, lambda c: None, lambda c: None)
+        for packet in gadget.encode_packets(
+                b'{"action":"get_device_info"}'):
+            controller.receive(packet)
+        self.assertEqual(sent, [{
+            "type": "device_info", "node_id": "gadget-000001",
+            "version": "0.1.0", "build_sha": "", "network_ready": True,
+            "device_id": "hatch-link:02:00:00:00:00:01",
+            "mac": "02:00:00:00:00:01", "model": "hatch_link",
+            "pairing_protocol": 5, "pairing_auth": "none",
+            "pairing_auth_epoch": 0, "pairing_policy": "confirm_app"}])
+
+    def test_a_stored_pairing_keeps_the_id_its_tokens_were_issued_for(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            gadget.write_private(directory / "identity.json",
+                                 {"mac": "02:00:00:00:00:01"})
+            gadget.write_private(directory / "pairing.json", {
+                "access_token": "a", "refresh_token": "r"})
+            self.assertEqual(gadget.load_credentials(directory)["device_id"],
+                             "homelink-000001")
+            gadget.save_credentials(directory, {
+                "access_token": "a", "refresh_token": "r",
+                "device_id": "gadget-000001", "saved_at": 1})
+            self.assertEqual(gadget.load_credentials(directory)["device_id"],
+                             "gadget-000001")
+
     def test_the_bluetooth_helper_compiles_and_signs(self):
         held = gadget.build_pairing_helper(config())
         self.assertTrue(os.access(held, os.X_OK))
         self.assertTrue((held.parents[2] / "Contents" / "Info.plist").is_file())
+        source = (ROOT / "scripts/muse_gadget/PairingHelper.swift").read_text()
+        self.assertIn("CBAdvertisementDataServiceUUIDsKey", source)
+        self.assertIn("withTimeInterval: 1.5", source)
 
 
 class Framing(unittest.TestCase):

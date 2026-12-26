@@ -799,11 +799,16 @@ class WebSocket:
 # --- The paired account -----------------------------------------------------
 
 
-def identity_from_mac(mac):
+def identity_from_mac(mac, node_id=None):
     if not re.fullmatch(r"[0-9a-f]{2}(:[0-9a-f]{2}){5}", mac or ""):
         raise BridgeError("the Muse pairing identity isn't readable")
     suffix = mac.replace(":", "")[-6:]
-    return {"mac": mac, "node_id": "homelink-" + suffix,
+    # A new pairing offers gadget-xxxxxx, as every current SDK build does.
+    # homelink- belongs to Muse's own Home Link product, and presenting it
+    # with community pairing fields asks the phone to judge a Mac as that
+    # product. A stored id is different: the tokens were issued for it, so
+    # load_credentials passes that id back in and nothing gets renamed.
+    return {"mac": mac, "node_id": node_id or "gadget-" + suffix,
             "device_id": "hatch-link:" + mac,
             "name": "MuseGadget" + suffix.upper()}
 
@@ -820,7 +825,14 @@ def load_credentials(directory):
         identity = _json_file(directory / "identity.json")
     except (OSError, ValueError):
         return None
-    who = identity_from_mac(identity.get("mac"))
+    stored = pairing.get("node_id")
+    if not (isinstance(stored, str)
+            and re.fullmatch(r"(?:gadget|homelink)-[0-9a-f]{6}", stored)):
+        # A pairing made before ids were stored was issued for the old
+        # homelink- id. Guessing gadget- here would break its token refresh.
+        mac = identity.get("mac") or ""
+        stored = "homelink-" + mac.replace(":", "")[-6:]
+    who = identity_from_mac(identity.get("mac"), stored)
     sdk = ""
     with contextlib.suppress(OSError):
         sdk = (directory / "sdk_token").read_text(encoding="utf-8").strip()
@@ -846,6 +858,7 @@ def save_credentials(directory, credentials):
         "access_token": credentials["access_token"],
         "refresh_token": credentials["refresh_token"],
         "token_type": "device",
+        "node_id": credentials["device_id"],
         "api_url_v2": credentials.get("api_url") or "",
         "noise_host": credentials.get("noise_host") or "",
         "access_token_saved_at": int(

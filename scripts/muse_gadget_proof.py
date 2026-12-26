@@ -212,7 +212,7 @@ class Reference:
                 if self.path == "/device_token/refresh":
                     assert self.headers.get("Authorization") == \
                         "Bearer hatch_refresh:refresh-secret"
-                    assert body["device_id"].startswith("homelink-")
+                    assert body["device_id"] == "gadget-000001"
                     reference.refreshes += 1
                     reference.access = "fresh-access"
                     return self._json(200, {"payload": {
@@ -549,7 +549,7 @@ def seed_pairing(directory, api_url):
     gadget.write_private(directory / "pairing.json", {
         "access_token": "stale-access",
         "refresh_token": "hatch_refresh:refresh-secret",
-        "token_type": "device", "api_url_v2": "", "noise_host": "",
+        "token_type": "device", "node_id": "gadget-000001", "api_url_v2": "", "noise_host": "",
         "access_token_saved_at": int(time.time())})
     gadget.write_private(directory / "sdk_token", "mgst_" + "A" * 43 + "\n")
 
