@@ -265,6 +265,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_store_wire", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_store_wire.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_backend_endpoints", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_backend_endpoints.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_chat_providers", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_chat_providers.cpp", "src/api/chat_providers.cpp", "src/api/backend_endpoints.cpp", "src/api/http_client.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "test_chat_widgets", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_chat_widgets.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_journal_real", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_journal_real.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
 };
 
@@ -290,6 +291,7 @@ const run_by_default = [_][]const u8{
     "test_journal",
     "test_backend_endpoints",
     "test_chat_providers",
+    "test_chat_widgets",
     "test_store_wire",
     "test_elicitation",
     "test_ask_card",

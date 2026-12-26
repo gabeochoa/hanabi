@@ -126,11 +126,28 @@ shoulder-surfing defense, not secret detection or data-loss prevention.
 
 ## Content from a server
 
-Conversation content is drawn natively. HTML in a message or artifact doesn't
-become a web view, and tracker companion data is parsed into bounded native
-diff, task, and project values with the requested identity checked before the
-answer is believed. Unknown journal events become muted unsupported rows rather
-than executable instructions.
+Conversation content is drawn natively. HTML in a message's words or in an
+artifact doesn't become a web view, and tracker companion data is parsed into
+bounded native diff, task, and project values with the requested identity
+checked before the answer is believed. Unknown journal events become muted
+unsupported rows rather than executable instructions.
+
+Cards a chat provider attaches to a message are the one deliberate exception,
+and it's a narrow one. Choices, lists, agendas, places, picture pickers,
+ideas, controls, Spaces and kinds this build hasn't heard of all draw as
+bounded native cards, and tapping one that answers sends words the reader can
+see through the ordinary send path. A custom HTML widget -- markup a provider
+put in a card's own field, never markup found in prose -- runs in its own
+non-persistent `WKWebView`, capped at 1 MB. A content rule list blocks every
+network scheme and a navigation policy allows only the document itself, so it
+has no network, no cookies, no files, no form submission and no windows. Its
+bridge is three verbs: read its own state, save its own state, and say how
+tall it is. It can't see a thread, a token, another widget or the composer,
+and it can't send a message. State lives in a private file per widget, and
+the app also offers it to a loopback bridge when the provider has one; a
+provider out on the network never gets that call. This is still WebKit running
+content an assistant wrote, so the residual risk is WebKit's own attack
+surface, which is the same caveat plugins carry below.
 
 External links from message content pass through a native opener that accepts
 only HTTP and HTTPS. A message can't use `file:` or a custom scheme to make

@@ -411,5 +411,106 @@ class Launch(unittest.TestCase):
             server.shutdown()
 
 
+class Widgets(unittest.TestCase):
+    def test_every_card_survives_the_import_and_the_marker_doesnt(self):
+        row = gadget.history_row({
+            "event_name": "message.assistant", "message_id": "m1",
+            "role": "assistant", "payload": {
+                "display_text": "Poke it:\n\n[[hatch_widget:demo]]",
+                "widgets": [
+                    {"widget_id": "demo", "kind": "custom_html",
+                     "data": {"html": "<button>+</button>"},
+                     "state": {"version": 1, "data": {"count": 1}}},
+                    {"widget_id": "q", "kind": "option",
+                     "data": {"options": ["Yes", "No"]}},
+                    {"widget_id": "x", "kind": "quantum_cart_v9",
+                     "data": {"total": "$42"}}]}})
+        self.assertEqual(row["text"], "Poke it:")
+        self.assertEqual([w["widget_id"] for w in row["widgets"]],
+                         ["demo", "q", "x"])
+        document, changed = gadget.merge_rows(None, [row])
+        self.assertTrue(changed)
+        self.assertEqual(len(document["messages"][0]["widgets"]), 3)
+        # A later page that doesn't mention cards isn't saying they left.
+        quiet = dict(row, widgets=[], text="Poke it, again:")
+        document, _ = gadget.merge_rows(document, [quiet])
+        self.assertEqual(len(document["messages"][0]["widgets"]), 3)
+
+    def test_a_card_with_no_words_is_still_a_message(self):
+        row = gadget.history_row({
+            "event_name": "message.assistant", "message_id": "m2",
+            "role": "assistant", "payload": {
+                "display_text": "[[hatch_widget:only]]",
+                "widgets": [{"widget_id": "only", "kind": "option",
+                             "data": {"options": ["Red"]}}]}})
+        self.assertIsNotNone(row)
+        self.assertEqual(row["text"], "")
+
+    def test_html_over_a_megabyte_loses_its_markup_and_keeps_its_card(self):
+        held = gadget.sanitize_widgets([{
+            "widget_id": "big", "kind": "html",
+            "data": {"html": "<p>" + "x" * (gadget.WIDGET_HTML_CAP + 5)}}])
+        self.assertEqual(held[0]["data"]["html"], "")
+        self.assertTrue(held[0]["data"]["html_too_big"])
+        self.assertIn("1 MB", held[0]["fallback_text"])
+
+    def test_unknown_shapes_log_names_and_types_never_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            held = config(HANABI_MUSE_CONFIG_DIR=tmp)
+            widget = {"widget_id": "w", "kind": "briefing_v9", "data": {
+                "title": "The week ahead", "jane.doe@example.com <Jane>": 1,
+                "items": [{"label": "Dentist", "when": "2:30"}]}}
+            gadget.note_widget_shapes(held, [widget])
+            gadget.note_widget_shapes(held, [widget])  # once, not per import
+            log = Path(tmp, "muse-widget-shapes.log").read_text()
+            self.assertEqual(len(log.strip().splitlines()), 1)
+            self.assertIn("briefing_v9", log)
+            self.assertIn('"label": "string"', log)
+            for private in ("Dentist", "The week ahead", "@", "<Jane>"):
+                self.assertNotIn(private, log)
+            # A kind Hanabi draws properly isn't homework.
+            gadget.note_widget_shapes(held, [
+                {"widget_id": "o", "kind": "option", "data": {"options": []}},
+                {"widget_id": "h", "kind": "mystery", "data": {"html": "<p>x"}}])
+            self.assertEqual(len(Path(tmp, "muse-widget-shapes.log")
+                                 .read_text().strip().splitlines()), 1)
+
+    def test_the_state_endpoint_keeps_state_and_says_when_it_couldnt_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            held = config(HANABI_MUSE_CONFIG_DIR=tmp,
+                          HANABI_MUSE_BRIDGE_PORT="0")
+            client = gadget.Client(held, crypto=object())
+            # Muse's machine refuses gadget state saves with a 403 today;
+            # that has to read as "kept here", never as a failed save.
+            client.connection = object()
+            client.push_widget_state = lambda *a: (False, 403)
+            server = gadget.serve(held, client)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            base = "http://127.0.0.1:%d" % held.port
+            key = gadget.widget_state_key("cp4_muse_c1", "demo")
+            try:
+                request = urllib.request.Request(
+                    base + "/widgets/demo/state",
+                    data=json.dumps({"state": {"count": 2}, "key": key,
+                                     "base_version": 1}).encode(),
+                    headers={"Content-Type": "application/json"},
+                    method="PUT")
+                answer = json.loads(urllib.request.urlopen(request).read())
+                self.assertTrue(answer["ok"])
+                self.assertFalse(answer["synced"])
+                self.assertEqual(answer["upstream_status"], 403)
+                got = json.loads(urllib.request.urlopen(
+                    base + "/widgets/demo/state?key=" + key).read())
+                self.assertEqual(got["state"], {"count": 2})
+                # A web page still can't talk to this bridge at all.
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(urllib.request.Request(
+                        base + "/widgets/demo/state",
+                        headers={"Origin": "https://example.com"}))
+                self.assertEqual(caught.exception.code, 403)
+            finally:
+                server.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

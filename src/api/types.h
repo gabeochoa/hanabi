@@ -514,6 +514,10 @@ struct Message {
     std::string notice_info;  // a notice's info bag, as written
     std::string wake_detail;  // the rest of a wake, for its tooltip
     std::vector<Attachment> attachments;
+    // Cards this message carried, as the JSON array the provider sent
+    // (api/chat_widgets.h reads it). Empty for nearly every message, and
+    // for every backend that doesn't send cards at all.
+    std::string widgets_json;
 
     const ArtifactRef& artifact() const { return extras_ ? extras_->artifact : empty_extras().artifact; }
     const ElementFacts& element() const { return extras_ ? extras_->element : empty_extras().element; }

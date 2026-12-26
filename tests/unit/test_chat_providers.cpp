@@ -523,7 +523,10 @@ int main() {
                    "{\"id\":1,\"role\":\"user\",\"text\":\"Pots?\","
                    "\"created_at\":10,\"complete\":true},"
                    "{\"id\":2,\"role\":\"assistant\",\"text\":\""
-                << reply << "\",\"created_at\":20,\"complete\":true}]}\n";
+                << reply
+                << "\",\"created_at\":20,\"complete\":true,"
+                   "\"widgets\":[{\"widget_id\":\"q\",\"kind\":\"option\","
+                   "\"data\":{\"options\":[\"Yes\",\"No\"]}}]}]}\n";
         };
         write_import("Main chat", "Three pots");
         CHECK(again->local_store_changes() ==
@@ -551,7 +554,13 @@ int main() {
             CHECK(moved != later.value.end() &&
                   moved->preview == "Four pots and a long hose");
         }
+        // Cards a bridge imported reach the transcript with the loopback
+        // root joined at load, and an app write doesn't erase them.
+        CHECK(holds(again->get_session("cp4_muse_muse-main")
+                        .value.messages[1].widgets_json, "hanabi_base"));
         CHECK(again->rename_session("cp4_muse_muse-main", "Mine").ok);
+        CHECK(holds(again->get_session("cp4_muse_muse-main")
+                        .value.messages[1].widgets_json, "\"option\""));
         CHECK(again->local_store_changes().empty());
         // A file Hanabi can't parse costs that row and nothing else, and
         // its name stays reserved for minting.

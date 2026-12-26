@@ -75,6 +75,16 @@ struct PluginSystem : afterhours::System<UIContext<InputAction>> {
         app->webMountsHosted = 0;
         app->nativeViewRects.clear();
         app->toastHiddenNativeViews = 0;
+        // Transcript widgets first, and unconditionally: the ordinary
+        // launch shortcut below is about stores and pages, and a chat with
+        // a card in it has neither. They hide under exactly the surfaces a
+        // page hides under, for exactly the same reason.
+        plugins::native::sync_widgets(
+            hanabi::chat_widgets::frame_mounts(), hanabi::viewport::width(),
+            hanabi::viewport::height(),
+            !web_views_hidden(*app, find_singleton<TabStripComponent>()));
+        for (const auto& mount : hanabi::chat_widgets::frame_mounts())
+            app->nativeViewRects.push_back({mount.x, mount.y, mount.w, mount.h});
         // Every Browser tab the document holds that the local file can
         // still resolve, drawn or not.
         std::vector<std::pair<std::string, model::WebPanelTab>> pages;

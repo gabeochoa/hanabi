@@ -36,6 +36,16 @@ struct Popup {
     std::string key;  // the mount that opened it
 };
 
+struct WidgetView {
+    hanabi::chat_widgets::Mount mount;
+    NSView* clip = nil;   // bounds are the visible part of the transcript row
+    WKWebView* web = nil;
+    bool loaded = false;
+    std::uint64_t bridge_calls = 0;
+    std::uint64_t blocked = 0;
+    std::string html_hash;
+};
+
 struct Host {
     std::vector<View> views;
     std::vector<Popup> popups;
@@ -44,6 +54,9 @@ struct Host {
     bool context_known = false;
     bool visible = true;
     NSRect pip_frame = NSZeroRect;
+    std::vector<WidgetView> widgets;
+    WKContentRuleList* widget_rules = nil;
+    bool widget_rules_asked = false;
 };
 
 Host& host() {
@@ -324,6 +337,49 @@ NSString* bridge_script() {
             "})();";
 }
 
+
+std::string hash_of(const std::string& s) {
+    return std::to_string(std::hash<std::string>{}(s)) + "/" + std::to_string(s.size());
+}
+
+// Carry a widget's state to the loopback bridge that serves its chat, when
+// there is one. Fire and forget on purpose: the local file is already
+// written, and a bridge that isn't running shouldn't cost the reader a
+// checklist or the frame a wait.
+void post_widget_state(const WidgetView& view, const std::string& state_json) {
+    const std::string& base = view.mount.base;
+    if (base.rfind("http://127.0.0.1", 0) != 0 && base.rfind("http://localhost", 0) != 0)
+        return;
+    NSString* ident = [ns(view.mount.widget_id)
+        stringByAddingPercentEncodingWithAllowedCharacters:
+            NSCharacterSet.URLPathAllowedCharacterSet];
+    NSURL* url = [NSURL URLWithString:
+        [NSString stringWithFormat:@"%s/widgets/%@/state", base.c_str(), ident]];
+    if (url == nil) return;
+    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"PUT";
+    request.timeoutInterval = 5;
+    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    const json state = json::parse(state_json, nullptr, false);
+    const std::string body = json{{"state", state.is_object() ? state : json::object()},
+                                  {"key", view.mount.key},
+                                  {"base_version", view.mount.version}}.dump();
+    request.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
+    [[[NSURLSession sharedSession] dataTaskWithRequest:request] resume];
+}
+
+void retire_widget(WidgetView& view) {
+    if (view.web != nil) {
+        hand_keyboard_back(view.web);
+        [view.web stopLoading];
+        view.web.navigationDelegate = nil;
+        view.web.UIDelegate = nil;
+    }
+    [view.clip removeFromSuperview];
+    view.clip = nil;
+    view.web = nil;
+}
+
 }  // namespace
 }  // namespace hanabi::plugins::native
 
@@ -596,6 +652,90 @@ NSString* bridge_script() {
 
 @end
 
+// A widget's scroll wheel belongs to the transcript. The card is exactly as
+// tall as its content, so there's nothing to scroll inside it, and a web
+// view that kept the gesture would trap the reader mid-chat.
+@interface HanabiWidgetWebView : WKWebView
+@end
+@implementation HanabiWidgetWebView
+- (void)scrollWheel:(NSEvent*)event {
+    NSView* content = self.window.contentView;
+    if (content != nil && content != self) [content scrollWheel:event];
+    else [super scrollWheel:event];
+}
+@end
+
+@interface HanabiWidgetDelegate : NSObject <WKNavigationDelegate, WKUIDelegate,
+                                            WKScriptMessageHandlerWithReply>
+@end
+
+@implementation HanabiWidgetDelegate
+- (hanabi::plugins::native::WidgetView*)viewFor:(WKWebView*)web {
+    for (auto& view : hanabi::plugins::native::host().widgets)
+        if (view.web == web) return &view;
+    return nullptr;
+}
+- (void)userContentController:(WKUserContentController*)controller
+      didReceiveScriptMessage:(WKScriptMessage*)message
+                 replyHandler:(void (^)(id, NSString*))replyHandler {
+    (void)controller;
+    using namespace hanabi::plugins::native;
+    WidgetView* view = [self viewFor:message.webView];
+    if (view == nullptr || !message.frameInfo.mainFrame ||
+        ![message.body isKindOfClass:[NSDictionary class]]) {
+        replyHandler(nil, @"not a widget");
+        return;
+    }
+    ++view->bridge_calls;
+    NSDictionary* body = message.body;
+    const std::string kind = string_of(body[@"kind"]);
+    if (kind == "height") {
+        hanabi::chat_widgets::report_height(
+            view->mount.key, static_cast<float>([body[@"height"] doubleValue]));
+    } else if (kind == "state" &&
+               [body[@"state"] isKindOfClass:[NSDictionary class]]) {
+        NSData* data = [NSJSONSerialization dataWithJSONObject:body[@"state"]
+                                                        options:0 error:nil];
+        if (data != nil) {
+            const std::string state(static_cast<const char*>(data.bytes), data.length);
+            if (hanabi::chat_widgets::save_state(view->mount.key,
+                                                 view->mount.widget_id, state,
+                                                 view->mount.version))
+                post_widget_state(*view, state);
+        }
+    }
+    replyHandler(@YES, nil);
+}
+- (void)webView:(WKWebView*)web
+    decidePolicyForNavigationAction:(WKNavigationAction*)action
+                    decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    using namespace hanabi::plugins::native;
+    const std::string url = string_of(action.request.URL.absoluteString);
+    const bool form = action.navigationType == WKNavigationTypeFormSubmitted ||
+                      action.navigationType == WKNavigationTypeFormResubmitted;
+    if (hanabi::chat_widgets::navigation_allowed(url, form)) {
+        decisionHandler(WKNavigationActionPolicyAllow);
+        return;
+    }
+    if (WidgetView* view = [self viewFor:web]) ++view->blocked;
+    decisionHandler(WKNavigationActionPolicyCancel);
+}
+- (WKWebView*)webView:(WKWebView*)web
+    createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
+               forNavigationAction:(WKNavigationAction*)action
+                    windowFeatures:(WKWindowFeatures*)features {
+    (void)configuration; (void)action; (void)features;
+    using namespace hanabi::plugins::native;
+    if (WidgetView* view = [self viewFor:web]) ++view->blocked;
+    return nil;  // a widget doesn't get windows
+}
+- (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation {
+    (void)navigation;
+    if (hanabi::plugins::native::WidgetView* view = [self viewFor:web])
+        view->loaded = true;
+}
+@end
+
 namespace hanabi::plugins::native {
 namespace {
 
@@ -842,6 +982,173 @@ void command(const std::string& key, const std::string& what) {
     }
 }
 
+
+namespace {
+HanabiWidgetDelegate* widget_delegate() {
+    static HanabiWidgetDelegate* held = [[HanabiWidgetDelegate alloc] init];
+    return held;
+}
+
+WKWebView* make_widget_view(const hanabi::chat_widgets::Mount& mount) {
+    WKWebViewConfiguration* config = [[WKWebViewConfiguration alloc] init];
+    // Non-persistent, per widget: no cookies, no cache, no local storage
+    // that outlives the view or reaches another widget. What persists is
+    // the state the bridge saves by name, and nothing else.
+    config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+    if (@available(macOS 11.0, *))
+        config.defaultWebpagePreferences.allowsContentJavaScript = YES;
+    WKUserContentController* content = [[WKUserContentController alloc] init];
+    if (host().widget_rules != nil) [content addContentRuleList:host().widget_rules];
+    [content addUserScript:[[WKUserScript alloc]
+        initWithSource:ns(hanabi::chat_widgets::bridge_script(mount.state_json))
+         injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+      forMainFrameOnly:YES]];
+    [content addScriptMessageHandlerWithReply:widget_delegate()
+                                 contentWorld:WKContentWorld.pageWorld
+                                         name:@"hanabiWidget"];
+    config.userContentController = content;
+    WKWebView* web = [[HanabiWidgetWebView alloc] initWithFrame:NSZeroRect
+                                                   configuration:config];
+    web.navigationDelegate = widget_delegate();
+    web.UIDelegate = widget_delegate();
+    web.allowsBackForwardNavigationGestures = NO;
+    [web setAccessibilityLabel:ns(mount.title)];
+    // The card under it is the surface, so a widget that paints no
+    // background of its own shouldn't bring a white rectangle to a dark chat.
+    @try { [web setValue:@NO forKey:@"drawsBackground"]; } @catch (NSException*) {}
+    std::string html = mount.html;
+    const std::string lower = hanabi::chat_widgets::lowered(html.substr(0, 512));
+    if (lower.find("<html") == std::string::npos &&
+        lower.find("<!doctype") == std::string::npos)
+        html = "<!doctype html><html><head><meta charset=utf-8>"
+               "<meta name=viewport content='width=device-width,initial-scale=1'>"
+               "<style>html{color-scheme:dark light}body{margin:0;"
+               "font:13px -apple-system,system-ui,sans-serif;color:inherit;"
+               "background:transparent}</style></head><body>" + html +
+               "</body></html>";
+    [web loadHTMLString:ns(html) baseURL:[NSURL URLWithString:@"about:blank"]];
+    return web;
+}
+}  // namespace
+
+void sync_widgets(const std::vector<hanabi::chat_widgets::Mount>& mounts,
+                  float viewport_w, float viewport_h, bool visible) {
+    Host& h = host();
+    if (mounts.empty() && h.widgets.empty()) return;
+    NSWindow* main = main_window();
+    if (main == nil) {
+        for (WidgetView& view : h.widgets) retire_widget(view);
+        h.widgets.clear();
+        return;
+    }
+    // The rule list compiles once, off the frame. Until it lands no widget
+    // is created at all, because a widget created without it would have
+    // had the network for its first moments, which is when it matters.
+    if (h.widget_rules == nil && !mounts.empty()) {
+        if (!h.widget_rules_asked) {
+            h.widget_rules_asked = true;
+            [[WKContentRuleListStore defaultStore]
+                compileContentRuleListForIdentifier:@"hanabi-chat-widgets"
+                                encodedContentRuleList:
+                                    ns(hanabi::chat_widgets::content_rules())
+                                   completionHandler:^(WKContentRuleList* list,
+                                                       NSError* error) {
+                                     (void)error;
+                                     host().widget_rules = list;
+                                     hanabi::chat_widgets::heights_dirty() = true;
+                                   }];
+        }
+        return;
+    }
+    // Rows the transcript stopped asking for -- scrolled far away, another
+    // chat, another tab -- give their processes back. State is already on
+    // disk, so coming back repaints the widget as the reader left it.
+    for (WidgetView& view : h.widgets)
+        if (std::none_of(mounts.begin(), mounts.end(), [&](const auto& m) {
+                return m.key == view.mount.key && hash_of(m.html) == view.html_hash;
+            }))
+            retire_widget(view);
+    std::erase_if(h.widgets, [](const WidgetView& v) { return v.web == nil; });
+
+    const NSRect bounds = [[main contentView] bounds];
+    const double sx = viewport_w > 0 ? bounds.size.width / viewport_w : 1.0;
+    const double sy = viewport_h > 0 ? bounds.size.height / viewport_h : 1.0;
+    for (const auto& mount : mounts) {
+        WidgetView* view = nullptr;
+        for (WidgetView& held : h.widgets)
+            if (held.mount.key == mount.key) view = &held;
+        if (view == nullptr) {
+            h.widgets.push_back({});
+            view = &h.widgets.back();
+            view->mount = mount;
+            view->html_hash = hash_of(mount.html);
+            view->clip = [[NSView alloc] initWithFrame:NSZeroRect];
+            view->clip.wantsLayer = YES;
+            view->clip.layer.masksToBounds = YES;
+            view->web = make_widget_view(mount);
+            [view->clip addSubview:view->web];
+            [[main contentView] addSubview:view->clip];
+        }
+        const std::string state = view->mount.state_json;
+        view->mount = mount;
+        view->mount.state_json = state;  // the page owns it now
+        // Content points are top-left; AppKit's are bottom-left. The clip
+        // view is the part of the row the transcript actually shows, and
+        // the web view sits inside it at the row's own offset, so a card
+        // half under the composer is half a card rather than a card drawn
+        // over the composer. Scrolling only ever moves these two frames.
+        const float x0 = std::max(mount.x, mount.clip_x);
+        const float y0 = std::max(mount.y, mount.clip_y);
+        const float x1 = std::min(mount.x + mount.w, mount.clip_x + mount.clip_w);
+        const float y1 = std::min(mount.y + mount.h, mount.clip_y + mount.clip_h);
+        const bool shown = visible && x1 > x0 && y1 > y0 && mount.w > 0 && mount.h > 0;
+        if (!shown) {
+            if (!view->clip.hidden) hand_keyboard_back(view->web);
+            view->clip.hidden = YES;
+            continue;
+        }
+        view->clip.hidden = NO;
+        const NSRect clip = NSMakeRect(x0 * sx, bounds.size.height - y1 * sy,
+                                       (x1 - x0) * sx, (y1 - y0) * sy);
+        if (!NSEqualRects(clip, view->clip.frame)) view->clip.frame = clip;
+        // Inside the clip, bottom-left again: the web view's top is the
+        // row's top, which may stand above the clip's top.
+        const NSRect frame = NSMakeRect((mount.x - x0) * sx,
+                                        (y1 - (mount.y + mount.h)) * sy,
+                                        mount.w * sx, mount.h * sy);
+        if (!NSEqualRects(frame, view->web.frame)) view->web.frame = frame;
+        if (view->clip.superview != [main contentView])
+            [[main contentView] addSubview:view->clip];
+    }
+}
+
+std::vector<WidgetMounted> widgets_mounted() {
+    std::vector<WidgetMounted> out;
+    for (const WidgetView& view : host().widgets) {
+        WidgetMounted m;
+        m.key = view.mount.key;
+        m.widget_id = view.mount.widget_id;
+        m.loaded = view.loaded;
+        m.visible = view.clip != nil && !view.clip.hidden;
+        m.bridge_calls = view.bridge_calls;
+        m.blocked = view.blocked;
+        const NSRect f = view.clip != nil ? view.clip.frame : NSZeroRect;
+        m.x = f.origin.x; m.y = f.origin.y; m.w = f.size.width; m.h = f.size.height;
+        out.push_back(m);
+    }
+    return out;
+}
+
+bool widget_evaluate(const std::string& widget_id, const std::string& script) {
+    for (WidgetView& view : host().widgets)
+        if (view.web != nil && (view.mount.widget_id == widget_id || widget_id == "any")) {
+            [view.web evaluateJavaScript:ns(script) completionHandler:nil];
+            return true;
+        }
+    return false;
+}
+
 }  // namespace hanabi::plugins::native
 
 // The pointer-edge monitor in sokol_impl.mm and the pinch bridge ask this
@@ -870,8 +1177,23 @@ hanabi::plugins::native::View* web_view_at(long window_number, double x,
 }
 }  // namespace
 
+namespace {
+bool widget_at(long window_number, double x, double y) {
+    using namespace hanabi::plugins::native;
+    for (auto& view : host().widgets) {
+        if (view.clip == nil || view.clip.hidden || view.clip.window == nil) continue;
+        if (static_cast<long>(view.clip.window.windowNumber) != window_number) continue;
+        const NSRect frame = [view.clip.superview convertRect:view.clip.frame toView:nil];
+        if (NSPointInRect(NSMakePoint(x, y), frame)) return true;
+    }
+    return false;
+}
+}  // namespace
+
 extern "C" int hanabi_web_view_at(long window_number, double x, double y) {
-    return web_view_at(window_number, x, y) != nullptr ? 1 : 0;
+    return web_view_at(window_number, x, y) != nullptr ||
+                   widget_at(window_number, x, y)
+               ? 1 : 0;
 }
 
 // A press, rather than a question. The monitor still hands the event to
@@ -882,7 +1204,7 @@ extern "C" int hanabi_web_view_at(long window_number, double x, double y) {
 extern "C" int hanabi_web_view_press(long window_number, double x, double y) {
     using namespace hanabi::plugins::native;
     View* view = web_view_at(window_number, x, y);
-    if (view == nullptr) return 0;
+    if (view == nullptr) return widget_at(window_number, x, y) ? 1 : 0;
     if (view->mount.web_panel && view->panel == nil)
         host().actions.push_back({"web_panel_press", view->mount.key, ""});
     return 1;

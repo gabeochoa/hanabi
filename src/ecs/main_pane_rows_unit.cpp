@@ -208,6 +208,12 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     // HasScrollView metrics. The 14px right padding above already keeps the
     // reading column clear of the bar's right strip.
     // (scrollbar now drawn by afterhours)
+    if (scroll.ent().has<afterhours::ui::UIComponent>())
+        widgetViewport_ = scroll.ent().get<afterhours::ui::UIComponent>().rect();
+    // A widget measured itself since the last layout. One invalidation,
+    // here, rather than a geometry check on every row.
+    if (hanabi::chat_widgets::heights_dirty().exchange(false))
+        invalidate_item_geometry(-1);
     hanabi::apply_scroll_prefs(scroll.ent());
     // Is this scroll view's offset this thread's? Asked before the
     // empty-transcript return below, because an empty thread still
@@ -2120,6 +2126,8 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
     message_actions(ctx, turn.ent(), turn.ent(), false, index, mkey, m.text,
                     m.created_at, false, {}, {}, {}, isLive, paneWidth);
     if (app && !isLive) render_link_strip(ctx, turn.ent(), *app, m, mkey, asst_bubble_w(paneWidth));
+    if (app && !isLive && !m.widgets_json.empty())
+        render_chat_widgets(ctx, turn.ent(), *app, m, asst_bubble_w(paneWidth));
 }
 
 void MainPaneSystem::tool_status_cluster(UIContext<InputAction>& ctx, Entity& parent,

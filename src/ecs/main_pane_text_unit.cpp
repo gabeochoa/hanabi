@@ -870,6 +870,9 @@ float MainPaneSystem::bubble_height(const api::Message& m, float paneWidth, bool
     if (!m.attachments.empty())
         h += attachment_stack_h(m.attachments, textW);
     if (!isLive && app) h += link_strip_h(*app, m, mkey, asst_bubble_w(paneWidth));
+    if (!isLive && !m.widgets_json.empty())
+        h += hanabi::chat_widgets::stack_height(renderSessionId_, m.widgets_json,
+                                                asst_bubble_w(paneWidth));
     return h;
 }
 
@@ -1063,6 +1066,442 @@ void MainPaneSystem::render_link_strip(UIContext<InputAction>& ctx, Entity& pare
             if (all) app.linkPreviews.expanded.erase(mkey);
             else app.linkPreviews.expanded.insert(mkey);
             invalidate_item_geometry(-1);
+        }
+    }
+}
+
+// ---- Cards a message carried (api/chat_widgets.h) --------------------------
+//
+// Drawn under the reply, in the transcript, at heights bubble_height already
+// promised the virtualizer. Native cards are ordinary divs, so they scroll,
+// clip and theme like everything else here. The one exception is a custom
+// HTML widget: this pass leaves it a card with a title and an empty body of
+// exactly the height the widget measured itself at, and records where that
+// body stands so the native host can put a sandboxed web view in it after
+// the frame settles. The rect comes from last frame's layout, which is how
+// every popover anchor in this file already works; a scroll therefore moves
+// the web view one frame behind the words, and the idle pulse settles it.
+
+void MainPaneSystem::render_chat_widgets(UIContext<InputAction>& ctx, Entity& parent,
+                                         AppComponent& app, const api::Message& m,
+                                         float available) {
+    namespace cw = hanabi::chat_widgets;
+    const auto& widgets = cw::cached(m.widgets_json);
+    if (widgets.empty()) return;
+    const std::string session = renderSessionId_;
+    const float cardW = cw::card_width(available);
+    const float inner = cardW - 2.0f * cw::kPad;
+    const auto cardBg = theme::over(theme::panel_bg_2(), theme::panel_bg());
+    const auto label = [&](Entity& host, int id, const std::string& words, float w, float h,
+                           theme::Color ink, float px, bool strong = false,
+                           bool wrap = false, const char* dbg = "chat_widget_label") {
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
+            .with_label(words)
+            .with_size(ComponentSize{pixels(w), pixels(h)})
+            .with_transparent_bg()
+            .with_custom_text_color(ink)
+            .with_font_size(caption_px(px))
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(wrap ? TextOverflow::Wrap : TextOverflow::Ellipsis)
+            .with_roundness(0.0f)
+            .with_debug_name(dbg));
+        if (strong) cfg.with_font_weight(theme::type::EMPHASIS);
+        if (wrap) cfg.with_line_height(pixels(16.0f));
+        div(ctx, mk(host, id), cfg);
+    };
+    // A tap that answers sends real words through the same path Return uses,
+    // aimed at the chat the card is standing in rather than whichever pane
+    // happens to hold focus.
+    const auto answer = [&](const std::string& words) {
+        if (words.empty() || session.empty()) return;
+        Pane* pane = painting_pane();
+        const int at = pane != nullptr ? pane_index(app, *pane) : app.focusedPane;
+        api::OutgoingMessage message;
+        message.text = words;
+        message.target = {at, session, session};
+        message.local_id = api::attachments::make_local_id();
+        dispatch_message(app, std::move(message));
+    };
+    const auto glyph = [&](Entity& host, int id, const std::string& kind, theme::Color ink) {
+        div(ctx, mk(host, id),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(18), pixels(18)})
+                .with_margin(Margin{.right = pixels(9), .top = pixels(2)})
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_on_draw_fg([kind, ink](RectangleType r) {
+                    const float cx = r.x + r.width * 0.5f, cy = r.y + r.height * 0.5f;
+                    const auto line = [&](float x1, float y1, float x2, float y2) {
+                        afterhours::draw_line_ex({cx + x1, cy + y1}, {cx + x2, cy + y2},
+                                                 1.3f, ink);
+                    };
+                    const auto box = [&](float w, float h) {
+                        afterhours::draw_rectangle_lines_ex(
+                            RectangleType{cx - w / 2, cy - h / 2, w, h}, 1.3f, ink);
+                    };
+                    if (kind == "calendar") {
+                        box(13, 12); line(-6.5f, -2.5f, 6.5f, -2.5f);
+                        line(-3.5f, -8, -3.5f, -4); line(3.5f, -8, 3.5f, -4);
+                    } else if (kind == "mail") {
+                        box(14, 10); line(-7, -5, 0, 1.5f); line(7, -5, 0, 1.5f);
+                    } else if (kind == "link") {
+                        line(-2, 6, 6, -2); line(1, -6.5f, 6.5f, -6.5f);
+                        line(6.5f, -6.5f, 6.5f, -1);
+                        afterhours::draw_rectangle_lines_ex(
+                            RectangleType{cx - 7, cy - 1, 8, 8}, 1.3f, ink);
+                    } else if (kind == "reply") {
+                        line(-6, 0, 5, 0); line(1, -4.5f, 5.5f, 0); line(1, 4.5f, 5.5f, 0);
+                    } else if (kind == "place") {
+                        afterhours::draw_ring_segment(cx, cy - 1.5f, 4.2f, 5.6f, 0, 360, 20, ink);
+                        line(-3.4f, 2.5f, 0, 8); line(3.4f, 2.5f, 0, 8);
+                    } else if (kind == "travel") {
+                        line(-7, 3, 7, -3); line(-1, -1, -3, -7); line(2, 1, 0, 7);
+                    } else {
+                        afterhours::draw_circle_v({cx, cy}, 2.2f, ink);
+                    }
+                })
+                .with_debug_name("chat_widget_glyph_" + kind));
+    };
+    const auto row_view = [&](Entity& host, int id, const cw::Row& row) {
+        const bool acts = !row.url.empty() || !row.reply.empty();
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
+            .with_size(ComponentSize{pixels(inner), pixels(cw::kRowH)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::FlexStart)
+            .with_padding(Padding{.top = pixels(5), .bottom = pixels(5)})
+            .with_roundness(0.0f)
+            .with_debug_name("chat_widget_row"));
+        if (acts) {
+            cfg.with_custom_background(cardBg)
+                .with_custom_hover_bg(theme::hover_over(cardBg))
+                .with_cursor(afterhours::ui::CursorType::Pointer);
+        } else {
+            cfg.with_transparent_bg();
+        }
+        Entity* ent = nullptr;
+        if (acts) {
+            auto held = button(ctx, mk(host, id), cfg);
+            if (held) {
+                if (!row.reply.empty() && row.glyph == "reply") answer(row.reply);
+                else if (!row.url.empty()) hanabi::links::open(row.url);
+                else answer(row.reply);
+            }
+            ent = &held.ent();
+        } else {
+            ent = &div(ctx, mk(host, id), cfg).ent();
+        }
+        glyph(*ent, 1, row.glyph,
+              row.warning ? theme::status_blocked() : theme::text_secondary());
+        auto words = div(ctx, mk(*ent, 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(inner - 27.0f), pixels(cw::kRowH - 10.0f)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name("chat_widget_row_words"));
+        label(words.ent(), 1, row.title, inner - 27.0f, 17.0f,
+              row.warning ? theme::status_blocked() : theme::text_primary(), 12.5f, true,
+              false, "chat_widget_row_title");
+        const std::string under = row.detail.empty() ? row.subtitle
+                                  : row.subtitle.empty() ? row.detail
+                                                         : row.subtitle;
+        if (!under.empty() || !row.detail.empty())
+            label(words.ent(), 2,
+                  row.detail.empty() || row.subtitle.empty()
+                      ? under
+                      : row.subtitle + "  \xc2\xb7  " + row.detail,
+                  inner - 27.0f, 16.0f, theme::text_secondary(), 11.0f, false, false,
+                  "chat_widget_row_sub");
+    };
+    const auto action_button = [&](Entity& host, int id, const std::string& words,
+                                   const char* dbg) {
+        return static_cast<bool>(button(ctx, mk(host, id),
+            ComponentConfig{}
+                .with_label(words)
+                .with_size(ComponentSize{children(), pixels(cw::kActionH - 6.0f)})
+                .with_margin(Margin{.top = pixels(8)})
+                .with_padding(Padding{.right = pixels(16), .left = pixels(16)})
+                .with_custom_background(theme::accent())
+                .with_custom_hover_bg(theme::hover_over(theme::accent()))
+                .with_custom_text_color(theme::Color{255, 255, 255, 255})
+                .with_font_size(caption_px(12.5f))
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_corner_radius(8.0f)
+                .with_debug_name(dbg)));
+    };
+
+    auto stack = div(ctx, mk(parent, 40),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(cardW), children()})
+            .with_margin(Margin{.top = pixels(cw::kCardTop)})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_transparent_bg().with_roundness(0.0f)
+            .with_debug_name("chat_widgets"));
+    for (std::size_t wi = 0; wi < widgets.size(); ++wi) {
+        const cw::Widget& w = widgets[wi];
+        const std::string key = cw::state_key(session, w.id);
+        const float reported = cw::reported_height(key);
+        const float h = cw::height(w, available, reported);
+        auto card = div(ctx, mk(stack.ent(), 10 + static_cast<int>(wi)),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(cardW), pixels(h)})
+                .with_margin(Margin{.bottom = pixels(wi + 1 < widgets.size() ? cw::kCardGap : 0.0f)})
+                .with_padding(Padding{.top = pixels(cw::kPad), .right = pixels(cw::kPad),
+                                      .bottom = pixels(cw::kPad), .left = pixels(cw::kPad)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_custom_background(cardBg)
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(12.0f)
+                .with_debug_name("chat_widget_" + w.id));
+        if (w.kind == cw::Kind::Html) {
+            auto head = div(ctx, mk(card.ent(), 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(inner), pixels(cw::kTitleH)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("chat_widget_head"));
+            label(head.ent(), 1, w.title, inner - 110.0f, cw::kTitleH,
+                  theme::text_primary(), 13.0f, true, false, "chat_widget_title");
+            label(head.ent(), 2, "state persists", 104.0f, cw::kTitleH,
+                  theme::text_faint(), 10.5f, false, false, "chat_widget_note");
+            if (w.html_too_big) {
+                label(card.ent(), 2,
+                      "This widget is larger than 1 MB, so Hanabi didn't run it.",
+                      inner, cw::kSubH, theme::text_secondary(), 12.0f, false, true,
+                      "chat_widget_too_big");
+                continue;
+            }
+            const float bodyH = h - cw::kPad - cw::kTitleH - 4.0f - cw::kPad;
+            auto body = div(ctx, mk(card.ent(), 2),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(inner), pixels(bodyH)})
+                    .with_margin(Margin{.top = pixels(4)})
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("chat_widget_html_" + w.id));
+            if (body.ent().has<afterhours::ui::UIComponent>()) {
+                const RectangleType r =
+                    body.ent().get<afterhours::ui::UIComponent>().rect();
+                // Only rows the virtualizer built get here, and only ones a
+                // layout has placed. A zero rect is a first frame, not a
+                // widget at the corner of the window.
+                if (r.width > 0.0f && r.height > 0.0f)
+                    cw::frame_mounts().push_back(
+                        {key, w.id, w.title, w.html,
+                         cw::load_state(key, w.state_json), w.base, w.version,
+                         r.x, r.y, r.width, bodyH, widgetViewport_.x, widgetViewport_.y,
+                         widgetViewport_.width, widgetViewport_.height});
+            }
+            continue;
+        }
+        if (w.kind == cw::Kind::Choices) {
+            int at = 1;
+            if (!w.title.empty())
+                label(card.ent(), at++, w.title, inner, cw::kTitleH + 4.0f,
+                      theme::text_primary(), 13.0f, true, false, "chat_widget_title");
+            const std::string chosen = [&] {
+                const auto held = cw::json::parse(cw::load_state(key, w.state_json),
+                                                  nullptr, false);
+                const std::string local = cw::text_of(held, {"selectedText", "selected"});
+                return local.empty() ? w.selected : local;
+            }();
+            for (const auto& chips : cw::chip_rows(w, inner)) {
+                auto row = div(ctx, mk(card.ent(), at++),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(inner), pixels(cw::kChipH + 8.0f)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_transparent_bg().with_roundness(0.0f)
+                        .with_debug_name("chat_widget_chips"));
+                for (const std::size_t i : chips) {
+                    const std::string& option = w.options[i];
+                    const bool picked = option == chosen;
+                    auto cfg = hanabi::ui::built_config(ComponentConfig{}
+                        .with_label(option)
+                        .with_size(ComponentSize{pixels(cw::chip_width(option, inner)),
+                                                 pixels(cw::kChipH)})
+                        .with_margin(Margin{.right = pixels(8)})
+                        .with_border(picked ? theme::accent() : theme::border(), pixels(1.0f))
+                        .with_custom_text_color(picked ? theme::Color{255, 255, 255, 255}
+                                                       : theme::text_primary())
+                        .with_font_size(caption_px(12.5f))
+                        .with_alignment(TextAlignment::Center)
+                        .with_text_overflow(TextOverflow::Ellipsis)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_corner_radius(16.0f)
+                        .with_debug_name("chat_widget_chip_" + std::to_string(i)));
+                    if (picked) cfg.with_custom_background(theme::accent());
+                    else cfg.with_custom_background(theme::panel_bg())
+                             .with_custom_hover_bg(theme::hover_over(theme::panel_bg()));
+                    if (button(ctx, mk(row.ent(), 10 + static_cast<int>(i)), cfg) &&
+                        chosen.empty()) {
+                        // Remember the pick before sending it, so a second
+                        // tap can't answer the same question twice.
+                        cw::save_state(key, w.id,
+                                       cw::json{{"selectedText", option}}.dump(),
+                                       w.version);
+                        answer(option);
+                    }
+                }
+            }
+            for (std::size_t i = 0; i < w.rows.size(); ++i)
+                row_view(card.ent(), 60 + static_cast<int>(i), w.rows[i]);
+            if (!w.selected.empty())
+                label(card.ent(), 90, "Answered: " + w.selected, inner, 22.0f,
+                      theme::text_faint(), 11.0f, false, false, "chat_widget_answered");
+            continue;
+        }
+        label(card.ent(), 1, w.title, inner, cw::kTitleH, theme::text_primary(),
+              13.5f, true, false, "chat_widget_title");
+        if (!w.subtitle.empty())
+            label(card.ent(), 2, w.subtitle, inner, 2.0f + cw::kSubH,
+                  theme::text_secondary(), 12.0f, false, true, "chat_widget_sub");
+        if (w.kind == cw::Kind::Pictures) {
+            const auto held = cw::json::parse(cw::load_state(key, w.state_json),
+                                              nullptr, false);
+            std::vector<std::string> picks;
+            if (cw::member(held, "picks").is_array())
+                for (const auto& p : cw::member(held, "picks"))
+                    if (p.is_string()) picks.push_back(p.get<std::string>());
+            auto tiles = div(ctx, mk(card.ent(), 3),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(inner), pixels(cw::kPictureH)})
+                    .with_margin(Margin{.top = pixels(8)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("chat_widget_pictures"));
+            const float tileW = (inner - 8.0f * static_cast<float>(w.pictures.size() - 1)) /
+                                static_cast<float>(std::max<std::size_t>(1, w.pictures.size()));
+            for (std::size_t i = 0; i < w.pictures.size(); ++i) {
+                const cw::Picture& p = w.pictures[i];
+                const bool picked =
+                    std::find(picks.begin(), picks.end(), p.label) != picks.end();
+                const bool local = !p.path.empty() && hanabi::inline_image::available(p.path);
+                auto cfg = hanabi::ui::built_config(ComponentConfig{}
+                    .with_size(ComponentSize{pixels(tileW), pixels(cw::kPictureH)})
+                    .with_margin(Margin{.right = pixels(8)})
+                    .with_padding(Padding{.top = pixels(4), .right = pixels(4),
+                                          .bottom = pixels(4), .left = pixels(4)})
+                    .with_flex_direction(FlexDirection::Column)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_custom_background(theme::panel_bg())
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
+                    .with_border(picked ? theme::accent() : theme::border(),
+                                 pixels(picked ? 2.0f : 1.0f))
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_corner_radius(8.0f)
+                    .with_debug_name("chat_widget_picture_" + std::to_string(i)));
+                auto tile = button(ctx, mk(tiles.ent(), 10 + static_cast<int>(i)), cfg);
+                if (tile) {
+                    if (picked)
+                        picks.erase(std::remove(picks.begin(), picks.end(), p.label),
+                                    picks.end());
+                    else if (w.multi) picks.push_back(p.label);
+                    else picks = {p.label};
+                    cw::save_state(key, w.id, cw::json{{"picks", picks}}.dump(), w.version);
+                }
+                if (local) {
+                    const std::string path = p.path;
+                    div(ctx, mk(tile.ent(), 1),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{pixels(tileW - 8.0f), pixels(60)})
+                            .with_transparent_bg().with_roundness(0.0f)
+                            .with_on_draw_fg([path, tileW](RectangleType r) {
+                                hanabi::inline_image::draw(path, r.x, r.y, tileW - 8.0f, 60.0f);
+                            })
+                            .with_debug_name("chat_widget_picture_image"));
+                } else {
+                    // No local copy, and a card doesn't get to fetch one.
+                    glyph(tile.ent(), 1, "place", theme::text_faint());
+                    div(ctx, mk(tile.ent(), 3),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{pixels(tileW - 8.0f), pixels(40)})
+                            .with_transparent_bg().with_roundness(0.0f)
+                            .with_debug_name("chat_widget_picture_room"));
+                }
+                label(tile.ent(), 2, (picked ? "\xe2\x9c\x93 " : "") + p.label,
+                      tileW - 8.0f, 20.0f,
+                      picked ? theme::accent() : theme::text_secondary(), 11.0f,
+                      picked, false, "chat_widget_picture_label");
+            }
+            if (action_button(card.ent(), 4, picks.empty() ? "Pick one first" : "Send pick",
+                              "chat_widget_send_pick") && !picks.empty()) {
+                std::string words = "I pick ";
+                for (std::size_t i = 0; i < picks.size(); ++i)
+                    words += (i ? ", " : "") + picks[i];
+                answer(words);
+            }
+            continue;
+        }
+        int at = 3;
+        if (!w.rows.empty()) {
+            div(ctx, mk(card.ent(), at++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(inner), pixels(6)})
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("chat_widget_rows_room"));
+            for (std::size_t i = 0; i < w.rows.size(); ++i)
+                row_view(card.ent(), 10 + static_cast<int>(i), w.rows[i]);
+        }
+        if (!w.fields.empty()) {
+            div(ctx, mk(card.ent(), at++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(inner), pixels(6)})
+                    .with_transparent_bg().with_roundness(0.0f)
+                    .with_debug_name("chat_widget_fields_room"));
+            for (std::size_t i = 0; i < w.fields.size(); ++i) {
+                auto line = div(ctx, mk(card.ent(), 40 + static_cast<int>(i)),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(inner), pixels(cw::kFieldH)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_transparent_bg().with_roundness(0.0f)
+                        .with_debug_name("chat_widget_field"));
+                label(line.ent(), 1, w.fields[i].first, 150.0f, cw::kFieldH,
+                      theme::text_faint(), 11.5f, false, false, "chat_widget_field_key");
+                label(line.ent(), 2, w.fields[i].second, inner - 150.0f, cw::kFieldH,
+                      theme::text_primary(), 12.0f, false, false, "chat_widget_field_value");
+            }
+        }
+        if (w.rows.empty() && w.fields.empty() && !w.fallback.empty())
+            label(card.ent(), at++, w.fallback, inner, 6.0f + cw::kSubH,
+                  theme::text_secondary(), 12.0f, false, true, "chat_widget_fallback");
+        if (!w.action_label.empty() &&
+            action_button(card.ent(), 80, w.action_label, "chat_widget_action")) {
+            if (w.kind == cw::Kind::Control) {
+                // Mapped controls move this app; an unmapped one says what
+                // it wanted rather than pretending it did something.
+                const std::string target = cw::lowered(w.action_target + " " + w.action_label);
+                if (cw::holds(target, "setting"))
+                    app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
+                else if (cw::holds(target, "space"))
+                    app.requestOpenTab = model::surface_tab_id(model::Surface::Spaces);
+                else if (cw::holds(target, "search"))
+                    app.requestOpenTab = model::surface_tab_id(model::Surface::Search);
+                else if (cw::holds(target, "dark") || cw::holds(target, "light") ||
+                         cw::holds(target, "theme")) {
+                    const std::string value = cw::holds(target, "light") ? "light" : "dark";
+                    app.themeChoice = value;
+                    Settings::get().set_theme(value);
+                    theme::set_look(theme::look_for_choice(value, hanabi::os_is_dark_mode()));
+                } else if (!w.action_url.empty()) {
+                    hanabi::links::open(w.action_url);
+                } else {
+                    app.raise_toast("Hanabi doesn't have a control for \xe2\x80\x9c" +
+                                        w.action_label + "\xe2\x80\x9d yet.",
+                                    "", AppComponent::ToastUndo::None);
+                }
+            } else if (!w.action_url.empty()) {
+                hanabi::links::open(w.action_url);
+            } else {
+                answer(w.action_text);
+            }
         }
     }
 }

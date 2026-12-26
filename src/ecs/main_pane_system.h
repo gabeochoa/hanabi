@@ -3,6 +3,7 @@
 #include <deque>
 #include <memory>
 #include "../api/artifact_policy.h"
+#include "../api/chat_widgets.h"
 #include "../api/shortcode.h"
 #include "../ui/md_image.h"
 #include "../ui/reading_column.h"
@@ -1115,7 +1116,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
     static bool draws_no_bubble(const api::Message& m) {
         return m.role == api::Role::Assistant && m.kind == api::EventKind::Text &&
-               m.subtitle != "thinking" && m.attachments.empty() &&
+               m.subtitle != "thinking" && m.attachments.empty() && m.widgets_json.empty() &&
                !hanabi::thinking_tags::is_blank(m.text) &&
                hanabi::thinking_tags::is_blank(hanabi::thinking_tags::unwrap(m.text));
     }
@@ -5306,6 +5307,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_link_strip(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app,
                            const api::Message& m, const std::string& mkey, float textW);
+    // Cards a message carried, and the transcript rect they must stay
+    // inside. The scroll view records its own rect as it builds, because
+    // it's the only thing that knows where the column ends and the
+    // composer begins.
+    RectangleType widgetViewport_{};
+    void render_chat_widgets(UIContext<InputAction>& ctx, Entity& parent,
+                             AppComponent& app, const api::Message& m,
+                             float available);
 
     // Max bubble content width — caps the reading column so a conversational
     // message doesn't run edge-to-edge across the wide pane (v3 #8). The reference app

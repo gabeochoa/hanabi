@@ -1816,7 +1816,14 @@ def pair(config, say=print, token=None, prompt=None):
 
 
 def _clean(text):
-    return CONTROL.sub("", text) if isinstance(text, str) else ""
+    if not isinstance(text, str):
+        return ""
+    # The marker says where a card stands; the card itself says the rest.
+    # Left in, it reads as something Muse typed.
+    if "hatch_widget" in text:
+        text = re.sub(r"\n{3,}", "\n\n",
+                      WIDGET_MARKER.sub("", text)).strip("\n")
+    return CONTROL.sub("", text)
 
 
 def _bare_id(value):
@@ -1894,6 +1901,206 @@ def _timestamp(*held):
     return 0
 
 
+# --- Cards a message carried ------------------------------------------------
+#
+# Muse puts cards in ``payload.widgets[]`` beside an assistant message's
+# words, and marks where one stands with a ``[[hatch_widget:<id>]]`` line in
+# the text. The published clients between them read exactly three kinds --
+# ``option`` (data.options, state.data.selectedText), ``space_build_completed``
+# and ``hotel_results`` -- plus fallback_text for everything else. The rest of
+# the catalog (custom HTML, list and agenda cards, places, picture pickers,
+# ideas, app controls, briefings and approvals) isn't in the gadget SDK, so
+# this bridge doesn't get to decide which of it matters. It keeps every
+# widget whole, caps the parts that could bloat a store file, and writes the
+# *shape* of anything unrecognized to a local log, so a card Hanabi draws
+# plainly today can be drawn properly once somebody can see what it holds.
+
+WIDGET_HTML_CAP = 1 << 20
+WIDGET_STATE_CAP = 256 << 10
+WIDGET_MARKER = re.compile(r"\[\[hatch_widget:[^\]\n]*\]\]?\]?")
+KNOWN_WIDGET_PARTS = (
+    "option", "quick_reply", "choice", "html", "custom", "interactive",
+    "space", "list", "hotel", "flight", "experience", "car", "train", "bus",
+    "ferry", "travel", "booking", "agenda", "week_ahead", "schedule",
+    "calendar", "itinerary", "trip", "map", "place", "image", "picture",
+    "idea", "navigation", "nav", "ui_control", "app_control", "results",
+    "links",
+)
+
+
+def _node(value):
+    """Data and state can arrive JSON-encoded; one place copes."""
+    if isinstance(value, (dict, list)):
+        return value
+    if isinstance(value, str):
+        with contextlib.suppress(ValueError):
+            held = json.loads(value)
+            if isinstance(held, (dict, list)):
+                return held
+    return {}
+
+
+def _widget_html(widget, data):
+    for source in (data, widget):
+        if isinstance(source, dict):
+            for key in ("html", "document", "markup", "source_html"):
+                if isinstance(source.get(key), str) and source[key]:
+                    return source, key
+    return None, ""
+
+
+def sanitize_widgets(raw):
+    """Every widget, kept whole, with the unbounded parts bounded.
+
+    An HTML widget over 1 MB loses its markup and keeps a sentence saying
+    so, because truncating markup would run half a program and dropping
+    the card would hide that anything was there.
+    """
+    if not isinstance(raw, list):
+        return []
+    out = []
+    for widget in raw[:16]:
+        if not isinstance(widget, dict):
+            continue
+        held = json.loads(json.dumps(widget, default=str))
+        data = _node(held.get("data"))
+        source, key = _widget_html(held, data)
+        if source is not None and len(source[key].encode()) > WIDGET_HTML_CAP:
+            # data may be a copy _node decoded, so write it back either way.
+            source[key] = ""
+            if isinstance(data, dict):
+                data["html_too_big"] = True
+                held["data"] = data
+            held.setdefault("fallback_text",
+                            "This widget is larger than 1 MB, so Hanabi "
+                            "didn't run it.")
+        state = _node(held.get("state"))
+        if state and len(json.dumps(state).encode()) > WIDGET_STATE_CAP:
+            held.pop("state", None)
+        if len(json.dumps(held).encode()) > (2 << 20):
+            held = {k: held[k] for k in
+                    ("widget_id", "id", "kind", "title", "fallback_text")
+                    if k in held}
+            held.setdefault("fallback_text",
+                            "This card was too large to keep whole.")
+        out.append(held)
+    return out
+
+
+def widget_recognized(widget):
+    kind = str(widget.get("kind") or widget.get("type") or "").lower()
+    data = _node(widget.get("data"))
+    if _widget_html(widget, data)[0] is not None:
+        return True
+    return any(part in kind for part in KNOWN_WIDGET_PARTS)
+
+
+def _shape_of(value, depth=0):
+    """Field names and JSON types, never a value.
+
+    Names are made safe, shortened and capped the way r1-muse does it,
+    because a card keyed by something personal must not reach a log the
+    reader might share.
+    """
+    if isinstance(value, dict):
+        out = {}
+        for key in list(value)[:30]:
+            safe = re.sub(r"[^A-Za-z0-9._-]", "", str(key))[:40]
+            if safe:
+                out[safe] = _shape_of(value[key], depth + 1) if depth < 2 \
+                    else _shape_of("" if isinstance(value[key], (dict, list))
+                                   else value[key])
+        return out
+    if isinstance(value, list):
+        return [_shape_of(value[0], depth + 1)] if value and depth < 3 else []
+    return {"str": "string", "bool": "boolean", "int": "number",
+            "float": "number", "NoneType": "null"}.get(
+                type(value).__name__, type(value).__name__)
+
+
+def note_widget_shapes(config, widgets):
+    """Append unrecognized kinds to muse-widget-shapes.log, once each."""
+    unknown = [w for w in widgets if isinstance(w, dict)
+               and not widget_recognized(w)]
+    if not unknown:
+        return
+    path = config.config_dir / "muse-widget-shapes.log"
+    seen = ""
+    with contextlib.suppress(OSError):
+        seen = path.read_text(errors="replace")[-262144:]
+    lines = []
+    for widget in unknown:
+        kind = re.sub(r"[^A-Za-z0-9._-]", "",
+                      str(widget.get("kind") or widget.get("type") or ""))[:60] \
+            or "unnamed"
+        shape = {"kind": kind,
+                 "fields": _shape_of({k: v for k, v in widget.items()
+                                      if k not in ("data", "state")}),
+                 "data": _shape_of(_node(widget.get("data"))),
+                 "state": _shape_of(_node(widget.get("state")))}
+        line = json.dumps(shape, sort_keys=True)
+        if line not in seen and line not in lines:
+            lines.append(line)
+    if not lines:
+        return
+    with contextlib.suppress(OSError):
+        config.config_dir.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as held:
+            held.write("\n".join(lines) + "\n")
+        os.chmod(path, 0o600)
+
+
+def widget_state_dir(config):
+    named = config.env.get("HANABI_WIDGET_STATE_DIR")
+    return Path(named) if named else config.config_dir / "widget-state"
+
+
+def widget_state_key(session, widget_id):
+    """FNV-1a over chat and widget, spelled as the app spells it."""
+    held = 1469598103934665603
+    for byte in (session + "\x1f" + widget_id).encode():
+        held ^= byte
+        held = (held * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return "%016x" % held
+
+
+def read_widget_state(config, widget_id, key=""):
+    directory = widget_state_dir(config)
+    paths = [directory / (key + ".json")] if re.fullmatch(r"[0-9a-f]{16}", key or "") \
+        else sorted(directory.glob("*.json")) if directory.is_dir() else []
+    for path in paths:
+        with contextlib.suppress(OSError, ValueError):
+            held = _json_file(path)
+            if isinstance(held, dict) and held.get("widget_id") == widget_id:
+                return held
+    return None
+
+
+def write_widget_state(config, widget_id, state, key="", version=0):
+    if not isinstance(state, dict) \
+            or len(json.dumps(state).encode()) > WIDGET_STATE_CAP:
+        return None
+    if not re.fullmatch(r"[0-9a-f]{16}", key or ""):
+        found = read_widget_state(config, widget_id)
+        key = widget_state_key("", widget_id) if found is None else key
+        if found is not None:
+            # Keep writing the file the app already reads.
+            for path in widget_state_dir(config).glob("*.json"):
+                with contextlib.suppress(OSError, ValueError):
+                    if _json_file(path).get("widget_id") == widget_id:
+                        key = path.stem
+                        break
+    directory = widget_state_dir(config)
+    directory.mkdir(parents=True, exist_ok=True)
+    os.chmod(directory, 0o700)
+    document = {"widget_id": widget_id, "version": version, "state": state}
+    held = directory / ("." + key + ".held")
+    held.write_text(json.dumps(document))
+    os.chmod(held, 0o600)
+    held.replace(directory / (key + ".json"))
+    return document
+
+
 def history_row(row):
     """One stored message, or None for an event that isn't words."""
     if not isinstance(row, dict):
@@ -1928,14 +2135,15 @@ def history_row(row):
         text = text.split("\n[file:")[0]
         if text.strip() == "[Voice note]":
             text = ""
-    if not text.strip():
+    widgets = sanitize_widgets(held.get("widgets") or payload.get("widgets"))
+    if not text.strip() and not widgets:
         return None
     meta = held.get("meta") if isinstance(held.get("meta"), dict) else {}
     return {"role": role, "text": text, "message_id": message_id,
             "seq": held.get("seq") if isinstance(held.get("seq"), int) else 0,
             "created_at": _timestamp(held, payload, meta),
             "session_id": held.get("session_id") or payload.get("session_id") or "",
-            "widgets": held.get("widgets") or payload.get("widgets") or []}
+            "widgets": widgets}
 
 
 def spaces_in(rows):
@@ -2022,6 +2230,10 @@ def merge_rows(held, rows, now=None, authoritative=False, title="Main chat"):
             message["local_id"] = "muse-gadget:" + row["message_id"]
             by_id[bare] = message
         message["text"] = row["text"]
+        # A page that carries cards replaces them; one that doesn't mention
+        # cards isn't saying they went away.
+        if row.get("widgets"):
+            message["widgets"] = row["widgets"]
         message["complete"] = True
         if row.get("created_at"):
             message["created_at"] = row["created_at"]
@@ -2531,6 +2743,8 @@ class Client:
         return out
 
     def _write_rows(self, chat, session, rows, authoritative=False):
+        for row in rows:
+            note_widget_shapes(self.config, row.get("widgets") or [])
         spaces = spaces_in(rows)
         # Callers hold this chat's turn lock for the write, never for the
         # fetch that came before it.
@@ -2612,7 +2826,49 @@ class Client:
     # Live rows. A subscription per known chat means a message typed on the
     # phone lands in Hanabi's store when it happens, not at the next launch.
 
+    def _widget_state_event(self, chat, session, event):
+        """A card answered on another surface, folded into the store."""
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        widget_id = payload.get("widget_id") or payload.get("id")
+        state = _node(payload.get("state"))
+        if not isinstance(widget_id, str) or not state:
+            return
+        with self._turn_lock(session or ""):
+            path = self.config.store_dir() / "muse" / (chat + ".json")
+            with contextlib.suppress(OSError, ValueError):
+                document = _json_file(path)
+                changed = False
+                for message in document.get("messages") or []:
+                    for widget in message.get("widgets") or []:
+                        if (widget.get("widget_id") or widget.get("id")) == widget_id:
+                            changed = widget.get("state") != state
+                            widget["state"] = state
+                if changed:
+                    muse_bridge.write_chat(self.config, chat, document)
+
+    def push_widget_state(self, widget_id, state, version=0):
+        """Offer a state save to Muse's machine; say whether it took it.
+
+        The SDK documents ``POST /widgets/state`` and, in the same breath,
+        that real gadget requests to it returned HTTP 403. So this tries
+        once, never retries a refusal, and reports the answer plainly: the
+        local file is what the reader's checklist actually depends on.
+        """
+        try:
+            status, _, _ = self.request(
+                "POST", "/widgets/state",
+                {"widget_id": widget_id, "base_version": version or 0,
+                 "mutation_id": str(uuid.uuid4()), "state": state},
+                {"Content-Type": "application/json"}, timeout=15,
+                limit=256 * 1024)
+            return 200 <= status < 300, status
+        except Exception:
+            return False, 0
+
     def _live_row(self, chat, session, event):
+        if event.get("event") == "widget.state_updated":
+            self._widget_state_event(chat, session, event)
+            return
         row = history_row(event)
         if not row:
             return
@@ -2937,8 +3193,64 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def _widget_state(self, path, method):
+        """GET or PUT /widgets/<id>/state, loopback and page-free.
+
+        The app writes its own local file first and calls this to carry the
+        save to Muse's machine. A 403 from there isn't a failure here: the
+        answer says ``synced: false`` and the state stays on this Mac.
+        """
+        if self._refuse_page():
+            return True
+        match = re.fullmatch(r"/widgets/([^/]+)/state/?", path)
+        if not match:
+            return False
+        widget_id = urllib.parse.unquote(match.group(1))
+        query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        key = (query.get("key") or [""])[0]
+        if method == "GET":
+            held = read_widget_state(self.config, widget_id, key)
+            if held is None:
+                self._json(404, {"error": {"message": "no state for that widget here"}})
+            else:
+                self._json(200, {"widget_id": widget_id,
+                                 "version": held.get("version", 0),
+                                 "state": held.get("state", {})})
+            return True
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > WIDGET_STATE_CAP + 4096:
+                raise ValueError
+            body = json.loads(self.rfile.read(length) or b"{}")
+            state = body.get("state") if isinstance(body, dict) else None
+            if not isinstance(state, dict):
+                raise ValueError
+        except (ValueError, OSError):
+            self._json(400, {"error": {"message": "send a state object"}})
+            return True
+        version = body.get("base_version") or body.get("version") or 0
+        document = write_widget_state(self.config, widget_id, state,
+                                      body.get("key") or key, version)
+        if document is None:
+            self._json(413, {"error": {"message": "that state is too large"}})
+            return True
+        synced, status = (False, 0)
+        if self.client is not None and getattr(self.client, "connection", None):
+            synced, status = self.client.push_widget_state(
+                widget_id, state, version)
+        self._json(200, {"ok": True, "widget_id": widget_id, "state": state,
+                         "synced": synced, "upstream_status": status})
+        return True
+
+    def do_PUT(self):
+        path = urllib.parse.urlparse(self.path).path
+        if not self._widget_state(path, "PUT"):
+            self._json(404, {"error": {"message": "no such address here"}})
+
     def do_GET(self):
         path = urllib.parse.urlparse(self.path).path
+        if path.startswith("/widgets/") and self._widget_state(path, "GET"):
+            return
         if path == "/spaces" or path.startswith("/spaces/"):
             self._space(path)
             return

@@ -30,13 +30,62 @@ struct HandlePluginCommands
         const bool eval = cmd.is("plugin_eval");
         const bool panel = cmd.is("expect_web_panel");
         const bool mounts = cmd.is("expect_web_mounts");
-        if (!expect && !storage && !eval && !panel && !mounts) return;
+        const bool widget = cmd.is("expect_chat_widget");
+        const bool widget_eval = cmd.is("chat_widget_eval");
+        if (!expect && !storage && !eval && !panel && !mounts && !widget && !widget_eval) return;
         const ecs::AppComponent* app = app_component();
         // A count carries nothing about a page, and a backend switch is
         // exactly what a script needs it across. Everything that reads or
         // runs a page stays mock-only.
         if (app == nullptr || (!mounts && app->backend_label != "mock")) {
             within::fail_terminal(cmd, "the plugin commands refuse a non-mock backend");
+            return;
+        }
+        if (widget_eval) {
+            // Poke a widget's own buttons. Mock-backed only, like the rest
+            // of these: a script must never run in a real chat's card.
+            if (!cmd.has_args(2) ||
+                !hanabi::plugins::native::widget_evaluate(cmd.arg(0), joined(cmd, 1))) {
+                within::fail_terminal(cmd, "chat_widget_eval needs a mounted widget and a script");
+                return;
+            }
+            cmd.consume();
+            return;
+        }
+        if (widget) {
+            // expect_chat_widget <id> [blocked=N] [visible=0|1]: a sandboxed
+            // widget actually loaded in the transcript, its bridge used, and
+            // optionally how many navigations the sandbox refused.
+            int wantBlocked = -1, wantVisible = 1;
+            for (std::size_t i = 1; i < cmd.args.size(); ++i) {
+                const std::string& arg = cmd.arg(i);
+                if (arg.rfind("blocked=", 0) == 0) wantBlocked = std::atoi(arg.c_str() + 8);
+                else if (arg.rfind("visible=", 0) == 0) wantVisible = std::atoi(arg.c_str() + 8);
+            }
+            std::string seen;
+            for (const auto& m : hanabi::plugins::native::widgets_mounted()) {
+                seen += std::format(" [{} loaded={} visible={} bridge={} blocked={} {:.0f}x{:.0f}]",
+                                    m.widget_id, m.loaded, m.visible, m.bridge_calls,
+                                    m.blocked, m.w, m.h);
+                if (m.widget_id != cmd.arg(0)) continue;
+                if (m.loaded && m.bridge_calls >= 1 &&
+                    (wantVisible == 0 ? !m.visible : (m.visible && m.w > 100 && m.h > 40)) &&
+                    (wantBlocked < 0 || static_cast<int>(m.blocked) >= wantBlocked)) {
+                    std::printf("[chat-widget-proof] id=%s loaded=%d visible=%d bridge=%llu "
+                                "blocked=%llu frame=%.0f,%.0f,%.0fx%.0f\n",
+                                m.widget_id.c_str(), m.loaded ? 1 : 0, m.visible ? 1 : 0,
+                                static_cast<unsigned long long>(m.bridge_calls),
+                                static_cast<unsigned long long>(m.blocked),
+                                m.x, m.y, m.w, m.h);
+                    std::fflush(stdout);
+                    cmd.consume();
+                    return;
+                }
+            }
+            if (within::budget_open(e.id, cmd)) { cmd.retry(); return; }
+            within::fail_terminal(cmd, std::format("expect_chat_widget {}: mounted{}",
+                                                   cmd.arg(0),
+                                                   seen.empty() ? " (nothing)" : seen));
             return;
         }
         if (mounts) {

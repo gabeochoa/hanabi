@@ -13,6 +13,11 @@ Getting the plugin in front of somebody is a store's job, described in
 [`docs/STORE_API.md`](STORE_API.md). This document covers what the page itself
 can count on.
 
+A chat widget isn't a plugin. Markup a chat provider attaches to one message
+gets no `window.hanabi`, no consent page and no capabilities at all, because
+nobody chose to install it; `docs/SECURITY.md` describes the sandbox it runs
+in instead.
+
 ## Contents
 
 1. What a plugin declares

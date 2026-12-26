@@ -4,6 +4,7 @@
 #include <cmath>
 #include <future>
 
+#include "api/chat_widgets.h"
 #include "api/disk_cache.h"
 #include "ui/element_clock.h"
 #include "ui/status_mark.h"
@@ -107,7 +108,8 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
     // A store fetch in flight earns the periodic cadence, and its answer
     // wakes a frame at once. With no store configured neither is ever true.
     s.pending_future = s.pending_future || plugins::pending();
-    s.async_ready = s.async_ready || plugins::ready();
+    s.async_ready = s.async_ready || plugins::ready() ||
+                    hanabi::chat_widgets::heights_dirty().load();
     // THINKING (iss-xxxx) never wakes a frame: the thinking indicator is a
     // wall-clock dot + elapsed timer, so it renders correctly on frames
     // drawn for another reason (input, streaming, the 2 fps idle pulse),

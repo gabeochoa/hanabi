@@ -51,6 +51,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     // digest view records none -- which is how the mount pass knows every
     // open page belongs at zero size rather than in a rect from last frame.
     app->webHosts.clear();
+    hanabi::chat_widgets::frame_mounts().clear();
     app->webMountStates.clear();
     app->gridMenuOpen = false;  // the tab bar says so again if it draws one
     if (!app->backendSettings.web_panels.empty())

@@ -318,6 +318,11 @@ struct StoredMessage {
     // turn is arriving and after a failure cut it short, which is what
     // tells a retry to ask again rather than replay a fragment.
     bool complete = true;
+    // The cards that came with a reply, kept whole. Parsing them is the
+    // transcript's job; losing them here was the whole bug, because a
+    // bridge could import a card perfectly and the next app write of the
+    // same chat would quietly erase it.
+    std::string widgets_json;
 };
 
 struct StoredChat {
@@ -421,13 +426,19 @@ RowFacts facts_of(const StoredChat& chat) {
 
 json chat_json(const StoredChat& chat, const std::string& provider) {
     json messages = json::array();
-    for (const StoredMessage& m : chat.messages)
-        messages.push_back({{"id", m.id},
-                            {"role", m.role},
-                            {"text", m.text},
-                            {"created_at", m.created_at},
-                            {"local_id", m.local_id},
-                            {"complete", m.complete}});
+    for (const StoredMessage& m : chat.messages) {
+        json row{{"id", m.id},
+                 {"role", m.role},
+                 {"text", m.text},
+                 {"created_at", m.created_at},
+                 {"local_id", m.local_id},
+                 {"complete", m.complete}};
+        if (!m.widgets_json.empty()) {
+            const json widgets = json::parse(m.widgets_json, nullptr, false);
+            if (widgets.is_array() && !widgets.empty()) row["widgets"] = widgets;
+        }
+        messages.push_back(std::move(row));
+    }
     return {{"version", 1},
             {"provider", provider},
             {"chat", chat.chat},
@@ -496,6 +507,14 @@ std::optional<StoredChat> chat_of(const std::string& body,
         m.complete = !row.contains("complete") ||
                      !row.at("complete").is_boolean() ||
                      row.at("complete").get<bool>();
+        if (row.contains("widgets") && row.at("widgets").is_array() &&
+            !row.at("widgets").empty()) {
+            // Capped as a whole, so a hostile store file can't hand the
+            // transcript an unbounded document. The card reader caps each
+            // HTML widget at 1 MB on top of this.
+            std::string widgets = row.at("widgets").dump();
+            if (widgets.size() <= (8u << 20)) m.widgets_json = std::move(widgets);
+        }
         highest = std::max(highest, m.id);
         chat.messages.push_back(std::move(m));
     }
@@ -509,13 +528,31 @@ std::optional<StoredChat> chat_of(const std::string& body,
     return chat;
 }
 
-Message message_of(const StoredMessage& m) {
+Message message_of(const StoredMessage& m, const std::string& base_url = {}) {
     Message out;
     out.id = std::to_string(m.id);
     out.role = m.role == "user" ? Role::User : Role::Assistant;
     out.text = m.text;
     out.created_at = m.created_at;
     out.local_id = m.local_id;
+    out.widgets_json = m.widgets_json;
+    // A loopback provider also serves the Spaces its cards point at and
+    // takes widget state back. The address belongs to the configuration,
+    // never to the store, so it's joined here at load and written nowhere.
+    // A provider out on the network gets no such root: its cards still draw,
+    // and their state simply stays on this Mac.
+    if (!out.widgets_json.empty() && (base_url.rfind("http://127.0.0.1", 0) == 0 ||
+                                      base_url.rfind("http://localhost", 0) == 0)) {
+        std::string root = base_url;
+        while (!root.empty() && root.back() == '/') root.pop_back();
+        if (root.size() > 3 && root.rfind("/v1") == root.size() - 3) root.resize(root.size() - 3);
+        json widgets = json::parse(out.widgets_json, nullptr, false);
+        if (widgets.is_array()) {
+            for (json& w : widgets)
+                if (w.is_object()) w["hanabi_base"] = root;
+            out.widgets_json = widgets.dump();
+        }
+    }
     return out;
 }
 
@@ -523,7 +560,7 @@ Message message_of(const StoredMessage& m) {
 // stays in the store so a retry knows which turn it owns, and it never
 // reaches a transcript.
 bool visible(const StoredMessage& m) {
-    return m.role == "user" || !m.text.empty();
+    return m.role == "user" || !m.text.empty() || !m.widgets_json.empty();
 }
 
 class ProviderClient : public Client {
@@ -593,7 +630,7 @@ class ProviderClient : public Client {
             out.has_more_older = true;
         }
         for (std::size_t i = from; i < rows.size(); ++i)
-            out.messages.push_back(message_of(*rows[i]));
+            out.messages.push_back(message_of(*rows[i], config_.base_url));
         out.access = SessionAccess::Owner;
         out.model.requested = chat.model;
         out.model.serving = chat.model;
@@ -1300,7 +1337,7 @@ inline void ProviderClient::send_message_streaming(
                 if (m.id > turn.user && m.id < reply->id) reply = nullptr;
         if (reply != nullptr && reply->complete && !reply->text.empty()) {
             turn.replay = true;
-            turn.replayed = message_of(*reply);
+            turn.replayed = message_of(*reply, config_.base_url);
             turn.reply = reply->id;
         } else {
             if (reply == nullptr) {

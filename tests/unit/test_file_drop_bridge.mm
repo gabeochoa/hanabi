@@ -46,6 +46,7 @@ extern char** environ;
 // plugins/native_plugins.mm; zero is the whole truth here, and linking the
 // host in would drag the plugin store into a pasteboard test for nothing.
 extern "C" int hanabi_web_view_at(long, double, double) { return 0; }
+extern "C" int hanabi_web_view_press(long, double, double) { return 0; }
 
 static int failures = 0;
 #define CHECK(value)                                                        \

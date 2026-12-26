@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "../api/chat_widgets.h"
 #include "../api/store_wire.h"
 
 namespace hanabi::plugins::native {
@@ -97,5 +98,28 @@ bool evaluate(const std::string& placement, const std::string& script);
 // addressed by mount key. A plugin mount ignores them, because a plugin's
 // navigation belongs to its consent page.
 void command(const std::string& key, const std::string& what);
+
+// Inline HTML widgets from the transcript, in the rects the transcript
+// carved for them. These are not plugins and share none of their contract:
+// a widget is content an assistant wrote, so it gets no network, no cookies,
+// no files and no bridge beyond its own state and its own height. One web
+// view per widget per chat, kept while its row is anywhere near the window
+// and retired when the transcript stops asking for it, so scrolling a long
+// chat can't accumulate processes.
+struct WidgetMounted {
+    std::string key;
+    std::string widget_id;
+    bool loaded = false;
+    bool visible = false;
+    std::uint64_t bridge_calls = 0;
+    std::uint64_t blocked = 0;  // navigations and forms the sandbox refused
+    double x = 0, y = 0, w = 0, h = 0;
+};
+void sync_widgets(const std::vector<hanabi::chat_widgets::Mount>& mounts,
+                  float viewport_w, float viewport_h, bool visible);
+std::vector<WidgetMounted> widgets_mounted();
+// The scripted windowed proof pokes a widget's own buttons through this;
+// nothing in the app does.
+bool widget_evaluate(const std::string& widget_id, const std::string& script);
 
 }  // namespace hanabi::plugins::native
