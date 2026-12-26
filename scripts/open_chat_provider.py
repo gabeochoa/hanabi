@@ -20,8 +20,7 @@ it was given, because a build log shouldn't keep it.
 
 The key itself never goes near the file. The row names the environment
 variable it lives in, `MUSE_API_KEY`, and Hanabi reads that at request
-time; the local bridge needs no key at all, since Chrome is already signed
-in. A row already in `.settings.json` keeps the rest of what it has and
+time; the local bridge needs no key at all, since the bridge holds its own sign-in. A row already in `.settings.json` keeps the rest of what it has and
 gains only the fields it's missing, so a name or model somebody picked by
 hand survives. Web panels, endpoints, tokens and the look all survive too.
 """

@@ -31,10 +31,10 @@ changing goes out, so a reply Muse rewrites mid-flight can't duplicate in
 an append-only stream -- follow the MIT-licensed Muse-Chat-MCP project
 (https://github.com/duclm1x1/Muse-Chat-MCP), which proved the approach
 against the live site. This implementation is Hanabi's own and uses only
-Python's standard library, because `make muse` shouldn't need Node, npm or
+Python's standard library, because `make muse-web` shouldn't need Node, npm or
 a downloaded browser before it can open a window.
 
-`make muse` (scripts/run_muse.py) owns the lifecycle. This file can also
+`make muse-web` (scripts/run_muse.py) owns this fallback's lifecycle. This file can also
 run alone, which is how the tests drive it:
 
     python3 scripts/muse_bridge.py --serve

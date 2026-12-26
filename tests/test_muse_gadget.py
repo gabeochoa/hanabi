@@ -1,0 +1,315 @@
+"""The Gadget protocol's decisions, plus its published test vectors.
+
+scripts/muse_gadget_proof.py runs the whole Noise-encrypted loop. This file
+pins the pieces a proof could pass by luck: the Noise handshake bytes, the
+pairing v5 vector, history shapes, merge rules, turn binding, and which
+requests the loopback server will answer.
+"""
+
+import json
+import os
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import muse_bridge  # noqa: E402
+import muse_gadget_bridge as gadget  # noqa: E402
+
+MAC = sys.platform == "darwin"
+
+
+def config(**extra):
+    env = {"HOME": "/tmp/hanabi-gadget-test-home"}
+    env.update(extra)
+    return muse_bridge.Config(env)
+
+
+def event(name, seq=None, **payload):
+    held = {"type": "event", "event": name, "payload": payload}
+    if seq is not None:
+        held["seq"] = seq
+    return held
+
+
+@unittest.skipUnless(MAC, "CryptoKit helper is macOS")
+class Vectors(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.crypto = gadget.Crypto(config())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.crypto.close()
+
+    def test_noise_xx_matches_the_reference_handshake(self):
+        noise = gadget.NoiseInitiator(
+            self.crypto, ephemeral=bytes([1]) * 32, static=bytes([2]) * 32)
+        self.assertEqual(
+            noise.message1().hex(),
+            "a4e09292b651c278b9772c569f5fa9bb13d906b46ab68c9df9dc2b4409f8a209")
+        noise.receive_message2(bytes.fromhex(
+            "5dfedd3b6bd47f6fa28ee15d969d5bb0ea53774d488bdaf9df1c6e0124b3ef"
+            "22fad351e77ceb11c0a3c7a310c84044831d305ad1677bb5b736eff6f6392eee"
+            "8cec9b87472408cc5453da0ec63e1efb527755c9beb48821d7649731ea1a8f0a"
+            "9e77ca41f99841b62221002435d2fd5475"))
+        message, send, receive = noise.finish()
+        self.assertEqual(
+            message.hex(),
+            "6f7715b54f3863d7c6b58baab8f65a070327545ff9ce8db3e46a1e6447aaea"
+            "6fd68349306605a3976f6c586e8090f39ac5aa1372fa48ce14de41b366cd331bee")
+        self.assertEqual(
+            send.encrypt(bytes.fromhex("636c69656e7420746f20736572766572")).hex(),
+            "b3a96056e2eb0815f3709ea6214147a36504de812f862510f3bec715baeb87a6")
+        self.assertEqual(
+            receive.decrypt(bytes.fromhex(
+                "185cbad4b42c803f7eaadd362b47d24e17c5df51b36fd55ddfb5f78d179e"
+                "208d7540b496c2e79801")).hex(),
+            "0a1608071a1208c8011a0b7b226f6b223a747275657d2001")
+
+    def test_pairing_v5_matches_the_public_vector(self):
+        identity = gadget.identity_from_mac("02:00:00:00:00:01")
+        session = gadget.PairingSession(
+            self.crypto, identity, version="1.0.0",
+            private=(2).to_bytes(32, "big"),
+            nonce=gadget._unb64url("EBESExQVFhcYGRobHB0eHw"))
+        ready = session.hello({
+            "action": "pairing_client_hello", "version": 5,
+            "pairing_auth": "none", "pairing_policy": "confirm_app",
+            "mobile_pub": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+            "mobile_nonce": "AAECAwQFBgcICQoLDA0ODw"})
+        self.assertEqual(ready["device_pub"],
+                         "BHzyexiNA09-ilI4AwS1GsPAiWnid_IbNaYLSPxHZpl4B3dVENuO0EApPZrGn3Qw27p9reY86YIpngS3nSJ4c9E")
+        self.assertEqual(ready["transcript_hash"],
+                         "18Rs196tzddPGuj18pZ8rWObWYpwoDUIwocjnUASj_0")
+        self.assertEqual(ready["session_id"], "z0eNLGw5mczvD4a1F2ubSQ")
+        finished = {"action": "pairing_encrypted",
+                    "session_id": "z0eNLGw5mczvD4a1F2ubSQ", "counter": "0",
+                    "ciphertext": "uwNX3KEkix5T6nWce3s2SKPPh-5E31x-UIHFSK6MpMUg562B",
+                    "tag": "zT4kU6XK-rM7rvt3VEITLg"}
+        session.confirm(session.decrypt(finished))
+        with self.assertRaises(gadget.BridgeError):
+            session.decrypt(finished)  # a replay clears the keys
+
+    def test_the_whole_phone_flow_verifies_before_it_saves(self):
+        identity = gadget.identity_from_mac("02:00:00:00:00:01")
+        session = gadget.PairingSession(
+            self.crypto, identity, version="1.0.0",
+            private=(2).to_bytes(32, "big"),
+            nonce=gadget._unb64url("EBESExQVFhcYGRobHB0eHw"))
+        sent, order = [], []
+        assembler = gadget.PacketAssembler()
+        def send(packets):
+            for packet in packets:
+                raw = assembler.feed(packet)
+                if raw and raw[:1] == b"{":
+                    sent.append(json.loads(raw))
+        controller = gadget.PairingController(
+            session, "mgst_" + "A" * 43, send,
+            lambda c: order.append("verified"),
+            lambda c: order.append("saved"),
+            lambda c: order.append("complete"))
+        def deliver(value):
+            for packet in gadget.encode_packets(json.dumps(value).encode()):
+                controller.receive(packet)
+        def seal(value, counter):
+            key = bytes.fromhex(
+                "ee25e7f1eb3c05cc8465634e5f634deed858862b1c4c35fa434dc926f7facaeb")
+            raw = self.crypto.aes(
+                True, key, gadget._pair_nonce(0, counter),
+                json.dumps(value).encode(),
+                ("hatch-link ble setup v1|z0eNLGw5mczvD4a1F2ubSQ|m2d|%d"
+                 % counter).encode())
+            return {"action": "pairing_encrypted",
+                    "session_id": "z0eNLGw5mczvD4a1F2ubSQ",
+                    "counter": str(counter),
+                    "ciphertext": gadget._b64url(raw[:-16]),
+                    "tag": gadget._b64url(raw[-16:])}
+        deliver({"action": "get_device_info"})
+        deliver({"action": "pairing_client_hello", "version": 5,
+                 "pairing_auth": "none", "pairing_policy": "confirm_app",
+                 "mobile_pub": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+                 "mobile_nonce": "AAECAwQFBgcICQoLDA0ODw"})
+        deliver({"action": "pairing_encrypted",
+                 "session_id": "z0eNLGw5mczvD4a1F2ubSQ", "counter": "0",
+                 "ciphertext": "uwNX3KEkix5T6nWce3s2SKPPh-5E31x-UIHFSK6MpMUg562B",
+                 "tag": "zT4kU6XK-rM7rvt3VEITLg"})
+        deliver(seal({"action": "wifi_scan"}, 1))
+        deliver(seal({"action": "provision_v2", "ssid": "ignored",
+                      "password": "never-saved", "token_type": "device",
+                      "access_token": "a", "refresh_token": "r"}, 2))
+        self.assertEqual(order, ["verified", "saved", "complete"])
+        self.assertEqual(sent[0]["node_id"], "homelink-000001")
+
+    def test_the_bluetooth_helper_compiles_and_signs(self):
+        held = gadget.build_pairing_helper(config())
+        self.assertTrue(os.access(held, os.X_OK))
+        self.assertTrue((held.parents[2] / "Contents" / "Info.plist").is_file())
+
+
+class Framing(unittest.TestCase):
+    def test_service_frames_name_the_daemon_and_the_gadget_api(self):
+        daemon = gadget._fields(gadget.request_frame(7, "GET", "/chat/history"))
+        self.assertNotIn(1, daemon)
+        control = gadget._fields(gadget.request_frame(
+            7, "POST", "/api/gadget/control", end=False, service=6))
+        self.assertEqual(gadget._get_int(control, 1), 6)
+
+    def test_chunks_reassemble_out_of_order_and_refuse_replays(self):
+        chunks = gadget.frame_chunks(b"x" * 180000, ident=9)
+        assembler = gadget.FrameAssembler()
+        held = [assembler.decode(chunk) for chunk in reversed(chunks)]
+        self.assertEqual(held[-1], b"x" * 180000)
+        assembler = gadget.FrameAssembler()
+        assembler.decode(chunks[0])
+        with self.assertRaises(gadget.BridgeError):
+            assembler.decode(chunks[0])
+
+    def test_pairing_packets_stay_inside_a_ble_notification(self):
+        packets = gadget.encode_packets(b"y" * 500)
+        self.assertTrue(all(len(p) <= 20 for p in packets))
+        assembler = gadget.PacketAssembler()
+        self.assertEqual([assembler.feed(p) for p in packets][-1], b"y" * 500)
+
+    def test_ndjson_survives_a_split_character(self):
+        raw = json.dumps(event("delta.text_append", text="π")).encode() + b"\n"
+        held = list(gadget.decode_events([raw[:30], raw[30:31], raw[31:]]))
+        self.assertEqual(held[0]["payload"]["text"], "π")
+
+
+class History(unittest.TestCase):
+    def rows(self):
+        return [gadget.history_row(row) for row in [
+            {"seq": 1, "event_name": "message.user", "message_id": "u1",
+             "role": "user", "display_text": "Plan it", "created_at": 1781000000},
+            {"seq": 2, "event_name": "message.assistant",
+             "message_id": "assistant-msg-a1",
+             "payload": {"role": "assistant", "display_text": "Three pots",
+                         "created_at_ms": 1781000060000,
+                         "widgets": [
+                             {"kind": "space_build_completed",
+                              "data": json.dumps({"space_slug": "pots",
+                                                  "display_name": "Pots"})},
+                             {"kind": "space_build_completed",
+                              "data": {"space_slug": "../etc"}},
+                             {"kind": "space_build_completed",
+                              "data": {"space_slug": "failed-one",
+                                       "construction_status": "failed"}}]}},
+            {"seq": 3, "event_name": "task.status", "payload": {}},
+            {"seq": 4, "event_name": "message.assistant", "message_id": "draft",
+             "display_text": "half", "display_text_ready": False}]]
+
+    def test_flat_and_payload_rows_read_the_same_way(self):
+        rows = [r for r in self.rows() if r]
+        self.assertEqual([r["text"] for r in rows], ["Plan it", "Three pots"])
+        self.assertEqual(rows[1]["created_at"], 1781000060)
+        self.assertEqual(gadget.spaces_in(rows), {"pots": "Pots"})
+
+    def test_a_web_import_adopts_ids_instead_of_duplicating(self):
+        held, _ = muse_bridge.merge_chat(None, "Main chat", [
+            {"role": "user", "text": "Plan it"},
+            {"role": "assistant", "text": "Three pots"},
+            {"role": "user", "text": "Still unsent"}], now=300)
+        document, changed = gadget.merge_main(
+            held, [r for r in self.rows() if r], now=400)
+        self.assertTrue(changed)
+        self.assertEqual(len(document["messages"]), 3)
+        self.assertEqual(document["messages"][1]["local_id"],
+                         "muse-gadget:assistant-msg-a1")
+        self.assertEqual(document["messages"][2]["text"], "Still unsent")
+        _, again = gadget.merge_main(document, [r for r in self.rows() if r],
+                                     now=500)
+        self.assertFalse(again)
+
+    def test_an_incremental_page_appends(self):
+        document, _ = gadget.merge_main(None, [r for r in self.rows() if r],
+                                        now=400)
+        document, _ = gadget.merge_main(document, [{
+            "role": "user", "text": "From the phone", "message_id": "u2",
+            "seq": 9, "created_at": 1781000900, "widgets": []}], now=1781000900)
+        self.assertEqual(document["messages"][-1]["text"], "From the phone")
+
+
+class Turns(unittest.TestCase):
+    def test_only_the_answer_to_this_message_counts(self):
+        turn = gadget.Turn()
+        turn.take(event("message.user", 1, message_id="other"))
+        turn.take(event("delta.text_append", 10, message_id="theirs",
+                        text="not yours"))
+        turn.acknowledge({"message_id": "mine"})
+        turn.take(event("message.user", 2, message_id="mine"))
+        turn.take(event("delta.text_append", 11, message_id="r1", text="Four"))
+        turn.take(event("delta.message_done", 12, message_id="r1",
+                        display_text="Four."))
+        turn.take(event("message.user", 3, message_id="later"))
+        turn.take(event("delta.text_append", 13, message_id="r2",
+                        text=" later stuff"))
+        turn.take(event("task.status", 14, status="completed",
+                        reply_to_message_id="mine", task_id="t"))
+        self.assertEqual(turn.text(), "Four.")
+        self.assertTrue(turn.complete())
+
+    def test_a_foreign_parent_wins_over_timing(self):
+        turn = gadget.Turn()
+        turn.acknowledge({"message_id": "mine"}, fresh=True)
+        turn.take(event("delta.message_done", message_id="r",
+                        reply_to_message_id="somebody-else",
+                        display_text="No"))
+        self.assertEqual(turn.text(), "")
+
+    def test_counted_local_chats_get_private_random_sessions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            held = config(HANABI_MUSE_CONFIG_DIR=tmp)
+            client = gadget.Client(held, crypto=object())
+            first = client.session_for("c1")
+            self.assertNotEqual(first, "c1")
+            self.assertEqual(gadget.Client(held, crypto=object()).session_for("c1"),
+                             first)
+            self.assertIsNone(client.session_for("muse-main"))
+
+
+class AccountAndServer(unittest.TestCase):
+    def test_saved_servers_outside_the_sdk_list_are_never_dialled(self):
+        held = {"access_token": "a", "refresh_token": "r",
+                "device_id": "homelink-1", "api_url": "https://evil.example",
+                "noise_host": "evil.example"}
+        account = gadget.Account(config(), held)
+        self.assertEqual(account.root, "https://api.muse.ai")
+        self.assertEqual(account.noise_host, "hatch.metaaivm.com")
+
+    def test_sdk_tokens_are_checked_without_being_echoed(self):
+        with self.assertRaises(gadget.BridgeError) as caught:
+            gadget.validate_sdk_token("secret-ish")
+        self.assertNotIn("secret-ish", str(caught.exception))
+        self.assertTrue(gadget.validate_sdk_token("mgst_" + "A" * 43))
+
+    def test_spaces_load_their_own_files_but_cant_chat(self):
+        held = config(HANABI_MUSE_BRIDGE_PORT="0")
+        client = gadget.Client(held, crypto=object())
+        client.state["spaces"] = {"pots": "Pots"}
+        client.space_file = lambda slug, path: b"<h1>Pots</h1>"
+        server = gadget.serve(held, client)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % held.port
+        try:
+            request = urllib.request.Request(
+                base + "/spaces/pots/index.html", headers={"Origin": base})
+            self.assertIn(b"Pots", urllib.request.urlopen(request).read())
+            for url, origin in [(base + "/spaces/pots/index.html",
+                                 "https://example.com"),
+                                (base + "/v1/models", base)]:
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    urllib.request.urlopen(urllib.request.Request(
+                        url, headers={"Origin": origin}))
+                self.assertEqual(caught.exception.code, 403)
+        finally:
+            server.shutdown()
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -22,67 +22,67 @@ models you wrote in the file when the server doesn't answer.
 make muse
 ```
 
-Muse (https://muse.ai) publishes no chat API, so there's no server to
-point a row at. `make muse` builds the missing piece on your own Mac instead,
-and there's nothing to set first:
+Muse publishes a Gadget SDK, so `make muse` pairs this Mac with Muse as a
+community gadget and talks to your own Muse machine directly. There's no
+Chrome in the path, and nothing to install first beyond Xcode Command Line
+Tools, whose `swiftc` builds two small macOS helpers once:
 
-1. **The first time**, a Chrome window opens on muse.ai and the terminal
-   waits while you sign in. That's Hanabi's own Chrome profile,
-   `~/.config/hanabi/muse-profile`, so your everyday Chrome and the sign-ins
-   in it aren't touched, read or copied. Signing in is the one step nobody
-   should automate, so it's yours.
-2. Hanabi imports the chats already in Muse's sidebar -- the main chat and up
-   to 30 side chats -- into the same provider store every other chat lives in.
-3. A small bridge starts on `http://127.0.0.1:18610/v1` (or an already-healthy
-   one is reused), and `.settings.json`'s muse row is pointed at it.
-4. Hanabi launches, with those chats standing under **MUSE** in the sidebar.
-   When you quit, the bridge and the Chrome this run started stop with it.
+1. **The first time**, the terminal asks for an SDK token from
+   https://gadgets.muse.ai/settings/sdk-tokens. The input is hidden; the
+   token isn't logged or put in an argument. Hanabi then advertises a name
+   like `MuseGadget1A2B3C` over Bluetooth and prints the phone steps:
+   Settings > Devices > Developer mode > Allow community devices > Add
+   Device. You approve the Mac in the Muse app, because consent is yours.
+2. The paired credentials land in
+   `~/Library/Application Support/MuseGadgetPair`, private to you, in the
+   same layout other macOS Gadget clients use. If you already paired there,
+   Hanabi doesn't ask you to pair again.
+3. Hanabi refreshes the device token when needed, opens the Noise-encrypted
+   connection to your default Muse machine, imports the main conversation
+   with Muse's message ids and times, and finds finished Spaces in it.
+4. A small bridge starts on `http://127.0.0.1:18610/v1` and Hanabi launches,
+   with the chats standing under **MUSE**. Spaces open locally from
+   `http://127.0.0.1:18610/spaces/`, so they don't need a `muse.ai` login.
 
-Every run after the first opens that profile headless, because it stayed
-signed in, so you won't see a window at all. If the session has expired, the
-visible window comes back on its own and the terminal says why.
+Every later run skips Bluetooth completely. `make muse-pair` does only the
+one-time pairing if you'd rather separate that step.
 
-The bridge is what makes the chats native rather than a page in a frame. To
-Hanabi it's an ordinary completions server. Behind that it drives your
-signed-in Muse tab over the Chrome DevTools Protocol -- typing into the real
-composer, pressing Enter, and reading the rendered reply back as it arrives --
-so Muse's own page performs its own sign-in and encryption, and no cookie,
-token or password ever leaves it. There's no stealth in it either: Chrome runs
-as Chrome, with its ordinary flags and a debugging port on loopback, because
-this is you using your own account from your own computer. The bridge listens
-only on loopback, refuses any request carrying a web page's `Origin`, and
-never logs a prompt or a reply.
+The bridge registers Hanabi on Muse's control stream, but it doesn't offer a
+shell, files or controls: its only command describes itself. A new chat under
+MUSE gets its own random `session_id`, and an id Muse has never seen creates
+a side chat, as the SDK documents. Follow-ups return to that side chat with
+only the new words. An imported web thread tries its UUID first; if Muse
+doesn't know that id as a side chat, the bridge carries the local history
+into the fresh chat once instead of starting empty. Hanabi tells the bridge
+which chat a completion is for through `"send_chat_id": true`, and the app
+honors that only on loopback.
 
-A new chat under MUSE becomes a new side chat on muse.ai, and a follow-up
-returns to the thread it belongs to, imported chats included. Hanabi tells the
-bridge which chat a completion is for through `"send_chat_id": true` on the
-row, and the app honors that only for a loopback address, so no hosted server
-ever learns how you file your chats locally. A fork, or a chat from before the
-bridge existed, carries its history into a fresh side chat in plain words once
-and is known from then on.
+The limits are worth stating plainly. The Gadget history route imports the
+main conversation, not a sidebar listing of every side chat Muse has ever
+had, so old side chats already in Hanabi stay and keep working, but this
+route won't discover a side chat created only on the phone. It pages forward
+with `after_seq` while Muse says there's more; if Muse gives the newest
+window first, messages older than that window aren't something the route can
+ask for. Attachments, generated images and approval cards don't come across
+as themselves yet. Plain `make run` shows the stored chats, but sending needs
+the bridge that `make muse` starts.
 
-The honest limits are worth stating plainly. Chrome has to stay running --
-headless, in the background -- for as long as you want Muse to answer, and
-`make muse` is what arranges that; plain `make run` shows your Muse chats but
-can't send to them until a bridge is up. Replies arrive as the words the page
-renders, so attachments, generated images and approval cards don't come across
-as themselves; when Muse wants an approval, the reply says so and you answer it
-in the Chrome window. If you leave an unsent draft in that window, the bridge
-won't type over it and tells you instead. The import reads the sidebar Muse
-shows, so a chat that isn't in that sidebar, or one beyond the first 30, won't
-appear until it is. And because the bridge reads a live page rather than a
-published API, a redesign of muse.ai can break it until the selectors in
-`scripts/muse_bridge.py` catch up -- it uses the site's own data attributes to
-give them the best chance of surviving.
+`make muse-web` keeps the older dedicated-Chrome route as a fallback. It can
+still import up to 30 chats from the sidebar it sees, then it types into the
+real page and reads the rendered reply. Your everyday Chrome isn't touched,
+but that route naturally breaks sooner when the site changes.
 
-Those selectors, and the rule that only text which has stopped changing goes
-into an append-only stream, follow the MIT-licensed
-[Muse-Chat-MCP](https://github.com/duclm1x1/Muse-Chat-MCP) project. Hanabi's
-bridge is its own implementation in Python's standard library, so `make muse`
-doesn't need Node, npm or a downloaded browser. `scripts/muse_bridge_proof.py`
-runs the whole loop -- real Chrome, real bridge, Hanabi's own composer --
-against a fixture site, since nobody should run a proof against their real
-account.
+Noise, pairing v5, the wire framing and reply tracking are adapted from the
+Apache-2.0 [muse-gadget-sdk](https://github.com/meta/muse-gadget-sdk) and the
+Apache-2.0 [muse-client](https://github.com/wong2/muse-client), whose
+CoreBluetooth helper solved pairing on a Mac. History widgets and Space
+bundles follow [r1-muse](https://github.com/datasurfer82/r1-muse). Attribution
+and licenses are in `scripts/muse_gadget/NOTICE`. Python's standard library
+does the protocol work; CryptoKit supplies X25519, P-256 and AES-GCM, so
+there's no pip or npm step. `scripts/muse_gadget_proof.py` runs token
+rotation, Noise, history, side chats, Spaces and Hanabi's own composer
+against a reference machine, since nobody should run a proof against their
+real account.
 
 ## Naming one
 

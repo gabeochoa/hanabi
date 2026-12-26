@@ -1,0 +1,36 @@
+Muse Gadget support in Hanabi is adapted from three public projects.
+
+The Noise protocol, pairing v5 implementation, public pairing test vector,
+Muse wire protocol, and MuseTurn reply tracking come from:
+https://github.com/meta/muse-gadget-sdk
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Licensed under the Apache License, Version 2.0.
+
+The macOS CoreBluetooth pairing helper, credential-file layout, and the
+compact client forms of the Noise and pairing logic come from:
+https://github.com/wong2/muse-client
+Licensed under the Apache License, Version 2.0.
+muse-client is an unofficial client, not affiliated with or endorsed by Meta.
+
+Reading main-chat history widgets and fetching Space bundles from the
+workspace follows the approach proved by:
+https://github.com/datasurfer82/r1-muse
+Its transport files carry Copyright (c) Meta Platforms, Inc. and affiliates,
+Apache-2.0. The project itself is MIT:
+Copyright (c) 2026 Cameron Pak
+Copyright (c) 2026 youlim-bot (extended version)
+Copyright (c) 2026 datasurfer82 (Charm-style interface)
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, subject to including this copyright and permission
+notice in all copies or substantial portions. THE SOFTWARE IS PROVIDED
+"AS IS", WITHOUT WARRANTY OF ANY KIND.
+
+Modifications: a Python standard-library bridge with a CryptoKit helper,
+Hanabi provider-store history import, OpenAI-shaped loopback completions,
+local Space file serving, per-chat side-chat identity, and the pairing
+helper's bundle identifier and comments.
+
+A copy of the Apache License, Version 2.0 is in LICENSE beside this file.

@@ -3,28 +3,19 @@
 
     make muse
 
-That's the whole setup, with no environment variables and nothing to
-install first. This script does the parts in the only order that works:
+The default now uses Muse's published Gadget protocol, so there's no
+Chrome in the path at all. The first run asks for an SDK token with hidden
+input, advertises this Mac over Bluetooth while the reader approves it in
+the Muse phone app, and saves the paired credentials privately. Every run
+after that imports the main conversation and finished Spaces directly from
+the reader's Muse machine, starts the loopback bridge, points Hanabi's
+muse row at it, and launches the app. Quitting Hanabi stops what this run
+started.
 
-1. It opens Hanabi's own Chrome profile, ~/.config/hanabi/muse-profile.
-   The first time, that's a visible window on https://muse.ai and the
-   script waits while the reader signs in, because signing in is the one
-   step nobody should automate. Later runs open it headless, since the
-   profile stayed signed in, and a session that has expired falls back to
-   the visible window on its own.
-2. It imports the chats already in Muse's sidebar into Hanabi's provider
-   store, so they stand under MUSE as ordinary native chats. A sync that
-   can't finish says so and doesn't stop the launch.
-3. It starts the local bridge on http://127.0.0.1:18610/v1, or reuses one
-   that's already healthy there, and points `.settings.json`'s muse row
-   at it.
-4. It launches Hanabi, and when Hanabi exits it stops the bridge and the
-   Chrome it started. Anything that was already running stays running.
-
-The reader's everyday Chrome is never touched. A debugging port that some
-other program already holds isn't borrowed either: the script checks that
-the Chrome answering is the one it recorded for this profile, and picks
-another port when it isn't.
+`make muse-web` keeps the older dedicated-Chrome route as a fallback. That
+route still imports the sidebar it can see and types into the real page;
+the reader's everyday Chrome is never touched either way. `make muse-pair`
+does only the one-time pairing, for somebody who wants that step on its own.
 """
 
 import contextlib
@@ -40,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import muse_bridge  # noqa: E402
+import muse_gadget_bridge  # noqa: E402
 from muse_bridge import BridgeError, Browser, Config  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -258,8 +250,68 @@ def ensure_bridge(config, say=print):
                       % (config.config_dir / "muse-bridge.log"))
 
 
+def point_settings(config):
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "open_chat_provider.py"),
+         "--local-bridge", config.base_url], cwd=ROOT)
+    if done.returncode != 0:
+        raise BridgeError(".settings.json couldn't be pointed at the "
+                          "Muse bridge")
+
+
+def ensure_gadget_bridge(config, say=print):
+    """The Gadget bridge. It connects and imports before it calls itself healthy."""
+    if muse_gadget_bridge.healthy(config):
+        say("==> muse: the Gadget bridge is already running at %s"
+            % config.base_url)
+        # An already-running bridge still refreshes history and Spaces, so
+        # relaunching Hanabi doesn't show yesterday's main chat.
+        import urllib.request
+        try:
+            request = urllib.request.Request(
+                "http://127.0.0.1:%d/refresh" % config.port, data=b"",
+                method="POST")
+            urllib.request.urlopen(request, timeout=120).read()
+        except Exception as error:
+            say("==> muse: couldn't refresh the running bridge (%s)" % error)
+        return None
+    if not port_free(config.port):
+        config.port = free_port(config.port + 1)
+    config.config_dir.mkdir(parents=True, exist_ok=True)
+    log = open(config.config_dir / "muse-gadget-bridge.log", "ab")
+    env = dict(os.environ)
+    env["HANABI_MUSE_BRIDGE_PORT"] = str(config.port)
+    process = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "muse_gadget_bridge.py"),
+         "--serve"], cwd=ROOT, env=env, stdout=log, stderr=log,
+        start_new_session=True)
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        if muse_gadget_bridge.healthy(config):
+            say("==> muse: Gadget bridge running at %s; Spaces are at "
+                "http://127.0.0.1:%d/spaces/" % (config.base_url, config.port))
+            return process
+        if process.poll() is not None:
+            break
+        time.sleep(0.2)
+    stop(process)
+    raise BridgeError("the Muse Gadget bridge didn't start; its log is at %s"
+                      % (config.config_dir / "muse-gadget-bridge.log"))
+
+
+def setup_gadget(config, say=print):
+    muse_gadget_bridge.pair(config, say)
+    bridge = ensure_gadget_bridge(config, say)
+    try:
+        point_settings(config)
+    except BaseException:
+        stop(bridge)
+        raise
+    return None, bridge
+
+
 def setup(config, say=print):
-    """Everything before the launch. Answers (chrome, bridge) to clean up."""
+    """The web fallback. Answers (chrome, bridge) to clean up."""
     chrome = ensure_chrome(config, say)
     try:
         try:
@@ -268,12 +320,7 @@ def setup(config, say=print):
             say("==> muse: couldn't import the existing chats this time "
                 "(%s); new chats still work" % error)
         bridge = ensure_bridge(config, say)
-        done = subprocess.run(
-            [sys.executable, str(ROOT / "scripts" / "open_chat_provider.py"),
-             "--local-bridge", config.base_url], cwd=ROOT)
-        if done.returncode != 0:
-            raise BridgeError(".settings.json couldn't be pointed at the "
-                              "Muse bridge")
+        point_settings(config)
     except BaseException:
         stop(chrome)
         raise
@@ -281,11 +328,21 @@ def setup(config, say=print):
 
 
 def main(argv):
-    command = argv[1:] or ["make", "run"]
+    args = argv[1:]
+    mode = "gadget"
+    if args[:1] in (["--web"], ["--pair"]):
+        mode, args = args[0][2:], args[1:]
+    command = args or ["make", "run"]
     config = Config()
     chrome = bridge = None
     try:
-        chrome, bridge = setup(config)
+        if mode == "pair":
+            muse_gadget_bridge.pair(config)
+            print("==> muse: this Mac is paired; `make muse` will go "
+                  "straight to Hanabi")
+            return 0
+        chrome, bridge = setup(config) if mode == "web" \
+            else setup_gadget(config)
         print("==> muse: launching Hanabi; Muse chats are under MUSE in the "
               "sidebar")
         process = subprocess.Popen(command, cwd=ROOT)

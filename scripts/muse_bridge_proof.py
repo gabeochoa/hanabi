@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`make muse`, end to end, without anybody's real account.
+"""`make muse-web`, end to end, without anybody's real account.
 
     ~/bin/with-cores 4 zig build dev-uitest
     ~/bin/with-cores 4 /usr/bin/python3 scripts/muse_bridge_proof.py
@@ -421,7 +421,7 @@ def main():
     })
     config = muse_bridge.Config()
     # The fixture is already signed in, so Chrome runs headless the way a
-    # second `make muse` does. The visible first-run window is the same
+    # second `make muse-web` does. The visible first-run window is the same
     # code with one flag fewer, and it waits for a person, which a proof
     # hasn't got.
     config.config_dir.mkdir(parents=True, exist_ok=True)

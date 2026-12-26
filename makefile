@@ -67,13 +67,19 @@ live:
 	@$(ZIG) build $@ $(ZIG_FLAGS)
 
 
-# `muse` is the whole consumer Muse setup in one command, with nothing to
-# set first. The script owns the dedicated Chrome profile, the one
-# interactive sign-in, the sidebar import, the local bridge and the
-# settings row, then launches Hanabi the ordinary way and cleans up what
-# it started when Hanabi exits. This rule builds nothing; `run` still does.
+# `muse` is the whole consumer Muse setup in one command. It pairs this
+# Mac once through the published Gadget protocol, then imports chats and
+# Spaces directly from Muse with no Chrome anywhere. `muse-web` keeps the
+# dedicated-Chrome fallback, and `muse-pair` does only the pairing. These
+# rules build nothing; `run` still does.
 muse:
 	@/usr/bin/python3 scripts/run_muse.py $(MAKE) run
+
+muse-pair:
+	@/usr/bin/python3 scripts/run_muse.py --pair
+
+muse-web:
+	@/usr/bin/python3 scripts/run_muse.py --web $(MAKE) run
 
 # Personal aliases live in .makefile.local, which is gitignored. It's
 # included before the catch-all so its targets win; the empty rule stops
@@ -88,4 +94,4 @@ muse:
 %:
 	@/usr/bin/python3 scripts/make_step.py "$(ZIG)" "$@" $(ZIG_FLAGS)
 
-.PHONY: all output clean clean-all live muse
+.PHONY: all output clean clean-all live muse muse-pair muse-web
