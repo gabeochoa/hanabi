@@ -759,6 +759,68 @@ int main() {
         CHECK(!(other == c));
     }
 
+    {
+        // A provider band opens with its main chat, then reads newest
+        // first. The import stamps side chats newer than the main one
+        // all the time, and neither the sidebar's sort choice nor
+        // needs-you-first may bury it again.
+        std::vector<SessionSummary> rows;
+        rows.push_back(sess("cp4_muse_muse-main", 10));
+        rows.back().title = "Main chat";
+        rows.push_back(sess("cp4_muse_c1", 90));
+        rows.push_back(sess("cp4_muse_c2", 80));
+        rows.back().tag = api::ThreadTag::Blocked;
+        rows.back().state = api::ThreadState::Attention;
+        // A side chat wearing the name can't demote the row the
+        // importer actually wrote as muse-main, and a tie on the
+        // clock settles on the id rather than on catalog order.
+        rows.push_back(sess("cp4_muse_c3", 95));
+        rows.back().title = "Main chat";
+        rows.push_back(sess("cp4_muse_c5", 70));
+        rows.push_back(sess("cp4_muse_c4", 70));
+        for (auto& row : rows) row.created_at = 200 - row.updated_at;
+        ListOptions c;
+        c.grouping = Grouping::Status;
+        c.sortOrder = "oldest";
+        c.needsYouFirst = true;
+        c.chatSections = {{"chat:muse", "Muse"}};
+        SidebarBuckets got;
+        got.rebuild(120, rows, "", c, kNone);
+        CHECK(ids(find(got, "chat:muse")) ==
+              (std::vector<std::string>{"cp4_muse_muse-main", "cp4_muse_c3",
+                                        "cp4_muse_c1", "cp4_muse_c2",
+                                        "cp4_muse_c4", "cp4_muse_c5"}));
+
+        // A drag orders everything under the main chat. The renderer
+        // lifts the main chat back after the hand-arranged prefix, so
+        // the reader's arrangement of the rest survives exactly.
+        std::vector<const SessionSummary*> members =
+            find(got, "chat:muse")->members;
+        apply_row_order(members, {"cp4_muse_c2", "cp4_muse_c5",
+                                  "cp4_muse_muse-main"});
+        lift_main_chat(members);
+        std::vector<std::string> dragged;
+        for (const auto* row : members) dragged.push_back(row->id);
+        CHECK(dragged == (std::vector<std::string>{
+                             "cp4_muse_muse-main", "cp4_muse_c2",
+                             "cp4_muse_c5", "cp4_muse_c3", "cp4_muse_c1",
+                             "cp4_muse_c4"}));
+
+        // Without the importer's id, the chat titled "Main chat"
+        // stands in; without either, the section is simply newest
+        // first.
+        std::vector<SessionSummary> titled;
+        titled.push_back(sess("cp6_hosted_old", 5));
+        titled.back().title = "Main chat";
+        titled.push_back(sess("cp6_hosted_new", 50));
+        std::vector<const SessionSummary*> order{&titled[1], &titled[0]};
+        sort_chat_rows(order);
+        CHECK(order[0]->id == "cp6_hosted_old");
+        titled[0].title = "An old chat";
+        sort_chat_rows(order);
+        CHECK(order[0]->id == "cp6_hosted_new");
+    }
+
     std::printf("test_sidebar_buckets: %d failures\n", failures);
     return failures ? 1 : 0;
 }

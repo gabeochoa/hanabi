@@ -37,6 +37,7 @@
 #include <afterhours/src/plugins/window_manager.h>
 #include "../util/prof.h"
 #include "../util/textscan.h"
+#include "emoji_clusters.h"
 #include "md_spans.h"
 #include "run_text.h"
 #include "theme.h"
@@ -151,7 +152,8 @@ inline void paint_bands(RectangleType rect, const std::string& text,
                         const std::vector<size_t>* cached = nullptr,
                         const Leading& lead = {},
                         std::span<const run_text::Run> runs = {},
-                        float pinnedLineH = 0.0f) {
+                        float pinnedLineH = 0.0f,
+                        bool emojiBoxes = false) {
     if (query.empty() || text.empty() || rect.width <= 0.0f) return;
     std::vector<size_t> scanned;
     if (cached == nullptr) scanned = occurrences(text, query);
@@ -164,7 +166,7 @@ inline void paint_bands(RectangleType rect, const std::string& text,
 
     const afterhours::Font font = fm->get_active_font();
     constexpr float kSpacing = 1.0f;  // 1 + letter_spacing, and body text has none
-    const auto measure = [&](std::string_view s) {
+    const auto plain = [&](std::string_view s) {
         return hanabi::md::advance_with_globes(s, fontPx, [&](std::string_view v) {
             // The backend wants a C string. Ordinary label text fits on
             // the stack; copying it twice per candidate, as this did, was
@@ -184,6 +186,14 @@ inline void paint_bands(RectangleType rect, const std::string& text,
                 v, fontPx,
                 afterhours::measure_text(font, c, fontPx, kSpacing).x);
         });
+    };
+    // A chrome title's emoji are one-em pictures, where a transcript's
+    // are still replacement marks in the text itself. The caller says
+    // which label it painted, because pricing both the same way would
+    // slide a band off its word on one surface or the other.
+    const auto measure = [&](std::string_view s) {
+        return emojiBoxes ? hanabi::emoji::advance(s, fontPx, plain)
+                          : plain(s);
     };
 
     const float maxW = rect.width - kWrapInset;

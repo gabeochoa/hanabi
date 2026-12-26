@@ -126,6 +126,7 @@
 #include "pane_state.h"
 #include "transcript_reconcile.h"
 #include "../ui/status_mark.h"
+#include "../ui/title_emoji.h"
 #include "../plugins/native_plugins.h"
 #include "../plugins/plugin_host.h"
 
@@ -2032,6 +2033,7 @@ struct HandleExpectTextLeftOfCommand
 //   right_edge    a.right == b.right   (within tolerance)
 //   left_edge     a.left  == b.left
 //   left_of_by:N  a.right + N == b.left  (a sits N px clear, left of b)
+//   clear_right_by:N  a.right + N <= b.right  (a leaves b a trailing strip)
 //   same_y        a.y == b.y            same_h  a.h == b.h
 //   centered_y    a's vertical centre == b's, so the padding splits evenly
 // A missing widget retries until the give-up frame, then fails by name.
@@ -2100,6 +2102,9 @@ struct HandleExpectUiRelCommand
             ok = eq(a.y + a.height * 0.5f, b.y + b.height * 0.5f);
         else if (rel.rfind("left_of_by:", 0) == 0)
             ok = eq(a.x + a.width + std::atof(rel.c_str() + 11), b.x);
+        else if (rel.rfind("clear_right_by:", 0) == 0)
+            ok = a.x + a.width + std::atof(rel.c_str() + 15) <=
+                 b.x + b.width + tol;
         else {
             cmd.fail(std::format("expect_ui_rel: unknown relation '{}'", rel));
             return;
@@ -6274,6 +6279,35 @@ struct HandleExpectDrawableGlyphCommand
     }
 };
 
+// expect_title_emoji <cluster>: a chrome title drew this cluster as the
+// platform's colour picture. The label's words can't say it -- they read
+// the same over a robot and over a replacement diamond -- so this asks
+// the cache the row, tab and header share whether the picture is
+// resident. The screenshot beside it is what says the picture landed
+// in the right place.
+struct HandleExpectTitleEmojiCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_title_emoji")) return;
+        if (!cmd.has_args(1)) {
+            cmd.fail("expect_title_emoji requires <cluster>");
+            return;
+        }
+        if (hanabi::title_emoji::loaded(cmd.arg(0))) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("no title emoji picture is resident for '{}'",
+                             cmd.arg(0)));
+    }
+};
+
 // expect_saved_views <id=name,...> <removed,...|->: the saved-view STORE, as
 // records, in order -- the exact list a restart would read back, and the
 // built-ins the reader deleted -- so a shelf-menu script asserts what was
@@ -7639,6 +7673,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectLoginItemCommand>());
     sm.register_update_system(std::make_unique<HandleExpectFontFaceCommand>());
     sm.register_update_system(std::make_unique<HandleExpectDrawableGlyphCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectTitleEmojiCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMockOutboundCallsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMockCreatedAtCallsCommand>());
     sm.register_update_system(std::make_unique<HandleRefreshListCommand>());

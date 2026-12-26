@@ -14,6 +14,7 @@
 #include "bidi_preview.h"
 #include "main_pane_system.h"
 #include "../plugins/native_plugins.h"
+#include "../ui/title_emoji.h"
 
 namespace ecs {
 
@@ -4011,9 +4012,9 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
         : 0.0f;
     const float actionsW =
         24.0f * 4.0f + 8.0f * 3.0f + (running ? workingW + 8.0f : 0.0f);
-    div(ctx, mk(band.ent(), 2),
-        ComponentConfig{}
-            .with_label(fmtutil::display_title(sum.title))
+    const std::string headerTitle = fmtutil::display_title(sum.title);
+    ComponentConfig titleCfg = hanabi::ui::built_config(ComponentConfig{}
+            .with_label(headerTitle)
             .with_size(ComponentSize{
                 pixels(std::max(0.0f, paneW - 32.0f - markW - markGap - actionsW)), pixels(24)})
             .with_text_inset(0.0f, 0.0f)
@@ -4025,6 +4026,15 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
             .with_text_overflow(TextOverflow::Ellipsis)
             .with_roundness(0.0f)
             .with_debug_name("pane_header_title"));
+    // The same picture the row and tab drew, so opening a chat
+    // doesn't turn its name back into a diamond. The renderer's own
+    // ellipsis prices inline boxes, so a narrow pane still cuts the
+    // title in the right place.
+    hanabi::title_emoji::apply(
+        titleCfg, headerTitle,
+        theme::color::to_color(theme::roles().header_ink),
+        theme::type::EMPHASIS);
+    div(ctx, mk(band.ent(), 2), titleCfg);
     if (running)
         div(ctx, mk(band.ent(), 3),
             ComponentConfig{}

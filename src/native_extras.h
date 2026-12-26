@@ -439,6 +439,18 @@ int native_font_data(const char* family, const char* weight,
                      unsigned char** out, int* length);
 void native_font_data_free(unsigned char* data);
 
+// One emoji cluster as colour pixels, because the text stack can't
+// load the face that holds them. CoreText shapes the cluster itself,
+// so a family, a flag and a skin tone come back as the single picture
+// the platform means rather than as parts this code assembled. The
+// caller owns `out`, which takes side*side*4 bytes of straight-alpha
+// RGBA with the top row first; the glyph keeps its own size inside
+// the square instead of being stretched to fill it. Returns 0 when
+// the platform has no glyph for the cluster or paints nothing, and
+// the caller leaves the title's text alone in that case rather than
+// trading a replacement mark for blank space.
+int native_emoji_rgba(const char* cluster, int side, unsigned char* out);
+
 #ifdef __cplusplus
 }
 

@@ -480,8 +480,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 const std::string label = hint.empty() ? title : title + "  " + hint;
                 const float cw = std::clamp(static_cast<float>(label.size()) * 7.0f + 18.0f, 70.0f, 190.0f);
                 if (cx + cw > r.x + r.width - 4.0f) break;
-                auto chipBtn = button(
-                    ctx, mk(uiRoot, 7100 + static_cast<int>(ci)),
+                ComponentConfig chipCfg = hanabi::ui::built_config(
                     ComponentConfig{}
                         .with_label(label)
                         .with_size(ComponentSize{pixels(cw), pixels(wsH)})
@@ -498,6 +497,12 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                         .with_render_layer(7)
                         .with_debug_name(chipInfo.isSelected ? std::string("session_chip_active")
                                                              : "session_chip_" + chipInfo.sessionId));
+                hanabi::title_emoji::apply(
+                    chipCfg, label,
+                    chipInfo.isSelected ? tab_colors::tab_text_act()
+                                        : tab_colors::tab_text());
+                auto chipBtn = button(ctx, mk(uiRoot, 7100 + static_cast<int>(ci)),
+                                      chipCfg);
                 hanabi::a11y::set_name(chipBtn.ent(), "Chat: " + title);
                 if (chipBtn) {
                     app.workspaces.select(chipInfo.workspace);
@@ -1124,8 +1129,9 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             const std::string labelText =
                 textRoom < kMinLabelRoomPx
                     ? std::string()
-                    : hanabi::text::fit_to_width(
+                    : hanabi::emoji::fit(
                           fullLabel, textRoom - kTextMarginPx,
+                          theme::type::ROW,
                           [&titleType](const char* t) {
                               return title_px(t, theme::type::ROW, titleType);
                           });
@@ -1203,6 +1209,8 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                     .with_roundness(0.0f)
                     .with_render_layer(baseLayer)
                     .with_debug_name("tab_label"));
+            hanabi::title_emoji::apply(titleCfg, labelText, txt,
+                                       titleType.weight);
             div(ctx, mk(tabBtn.ent(), 1),
                 wear_title_face(titleCfg, theme::type::ROW, titleType));
             // Pin glyph, DRAWN: the font silently drops a pushpin codepoint

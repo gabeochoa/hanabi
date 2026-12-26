@@ -16,8 +16,10 @@ API, and a private home stands in for the reader. Two processes:
    open for twelve seconds. Plain words and a file have to reach the
    backend in that window, and a second provider chat has to wait in
    the open rather than in a request nobody can see.
-4. A separate home holding twenty-three stored chats, so the sidebar
-   band can be photographed at the size a real history gives it.
+4. A separate home holding twenty-four stored chats, so the sidebar
+   band can be photographed at the size a real history gives it. Its
+   main chat carries an old stamp and two side chats carry emoji, so
+   the same picture holds the order, the titles and the scrollbar.
 
 Between the processes this script reads the store and the layout itself.
 The layout may hold chat ids and nothing more: no address, no key, no
@@ -103,11 +105,14 @@ HERBS = """### Herbs by the door, finally
 Put the basil where you'll brush it on the way past. You'll water what
 you notice, and you'll cook with what you can reach."""
 
-# A real history's worth of chats for the placement picture, newest first.
+# A real history's worth of side chats for the placement picture,
+# newest first. Two titles open with the robot a real import brought
+# in, because a replacement diamond in a row is exactly what this
+# picture exists to catch.
 PLACEMENT_TITLES = [
     "Balcony tomatoes, week one",
-    "Why the sourdough won't rise",
-    "A watering schedule for July",
+    "🤖 Cold Transmission",
+    "🤖 animated podcast",
     "Herbs that survive August",
     "Two accounts that don't reconcile",
     "Refactoring the settlement job",
@@ -453,7 +458,7 @@ def main():
               "queued chat drained after it")
 
         # A separate home for the band at full size. The chats go in as
-        # store files in the app's own format, because twenty-three
+        # store files in the app's own format, because twenty-four
         # conversations through the composer would prove the composer
         # again and tell us nothing new about the sidebar.
         placed = work / "placed-home"
@@ -461,16 +466,23 @@ def main():
         placed_store = placed_held / "chat-providers" / "muse"
         placed_store.mkdir(parents=True)
         (placed_held / "settings.json").write_text(found.group(1) + "\n")
-        for at, title in enumerate(PLACEMENT_TITLES):
-            when = 1781524800 - at * 3600
-            (placed_store / ("c%d.json" % (at + 1))).write_text(json.dumps({
-                "version": 1, "provider": "muse", "chat": "c%d" % (at + 1),
-                "title": title, "title_is_human": True,
+        # The main chat is nine days old beside side chats an hour
+        # apart, so recency alone would bury it at the bottom of the
+        # scroller. It carries the importer's own id, muse-main.
+        seeded = [("muse-main", "Main chat", 1781524800 - 9 * 86400, False)]
+        seeded += [("c%d" % (at + 1), title,
+                    1781524800 - at * 3600, True)
+                   for at, title in enumerate(PLACEMENT_TITLES)]
+        for chat, title, when, human in seeded:
+            (placed_store / (chat + ".json")).write_text(json.dumps({
+                "version": 1, "provider": "muse", "chat": chat,
+                "title": title, "title_is_human": human,
                 "model": "muse-spark", "created_at": when - 600,
                 "updated_at": when, "archived": False, "next_seq": 3,
                 "preview": "A short answer, kept where it was had.",
                 "messages": [
-                    {"id": 1, "role": "user", "text": title + "?",
+                    {"id": 1, "role": "user",
+                     "text": "Can we pick this back up?",
                      "created_at": when - 600, "local_id": "", "complete": True},
                     {"id": 2, "role": "assistant",
                      "text": "A short answer, kept where it was had.",
@@ -490,7 +502,7 @@ def main():
         made = Path("/tmp/hanabi_chat_providers_placement.png")
         if made.is_file():
             shutil.move(str(made), out / "placement.png")
-            print("  placement.png: twenty-three chats under Multiplexes")
+            print("  placement.png: twenty-four chats under Multiplexes")
         for name, shot in shots.items():
             print("  %s: %s" % (name, "captured" if shot else
                                  "not captured (locked screen, or no Screen "

@@ -60,6 +60,7 @@
 #include "../ui/secondary_surface.h"
 #include "../ui/snippet_highlight.h"
 #include "../ui/status_mark.h"
+#include "../ui/title_emoji.h"
 #include <afterhours/src/plugins/ui/text_input/text_input.h>
 #include "sidebar_buckets.h"
 #include "search_hooks.h"
@@ -663,6 +664,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // space, so a long provider history scrolls inside its section
     // rather than pushing Saved views and the list off the window.
     static constexpr float kSbBandScrollH = 224.0f;
+    // A scrolling chat band's bar, pinned rather than scaled with the
+    // window, and the room its rows give up while it stands there. The
+    // main list can afford an overlay bar because it only draws one
+    // under the pointer; a 224-point band keeps its bar up so the band
+    // says it scrolls, and at a tall window the library's scaled
+    // thickness grew past the eight points a row leaves its age, which
+    // put the thumb over the "h" in every age it crossed. Eight is the
+    // bar the transcript already pins, and the rows narrow by the same
+    // eight, so the age column keeps a whole bar of clearance instead
+    // of depending on how tall the window happens to be.
+    static constexpr float kSbBandScrollbarW = 8.0f;
+    static constexpr float kSbBandScrollbarGutter = kSbBandScrollbarW;
     static constexpr float kSbRuleH = theme::chrome::SPACE_1;
     static constexpr float kSbSearchH = 37.0f;
     static constexpr float kSbFieldH = 27.0f;
@@ -790,8 +803,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::tick("cache.fit_miss");
 
         const std::string owned{text};
-        std::string fitted = hanabi::text::fit_to_width(
-            owned, maxW, [px](const char* s) { return theme::text_px(s, px); });
+        // Emoji in a title draw as one-em pictures, so they're priced
+        // as those boxes here rather than as the replacement marks
+        // the text ruler knows about. Titles without any keep the
+        // ordinary ellipsizer exactly.
+        std::string fitted = hanabi::emoji::fit(
+            owned, maxW, px,
+            [px](const char* s) { return theme::text_px(s, px); });
         const std::string& out =
             cache.put(text, px, maxW, std::move(fitted));
         hanabi::prof::gauge("cache.fit_entries", cache.size());

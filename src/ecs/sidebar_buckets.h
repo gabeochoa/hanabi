@@ -106,6 +106,69 @@ inline bool is_chat_section(const std::string& key) {
     return api::chat_provider::provider_of_section(key).has_value();
 }
 
+// How a provider's chats read: its main chat first, then the rest by
+// when they last moved.
+//
+// This isn't the sidebar's sort choice, on purpose. A provider section
+// is a small band with its own scroller, and the main chat is the one
+// conversation the service itself keeps at its root -- burying it
+// under a week's side chats because an import stamped them newer, or
+// because the reader sorts backend threads oldest-first, makes the
+// band answer a question nobody asked it. Needs-you-first doesn't
+// reach in either, for the same reason Needs you has its own order:
+// the section says where the main chat is and what moved lately.
+//
+// The importer writes the main chat as `<provider>-main` (`muse-main`
+// for the one setup Hanabi ships), and the id wins where it exists. A
+// chat simply titled "Main chat" stands in only when no id claims the
+// place, so renaming a side chat can't demote the real one. Exactly
+// one row is main either way.
+//
+// A hand-arranged prefix still orders the rest, because dragging rows
+// is the reader saying something the clock doesn't know, but it can't
+// move the main chat out of first place: the renderer lifts the main
+// chat back after applying the drag order. A search is the one state
+// that re-ranks the whole section, because there the reader asked
+// what matched, not where things live.
+inline const api::SessionSummary* main_chat_of(
+    const std::vector<const api::SessionSummary*>& rows) {
+    const api::SessionSummary* titled = nullptr;
+    for (const auto* row : rows) {
+        const auto parsed = api::chat_provider::parse(row->id);
+        if (!parsed) continue;
+        if (parsed->chat == parsed->provider + "-main" ||
+            parsed->chat == "main")
+            return row;
+        if (row->title == "Main chat" &&
+            (titled == nullptr || row->updated_at > titled->updated_at ||
+             (row->updated_at == titled->updated_at && row->id < titled->id)))
+            titled = row;
+    }
+    return titled;
+}
+
+inline void sort_chat_rows(std::vector<const api::SessionSummary*>& rows) {
+    const api::SessionSummary* main = main_chat_of(rows);
+    std::sort(rows.begin(), rows.end(),
+              [main](const api::SessionSummary* a,
+                     const api::SessionSummary* b) {
+                  if ((a == main) != (b == main)) return a == main;
+                  if (a->updated_at != b->updated_at)
+                      return a->updated_at > b->updated_at;
+                  return a->id < b->id;
+              });
+}
+
+// The main chat back to the front, with everything else keeping the
+// order it had. The renderer calls this after a drag order, which is
+// the only thing that can have moved it.
+inline void lift_main_chat(std::vector<const api::SessionSummary*>& rows) {
+    const api::SessionSummary* main = main_chat_of(rows);
+    if (main == nullptr) return;
+    const auto at = std::find(rows.begin(), rows.end(), main);
+    if (at != rows.end()) std::rotate(rows.begin(), at, at + 1);
+}
+
 // The single section a thread belongs to where the grouping has one. Node
 // is deliberately absent: a thread attached to several machines appears
 // under each of them, so it has no single answer and the carve below files
@@ -970,7 +1033,9 @@ class SidebarBuckets {
             if (!empty) s.members = it->second;
             if (empty)
                 s.emptyNote = "No chats here yet. The + above starts one.";
-            finish(s, o);
+            // Not finish(): a provider section reads main chat first,
+            // then newest, whatever the sidebar's own sort says.
+            sort_chat_rows(s.members);
         }
         if (!archivedRows.empty() && (home || shelf == "custom") &&
             (o.includeArchived || shelf == "custom")) {

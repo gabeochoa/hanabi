@@ -444,8 +444,10 @@ void preload(afterhours::ui::FontManager& manager) {
     // offset zero isn't a font and the coverage parser returns nothing for
     // one. The collection rebuild Menlo already needed answers both, so the
     // script faces load here too, from bytes, with real cmaps the loader
-    // checks before registering anything. Colour emoji stays out, because
-    // its pictures are sbix bitmaps and its outlines are empty.
+    // checks before registering anything. Colour emoji stays out of the
+    // mesh, because its pictures are sbix bitmaps and its outlines are
+    // empty; ui/title_emoji.h shapes title clusters into pictures of
+    // their own rather than pretending this stack can draw them.
     //
     // Symbols and scripts both load after mono, so glyphs that already
     // resolved keep the face they had, and before the catalog, so they take

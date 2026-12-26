@@ -294,6 +294,14 @@ int main() {
               "rhythm every evening")
               .find("evening") == std::string::npos);
     CHECK(chat_provider::one_line("a\n  b\t c") == "a b c");
+    // An imported title's emoji survives the store's own cleaning
+    // whole. The diamond a reader used to see was the renderer, never
+    // mangled bytes here, and a cut at the cap drops a sequence rather
+    // than leaving half of one.
+    CHECK(chat_provider::one_line("🤖 Cold Transmission") ==
+          "🤖 Cold Transmission");
+    CHECK(chat_provider::one_line(std::string(159, 'a') + "🤖") ==
+          std::string(159, 'a'));
 
     // --- The router and the store, against a real server ---
     Server server;

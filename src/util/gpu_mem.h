@@ -86,8 +86,15 @@ namespace hanabi::gpu {
 //   backdrop fields  12 palettes, each with a retired texture beside the
 //                    live one for a frame (ecs/shell_chrome.h)
 //   singletons       3: the icon atlas, the link globe, the zoom snapshot
+//   title emoji      96 distinct clusters at most, one 64x64 picture each
+//                    (ui/title_emoji.h). The cache evicts a cluster no
+//                    title used this frame before it admits another, and
+//                    past that the title keeps its replacement mark, so a
+//                    sidebar of emoji can't outgrow the row.
 //   text             0. A halo is a canvas copy out of the shared font
-//                    atlas, never a raster (ecs/text_halo.h, #672)
+//                    atlas, never a raster (ecs/text_halo.h, #672). An
+//                    emoji picture isn't a label raster: distinct labels
+//                    sharing a cluster share the one texture above.
 //   the library      the font atlas, the headless render target and its
 //                    replacement during a resize, a white 1x1 and the
 //                    sampler cache -- well inside the reserve below
@@ -105,6 +112,7 @@ inline constexpr std::size_t kSokolViewPool = 256;
 inline constexpr std::size_t kMaxInlineTextures = 32;
 inline constexpr std::size_t kMaxBackdropFields = 12;
 inline constexpr std::size_t kSingletonTextures = 3;
+inline constexpr std::size_t kMaxTitleEmojiTextures = 96;
 inline constexpr std::size_t kLibraryPoolReserve = 16;
 
 // One texture is one image, one view and one sampler, so one total answers
@@ -113,6 +121,7 @@ inline constexpr std::size_t kLibraryPoolReserve = 16;
 // and the point of the number is that nobody has to recount it exactly.
 inline constexpr std::size_t kWorstCasePoolSlots =
     (kMaxInlineTextures + 1) + 2 * kMaxBackdropFields + kSingletonTextures +
+    kMaxTitleEmojiTextures +
     kLibraryPoolReserve;
 
 static_assert(kWorstCasePoolSlots < kSokolImagePool &&

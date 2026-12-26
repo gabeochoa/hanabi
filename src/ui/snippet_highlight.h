@@ -48,12 +48,14 @@ inline int take_band_count() {
 // Paint a band behind every occurrence of `query` in `text`, laid out inside
 // `rect` at `fontPx`. Counted into THIS file's tally, never find's.
 inline void draw(RectangleType rect, const std::string& text,
-                 const std::string& query, float fontPx) {
+                 const std::string& query, float fontPx,
+                 bool emojiBoxes = false) {
     // A quieter band than find's: the sidebar is a list being filtered, not a
     // reader hunting one occurrence at a time.
     find_highlight::paint_bands(
         rect, text, query, fontPx,
-        theme::over(theme::find_match(), theme::sidebar_bg()), band_count());
+        theme::over(theme::find_match(), theme::sidebar_bg()), band_count(),
+        nullptr, {}, {}, 0.0f, emojiBoxes);
 }
 
 }  // namespace hanabi::snippet_highlight

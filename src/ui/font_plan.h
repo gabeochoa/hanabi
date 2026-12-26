@@ -220,10 +220,12 @@ inline double side_scale_from_points(int points) {
 // backend, which would disable replacement marks app-wide, so a face whose
 // cmap can't be read -- or doesn't hold its own script -- doesn't load.
 //
-// Colour emoji is deliberately absent. Apple Color Emoji's outlines are
-// empty (the pictures are sbix bitmaps), so loading it would turn a visible
-// replacement mark into blank space; a tofu diamond is the honest answer
-// until the renderer can draw colour glyphs.
+// Colour emoji is deliberately absent from this mesh. Apple Color
+// Emoji's outlines are empty (the pictures are sbix bitmaps), so loading
+// it would turn a visible replacement mark into blank space. Chrome
+// titles get their pictures from ui/title_emoji.h instead, one inline
+// box a cluster; text the reader can select and copy keeps the honest
+// diamond until the renderer itself can draw colour glyphs.
 struct ScriptFallback {
     const char* key;    // what native_font_data is asked for
     const char* name;   // the registered font name

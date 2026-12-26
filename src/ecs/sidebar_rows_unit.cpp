@@ -313,10 +313,14 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
     }
     // The carve already ordered the section. A hand-arranged prefix
     // still wins inside it, and nothing re-sorts (or holds rows
-    // against activity) here.
+    // against activity) here. A provider's main chat is the one
+    // exception: a drag can order everything under it, but the band
+    // always opens with the main chat (sidebar_buckets.h).
     if (q.empty())
-        if (auto it = app.rowOrder.find(key); it != app.rowOrder.end())
+        if (auto it = app.rowOrder.find(key); it != app.rowOrder.end()) {
             model::apply_row_order(members, it->second);
+            if (model::is_chat_section(key)) model::lift_main_chat(members);
+        }
     const VisibleKey vk{key, buckets_.rebuilds(), app.subagentCatalogRevision,
                         app.expandedRevision, app.rowOrderRevision, limit,
                         total, q, 0, Settings::get().get_sort_order(),
@@ -355,12 +359,22 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
                 .with_debug_name("sb_chat_scroll_" +
                                  (provider ? *provider : key)));
         hanabi::apply_scroll_prefs(scroll.ent());
-        if (scroll.ent().has<afterhours::ui::HasScrollView>())
-            scroll.ent().get<afterhours::ui::HasScrollView>().show_scrollbar =
-                vc.rows.size() > 8;
+        // The band keeps its bar up while it scrolls, unlike the main
+        // list below, which only draws one under the pointer. That
+        // standing bar has to own its strip: its thickness is pinned
+        // instead of growing with the window, and the rows narrow by
+        // the same amount, so the age column never sits under the
+        // thumb. A section that fits keeps the full width.
+        const bool scrolling = vc.rows.size() > 8;
+        if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
+            auto& view = scroll.ent().get<afterhours::ui::HasScrollView>();
+            view.show_scrollbar = scrolling;
+            view.scrollbar_thickness = pixels(kSbBandScrollbarW);
+        }
         // Headerless here only means the header above already drew it.
         const int shown = render_group(
-            ctx, scroll.ent(), base, name, key, members, app, q, panelW,
+            ctx, scroll.ent(), base, name, key, members, app, q,
+            scrolling ? panelW - kSbBandScrollbarGutter : panelW,
             archivedStyle, true, cap, limit,
             row_window(scroll.ent(), static_cast<int>(vc.rows.size()),
                        q.empty()),
@@ -1100,8 +1114,7 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
         const bool all = sectionPages_[key] > 1;
         const std::size_t cap = all ? rows.size() : std::min<std::size_t>(rows.size(), 8);
         for (std::size_t i = 0; i < cap; ++i) {
-            auto b = button(ctx, mk(parent, base++),
-                ComponentConfig{}
+            ComponentConfig rowCfg = hanabi::ui::built_config(ComponentConfig{}
                     .with_label(rows[i]->title)
                     .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(25)})
                     .with_margin(Margin{.left = pixels(8)})
@@ -1115,6 +1128,9 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
                     .with_click_activation(ClickActivationMode::Press)
                     .with_corner_radius(6.0f)
                     .with_debug_name("sb_view_section_row_" + rows[i]->id));
+            hanabi::title_emoji::apply(rowCfg, rows[i]->title,
+                                       theme::text_primary());
+            auto b = button(ctx, mk(parent, base++), rowCfg);
             listContentY_ += 25.0f;
             if (b) app.requestOpenTab = rows[i]->id;
         }
@@ -1502,7 +1518,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                         tdp->query.substr(at, cut == std::string::npos
                                                   ? cut
                                                   : cut - at),
-                        theme::type::LIST_ROW);
+                        theme::type::LIST_ROW, true);
                     if (cut == std::string::npos) break;
                     at = cut + 1;
                 }
@@ -1517,6 +1533,14 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
             .with_debug_name("row_title"));
         if (unread > 0)
             cfg.with_font_weight(afterhours::colors::FontWeight::Bold);
+        // The robot in a chat's name draws as the platform's picture,
+        // in the box fit_to_width already priced for it. The search
+        // bands above still read the fitted words, so a query can't
+        // light a placeholder nobody typed.
+        hanabi::title_emoji::apply(
+            cfg, fitted, titleColor,
+            unread > 0 ? afterhours::colors::FontWeight::Bold
+                       : afterhours::colors::FontWeight::Regular);
         div(ctx, titleEp, cfg);
     }
     bool bellClicked = false;

@@ -59,6 +59,7 @@
 #include "../ui/secondary_surface.h"
 #include "../ui/session_theme.h"
 #include "../ui/status_mark.h"
+#include "../ui/title_emoji.h"
 #include "../ui/transcript_copy.h"
 #include "thread_model.h"
 

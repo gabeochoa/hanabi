@@ -2940,3 +2940,124 @@ int native_font_data(const char* family, const char* weight,
 }
 
 void native_font_data_free(unsigned char* data) { std::free(data); }
+
+int native_emoji_rgba(const char* cluster, int side, unsigned char* out) {
+    if (cluster == nullptr || *cluster == '\0' || side <= 0 || out == nullptr)
+        return 0;
+    const std::size_t bytes = static_cast<std::size_t>(side) *
+                              static_cast<std::size_t>(side) * 4u;
+    std::memset(out, 0, bytes);
+    @autoreleasepool {
+        NSString* text = [NSString stringWithUTF8String:cluster];
+        if (text == nil) return 0;
+        CTFontRef font = CTFontCreateWithName(CFSTR("AppleColorEmoji"),
+                                              static_cast<CGFloat>(side),
+                                              nullptr);
+        if (font == nullptr) return 0;
+        const void* keys[] = {kCTFontAttributeName};
+        const void* values[] = {font};
+        CFDictionaryRef attrs = CFDictionaryCreate(
+            nullptr, keys, values, 1,
+            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFAttributedStringRef shaped =
+            attrs != nullptr ? CFAttributedStringCreate(
+                                   nullptr, (__bridge CFStringRef)text, attrs)
+                             : nullptr;
+        CTLineRef line = shaped != nullptr
+                             ? CTLineCreateWithAttributedString(shaped)
+                             : nullptr;
+        const auto release_line = [&] {
+            if (line != nullptr) CFRelease(line);
+            if (shaped != nullptr) CFRelease(shaped);
+            if (attrs != nullptr) CFRelease(attrs);
+            CFRelease(font);
+        };
+        if (line == nullptr) {
+            release_line();
+            return 0;
+        }
+        // Only the colour face itself counts. CoreText answers an
+        // unassigned pictograph with LastResort, whose box is a more
+        // elaborate replacement mark rather than the reader's emoji,
+        // and a text fallback would paint black ink that vanishes on
+        // a dark sidebar. Either one leaves the title as text.
+        CFArrayRef runs = CTLineGetGlyphRuns(line);
+        bool colour = runs != nullptr && CFArrayGetCount(runs) > 0;
+        for (CFIndex i = 0; colour && i < CFArrayGetCount(runs); ++i) {
+            CTRunRef run = static_cast<CTRunRef>(
+                const_cast<void*>(CFArrayGetValueAtIndex(runs, i)));
+            CFDictionaryRef held = CTRunGetAttributes(run);
+            const void* named = held != nullptr
+                                    ? CFDictionaryGetValue(
+                                          held, kCTFontAttributeName)
+                                    : nullptr;
+            CFStringRef name = named != nullptr
+                                   ? CTFontCopyPostScriptName(
+                                         static_cast<CTFontRef>(
+                                             const_cast<void*>(named)))
+                                   : nullptr;
+            colour = name != nullptr &&
+                     CFStringCompare(name, CFSTR("AppleColorEmoji"), 0) ==
+                         kCFCompareEqualTo;
+            if (name != nullptr) CFRelease(name);
+            std::vector<CGGlyph> glyphs(
+                static_cast<std::size_t>(CTRunGetGlyphCount(run)), 0);
+            if (glyphs.empty())
+                colour = false;
+            else
+                CTRunGetGlyphs(run, CFRangeMake(0, 0), glyphs.data());
+            for (const CGGlyph glyph : glyphs)
+                if (glyph == 0) colour = false;
+        }
+        const CGRect image = CTLineGetImageBounds(line, nullptr);
+        if (!colour || image.size.width <= 0 || image.size.height <= 0) {
+            release_line();
+            return 0;
+        }
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGContextRef context = space != nullptr
+                                   ? CGBitmapContextCreate(
+                                         out, side, side, 8, side * 4, space,
+                                         kCGImageAlphaPremultipliedLast)
+                                   : nullptr;
+        if (space != nullptr) CGColorSpaceRelease(space);
+        if (context == nullptr) {
+            release_line();
+            return 0;
+        }
+        // Centre the ink the platform shaped. A standard cluster
+        // already fills the square and doesn't move; a female sign
+        // keeps its narrower shape, and a joined pair the platform
+        // doesn't know as one glyph shrinks whole instead of losing
+        // its second half to the canvas edge.
+        const CGFloat scale = std::min(
+            CGFloat(1), std::min(side / image.size.width,
+                                 side / image.size.height));
+        CGContextTranslateCTM(
+            context,
+            (side - image.size.width * scale) / 2 - image.origin.x * scale,
+            (side - image.size.height * scale) / 2 - image.origin.y * scale);
+        CGContextScaleCTM(context, scale, scale);
+        CGContextSetTextPosition(context, 0, 0);
+        CTLineDraw(line, context);
+        CGContextRelease(context);
+        release_line();
+    }
+    // Quartz premultiplies, and the texture upload expects the
+    // straight alpha a PNG decoder hands it. Passing the buffer
+    // through as it stands would darken every antialiased edge
+    // twice, once here and once in the blend.
+    bool ink = false;
+    for (std::size_t at = 0; at < bytes; at += 4) {
+        const unsigned int alpha = out[at + 3];
+        if (alpha == 0) {
+            out[at] = out[at + 1] = out[at + 2] = 0;
+            continue;
+        }
+        ink = true;
+        for (int channel = 0; channel < 3; ++channel)
+            out[at + channel] = static_cast<unsigned char>(std::min(
+                255u, (out[at + channel] * 255u + alpha / 2) / alpha));
+    }
+    return ink ? 1 : 0;
+}

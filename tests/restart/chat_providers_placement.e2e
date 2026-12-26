@@ -1,6 +1,6 @@
 # The chats stand where the web panel used to.
 #
-# The driver seeds twenty-three stored Muse chats, a Muse web panel
+# The driver seeds twenty-four stored Muse chats, a Muse web panel
 # with the same id, another web panel, and a Multiplex. The native
 # section has to take the band under Multiplexes, keep its rows
 # scrolling inside the same cap the panels use, and leave only one
@@ -8,12 +8,30 @@
 # stand below it, because taking the prime spot shouldn't cost the
 # rest of the sidebar its place.
 #
+# The band also has to read the way a real history does. The main chat
+# is nine days old beside side chats an hour apart, and it still opens
+# the section; two titles carry a robot, which draws as the platform's
+# colour picture in the row, its tab and the pane header rather than
+# as a replacement diamond; and the standing scrollbar owns its strip,
+# so no age sits under the thumb.
+#
 # settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1,"session_grouping":"status","collapsed_sections":["needs_you","recent","archived"]}
 wait_wall 3
 expect_text "MULTIPLEXES"
 expect_text "MUSE"
+expect_text "Main chat"
 expect_text "Balcony tomatoes, week one"
+expect_text "🤖 Cold Transmission"
+expect_text "🤖 animated podcast"
+expect_title_emoji "🤖"
+expect_ui_rel chat_row_id_cp4_muse_muse-main above chat_row_id_cp4_muse_c1
+expect_ui_rel chat_row_id_cp4_muse_c1 above chat_row_id_cp4_muse_c2
+expect_ui_rel chat_row_id_cp4_muse_c2 above chat_row_id_cp4_muse_c3
 assert_ui sb_chat_scroll_muse h=224 hidden=false
+# Every age in this window belongs to the band, and the last one the
+# lookup finds speaks for the column: a whole scrollbar of clearance
+# plus the row's own trailing inset.
+expect_ui_rel row_age clear_right_by:16 sb_chat_scroll_muse
 assert_ui sb_chat_new_muse hidden=false
 expect_no_ui sb_web_section_muse
 assert_ui sb_web_section_notes hidden=false
@@ -21,11 +39,18 @@ expect_ui_rel folder_head_Muse outside_below folder_head_Multiplexes
 expect_ui_rel sb_web_section_notes outside_below sb_chat_scroll_muse
 expect_ui_rel sb_chat_scroll_muse above sb_saved_row
 expect_web_mounts 0 within=180
+# Open the robot chat, so the picture holds the tab and pane header
+# beside the row it was opened from.
+click_ui chat_row_id_cp4_muse_c2
+wait_frames 30
+assert_ui pane_header_title hidden=false
+expect_text "🤖 Cold Transmission"
+expect_title_emoji "🤖"
 mouse_move 750 860
 wait_frames 30
 screenshot /tmp/hanabi_chat_providers_placement.png
 
-# Twenty-three chats are still usable: the section scrolls to its
+# Twenty-four chats are still usable: the section scrolls to its
 # last row without growing, and its header folds it away and back.
 mouse_move 140 450
 scroll_wheel 0 -20

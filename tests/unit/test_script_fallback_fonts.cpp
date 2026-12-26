@@ -15,6 +15,7 @@
 // empty; each sample here has to rasterise to actual ink at a sane advance.
 // The registration itself -- that preload really loads these into the mesh --
 // is the e2e probe's question (expect_drawable_glyph).
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -166,8 +167,42 @@ static void test_every_script_face_covers_and_paints_its_script() {
     }
 }
 
+static void test_title_emoji_come_back_as_colour_pictures() {
+    std::printf("test_title_emoji_come_back_as_colour_pictures\n");
+    // The colour face still never joins the text mesh, for the reason
+    // above. A chrome title asks CoreText to shape one cluster into
+    // pixels instead, so this holds the seam to actual colour: ink
+    // alone would pass for LastResort's box or a black text fallback.
+    for (const char* cluster : {"🤖", "👨‍👩‍👧‍👦", "🇨🇦", "❤️", "1️⃣"}) {
+        std::vector<unsigned char> pixels(64u * 64u * 4u, 0);
+        CHECK(native_emoji_rgba(cluster, 64, pixels.data()) != 0);
+        long ink = 0, colour = 0;
+        for (std::size_t at = 0; at < pixels.size(); at += 4) {
+            if (pixels[at + 3] == 0) continue;
+            ++ink;
+            const int high = std::max({pixels[at], pixels[at + 1],
+                                       pixels[at + 2]});
+            const int low = std::min({pixels[at], pixels[at + 1],
+                                      pixels[at + 2]});
+            if (high - low > 24) ++colour;
+        }
+        std::printf("  %s: %ld ink pixels, %ld of them colour\n", cluster,
+                    ink, colour);
+        CHECK(ink > 200);
+        CHECK(colour > 100);
+    }
+    // An unassigned pictograph and ordinary letters aren't pictures.
+    // Returning nothing is what lets the title keep its text rather
+    // than trading a replacement mark for blank space.
+    std::vector<unsigned char> pixels(64u * 64u * 4u, 0);
+    CHECK(native_emoji_rgba("🗀", 64, pixels.data()) == 0);
+    CHECK(native_emoji_rgba("a", 64, pixels.data()) == 0);
+    CHECK(native_emoji_rgba("", 64, pixels.data()) == 0);
+}
+
 int main() {
     test_every_script_face_covers_and_paints_its_script();
+    test_title_emoji_come_back_as_colour_pictures();
     if (failures == 0) {
         std::puts("script fallback fonts: PASS");
         return 0;

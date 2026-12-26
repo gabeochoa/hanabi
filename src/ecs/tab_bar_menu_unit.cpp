@@ -245,6 +245,10 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f).with_render_layer(6)
                     .with_debug_name("mini_tab_label"));
+            hanabi::title_emoji::apply(
+                titleCfg, title,
+                shown ? tab_colors::tab_text_act() : tab_colors::tab_text(),
+                titleType.weight);
             div(ctx, mk(btn.ent(), 1),
                 wear_title_face(titleCfg, theme::type::MINI_TAB_TITLE,
                                 titleType));
