@@ -1,0 +1,42 @@
+# A Multiplex in the unfocused split, a provider chat in the focused one.
+#
+# The driver seeds the shape a real imported layout has: a Multiplex tab
+# with siblings in the left strip, two cells of three tabs each inside
+# it, and ordinary tabs on the right. This script does the ordinary
+# things a person does there -- clicks a provider chat in the sidebar,
+# then closes the tab beside it -- because closing an outer tab used to
+# reset every cell to that close's neighbour. The strips kept their own
+# titles while every body, composer and theme became the neighbour's,
+# so a title assertion alone would have stayed green over it.
+# expect_pane_identity is the assertion that can see it: each pane's
+# selection and settled transcript have to match what its strip selects.
+wait_wall 3
+expect_pane_identity
+click_ui split_right
+wait_frames 20
+click_ui chat_row_id_cp4_muse_family
+wait_wall 2
+expect_pane_identity
+expect_text_drawn "All CI green, shadow" within=180
+expect_text_drawn "Reconciled 4,812" within=180
+expect_text_drawn "Here is the family tree" within=180
+# The tab beside the provider chat, closed the way a person closes it.
+# Its neighbour is the provider chat, which is what every cell used to
+# become.
+click_ui tab_t3
+wait_wall 1
+click_ui tab_close
+wait_wall 2
+expect_pane_identity
+expect_text_drawn "All CI green, shadow" within=180
+expect_text_drawn "Reconciled 4,812" within=180
+expect_text_drawn "Here is the family tree" within=180
+expect_text_drawn "muse-spark" within=180
+expect_text_drawn "Opus 5" within=180
+# Another provider chat after the close, so the cells have to hold
+# through an ordinary open as well as the close itself.
+click_ui chat_row_id_cp4_muse_other
+wait_wall 2
+expect_pane_identity
+capture_receipt composer_reply_input
+wait_wall 2

@@ -325,6 +325,69 @@ struct HandleExpectPanesCommand
     }
 };
 
+// expect_pane_identity
+//
+// Every visible pane shows the conversation its strip selects: the
+// pane's selection matches the layout document's, and a settled
+// transcript belongs to that selection rather than to whichever
+// thread loaded last. A strip can read perfectly while the body
+// under it shows another pane's chat, which is exactly the failure
+// a text assertion on titles cannot see.
+struct HandleExpectPaneIdentityCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_pane_identity")) return;
+        namespace M = ecs::model;
+        const ecs::AppComponent* app = app_component();
+        const M::LayoutWindow* window =
+            app != nullptr ? app->layoutDocument.live_window() : nullptr;
+        std::string wrong;
+        if (app == nullptr || window == nullptr) {
+            wrong = "no app or window";
+        } else {
+            const auto order = M::shell_pane_order(
+                app->layoutDocument, *window, M::effective_pane_zoom(*app));
+            if (order.size() != app->active_pane_count())
+                wrong = std::format("document shows {} panes, app holds {}",
+                                    order.size(), app->active_pane_count());
+            for (std::size_t i = 0; wrong.empty() && i < order.size() &&
+                                    i < app->panes.size(); ++i) {
+                const M::LayoutNode* tabs = M::layout_find(window->root, order[i]);
+                const M::LayoutNode* shown =
+                    tabs != nullptr ? M::layout_selected_child(*tabs) : nullptr;
+                const std::string want =
+                    shown != nullptr ? M::layout_tab_id(*shown) : std::string();
+                const ecs::Pane& pane = app->panes[i];
+                const std::string held = pane.openSession
+                                             ? pane.openSession->summary.id
+                                             : std::string("-");
+                if (pane.layoutTabs != order[i] || pane.selectedId != want)
+                    wrong = std::format(
+                        "pane {} strip={} (want {}) selected={} (want {}) held={}",
+                        i, pane.layoutTabs, order[i], pane.selectedId, want, held);
+                else if (!want.empty() && !M::is_reserved_tab(want) &&
+                         !M::is_empty_cell(want) &&
+                         (pane.transcriptState != ecs::LoadState::Loaded ||
+                          held != want))
+                    wrong = std::format(
+                        "pane {} selected={} held={} state={}", i, want, held,
+                        static_cast<int>(pane.transcriptState));
+            }
+        }
+        if (wrong.empty()) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail("pane identity mismatch: " + wrong);
+    }
+};
+
 inline std::uint64_t fingerprint(std::string_view value) {
     std::uint64_t hash = 1469598103934665603ULL;
     for (const unsigned char c : value) {
@@ -7613,6 +7676,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
         std::make_unique<HandleExpectNotFocusedCommand>());
     sm.register_update_system(std::make_unique<HandleClickLinkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectPanesCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectPaneIdentityCommand>());
     sm.register_update_system(std::make_unique<HandleSplitTabCommand>());
     sm.register_update_system(std::make_unique<HandleMoveTabCommand>());
     sm.register_update_system(std::make_unique<HandleExpectGroupsCommand>());

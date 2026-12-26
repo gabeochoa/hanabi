@@ -616,15 +616,24 @@ inline void reset_pane_to(Pane& pane, const std::string& sessionId) {
 inline void reconcile_panes_with_tabs(const TabStripComponent& strip,
                                       AppComponent& app,
                                       const std::string& fallbackId) {
+    // A Multiplex cell's tabs live in the document alone, with no tab
+    // entity in the strip. Asking only the strip therefore read every
+    // cell as showing a closed conversation, and closing any outer tab
+    // reset each cell to that close's neighbour -- the strips kept
+    // their own titles while every body, composer and theme became
+    // the neighbour's. The document is where a tab stands, so it gets
+    // the question beside the strip's hand-built entities.
+    const auto open = [&](const std::string& id) {
+        return session_is_open(strip, id) ||
+               layout_place_of(app.layoutDocument, id).found;
+    };
     for (auto& pane : app.panes) {
-        if (!pane.requestOpenId.empty() &&
-            !session_is_open(strip, pane.requestOpenId))
+        if (!pane.requestOpenId.empty() && !open(pane.requestOpenId))
             pane.requestOpenId.clear();
         if (!pane.scrollBottomPending.empty() &&
-            !session_is_open(strip, pane.scrollBottomPending))
+            !open(pane.scrollBottomPending))
             pane.scrollBottomPending.clear();
-        if (!pane.selectedId.empty() &&
-            !session_is_open(strip, pane.selectedId))
+        if (!pane.selectedId.empty() && !open(pane.selectedId))
             reset_pane_to(pane, fallbackId);
     }
     if (strip.tabOrder.empty()) {
@@ -903,7 +912,27 @@ inline void repair_groups(TabStripComponent& strip, AppComponent& app) {
         same = opt.valid() && opt->has<Tab>() && opt->get<Tab>().group >= 0 &&
                opt->get<Tab>().group < std::max(1, app.groupCount);
     }
-    if (same) return;
+    if (same) {
+        // A cell's strip is drawn from the document, so a cell pane
+        // showing something else is a body under the wrong title, not
+        // a selection the document hasn't caught up with. Outer panes
+        // draw their own selection and sync later; cells get repaired
+        // from the document here, without a sync that would first
+        // write the wrong body back into it. The tab fuzzer found a
+        // drag that left one this way.
+        for (std::size_t i = panes.size(); i < leaves.size(); ++i) {
+            const LayoutNode* tabs = layout_find(window->root, leaves[i]);
+            const LayoutNode* shown =
+                tabs != nullptr ? layout_selected_child(*tabs) : nullptr;
+            const std::string want =
+                shown != nullptr ? layout_tab_id(*shown) : std::string();
+            if (app.panes[i].selectedId != want) {
+                materialize_layout(strip, app, false, false);
+                break;
+            }
+        }
+        return;
+    }
     sync_layout_from_ui(strip, app);
     materialize_layout(strip, app, false, false);
 }

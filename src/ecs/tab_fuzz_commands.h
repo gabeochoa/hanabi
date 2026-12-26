@@ -524,11 +524,28 @@ struct HandleTabFuzzCommand
         if (leaves.size() > app.panes.size())
             return std::format("{} leaves over {} panes", leaves.size(),
                                app.panes.size());
-        for (std::size_t i = 0; i < leaves.size(); ++i)
+        for (std::size_t i = 0; i < leaves.size(); ++i) {
             if (app.panes[i].layoutTabs != leaves[i])
                 return std::format("pane {} draws strip '{}', the document's "
                                    "leaf there is '{}'",
                                    i, app.panes[i].layoutTabs, leaves[i]);
+            // A cell also shows what its strip selects. Closing an
+            // outer tab once reset every Multiplex cell to that close's
+            // neighbour while strips and leaf order stayed perfect, so
+            // the strip alone wasn't the invariant that mattered. Outer
+            // panes draw their own selection and the document catches
+            // up at the next sync, so they don't get this question.
+            if (i < M::layout_panes(*window).size()) continue;
+            const auto* tabs = M::layout_find(window->root, leaves[i]);
+            const auto* shown =
+                tabs != nullptr ? M::layout_selected_child(*tabs) : nullptr;
+            const std::string want =
+                shown != nullptr ? M::layout_tab_id(*shown) : std::string();
+            if (app.panes[i].selectedId != want)
+                return std::format("pane {} shows '{}', its strip '{}' "
+                                   "selects '{}'",
+                                   i, app.panes[i].selectedId, leaves[i], want);
+        }
         // A zoomed window draws something, and the keyboard is in a pane
         // it's drawing. Closing the zoomed cell, ungrouping its Multiplex
         // and opening a thread from the sidebar all reach this.
