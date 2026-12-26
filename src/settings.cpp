@@ -37,6 +37,17 @@ namespace {
 // burst of typing. The shape is the dump's own -- two-space indent,
 // keys in map order -- so the file a person opens hasn't changed.
 void json_string(std::string& out, std::string_view value) {
+    // Ids and keys, almost always: nothing to escape, so the string
+    // goes in as one append rather than a switch a byte.
+    bool plain = true;
+    for (const unsigned char c : value)
+        if (c < 0x20 || c == '"' || c == '\\') { plain = false; break; }
+    if (plain) {
+        out.push_back('"');
+        out += value;
+        out.push_back('"');
+        return;
+    }
     out.push_back('"');
     for (const unsigned char c : value) {
         switch (c) {
@@ -881,13 +892,32 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
             why = std::strerror(errno);
         } else {
             std::string bytes = j.dump(2);
+            bytes.reserve(bytes.size() +
+                          (archived_.size() + last_read_.size() +
+                           read_seq_.size() + row_order_.size() +
+                           session_theme_.size() + sound_override_.size() +
+                           starred_turns_.size() + tool_fold_.size()) *
+                                  48 +
+                              256);
             bytes.pop_back();  // the closing brace; the maps go inside it
             while (!bytes.empty() && bytes.back() == '\n') bytes.pop_back();
+            // Spelled by hand: a write holds five thousand of these,
+            // and snprintf a number was most of what was left in it.
             const auto number = [](std::string& text, auto v) {
+                long long n = static_cast<long long>(v);
+                if (n == 0) { text.push_back('0'); return; }
                 char buf[24];
-                std::snprintf(buf, sizeof(buf), "%lld",
-                              static_cast<long long>(v));
-                text += buf;
+                int at = 24;
+                const bool neg = n < 0;
+                unsigned long long u =
+                    neg ? 0ULL - static_cast<unsigned long long>(n)
+                        : static_cast<unsigned long long>(n);
+                while (u) {
+                    buf[--at] = static_cast<char>('0' + u % 10);
+                    u /= 10;
+                }
+                if (neg) buf[--at] = '-';
+                text.append(buf + at, static_cast<std::size_t>(24 - at));
             };
             const auto words = [](std::string& text,
                                   const std::vector<std::string>& v) {
@@ -1934,11 +1964,11 @@ void Settings::set_shelf_collapsed(const std::string& key, bool collapsed) {
     request_save();
 }
 
-int64_t Settings::get_last_read(const std::string& id) const {
+int64_t Settings::get_last_read(std::string_view id) const {
     auto it = last_read_.find(id);
     return it == last_read_.end() ? 0 : it->second;
 }
-int64_t Settings::get_read_seq(const std::string& id) const {
+int64_t Settings::get_read_seq(std::string_view id) const {
     auto it = read_seq_.find(id);
     return it == read_seq_.end() ? 0 : it->second;
 }

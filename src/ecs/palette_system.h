@@ -752,8 +752,11 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             add(std::move(r),
                 command == hanabi::shortcuts::Command::NewTask);
         }
-        const std::set<std::string> openTabs(key.openTabs.begin(),
-                                             key.openTabs.end());
+        // The key already sorted and deduped them.
+        const auto is_tab = [&](std::string_view id) {
+            return std::binary_search(key.openTabs.begin(), key.openTabs.end(),
+                                      id);
+        };
         model::VisibilityRules rules;
         rules.showHidden = key.showHidden;
         rules.hidePattern = key.hidePattern;
@@ -778,7 +781,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             c.updated_at = s.updated_at;
             c.created_at = s.created_at;
             c.starred = s.starred;
-            const bool tab = openTabs.count(c.id) > 0;
+            const bool tab = is_tab(c.id);
             c.row.kind = tab ? Kind::Tab : Kind::Thread;
             c.row.id = (tab ? "tab:" : "thread:") + c.id;
             c.row.title = std::string(
@@ -790,14 +793,19 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         app.coldSessions.scan_packed([&](std::string_view packed) {
             take_session(api::catalog_packed::probe(packed));
         });
-        std::sort(sessions.begin(), sessions.end(),
-                  [](const CorpusSession& a, const CorpusSession& b) {
-                      return model::sidebar_before(&a, &b);
+        // An index, not the rows: sorting the sessions themselves
+        // moved five strings a swap for the whole archive.
+        std::vector<std::uint32_t> session_order(sessions.size());
+        for (std::size_t i = 0; i < sessions.size(); ++i)
+            session_order[i] = static_cast<std::uint32_t>(i);
+        std::sort(session_order.begin(), session_order.end(),
+                  [&](std::uint32_t a, std::uint32_t b) {
+                      return model::sidebar_before(&sessions[a], &sessions[b]);
                   });
         hanabi::prof::tick("palette.candidates", sessions.size());
-        for (auto& s : sessions) {
-            s.row.source = source++;
-            add(std::move(s.row));
+        for (const std::uint32_t i : session_order) {
+            sessions[i].row.source = source++;
+            add(std::move(sessions[i].row));
         }
         {
             // Children in catalog order, both halves. The archived half
@@ -810,7 +818,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             };
             std::vector<CorpusKid> kids;
             const auto take_kid = [&](const auto& s) {
-                const bool tab = openTabs.count(std::string(s.id)) > 0;
+                const bool tab = is_tab(s.id);
                 if (!key.subagentSidebarOpen && !tab) return;
                 if (s.title.empty() || model::is_hidden_session(s, rules))
                     return;
@@ -840,7 +848,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     collect(api::catalog_packed::probe(packed));
                 });
             else
-                for (const std::string& id : openTabs)
+                for (const std::string& id : key.openTabs)
                     if (const auto row = app.coldChildren.find(id))
                         collect(*row);
             std::stable_sort(order.begin(), order.end(),

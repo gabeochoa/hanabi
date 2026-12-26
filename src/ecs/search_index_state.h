@@ -337,6 +337,13 @@ struct SearchIndexState {
         };
         {
             hanabi::prof::Scope _p("search_index.sync_previews");
+            if (rootsMoved || childrenMoved) {
+                preview_.reserve(preview_.size() + sessions.size() +
+                                 children.size() + (cold ? cold->size() : 0));
+                index.reserve(index.size() + sessions.size() + children.size() +
+                              (cold ? cold->size() : 0) +
+                              (coldChildren ? coldChildren->size() : 0));
+            }
             // A digest landing moves the corpus, not a preview, and a
             // root delta doesn't move twenty thousand children.
             if (rootsMoved)

@@ -25,6 +25,7 @@
 #include <vector>
 
 #include <afterhours/src/core/base_component.h>
+#include "../util/text_hash.h"
 #include "../util/update_ready.h"
 #include "../ui/image_markup.h"
 #include "tab_find_state.h"
@@ -702,7 +703,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // backend; `createdAtRefused` is what the server could not answer this
     // run (not retried until relaunch); the revision moves whenever a row's
     // creation time does, so the sidebar's cached order re-sorts.
-    std::unordered_map<std::string, std::int64_t> createdAt;
+    std::unordered_map<std::string, std::int64_t, hanabi::TextHash, std::equal_to<>> createdAt;
     bool createdAtLoaded = false;
     std::unordered_set<std::string> createdAtRefused;
     std::uint64_t createdAtRevision = 1;
@@ -1412,7 +1413,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // Which Space each session is filed in (spaces_wire.h's index walk, in
     // memory_system.h), applied to the catalogue as `space_group` so the
     // sidebar can section by Space. Re-walked every ten minutes.
-    std::unordered_map<std::string, std::string> sessionSpace;
+    std::unordered_map<std::string, std::string, hanabi::TextHash, std::equal_to<>> sessionSpace;
     std::future<api::Result<std::vector<std::pair<std::string, std::string>>>> spaceIndexFuture;
     double spaceIndexAt = -1.0;
     void apply_space_filing(std::vector<api::SessionSummary>& rows) const {
@@ -1491,7 +1492,7 @@ struct AppComponent : public afterhours::BaseComponent {
                 spaceSettings.visibility = s.visibility;
             }
     }
-    const api::spaces::Space* find_space(const std::string& id) const {
+    const api::spaces::Space* find_space(std::string_view id) const {
         for (const auto& s : spaces)
             if (s.id == id) return &s;
         return nullptr;

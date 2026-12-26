@@ -86,7 +86,7 @@ inline void edge_fades(ui_imm::UIContextType& ctx,
                        afterhours::Entity& parent, int id,
                        afterhours::Entity& scroll, theme::Color ground,
                        int layer, const std::string& name) {
-    using afterhours::ui::imm::mk;
+    using hanabi::ui::mk;
     const afterhours::EntityID scrollId = scroll.id;
     hanabi::ui::div(ctx, mk(parent, id),
         ComponentConfig{}

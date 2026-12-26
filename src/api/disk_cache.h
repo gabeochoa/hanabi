@@ -29,6 +29,8 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../util/text_hash.h"
+
 #include "cold_catalog.h"
 #include "types.h"
 
@@ -96,7 +98,7 @@ std::optional<std::vector<SessionSummary>> load_sessions();
 // --- Creation times (id -> unix seconds) ----------------------------------
 // The sidebar's Oldest-first order learns these one session at a time; they
 // never change, so they are kept across launches. Best effort like the rest.
-void save_created_at(const std::unordered_map<std::string, std::int64_t>& times);
+void save_created_at(const std::unordered_map<std::string, std::int64_t, hanabi::TextHash, std::equal_to<>>& times);
 // The catalog written off the frame thread: the JSON build, the dump and the
 // write run on one background writer, latest snapshot wins. load_sessions
 // answers from a queued or in-flight snapshot first, wipe_all drops the queue,

@@ -15,7 +15,7 @@
 
 namespace ecs {
 
-int MainPaneSystem::count_lines(const std::string& text, float widthPx,
+int MainPaneSystem::count_lines(std::string_view text, float widthPx,
                        float fontPx) {
     // wrap_text honours hard newlines itself, so a blank line still counts
     // as a line the way the old hand-rolled split did.
@@ -39,12 +39,10 @@ int MainPaneSystem::count_lines(const std::string& text, float widthPx,
     // change.
     //
     // kLineCountEntries is the bound, and it is an LRU eviction rather
-    // than a clear (see src/util/text_cache.h). Measured with the
-    // transcript being scrolled: 128 entries held at 120 messages, 488 at
-    // 480, and at 1,200 messages the cap engages and holds -- 512 entries,
-    // 99.2% hit, 1.4 recomputes a frame. So 512 is the number where a
-    // thread longer than any real one starts paying, and what it pays is
-    // one recompute per evicted paragraph rather than a cold screen.
+    // than a clear (see src/util/text_cache.h). Entries are hard lines
+    // now rather than whole bodies, so the cap holds a few long
+    // replies' worth of them; what a thread past it pays is one
+    // recompute per evicted line rather than a cold screen.
     //
     // Each entry also keeps the WRAP WIDTHS its count holds at
     // (FitInterval, src/util/wrap_count.h), recorded off the probes that
@@ -56,8 +54,29 @@ int MainPaneSystem::count_lines(const std::string& text, float widthPx,
         int lines = 1;
         hanabi::text::FitInterval holds;
     };
-    constexpr std::size_t kLineCountEntries = 512;
+    constexpr std::size_t kLineCountEntries = 2048;
     static hanabi::text::TextKeyCache<LineCount> memo(kLineCountEntries);
+    // A body's count is its hard lines' counts -- the wrapper splits
+    // on the newline before it does anything else -- and the lines are
+    // what a streaming token leaves alone. Counted whole, a long live
+    // reply was a fresh key and a full re-wrap for every token, and
+    // the memo held a museum of its prefixes. Per line, a token
+    // re-wraps the one line it landed in. The intervals merge the way
+    // a whole call's probes would have, because each line reports the
+    // widths its own answer holds at.
+    if (text.find('\n') != std::string_view::npos) {
+        int total = 0;
+        std::size_t at = 0;
+        while (true) {
+            const std::size_t nl = text.find('\n', at);
+            const std::size_t end =
+                nl == std::string_view::npos ? text.size() : nl;
+            total += count_lines(text.substr(at, end - at), widthPx, fontPx);
+            if (nl == std::string_view::npos) break;
+            at = nl + 1;
+        }
+        return total < 1 ? 1 : total;
+    }
     const float faceKey = fontPx + 1000.0f * static_cast<float>(
         std::hash<std::string>{}(measure_face()) % 97);
     if (const LineCount* hit = memo.find(text, widthPx, faceKey)) {
@@ -71,7 +90,7 @@ int MainPaneSystem::count_lines(const std::string& text, float widthPx,
     hanabi::prof::tick("text.count_bytes", text.size());
     LineCount out;
     const int lines = hanabi::text::wrapped_line_count(
-        text, text_wrap_width(widthPx),
+        std::string(text), text_wrap_width(widthPx),
         [fontPx, face = measure_face()](const std::string& s) {
             return hanabi::md::advance_with_globes(
                 s, fontPx, [&](std::string_view v) {

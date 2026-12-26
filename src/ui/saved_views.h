@@ -170,12 +170,12 @@ template <typename Row>
     return true;
 }
 
-[[nodiscard]] inline std::string trimmed(std::string_view s) {
+[[nodiscard]] inline std::string_view trimmed(std::string_view s) {
     const auto ws = " \t\r\n";
     const auto b = s.find_first_not_of(ws);
     if (b == std::string_view::npos) return {};
     const auto e = s.find_last_not_of(ws);
-    return std::string(s.substr(b, e - b + 1));
+    return s.substr(b, e - b + 1);
 }
 
 [[nodiscard]] inline bool contains_ci(std::string_view hay, std::string_view needle) {
@@ -244,10 +244,18 @@ template <typename Row>
         day.start = sidebar_query::local_midnight(at, 0);
         day.end = sidebar_query::local_midnight(day.start, 1);
     }
-    static std::vector<std::pair<std::string, sidebar_query::Query>> cache;
-    const std::string key = v.query + "\x1f" + std::to_string(day.start);
-    auto hit = std::find_if(cache.begin(), cache.end(),
-                            [&](const auto& e) { return e.first == key; });
+    // Keyed by the query and the day as themselves: spelling them
+    // into one string allocated a key for every row of every view,
+    // which is exactly the walk the cache exists to make cheap.
+    struct Cached {
+        std::string query;
+        std::int64_t day = 0;
+        sidebar_query::Query parsed;
+    };
+    static std::vector<Cached> cache;
+    auto hit = std::find_if(cache.begin(), cache.end(), [&](const Cached& e) {
+        return e.day == day.start && e.query == v.query;
+    });
     if (hit == cache.end()) {
         auto q = sidebar_query::parse(
             v.query, at, sidebar_query::Availability::in_this_client());
@@ -255,10 +263,10 @@ template <typename Row>
             return f.kind == sidebar_query::Query::Kind::In;
         });
         if (cache.size() > 64) cache.clear();
-        cache.emplace_back(key, std::move(q));
+        cache.push_back(Cached{v.query, day.start, std::move(q)});
         hit = std::prev(cache.end());
     }
-    const sidebar_query::Query& q = hit->second;
+    const sidebar_query::Query& q = hit->parsed;
     if (!q.admitsRow(facts)) return false;
     return q.text.empty() ||
            contains_ci(fmtutil::display_title_view(s.title), q.text);
@@ -308,7 +316,7 @@ inline constexpr std::string_view kNameSeparator = " \xc2\xb7 ";  // " · "
         parts.emplace_back(leaf.empty() ? workspace : leaf);
     }
     if (!current.name.empty()) parts.push_back(current.name);
-    if (const std::string q = trimmed(query); !q.empty()) parts.push_back(q);
+    if (const std::string q(trimmed(query)); !q.empty()) parts.push_back(q);
     if (parts.empty()) return "Filter";
     std::string out;
     for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -346,7 +354,7 @@ inline constexpr std::string_view kNameSeparator = " \xc2\xb7 ";  // " · "
     // The shelf query leads, then the typed one: saving from a view keeps
     // what that view already meant.
     v.query = trimmed(current.query);
-    if (const std::string typed = trimmed(query); !typed.empty())
+    if (const std::string typed(trimmed(query)); !typed.empty())
         v.query += (v.query.empty() ? "" : " ") + typed;
     v.builtIn = false;
     v.schema = 2;
@@ -504,7 +512,7 @@ class Store {
 
     // User views only; trimmed; a no-op rename says false.
     bool rename(std::string_view id, std::string_view name) {
-        const std::string wanted = trimmed(name);
+        const std::string wanted(trimmed(name));
         if (wanted.empty()) return false;
         for (auto& v : views_)
             if (v.id == id) {

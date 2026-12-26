@@ -57,6 +57,7 @@
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
+#include <cstring>
 #include <cstddef>
 #include <functional>
 #include <cstdint>
@@ -177,15 +178,41 @@ inline bool word_char(unsigned char c) {
 // Case-insensitive find of a lowered needle.
 inline std::size_t find_ci(std::string_view hay, std::string_view lowered,
                            std::size_t from = 0) {
-    if (lowered.empty() || lowered.size() > hay.size()) return std::string_view::npos;
-    for (std::size_t i = from; i + lowered.size() <= hay.size(); ++i) {
+    if (lowered.empty() || lowered.size() > hay.size() ||
+        from > hay.size() - lowered.size())
+        return std::string_view::npos;
+    // The search runs over every title in the catalog a keystroke, so
+    // most bytes should cost one compare: skip to the needle's first
+    // byte (either case) with memchr's word-at-a-time scan where the
+    // byte has no case, and a tight loop where it does.
+    const unsigned char first = static_cast<unsigned char>(lowered[0]);
+    const unsigned char other =
+        first >= 'a' && first <= 'z'
+            ? static_cast<unsigned char>(first - 'a' + 'A')
+            : first;
+    const std::size_t last = hay.size() - lowered.size();
+    std::size_t i = from;
+    while (i <= last) {
+        if (first == other) {
+            const void* at = std::memchr(hay.data() + i, first, last + 1 - i);
+            if (at == nullptr) return std::string_view::npos;
+            i = static_cast<std::size_t>(static_cast<const char*>(at) - hay.data());
+        } else {
+            while (i <= last) {
+                const unsigned char c = static_cast<unsigned char>(hay[i]);
+                if (c == first || c == other) break;
+                ++i;
+            }
+            if (i > last) return std::string_view::npos;
+        }
         bool ok = true;
-        for (std::size_t j = 0; j < lowered.size() && ok; ++j) {
+        for (std::size_t j = 1; j < lowered.size() && ok; ++j) {
             unsigned char c = static_cast<unsigned char>(hay[i + j]);
             if (c >= 'A' && c <= 'Z') c = static_cast<unsigned char>(c - 'A' + 'a');
             ok = c == static_cast<unsigned char>(lowered[j]);
         }
         if (ok) return i;
+        ++i;
     }
     return std::string_view::npos;
 }
@@ -280,13 +307,19 @@ inline bool looks_like_diff(std::string_view s) {
     return false;
 }
 inline bool looks_like_issue(std::string_view s) {
-    const std::string low = sidebar_query::lowered_str(s);
-    for (std::size_t at = low.find("iss-"); at != std::string::npos;
-         at = low.find("iss-", at + 1)) {
+    // No lowered copy: the index asks this about every line it admits,
+    // and copying a preview to learn it names no issue was an
+    // allocation a row.
+    for (std::size_t at = find_ci(s, "iss-"); at != std::string_view::npos;
+         at = find_ci(s, "iss-", at + 1)) {
         std::size_t j = at + 4;
-        while (j < low.size() &&
-               ((low[j] >= 'a' && low[j] <= 'z') || (low[j] >= '0' && low[j] <= '9')))
+        while (j < s.size()) {
+            const unsigned char c = static_cast<unsigned char>(s[j]);
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9')))
+                break;
             ++j;
+        }
         if (j - at - 4 >= 4) return true;
     }
     return false;
@@ -365,16 +398,34 @@ class MessageIndex {
             found.clear();
             append_tokens_flagged(line.text, found);
             for (auto& [t, flags] : found) {
-                if (const auto it = seen.find(t); it != seen.end()) {
-                    tokens[it->second].second |= flags;
-                    continue;
+                // A preview holds a couple of dozen tokens and a hash
+                // table built to dedupe it cost more than the scan it
+                // saved, several thousand rows at a time. The table
+                // appears only once a document is big enough to want one.
+                if (seen.empty() && tokens.size() < 96) {
+                    bool dup = false;
+                    for (auto& held : tokens)
+                        if (held.first == t) {
+                            held.second |= flags;
+                            dup = true;
+                            break;
+                        }
+                    if (dup) continue;
+                } else {
+                    if (seen.empty())
+                        for (std::size_t k = 0; k < tokens.size(); ++k)
+                            seen.emplace(tokens[k].first, k);
+                    if (const auto it = seen.find(t); it != seen.end()) {
+                        tokens[it->second].second |= flags;
+                        continue;
+                    }
                 }
                 if (tokens.size() >= kMaxTokensPerSession) {
                     doc.truncated = true;
                     doc.tokens_truncated = true;
                     continue;
                 }
-                seen.emplace(t, tokens.size());
+                if (!seen.empty()) seen.emplace(t, tokens.size());
                 tokens.emplace_back(std::move(t), flags);
             }
         }
@@ -402,8 +453,16 @@ class MessageIndex {
         // vocabulary behind, or the dictionary grows past the ceiling
         // one refusal at a time.
         std::size_t fresh_words = 0, fresh_bytes = 0;
-        for (const auto& [t, flags] : prepared.tokens)
-            if (!find_word(t)) { ++fresh_words; fresh_bytes += t.size(); }
+        // The ids this walk found are the ids admission needs; asking
+        // the dictionary twice a token, a preview a catalog row, was
+        // a visible slice of a backend switch.
+        std::vector<std::int64_t> word_ids;
+        word_ids.reserve(prepared.tokens.size());
+        for (const auto& [t, flags] : prepared.tokens) {
+            const auto w = find_word(t);
+            word_ids.push_back(w ? static_cast<std::int64_t>(*w) : -1);
+            if (!w) { ++fresh_words; fresh_bytes += t.size(); }
+        }
         const std::size_t dictionary_growth =
             fresh_words * 24 + fresh_bytes +
             (table_needs_growth(fresh_words) ? table_.size() * 4 : 0);
@@ -433,18 +492,26 @@ class MessageIndex {
         const bool was_content = known && existing->second.content;
         total_ = total_ - old + doc.accounted_bytes + dictionary_growth;
         doc.tokens.reserve(prepared.tokens.size());
-        for (const auto& [t, flags] : prepared.tokens)
-            doc.tokens.push_back((intern(t) << 2) | flags);
+        for (std::size_t i = 0; i < prepared.tokens.size(); ++i) {
+            const auto& [t, flags] = prepared.tokens[i];
+            const std::uint32_t w = word_ids[i] >= 0
+                                        ? static_cast<std::uint32_t>(word_ids[i])
+                                        : intern(t);
+            doc.tokens.push_back((w << 2) | flags);
+        }
         std::sort(doc.tokens.begin(), doc.tokens.end());
-        doc.tokens.shrink_to_fit();
         line_cache_.erase(id);
-        docs_[id] = std::move(doc);
+        const bool content_now = doc.content;
+        if (known)
+            existing->second = std::move(doc);
+        else
+            docs_.emplace(id, std::move(doc));
         // Content admission is the order eviction reads, so a preview
         // upgraded now goes to the back rather than keeping the place
         // its catalog row took at sync time.
         if (!known)
             order_.push_back(id);
-        else if (!was_content && docs_[id].content) {
+        else if (!was_content && content_now) {
             order_.erase(std::remove(order_.begin(), order_.end(), id),
                          order_.end());
             order_.push_back(id);
@@ -454,6 +521,14 @@ class MessageIndex {
     }
 
     [[nodiscard]] std::size_t byte_budget() const { return byte_budget_; }
+    // A feeder about to admit a catalog of previews says so, rather
+    // than rehashing its way there a row at a time.
+    void reserve(std::size_t docs) {
+        if (docs > docs_.size()) {
+            docs_.reserve(docs);
+            order_.reserve(docs);
+        }
+    }
 
     // A new ceiling, applied to the index the reader already has.
     // Growing only raises the bound and clears the full flag; the
@@ -553,23 +628,21 @@ class MessageIndex {
     // content hit.
     [[nodiscard]] bool matches(std::string_view id,
                                const sidebar_query::Query& q) const {
+        if (q.terms.empty()) return false;
+        const auto& plan = plan_for(q);
+        if (plan.impossible) return false;
         const IndexDoc* d = doc(id);
-        if (d == nullptr || q.terms.empty()) return false;
-        for (std::size_t i = 0; i < q.terms.size(); ++i) {
-            const std::string& term = q.terms[i];
-            const bool last = i + 1 == q.terms.size();
-            if (const auto w = find_word(term); w) {
-                const auto it = std::lower_bound(d->tokens.begin(), d->tokens.end(),
-                                                 *w << 2);
-                if (it != d->tokens.end() && (*it >> 2) == *w) continue;
-            }
-            if (!(last && q.last_term_prefix)) return false;
+        if (d == nullptr) return false;
+        for (const auto& term : plan.terms) {
+            if (term.exact && holds(d->tokens, *term.exact)) continue;
+            if (!term.prefix_allowed) return false;
             bool any = false;
-            for (const std::uint32_t w : prefix_words(term)) {
-                if (word_text(w).size() <= term.size()) continue;
-                const auto it = std::lower_bound(d->tokens.begin(), d->tokens.end(), w << 2);
-                if (it != d->tokens.end() && (*it >> 2) == w) { any = true; break; }
-            }
+            for (const std::uint32_t token : d->tokens)
+                if ((token >> 2) < prefix_marks_.size() &&
+                    prefix_marks_[token >> 2] == plan.prefix_generation) {
+                    any = true;
+                    break;
+                }
             if (!any) return false;
         }
         return true;
@@ -596,10 +669,30 @@ class MessageIndex {
                 // The postings answer a one-word phrase whole: a token at
                 // a word start that the needle opens, ending cleanly when
                 // the reader finished the word.
-                for (const std::uint32_t w : prefix_words(needle)) {
-                    const auto it = std::lower_bound(d->tokens.begin(), d->tokens.end(), w << 2);
-                    if (it == d->tokens.end() || (*it >> 2) != w || !(*it & 1)) continue;
-                    if (q.last_term_prefix || (word_text(w) == needle && (*it & 2))) return 1;
+                tier_ids(needle);
+                const auto& ids = tier_ids_;
+                // Walk whichever side is smaller: a broad needle opens
+                // half the dictionary, and a binary search per word
+                // against every hit was the ranking's whole bill.
+                const auto answers = [&](std::uint32_t token) {
+                    if (!(token & 1)) return false;
+                    return q.last_term_prefix ||
+                           (word_text(token >> 2) == needle && (token & 2));
+                };
+                if (ids.size() <= 16) {
+                    for (const std::uint32_t w : ids) {
+                        const auto it = std::lower_bound(
+                            d->tokens.begin(), d->tokens.end(), w << 2);
+                        if (it != d->tokens.end() && (*it >> 2) == w &&
+                            answers(*it))
+                            return 1;
+                    }
+                } else {
+                    for (const std::uint32_t token : d->tokens)
+                        if ((token >> 2) < tier_marks_.size() &&
+                            tier_marks_[token >> 2] == tier_generation_ &&
+                            answers(token))
+                            return 1;
                 }
             } else if (d->spilled && !d->tokens_truncated && !q.terms.empty() &&
                 !matches(id, q)) {
@@ -840,16 +933,113 @@ class MessageIndex {
         return id;
     }
 
+    // One query, resolved against the dictionary once. The carve asks
+    // matches() about every row the title didn't admit, and resolving
+    // the same terms -- the exact word, the prefix cache's hash lookup,
+    // then a binary search for every word the prefix opened -- for
+    // every one of those rows was most of a search keystroke. The plan
+    // holds dictionary ids sorted by id, which is also the order a
+    // document's postings keep, so a broad prefix is one merge over
+    // the smaller side instead of hundreds of binary searches. It is
+    // keyed by everything it read: the terms, the prefix rule, and
+    // the index version, which every admission and compaction moves.
+    struct PlannedTerm {
+        std::optional<std::uint32_t> exact;
+        std::vector<std::uint32_t> prefix;  // by id, longer than the term
+        bool prefix_allowed = false;
+    };
+    struct QueryPlan {
+        std::uint64_t version = 0;
+        std::vector<std::string> terms_for;
+        bool last_prefix = false;
+        bool impossible = false;
+        bool valid = false;
+        std::uint32_t prefix_generation = 0;
+        std::vector<PlannedTerm> terms;
+    };
+    const QueryPlan& plan_for(const sidebar_query::Query& q) const {
+        if (plan_.valid && plan_.version == version_ &&
+            plan_.last_prefix == q.last_term_prefix &&
+            plan_.terms_for == q.terms)
+            return plan_;
+        plan_ = QueryPlan{};
+        plan_.valid = true;
+        plan_.version = version_;
+        plan_.terms_for = q.terms;
+        plan_.last_prefix = q.last_term_prefix;
+        for (std::size_t i = 0; i < q.terms.size(); ++i) {
+            PlannedTerm t;
+            t.exact = find_word(q.terms[i]);
+            t.prefix_allowed =
+                i + 1 == q.terms.size() && q.last_term_prefix;
+            if (t.prefix_allowed) {
+                for (const std::uint32_t w : prefix_words(q.terms[i]))
+                    if (word_text(w).size() > q.terms[i].size())
+                        t.prefix.push_back(w);
+                std::sort(t.prefix.begin(), t.prefix.end());
+            }
+            if (!t.exact && t.prefix.empty()) plan_.impossible = true;
+            if (!t.prefix.empty()) {
+                // Stamped beside the dictionary, so a document asks
+                // about its own postings in one compare each. A merge
+                // walked the prefix's id list a document, and a binary
+                // search a posting wasn't much kinder.
+                prefix_marks_.assign(words_.size(), 0);
+                plan_.prefix_generation = ++mark_generation_;
+                if (plan_.prefix_generation == 0)
+                    plan_.prefix_generation = ++mark_generation_;
+                for (const std::uint32_t w : t.prefix)
+                    prefix_marks_[w] = plan_.prefix_generation;
+            }
+            plan_.terms.push_back(std::move(t));
+        }
+        return plan_;
+    }
+    const std::vector<std::uint32_t>& tier_ids(
+        const std::string& needle) const {
+        if (tier_version_ != version_ || tier_for_ != needle) {
+            tier_version_ = version_;
+            tier_for_ = needle;
+            tier_ids_ = prefix_words(needle);
+            std::sort(tier_ids_.begin(), tier_ids_.end());
+            tier_marks_.assign(words_.size(), 0);
+            tier_generation_ = ++mark_generation_;
+            if (tier_generation_ == 0) tier_generation_ = ++mark_generation_;
+            for (const std::uint32_t w : tier_ids_)
+                tier_marks_[w] = tier_generation_;
+        }
+        return tier_ids_;
+    }
+    static bool holds(const std::vector<std::uint32_t>& tokens,
+                      std::uint32_t word) {
+        const auto it =
+            std::lower_bound(tokens.begin(), tokens.end(), word << 2);
+        return it != tokens.end() && (*it >> 2) == word;
+    }
+
     // Dictionary ids a prefix opens, from a sorted view of the
     // vocabulary. Scanning a conversation's postings for a prefix was
     // fine when the ceiling admitted a third of the catalog; at full
     // coverage it's millions of word comparisons a keystroke.
     const std::vector<std::uint32_t>& prefix_words(const std::string& prefix) const {
         if (sorted_words_.size() != words_.size()) {
-            sorted_words_.resize(words_.size());
-            for (std::uint32_t i = 0; i < words_.size(); ++i) sorted_words_[i] = i;
-            std::sort(sorted_words_.begin(), sorted_words_.end(),
-                      [&](std::uint32_t a, std::uint32_t b) { return word_text(a) < word_text(b); });
+            // Only the new words sort; the rest merges. A transcript
+            // landing used to make the next keystroke re-sort the
+            // whole dictionary to learn where its few new words sit.
+            const std::size_t held = sorted_words_.size();
+            if (held > words_.size()) sorted_words_.clear();
+            const std::size_t base = sorted_words_.size();
+            for (std::uint32_t i = static_cast<std::uint32_t>(base);
+                 i < words_.size(); ++i)
+                sorted_words_.push_back(i);
+            const auto before = [&](std::uint32_t a, std::uint32_t b) {
+                return word_text(a) < word_text(b);
+            };
+            std::sort(sorted_words_.begin() + static_cast<long>(base),
+                      sorted_words_.end(), before);
+            std::inplace_merge(sorted_words_.begin(),
+                               sorted_words_.begin() + static_cast<long>(base),
+                               sorted_words_.end(), before);
             prefix_cache_.clear();
         }
         if (const auto it = prefix_cache_.find(prefix); it != prefix_cache_.end())
@@ -959,6 +1149,14 @@ class MessageIndex {
     mutable std::vector<std::string> line_order_;
     mutable std::vector<std::uint32_t> sorted_words_;
     mutable std::unordered_map<std::string, std::vector<std::uint32_t>> prefix_cache_;
+    mutable QueryPlan plan_;
+    mutable std::vector<std::uint32_t> tier_ids_;
+    mutable std::string tier_for_;
+    mutable std::uint64_t tier_version_ = 0;
+    mutable std::vector<std::uint32_t> prefix_marks_;
+    mutable std::vector<std::uint32_t> tier_marks_;
+    mutable std::uint32_t mark_generation_ = 0;
+    mutable std::uint32_t tier_generation_ = 0;
     std::vector<std::string> order_;  // admission order, content last
     std::size_t byte_budget_;
     std::size_t total_ = 0;

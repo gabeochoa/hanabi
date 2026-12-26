@@ -1,148 +1,200 @@
 # The common jobs, measured again
 
-Most jobs didn't get twice as fast as whole frames, and this file won't
-pretend they did. The named work often did: archive selection fell by about
-five times, a streaming reply stopped being measured three times a frame, and
-accessibility publishing fell by about three times while scrolling. What's
-left around that work is mostly the immediate-mode frame itself — library
-layout, rendering, and rebuilding the visible UI — which this pass didn't
-change.
+Nothing here got five times faster as a whole frame, and most named jobs
+didn't either. That isn't for lack of trying the algorithmic work: UI build
+fell by roughly a quarter to two fifths, a streaming token's live measure fell
+0.45 → 0.27 ms, search-index sync fell 2.11 → 1.54 ms, and the ordinary soak
+frames gained 1.13–1.21× while allocating about a quarter fewer times. A 5×
+whole frame would require removing about four fifths of work that is now mostly
+the pinned library's immediate-mode layout, label preparation, retirement, and
+rendering. The project rule says Hanabi doesn't edit that library, so this pass
+used narrow app-side stand-ins where the public API allowed them and left the
+remaining floor named rather than disguised.
+
+The prior pass had already taken the large archive win. Selection reads probes
+into the mapped file instead of unpacking summaries, plain-text search doesn't
+build query facts, a probe oracle holds pages and order identical to the
+summary path, streaming replies use the render cache between tokens, and
+accessibility elements live as long as their controls. The exact baseline for
+this pass therefore started with most steps already between 1 and 3 ms. Broad
+search still has to judge thousands of rows and hydrate every cold match the
+result holds; a transcript frame still rebuilds and renders the visible UI.
 
 ## How this was measured
 
-`scripts/common_jobs_bench.py` runs the click sweep's 3,606-session fixture,
-generated streaming and typing scenes, 1,200-frame soak arms over 2,000
-sessions and a long transcript, and repeated launches. The final comparison
-interleaved the baseline and finished binaries for three rounds under the
-machine's all-cores lock, with builds limited to four jobs. Thread CPU is the
-headline except for launch and builds. The machine was still busy outside that lock,
-and identical rounds drifted, so the tables use medians and the soak discussion
-uses paired rounds where the drift matters.
+The exact command at both ends was
+`~/bin/with-cores all python3 scripts/common_jobs_bench.py --runs 3`, first on
+`a64e2d5a` and then on the finished binaries. It runs the click sweep's
+3,606-session fixture, generated streaming, typing, and hover scenes,
+1,200-frame soak arms over 2,000 sessions and a long transcript, and repeated
+launches. Thread CPU is the headline except for launch. Builds used four jobs.
 
-A zone isn't a frame. Where a job halves but its frame doesn't, both numbers
-appear, because the zone says whether the algorithm moved and the frame says
-what a person waits for.
+The all-cores lock didn't make the machine quiet. Load read about 8 before and
+18 after, and a back-to-back rerun of the saved baseline and finished click
+binaries confirmed the same direction while showing why single worst steps
+need care. Two after readings also caught a debounced settings write that the
+baseline steps didn't: `find_type` includes a 0.75 ms write and
+`split_close_chord` an 0.82 ms write. Their p50 steps and every UI zone
+improved, but the worst-step table keeps the readings exactly as measured.
+The profiler itself now caches an entry by literal address, because building a
+string key for every scope put the instrument in its own measurement. That
+change only matters with profiling on; the allocation counts and the much
+larger UI-build movement aren't explained by it.
 
-## Jobs that moved
+## Every click and custom job
 
-| Job | Whole step or frame | The job itself |
-|---|---:|---:|
-| Sort oldest | 3.41 → 1.91 ms worst | cold scan 1.43 → 0.21 ms; allocations 31,281 → 3,493 |
-| Automations on | 3.40 → 2.12 ms | cold scan 1.15 → 0.25 ms |
-| Archived panel | 3.50 → 2.39 ms | cold scan 1.14 → 0.26 ms |
-| Home panel | 2.31 → 1.20 ms | cold scan 1.15 → 0.26 ms |
-| Search, more text | 3.63 → 2.37 ms | collect 1.89 → 0.79 ms; cold scan 1.53 → 0.66 ms |
-| Search, broad | 4.52 → 3.22 ms | collect 2.72 → 1.56 ms; cold scan 1.66 → 0.92 ms |
-| Search operator | 3.03 → 2.21 ms | collect 1.75 → 0.97 ms |
-| Saved-view pick | 3.70 → 2.98 ms | cold scan 1.22 → 0.74 ms; allocations 24,291 → 5,711 |
-| Saved views open | 3.74 → 2.87 ms | allocations 21,928 → 3,301 |
-| Palette open | 4.24 → 3.66 ms | corpus 1.94 → 1.51 ms; allocations 45,518 → 13,351 |
-| Palette, broad keystroke | 2.47 → 2.11 ms | rank 0.55 → 0.40 ms |
-| Palette, narrower keystroke | 2.24 → 1.77 ms | rank 0.37 → 0.12 ms |
-| Streaming tokens | 3.65 → 2.54 ms worst; p50 2.08 → 1.44 ms | live measure 0.82 → 0.48 ms on a token |
-| Between tokens | p50 1.89 → 1.42 ms | live measure 0.52 → 0.04 ms |
+Worst is the median run's worst step. The multiplier is before divided by
+after, so the two settings-write crossings honestly read below one.
 
-The archive was the clearest defect. Its packed file already had probes, but
-sidebar filters, panels, search, saved views, mentions, palette construction,
-and search-index preview sync still unpacked summaries — sometimes copying
-each one again to dress it. Selection now reads views into the mapped file,
-keeps only candidates, and hydrates what the surface will hold. Plain text
-doesn't build query facts, operators build them only for text hits, and
-enrichment follows what the filters actually ask. A probe oracle holds pages,
-totals, order, and hits identical to the summary path across shapes and
-queries. At a real archive much larger than this fixture, avoiding summaries
-matters more than these 3,107 rows suggest, although the retained palette
-corpus still owns a title and a folded title for every visible row while it's
-open.
+| Job | Worst step, ms | Speedup | Step p50, ms | Allocations on worst step |
+|---|---:|---:|---:|---:|
+| `backend_to_mock` | 5.70 → 5.04 | 1.13× | 0.688 → 0.592 | 99,028 → 76,715 |
+| `filter_automations_on` | 2.18 → 1.83 | 1.19× | 1.591 → 1.352 | 4,740 → 3,972 |
+| `filter_group_folder` | 1.82 → 1.47 | 1.24× | 1.571 → 1.351 | 3,455 → 2,696 |
+| `filter_sort_oldest` | 2.09 → 1.69 | 1.24× | 1.590 → 1.349 | 3,422 → 2,657 |
+| `find_type` | 1.48 → 1.89 | 0.78× | 1.286 → 1.111 | 2,853 → 3,003 |
+| `idle_frame` | 1.51 → 1.34 | 1.13× | 1.469 → 1.296 | 2,697 → 2,020 |
+| `mention_open` | 1.42 → 1.25 | 1.13× | 1.224 → 1.063 | 2,501 → 2,027 |
+| `mention_type_more` | 2.05 → 1.21 | 1.70× | 1.230 → 1.062 | 3,675 → 2,465 |
+| `palette_open_cold` | 3.26 → 2.85 | 1.14× | 1.450 → 1.270 | 13,162 → 12,221 |
+| `palette_type_broad` | 1.93 → 1.70 | 1.14× | 1.389 → 1.218 | 3,030 → 2,286 |
+| `palette_type_more` | 1.65 → 1.49 | 1.11× | 1.383 → 1.207 | 2,937 → 2,122 |
+| `panel_archived` | 2.24 → 1.97 | 1.14× | 1.573 → 1.361 | 5,786 → 4,767 |
+| `panel_home` | 1.15 → 1.05 | 1.09× | 0.713 → 0.615 | 2,473 → 2,037 |
+| `saved_view_pick` | 2.88 → 2.59 | 1.11× | 1.538 → 1.320 | 5,738 → 4,666 |
+| `saved_views_open_cold` | 2.72 → 2.33 | 1.17× | 1.516 → 1.329 | 3,219 → 2,446 |
+| `search_operator` | 2.13 → 1.91 | 1.11× | 0.873 → 0.753 | 10,142 → 9,610 |
+| `search_panel_type` | 2.18 → 2.01 | 1.09× | 0.802 → 0.716 | 5,828 → 5,388 |
+| `search_type_broad` | 3.30 → 2.99 | 1.10× | 1.151 → 0.977 | 14,506 → 13,496 |
+| `search_type_more` | 2.31 → 2.02 | 1.14× | 1.164 → 0.987 | 6,549 → 5,324 |
+| `settings_shortcuts` | 2.90 → 2.52 | 1.15× | 1.752 → 1.429 | 17,072 → 15,436 |
+| `sidebar_row_open_cold` | 1.80 → 1.67 | 1.08× | 1.167 → 1.002 | 5,426 → 4,650 |
+| `slash_open` | 2.07 → 1.86 | 1.11× | 1.357 → 1.173 | 3,885 → 3,115 |
+| `slash_type` | 1.46 → 1.26 | 1.16× | 1.286 → 1.119 | 2,944 → 2,222 |
+| `split_close_chord` | 2.07 → 2.26 | 0.92× | 1.621 → 1.406 | 3,960 → 3,270 |
+| `split_down` | 3.10 → 2.41 | 1.29× | 2.039 → 1.751 | 4,614 → 5,994 |
+| `split_frame` | 2.61 → 2.34 | 1.11× | 2.310 → 2.170 | 3,989 → 4,389 |
+| `split_tab_switch` | 2.44 → 2.18 | 1.12× | 1.755 → 1.534 | 5,632 → 4,715 |
+| `tab_switch_cold_long` | 2.53 → 2.38 | 1.07× | 1.430 → 1.281 | 8,218 → 7,335 |
+| `tab_switch_cold_long_2` | 1.85 → 1.65 | 1.12× | 1.373 → 1.169 | 5,049 → 4,226 |
+| `tab_switch_warm` | 1.91 → 1.66 | 1.15× | 1.389 → 1.171 | 5,627 → 4,883 |
+| `tab_switch_warm_big` | 1.72 → 1.46 | 1.18× | 1.356 → 1.144 | 5,543 → 4,839 |
+| `transcript_scroll` | 1.54 → 1.18 | 1.31× | 1.304 → 1.097 | 2,472 → 2,067 |
+| `hover_sweep` | 2.54 → 2.25 | 1.13× | 1.444 → 1.281 | 3,882 → 3,202 |
+| `stream_between_tokens` | 1.67 → 1.51 | 1.11× | 1.434 → 1.264 | 2,956 → 2,368 |
+| `stream_tokens` | 2.50 → 2.06 | 1.22× | 1.441 → 1.292 | 4,158 → 3,571 |
+| `typing_long_draft` | 2.00 → 1.72 | 1.16× | 1.488 → 1.318 | 3,843 → 3,182 |
+| `typing_short` | 2.36 → 1.95 | 1.21× | 1.458 → 1.284 | 3,892 → 3,210 |
 
-Streaming had a smaller version of the same shape. The live reply bypassed
-the render cache and the hug-width memo, so a long reply was measured three
-times in a frame even when no token had arrived. The cache key now says that
-the body is live, and whether a tool row contributes to its height. A token is
-still a real miss, as it should be. Held-transcript reindexing also coalesces
-a burst to once per 750 ms per thread after the first change; that bounded
-staleness is the trade, and the idle pulse gives deferred work a regular
-chance to run.
+The job zones explain where those frames went:
 
-Accessibility elements now live as long as their controls do. The bridge used
-to make a new native element for every control in every publish, which put
-about 0.19 ms a frame into scrolling and more into split and resize. Paired
-soak rounds put post-frame work at 0.192 → 0.056 ms a frame for a long scroll,
-0.185 → 0.033 ms for resize, and 0.221 → 0.065 ms for a split scroll. That's
-real, but it wasn't most of the frame.
+| Work | Before → after | Speedup | Remaining floor |
+|---|---:|---:|---|
+| Search-index sync on backend return | 2.11 → 1.54 ms | 1.37× | Tokenizing and admitting thousands of previews |
+| Live streaming measure | 0.45 → 0.27 ms | 1.67× | Re-wrapping the changed line and building its visible rows |
+| Palette corpus | 1.35 → 1.04 ms | 1.30× | Owning and folding a title for every visible row |
+| Broad palette rank | 0.37 → 0.35 ms | 1.06× | Scoring the retained corpus |
+| Broad search collect | 1.48 → 1.42 ms | 1.04× | Cold scan 0.82 ms, including hydration of every match held |
+| Narrower search collect | 0.73 → 0.61 ms | 1.20× | Cold scan 0.49 ms |
+| Operator search collect | 0.93 → 0.81 ms | 1.15× | Cold scan 0.68 ms |
+| Saved-view collect | 0.87 → 0.73 ms | 1.19× | Cold scan 0.58 ms |
+| Archived cold scan | 0.24 → 0.22 ms | 1.09× | Scanning mapped probes and hydrating the page |
+| Settings write, streaming scene | 1.06 → 0.75 ms | 1.41× | JSON tree for ordinary settings plus file work |
+| Settings write, short typing | 0.82 → 0.64 ms | 1.28× | Same file floor |
+| Accessibility publish, long scroll soak | 0.057 → 0.047 ms/frame | 1.22× | Native tree update when geometry moves |
 
-## Scroll, resize, split, tabs, and typing
+Broad search is the clearest sub-5× result. Diagnostic zones that aren't in
+the shipped binary split its collect into hot rows, probe scanning, trimming,
+and hydration. Hydrating the retained cold matches cost roughly 0.44 ms and
+about 225 ns a row, while probing the archive cost another 0.32 ms. Making
+that job five times faster would mean changing what a broad result retains or
+moving search off the frame; squeezing comparisons can't do it.
 
-The long scroll's paired p50 improved 11–14% and its p95 11–19%. Resize
-improved 11–21% at p50, and split scrolling about 9–11%. In the median round,
-a long scroll still spent 0.79 ms building UI, 0.63 ms rendering, and 0.26 ms
-in post-layout; resize and split had the same floor with more visible work.
-Halving those frames would mean changing the library's layout/render model or
-not rebuilding the visible transcript each frame. Earlier notes already warn
-that caching rich spans may only trade parsing for copying with the current
-library config, so this pass didn't claim that win without evidence.
+## What changed
 
-Tab switches were already close to that floor. Cold long switches moved
-2.71 → 2.61 ms at the worst step, warm big switches 1.87 → 1.73 ms, and warm
-switches 2.06 → 1.97 ms. Accessibility reuse explains most of it. The
-transcript is virtualized and its measurements are cached; a switch now pays
-mainly to build and render the screen it reveals.
+Widget identity no longer re-hashes source paths and function signatures a
+byte at a time for every widget every frame. Hanabi caches each call site's
+string hash once, then mixes in parent, index, and instance stack, while the
+library still owns registration, retirement stamps, stale-record removal, and
+child linking. The tabbing stand-in likewise keeps the library bridge and its
+system order. It replaces a heap-node `std::set`, a linear-scan focus set, and
+a second focusability walk with generation stamps on entities. An actual Tab
+press still calls the library's tabbing code.
 
-Typing didn't double either. Short-draft worst steps moved 2.74 → 2.49 ms and
-long-draft steps 2.17 → 1.99 ms. The settings write that lands after a burst
-fell from about 1.09 to 0.91 ms because the large per-thread maps no longer
-become a JSON tree before they become bytes, and its allocations fell by
-roughly six thousand. The remaining keystroke frame includes the library text
-area rebuilding its layout for changed text, plus the transcript and sidebar
-around it. Draft saving was already asynchronous.
+Text memos are flat now. Reserved slots, an open-addressing table of small
+integers, backward-shift deletion, and intrusive LRU links preserve exact LRU
+behavior and stable entry addresses. A streaming body counts its hard lines
+separately, so a token re-wraps its own line instead of minting a whole-body
+key. Styled-line keys append run facts as bytes instead of calling `snprintf`
+through `std::to_string`, emoji titles stay inline, and credential redaction
+only runs its rules at word starts.
+
+Search resolves one query once. The plan stamps prefix word ids beside the
+dictionary, so each document checks its own postings with one compare each;
+ranking walks the smaller side, new dictionary words merge into the sorted
+view, preview token deduplication stays linear until a document earns a hash
+table, and admission reuses dictionary ids and reserves its maps. Query facts
+view rows and mapped archive storage instead of copying strings. Saved-view
+parsing keys its cache by query and day themselves. The palette sorts row
+indexes instead of moving five strings a swap, binary-searches tabs it already
+sorted, and doesn't repeat a fuzzy walk that never diverged.
+
+Accessibility publishing walks entities once, staging nodes beside name and
+parent views while it computes the signature. Only a changed signature owns
+strings. Native tree maps use views into retained names. Settings writes spell
+integers by hand, append plain JSON strings whole, reserve room for the
+per-thread maps, and accept views for read-position lookups.
+
+One experiment didn't ship. The library's batched renderer made a long scroll
+slower, with render around 0.90 ms a frame in that run, so the ordinary
+renderer stayed.
+
+## Scroll, resize, split, and home soaks
+
+| Arm | p50, ms | Speedup | p95, ms | UI build | Render | Post-layout | Allocations/frame |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `idle_long` | 1.357 → 1.200 | 1.13× | 1.497 → 1.373 | 0.622 → 0.459 | 0.576 → 0.581 | 0.182 → 0.160 | 2701.0 → 1973.0 |
+| `scroll_long` | 1.717 → 1.458 | 1.18× | 1.902 → 1.597 | 0.792 → 0.575 | 0.622 → 0.612 | 0.273 → 0.222 | 3609.6 → 2701.9 |
+| `resize_long` | 1.600 → 1.327 | 1.21× | 1.855 → 1.457 | 0.771 → 0.550 | 0.591 → 0.572 | 0.194 → 0.152 | 3128.3 → 2338.7 |
+| `split_scroll` | 1.920 → 1.628 | 1.18× | 2.113 → 1.806 | 0.871 → 0.624 | 0.718 → 0.704 | 0.294 → 0.243 | 4124.3 → 3109.5 |
+| `scroll_sidebar` | 1.437 → 1.235 | 1.16× | 1.577 → 1.366 | 0.640 → 0.455 | 0.575 → 0.580 | 0.204 → 0.164 | 2939.2 → 2140.8 |
+| `home2000` | 1.343 → 1.171 | 1.15× | 1.477 → 1.250 | 0.616 → 0.435 | 0.563 → 0.566 | 0.173 → 0.153 | 2684.6 → 1959.8 |
+
+Render is the floor in plain sight. It barely moved in five arms because this
+pass didn't change library rendering, while UI build fell materially in every
+one. A long scroll now spends 0.575 ms building UI, 0.612 ms rendering, and
+0.222 ms after layout, before the rest of the frame. Even deleting every
+remaining app-controlled microsecond wouldn't make that frame five times
+faster. The next real step is upstream library work or a different retained
+layout/render model, not another cache in Hanabi.
+
+Typing has the same shape. The composer zone itself only moved 0.39 → 0.37 ms
+for a long draft because the library text area rebuilds changed text; the
+surrounding transcript, sidebar, tab order, and settings write supplied most
+of the whole-step gain. Tab switches likewise pay mainly to build and render
+the screen they reveal, although warm and cold steps all improved.
 
 ## Launch
 
-Headless first frame didn't move in a way the noise supports. Small medians
-were 55/51/50 ms before and 58/52/50 ms after; the big fixture was
-90/75/80 ms before and 84/86/80 ms after. Graphics initialization stayed
-around 18–19 ms, mock seeding around 3.2 ms, and the settle and capture pumps
-are harness work rather than a window a person sees. This isn't evidence that
-real cold launch is unchanged to the millisecond. It is evidence that this
-pass didn't find a launch doubling, and the fixture's archive work wasn't
-large enough to show through startup and pump variance.
+Headless first frame didn't move in a way the noise supports. The small median
+read 53 → 45 ms and the big median 77 → 77 ms; graphics initialization read
+19 → 17 ms small and 19 → 25 ms big. Mock seeding stayed around 3.2 ms, and
+settle and capture pumps are harness work. This isn't a 5× launch or evidence
+of one hiding in Hanabi's initialization. The operating system, graphics
+initialization, and harness own most of the reading.
 
-## Incremental build
+## Gates
 
-Each unit's depfile used to name a few hundred headers its precompiled prelude
-already covered. The prelude is a file input and rebuilds when any of those
-headers changes, so naming them in every unit only made Zig hash the same
-headers again and again. Main-pane depfiles fell from about 435 entries to two
-or three, sidebar units from about 410 to about 95, and the filter leaves
-Clang's depfile alone if it can't read the prelude's.
+The full `unit-e2e` suite passed 223/223. The three-pane gate passed at p50
+3.014 ms, p95 3.244 ms, worst 3.505 ms, 4,680 allocations a frame, and no frame
+over 8 ms. `check_vocabulary.py --tree` exited 0 over 2,026 files before this
+document was rewritten, and it runs again on the final tree.
 
-Wall-clock build ratios aren't honest from this session. A no-op `uitest-build`
-read 8.0–11.1 s before and 2.6–3.2 s immediately after, then 4.9 s later as
-load changed; a leaf comment edit took 51.2 s under heavy load, almost all of
-it compiling and linking. The depfile change removes a repeated hashing cost.
-It can't halve a leaf edit whose bill is Clang doing genuine optimized work.
-
-## Live window, footprint, and gates
-
-The real window presented 825 drawables in 12.446 s, completed eight resizes
-with zero assertions, and passed the tall-scroll, pinch, metadata, tab-drag,
-Multiplex-drag, and titlebar scripts. The live resize painted every applied
-size in its own step (380 of 380 on the 3,672-message fixture, CPU p50
-1.89 ms). One windowed script didn't pass: AppKit's other-process file drag
-never ended its source session in either run, so the file-drag part of that
-gate isn't verified here.
-
-The RAM gate passed at 369.9 MiB phys footprint, 124.4 MiB RSS, and 65.7 MiB
-heap for 3,606 sessions, twenty panels, three held transcripts, lava, and a
-broad search. Idle stayed at 1.230 ms of thread CPU a second with 20 full
-frames over 1,200 callbacks.
-
-Unit tests passed 219/219 in the full gate, scripted UI passed 844/844, and
-244/244 screenshots stayed within threshold before the generated screenshots
-were deleted. The chained gate then stopped at a resize selftest that's broken
-at the baseline: its planted-control environment variable isn't read anywhere
-in the app or vendor code, so the control can't fail. I ran the remaining
-gates individually. Allocation, events, and memory-scaling ceilings fail on
-the baseline binary at nearly identical counts; chrome and parts of source
-checks need Pillow, which this Python doesn't have. The settings-parity failure
-was mine — the checker didn't know about direct maps — and it's fixed.
+The real window presented 936 drawables in 11.817 seconds with zero assertions;
+the tall-scroll, pinch, and metadata Multiplex scripts passed. This Mac doesn't
+grant this process Accessibility permission to post CGEvents, so the real-drag
+scripts couldn't run there, and the other-process file drag remains unverified.
+The scripted UI suite passed 840 of 850 under parallel load. Serially, four of
+the ten failures reproduce exactly on the saved baseline binary and the other
+six pass; the two that first looked differential passed three straight times
+on both binaries.

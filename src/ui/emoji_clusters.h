@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "../util/ellipsize.h"
+#include "../util/small_vector.h"
 
 namespace hanabi::emoji {
 
@@ -59,8 +60,9 @@ struct Point {
 // Strict enough for titles: an invalid byte stands alone as itself, so
 // a broken sequence can't swallow the emoji after it or run past the
 // end of a view that isn't NUL-terminated.
-inline std::vector<Point> points(std::string_view text) {
-    std::vector<Point> out;
+inline hanabi::SmallVector<Point, 128> points(std::string_view text) {
+    // A title fits inline; only a pathological one spills.
+    hanabi::SmallVector<Point, 128> out;
     std::size_t i = 0;
     while (i < text.size()) {
         const unsigned char lead = static_cast<unsigned char>(text[i]);
@@ -153,7 +155,7 @@ inline bool emoji_presentation_base(std::uint32_t cp) {
            cp == 0x3297 || cp == 0x3299 || default_emoji(cp);
 }
 
-inline bool base_at(const std::vector<Point>& points, std::size_t i) {
+inline bool base_at(const hanabi::SmallVector<Point, 128>& points, std::size_t i) {
     if (i >= points.size()) return false;
     const std::uint32_t cp = points[i].cp;
     if (default_emoji(cp) || regional(cp)) return true;
@@ -164,7 +166,7 @@ inline bool base_at(const std::vector<Point>& points, std::size_t i) {
 // Everything that belongs to the cluster starting at `i`, as the index
 // just past it: modifiers, a flag's second half or its tags, and each
 // joined base with modifiers of its own.
-inline std::size_t cluster_end(const std::vector<Point>& points,
+inline std::size_t cluster_end(const hanabi::SmallVector<Point, 128>& points,
                                std::size_t i) {
     std::size_t at = i + 1;
     if (regional(points[i].cp)) {
@@ -207,7 +209,7 @@ inline std::vector<Cluster> clusters(std::string_view text) {
             break;
         }
     if (!possible) return {};
-    const std::vector<detail::Point> points = detail::points(text);
+    const auto points = detail::points(text);
     std::vector<Cluster> out;
     for (std::size_t i = 0; i < points.size();) {
         const std::uint32_t cp = points[i].cp;

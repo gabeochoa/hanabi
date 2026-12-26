@@ -5,6 +5,7 @@
 
 #include <afterhours/src/plugins/ui/imm_components.h>
 
+#include "mk.h"
 #include "theme.h"
 
 namespace hanabi::ui {

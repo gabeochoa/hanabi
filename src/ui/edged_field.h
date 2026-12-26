@@ -48,7 +48,7 @@ inline afterhours::ui::imm::ElementResult edged_text_input(
     auto wrap = hanabi::ui::div(ctx, ep,
                                 std::move(chrome.with_debug_name(name + "_wrap")));
 
-    auto fieldEp = afterhours::ui::imm::mk(wrap.ent(), 1);
+    auto fieldEp = hanabi::ui::mk(wrap.ent(), 1);
     bool edited = false;
     if (fieldEp.first.get().template has<afterhours::text_input::HasTextInputState>())
         edited = ecs::edit_actions::apply_pending(

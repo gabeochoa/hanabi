@@ -78,21 +78,18 @@ inline model::ColdRows cold_rows(AppComponent& app, std::size_t limit,
             // dresses those; the Space and the creation time decide
             // facts and order, so they ride on the probe.
             std::string space;
-            if (!app.sessionSpace.empty() || !app.createdAt.empty()) {
-                const std::string id(probe.id);
-                if (const auto sp = app.sessionSpace.find(id);
+            probe.space_group = {};
+            if (!app.sessionSpace.empty()) {
+                if (const auto sp = app.sessionSpace.find(probe.id);
                     sp != app.sessionSpace.end()) {
                     space = "space:" + sp->second;
                     probe.space_group = space;
-                } else {
-                    probe.space_group = {};
                 }
-                if (const auto at = app.createdAt.find(id);
+            }
+            if (!app.createdAt.empty())
+                if (const auto at = app.createdAt.find(probe.id);
                     at != app.createdAt.end())
                     probe.created_at = at->second;
-            } else {
-                probe.space_group = {};
-            }
             fn(probe);
         });
     };
@@ -135,10 +132,10 @@ inline model::SearchHooks search_hooks(AppComponent& app) {
         f.unread = !muted &&
                    hanabi::read_cursor::unread_count(
                        lastSeq,
-                       Settings::get().get_read_seq(std::string(id))) > 0;
+                       Settings::get().get_read_seq(id)) > 0;
         if (spaceGroup.rfind("space:", 0) == 0)
             if (const auto* sp =
-                    app.find_space(std::string(spaceGroup.substr(6))))
+                    app.find_space(spaceGroup.substr(6)))
                 f.spaceName = sp->name;
         // A cold Space walk fails open rather than hiding every row a
         // space: query might have meant.

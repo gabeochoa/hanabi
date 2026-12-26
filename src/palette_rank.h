@@ -95,13 +95,12 @@ struct Row {
 };
 
 inline std::string folded(std::string_view s) {
-    std::string out;
-    out.reserve(s.size());
-    for (const unsigned char c : s) {
-        if (c == '-' || c == '_') out.push_back(' ');
-        else out.push_back(c >= 'A' && c <= 'Z'
-                               ? static_cast<char>(c - 'A' + 'a')
-                               : static_cast<char>(c));
+    std::string out(s);
+    for (char& ch : out) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c == '-' || c == '_') ch = ' ';
+        else if (c >= 'A' && c <= 'Z')
+            ch = static_cast<char>(c - 'A' + 'a');
     }
     // Edge bracket tags of up to five characters: "[P] thing", "thing [x]".
     if (out.size() > 2 && out[0] == '[') {
@@ -109,7 +108,7 @@ inline std::string folded(std::string_view s) {
         if (close != std::string::npos && close <= 6) {
             std::size_t at = close + 1;
             while (at < out.size() && out[at] == ' ') ++at;
-            out = out.substr(at);
+            out.erase(0, at);
         }
     }
     if (out.size() > 2 && out.back() == ']') {
@@ -117,7 +116,7 @@ inline std::string folded(std::string_view s) {
         if (open != std::string::npos && out.size() - open <= 7) {
             std::size_t end = open;
             while (end > 0 && out[end - 1] == ' ') --end;
-            out = out.substr(0, end);
+            out.resize(end);
         }
     }
     return out;
@@ -149,6 +148,7 @@ inline std::optional<double> fuzzy_score_folded(std::string_view title,
     if (const std::size_t whole = title.find(query);
         whole != std::string_view::npos)
         wholeBonus = word_start(title, whole) ? 45 : 15;
+    bool skipped = false;
     const auto walk = [&](bool prefer_word_starts) -> std::optional<double> {
         std::size_t at = 0, hits = 0, first = 0, previous = 0;
         double score = 0;
@@ -160,7 +160,11 @@ inline std::optional<double> fuzzy_score_folded(std::string_view title,
                 if (title[i] == c) {
                     if (found == std::string_view::npos) found = i;
                     if (!prefer_word_starts) break;
-                    if (word_start(title, i)) { found = i; break; }
+                    if (word_start(title, i)) {
+                        if (i != found) skipped = true;
+                        found = i;
+                        break;
+                    }
                     if (i > found + 12) break;
                 }
             if (found == std::string_view::npos) return std::nullopt;
@@ -186,9 +190,12 @@ inline std::optional<double> fuzzy_score_folded(std::string_view title,
         score -= static_cast<double>(title.size()) / 10.0;
         return score;
     };
-    std::optional<double> best;
-    for (const bool prefer : {true, false}) {
-        const auto score = walk(prefer);
+    // When the word-start walk never passed an earlier letter, the
+    // earliest walk is the same walk; most candidates a broad query
+    // admits are exactly that case.
+    std::optional<double> best = walk(true);
+    if (skipped || !best) {
+        const auto score = walk(false);
         if (score && (!best || *score > *best)) best = score;
     }
     return best;

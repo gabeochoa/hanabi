@@ -68,10 +68,10 @@ inline const char* key_of(std::string_view wire) {
 
 // The term a row answers for. Never empty: the facet is total, so every row
 // lands in exactly one Origin section.
-inline std::string term_of(std::string_view wire) {
-    if (wire.empty() || wire == "web") return std::string(kUnknownTerm);
+inline std::string_view term_of(std::string_view wire) {
+    if (wire.empty() || wire == "web") return kUnknownTerm;
     if (const char* k = key_of(wire)) return k;
-    return std::string(wire);
+    return wire;
 }
 
 inline bool is_automation_origin(std::string_view wire) {

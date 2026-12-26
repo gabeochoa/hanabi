@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <chrono>
 #include <cstdio>
@@ -98,6 +99,32 @@ inline std::unordered_map<std::string, Entry>& table() {
     return t;
 }
 
+// A label is a string literal at every site, so its address finds
+// the entry. The table still keys by the string -- the same literal
+// compiled into two units has two addresses and one entry -- but
+// that lookup, string construction included, happens once a site
+// rather than once a scope, which had the instrument itself showing
+// up in the frames it measured.
+inline Entry& entry_for(const char* label) {
+    struct Slot {
+        const char* label = nullptr;
+        Entry* entry = nullptr;
+    };
+    static std::array<Slot, 512> cache;
+    std::size_t at =
+        (reinterpret_cast<std::uintptr_t>(label) >> 4) & (cache.size() - 1);
+    for (int probe = 0; probe < 32; ++probe) {
+        Slot& slot = cache[(at + static_cast<std::size_t>(probe)) &
+                           (cache.size() - 1)];
+        if (slot.label == label) return *slot.entry;
+        if (slot.label == nullptr) {
+            slot = Slot{label, &table()[label]};
+            return *slot.entry;
+        }
+    }
+    return table()[label];
+}
+
 inline unsigned long long& frames() {
     static unsigned long long n = 0;
     return n;
@@ -113,7 +140,7 @@ inline void frame() {
 // possible probe, for the inner calls that a timer would dominate.
 inline void tick(const char* label, unsigned long long n = 1) {
     if (!enabled()) return;
-    table()[label].calls += n;
+    entry_for(label).calls += n;
 }
 
 // A GAUGE: the last value seen, not a running total. A counter answers "how
@@ -144,7 +171,7 @@ struct Scope {
     }
     ~Scope() {
         if (!on) return;
-        Entry& e = table()[label];
+        Entry& e = entry_for(label);
         ++e.calls;
         e.nanos += cpu_nanos() - t0;
     }
@@ -156,7 +183,7 @@ struct Scope {
 // as a share of a frame that is itself measured on the same clock.
 inline void frame_cpu(unsigned long long ns) {
     if (!enabled()) return;
-    Entry& e = table()["FRAME (cpu)"];
+    Entry& e = entry_for("FRAME (cpu)");
     ++e.calls;
     e.nanos += ns;
 }
@@ -178,7 +205,7 @@ inline void segment(const char* label) {
     if (!enabled()) return;
     const unsigned long long now = cpu_nanos();
     if (label != nullptr && segment_start() != 0) {
-        Entry& e = table()[label];
+        Entry& e = entry_for(label);
         ++e.calls;
         e.nanos += now - segment_start();
     }

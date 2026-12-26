@@ -554,10 +554,20 @@ inline hanabi::sidebar_query::Query::Facts search_facts(const Row& s) {
     // state: is open server vocabulary. The row's own word wins when it
     // is one of the known ones; otherwise the classified state answers,
     // in the server's spelling rather than this client's enum names.
-    const std::string wire = hanabi::sidebar_query::lowered_str(s.status);
-    if (wire == "working" || wire == "waiting" || wire == "blocked" ||
-        wire == "done" || wire == "failed")
-        f.state = wire;
+    const auto wire_is = [&](std::string_view want) {
+        if (s.status.size() != want.size()) return false;
+        for (std::size_t i = 0; i < want.size(); ++i) {
+            char c = s.status[i];
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+            if (c != want[i]) return false;
+        }
+        return true;
+    };
+    if (wire_is("working")) f.state = "working";
+    else if (wire_is("waiting")) f.state = "waiting";
+    else if (wire_is("blocked")) f.state = "blocked";
+    else if (wire_is("done")) f.state = "done";
+    else if (wire_is("failed")) f.state = "failed";
     else if (s.tag == api::ThreadTag::Failed) f.state = "failed";
     else if (f.running) f.state = "working";
     else if (f.blocked) f.state = "blocked";

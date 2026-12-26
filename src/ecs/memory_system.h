@@ -764,7 +764,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
                 app.spaceIndexFuture.wait_for(0s) == std::future_status::ready) {
                 auto r = app.spaceIndexFuture.get();
                 if (r.ok) {
-                    std::unordered_map<std::string, std::string> next(r.value.begin(), r.value.end());
+                    decltype(app.sessionSpace) next(r.value.begin(), r.value.end());
                     if (next != app.sessionSpace) {
                         app.sessionSpace = std::move(next);
                         app.apply_space_filing(app.sessions);

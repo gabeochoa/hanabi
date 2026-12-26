@@ -5,6 +5,7 @@
 #include <atomic>
 
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -85,7 +86,7 @@ NSMutableArray<HanabiA11yElement*>* g_roots = nil;
 
 NSAccessibilityRole role_for(const char* role) {
     if (role == nullptr) return NSAccessibilityUnknownRole;
-    const std::string r(role);
+    const std::string_view r(role);
     if (r == "button") return NSAccessibilityButtonRole;
     if (r == "menuitem") return NSAccessibilityMenuItemRole;
     if (r == "menu") return NSAccessibilityMenuRole;
@@ -101,7 +102,7 @@ NSAccessibilityRole role_for(const char* role) {
 
 NSString* action_for(const char* role) {
     if (role == nullptr) return nil;
-    const std::string r(role);
+    const std::string_view r(role);
     if (r == "button" || r == "menuitem" || r == "tab" || r == "row" ||
         r == "checkbox")
         return NSAccessibilityPressAction;
@@ -240,13 +241,18 @@ void native_a11y_publish(const NativeA11yNode* nodes, size_t count) {
         last_view() = view;
         [g_all removeAllObjects];
         [g_roots removeAllObjects];
-        std::unordered_map<std::string, HanabiA11yElement*> byName;
+        // Views into the retained names and this publish's structure,
+        // both of which outlive the maps: copying every name into a
+        // hash key was the publish's largest allocation, a scroll
+        // frame at a time.
+        std::unordered_map<std::string_view, HanabiA11yElement*> byName;
+        byName.reserve(order.size() * 2);
         for (size_t i = 0; i < order.size(); ++i) {
             [g_all addObject:order[i]];
             [order[i] setAccessibilityChildren:nil];
             byName[keep[structure[i].first].name] = order[i];
         }
-        std::unordered_map<std::string, NSMutableArray*> kids;
+        std::unordered_map<std::string_view, NSMutableArray*> kids;
         for (size_t i = 0; i < order.size(); ++i) {
             HanabiA11yElement* e = order[i];
             const std::string& parent = structure[i].second;

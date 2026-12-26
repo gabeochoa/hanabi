@@ -156,7 +156,7 @@ MenuResult context_menu(Ctx& ctx, afterhours::Entity& root, int baseKey,
                         int layer = kContextMenuLayer,
                         std::string_view forced_submenu = {}) {
     using afterhours::ui::imm::button;
-    using afterhours::ui::imm::mk;
+    using hanabi::ui::mk;
 
     MenuResult out;
     apply_menu_keys(cursor, keys, items, &out, ctx.mouse.pos.x, ctx.mouse.pos.y);
@@ -498,7 +498,7 @@ MenuResult native_menu_frame(Ctx& ctx, afterhours::Entity& root, int baseKey,
                              std::string_view expectScope,
                              int layer = kContextMenuLayer) {
     using afterhours::ui::imm::button;
-    using afterhours::ui::imm::mk;
+    using hanabi::ui::mk;
     MenuResult out;
     if (!open.open()) return out;
     // Ownership of the pointer while AppKit tracks: swallow, never decide.

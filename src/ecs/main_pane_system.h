@@ -14,6 +14,7 @@
 #include "../api/list_failure.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <bitset>
 #include <cctype>
 #include <branding.h>
@@ -4091,7 +4092,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     // Estimated WRAPPED line count of `text` at `widthPx`. Used to decide
     // whether a body is long enough to fold.
-    static int count_lines(const std::string& text, float widthPx,
+    static int count_lines(std::string_view text, float widthPx,
                            float fontPx = theme::type::BODY);
 
     // The wrapped lines of a styled line, each run measured in its own
@@ -4108,16 +4109,18 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         std::string key;
         key.reserve(ip.visible.size() + runs.size() * 40);
         key = ip.visible;
+        // The run facts as bytes, not spelled: to_string on a float is
+        // snprintf, and this key is built for every styled line on
+        // screen every frame just to ask the memo whether it knows it.
         for (const auto& run : runs) {
             key += '\0';
             key += run.face;
-            key += ':';
-            key += std::to_string(static_cast<int>(run.weight));
-            key += ':';
-            key += std::to_string(run.px);
-            key += ':';
-            key += std::to_string(run.text.size());
-            if (run.object) key += "o";
+            const std::uint32_t facts[] = {
+                static_cast<std::uint32_t>(run.weight),
+                std::bit_cast<std::uint32_t>(run.px),
+                static_cast<std::uint32_t>(run.text.size()),
+                run.object ? 1u : 0u};
+            key.append(reinterpret_cast<const char*>(facts), sizeof(facts));
         }
         if (const auto* hit = memo.find(key, widthPx, prosePx)) return *hit;
         auto lines = hanabi::run_text::wrap(ip.visible, runs,

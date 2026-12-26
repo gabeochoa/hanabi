@@ -188,7 +188,7 @@ inline const std::string& section_of(const api::SessionSummary& s,
             if (it == origins.end())
                 it = origins.emplace(
                          s.origin_application,
-                         "origin:" + api::origin::term_of(s.origin_application))
+                         std::string("origin:").append(api::origin::term_of(s.origin_application)))
                          .first;
             return it->second;
         }
@@ -534,7 +534,7 @@ class SidebarBuckets {
                 row.origin_application, row.title, row.title_is_human);
             if (hidden) return false;
             const bool archived = is_archived(row);
-            const bool snoozed = snoozedIds.count(row.id) > 0;
+            const bool snoozed = !snoozedIds.empty() && snoozedIds.count(row.id) > 0;
             if (shelf == "snoozed") {
                 if (!snoozed || archived) return false;
             } else if (snoozed && !archived && !child) {

@@ -553,6 +553,7 @@ inline Hit first_credential(std::string_view s) {
     {
         static const std::string_view kBegin = "-----begin";
         for (size_t i = 0; i + kBegin.size() <= s.size(); ++i) {
+            if (s[i] != '-') continue;
             bool ok = true;
             for (size_t k = 0; k < kBegin.size(); ++k)
                 if (lower(s[i + k]) != kBegin[k]) {
@@ -594,6 +595,12 @@ inline Hit first_credential(std::string_view s) {
         }
     }
     for (size_t i = 0; i < s.size(); ++i) {
+        // Every rule below stands at a word start -- each one checks
+        // the byte before it, a flag's dashes included, since a dash
+        // isn't a word character. Asking once here turns the interior
+        // of ordinary prose, which is most bytes a streaming reply
+        // re-redacts a token, into one compare a byte.
+        if (i > 0 && word_char(s[i - 1])) continue;
         // JWT: eyJ… . … . … (three base64url segments).
         if (i + 4 < s.size() && s[i] == 'e' && s[i + 1] == 'y' && s[i + 2] == 'J' &&
             (i == 0 || !word_char(s[i - 1]))) {
@@ -716,6 +723,7 @@ inline std::string redact_text_chunk(std::string_view s) {
 }
 
 inline bool is_url_start(std::string_view s, size_t i) {
+    if (i >= s.size() || s[i] != 'h') return false;
     if (s.substr(i, 8) == "https://") return true;
     if (s.substr(i, 7) == "http://") return true;
     return false;

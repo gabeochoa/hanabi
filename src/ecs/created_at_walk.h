@@ -17,11 +17,13 @@
 #include <unordered_set>
 #include <vector>
 
+#include "../util/text_hash.h"
+
 #include "../api/types.h"
 
 namespace hanabi::created_at {
 
-using Store = std::unordered_map<std::string, std::int64_t>;
+using Store = std::unordered_map<std::string, std::int64_t, hanabi::TextHash, std::equal_to<>>;
 
 // How many sessions one walk step asks about. Each answer is a socket attach
 // against a real server, so a step is small and the next one starts when it

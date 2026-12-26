@@ -228,12 +228,15 @@ struct Query {
     // fact nobody holds for this row: a positive filter on it fails where
     // the reference says so (from:, with:) and a negated one does not
     // refuse the row on no evidence.
+    // Views, not copies: a carve builds facts for thousands of rows
+    // and judges each one inside the call that built it, while the row
+    // (or the mapped archive behind its probe) outlives the judging.
     struct Facts {
         std::int64_t updatedAt = 0;
-        std::string spaceGroup;  // "space:<person_id>", "" when unfiled
-        std::string spaceName;
+        std::string_view spaceGroup;  // "space:<person_id>", "" when unfiled
+        std::string_view spaceName;
         bool spaceKnown = true;  // a cold Space walk fails open
-        hanabi::SmallVector<std::string, 4> sectionLabels;  // Pinned, ...
+        hanabi::SmallVector<std::string_view, 4> sectionLabels;  // Pinned, ...
         bool needsMe = false;
         bool blocked = false;   // blocked or failed
         bool review = false;
@@ -245,10 +248,10 @@ struct Query {
         bool done = false;
         bool mine = true;
         bool chat = false;
-        std::string state;      // working/waiting/blocked/done/failed
-        std::string harness;
-        std::string attention;  // concerned/review, "" for neither
-        std::string originWire;
+        std::string_view state;      // working/waiting/blocked/done/failed
+        std::string_view harness;
+        std::string_view attention;  // concerned/review, "" for neither
+        std::string_view originWire;
         bool hasChildren = false;
         bool hasNode = false;
         std::optional<bool> hasStatus;
@@ -369,7 +372,7 @@ struct Query {
                 case Kind::In: {
                     bool any = false;
                     const std::string want = squashed(v);
-                    for (const std::string& label : facts.sectionLabels) {
+                    for (const std::string_view label : facts.sectionLabels) {
                         const std::string have = squashed(label);
                         if (!want.empty() && !have.empty() &&
                             (have.find(want) != std::string::npos ||
@@ -989,7 +992,7 @@ inline Query parse(std::string_view q, std::int64_t now,
         } else if (op == "origin" || op == "source") {
             f.kind = Query::Kind::Origin;
             for (const std::string& a : alts)
-                f.values.push_back(::api::origin::term_of(lowered_str(a)));
+                f.values.emplace_back(::api::origin::term_of(lowered_str(a)));
         } else if (op == "in") {
             f.kind = Query::Kind::In;
             for (const std::string& a : alts) {

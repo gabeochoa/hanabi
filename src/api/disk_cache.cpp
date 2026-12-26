@@ -1098,7 +1098,7 @@ std::optional<std::vector<SessionSummary>> load_sessions() {
 // ---- creation times --------------------------------------------------------
 // One small map, id -> unix seconds, kept apart from sessions.json because a
 // list refresh rewrites that file from rows that carry no creation time.
-void save_created_at(const std::unordered_map<std::string, std::int64_t>& times) {
+void save_created_at(const std::unordered_map<std::string, std::int64_t, hanabi::TextHash, std::equal_to<>>& times) {
     if (!ensure_dir(cache_dir())) return;
     json obj = json::object();
     for (const auto& [id, secs] : times)
