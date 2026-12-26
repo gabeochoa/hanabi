@@ -2335,6 +2335,7 @@ class Client:
         self.lock = threading.Lock()
         self.state_lock = threading.RLock()
         self.turn_locks = {}
+        self._importing = threading.Lock()  # held by the one import running
         self.state = load_gadget_state(config)
         self.main_ids = set()
         self.pending_live = {}
@@ -2531,6 +2532,8 @@ class Client:
 
     def _write_rows(self, chat, session, rows, authoritative=False):
         spaces = spaces_in(rows)
+        # Callers hold this chat's turn lock for the write, never for the
+        # fetch that came before it.
         with self.state_lock:
             changed = False
             if rows:
@@ -2541,7 +2544,11 @@ class Client:
                 if held is not None or chat == "muse-main":
                     document, changed = merge_rows(
                         held, rows, authoritative=authoritative)
-                    muse_bridge.write_chat(self.config, chat, document)
+                    # An import that found nothing new writes nothing.
+                    # Hanabi watches this directory's stamps, so a rewrite
+                    # of the same words would read as news every launch.
+                    if changed or held is None:
+                        muse_bridge.write_chat(self.config, chat, document)
             self.state["spaces"].update(spaces)
             cursor = max([r.get("seq") or 0 for r in rows] + [0])
             if cursor:
@@ -2553,9 +2560,10 @@ class Client:
         return changed
 
     def sync_chat(self, chat, session=None, full=True, locked=False):
-        if not locked:
-            with self._turn_lock(session or ""):
-                return self.sync_chat(chat, session, full, locked=True)
+        # The fetch runs beside anything, including a turn in this chat;
+        # only the merge below waits for that turn. Holding the turn lock
+        # across every history page meant a send during a background import
+        # queued behind the whole import.
         seqs = self.state.get("history_seqs", {})
         after = None if full else (seqs.get(session or "")
                                    or (self.state.get("history_seq")
@@ -2571,8 +2579,12 @@ class Client:
         if not session:
             self.main_ids |= {_bare_id(r["message_id"])
                               for r in rows if r["message_id"]}
-        return len(rows), self._write_rows(chat, session, rows,
-                                           authoritative=full)
+        if locked:
+            return len(rows), self._write_rows(chat, session, rows,
+                                               authoritative=full)
+        with self._turn_lock(session or ""):
+            return len(rows), self._write_rows(chat, session, rows,
+                                               authoritative=full)
 
     def sync(self, say=lambda text: None, full=True):
         count, changed = self.sync_chat("muse-main", None, full=full)
@@ -2676,11 +2688,39 @@ class Client:
         if time.monotonic() - self.last_sync < seconds:
             return
         self.last_sync = time.monotonic()
+        self.import_in_background(full=True)
+
+    @property
+    def importing(self):
+        return self._importing.locked()
+
+    def import_in_background(self, say=lambda text: None, full=True):
+        """Connect and import off the launch path. True when one started.
+
+        The bridge used to do this before it opened its loopback server, so
+        `make muse` couldn't show a window until Muse's machine had woken,
+        answered every history page and merged them -- a wait with a
+        three-minute deadline on it, in front of chats that were already on
+        this Mac. Hanabi watches the store directory now, so an import that
+        lands seconds after the window does is one the sidebar picks up on
+        its own, and a send during the import connects on its own behalf.
+        """
+        if not self._importing.acquire(blocking=False):
+            return False
+
         def run():
-            with contextlib.suppress(Exception):
-                self.sync(full=True)
+            try:
+                self.connect()
+                self.sync(say, full=full)
                 self.start_live()
+            except Exception as error:  # the window is already up
+                say("==> muse: couldn't import history this time (%s); "
+                    "sending still works, and the bridge will try again"
+                    % error)
+            finally:
+                self._importing.release()
         threading.Thread(target=run, daemon=True).start()
+        return True
 
     def session_for(self, chat):
         if not chat or chat == "muse-main":
@@ -2912,6 +2952,7 @@ class Handler(BaseHTTPRequestHandler):
                                   and not self.client.connection.dead),
                 "registered": bool(self.client.connection
                                    and self.client.connection.registered.is_set()),
+                "importing": self.client.importing,
                 "spaces": len(self.client.state.get("spaces", {}))})
         elif path in ("/v1/models", "/models"):
             self.client.refresh_if_stale()
@@ -2972,12 +3013,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = urllib.parse.urlparse(self.path).path.rstrip("/")
         if path == "/refresh":
-            try:
-                rows, _ = self.client.sync(full=True)
-            except BridgeError as error:
-                self._json(502, {"error": {"message": str(error)}})
-                return
-            self._json(200, {"ok": True, "messages": rows,
+            # Started, not finished. `make muse` asks this of a bridge
+            # that's already running and then opens Hanabi, so answering
+            # after the import would put the whole fetch back in front of
+            # the window this route exists to keep clear.
+            started = self.client.import_in_background(print, full=True)
+            self._json(202, {"ok": True, "importing": True,
+                             "started": started,
                              "spaces": len(self.client.state.get("spaces", {}))})
             return
         if path not in ("/v1/chat/completions", "/chat/completions"):
@@ -3090,18 +3132,17 @@ def main(argv):
             pair(config)
             return 0
         client = Client(config)
-        client.connect()
-        try:
-            client.sync(print)
-        except BridgeError as error:
-            if "--sync" in argv:
-                raise
-            print("==> muse: couldn't import history this time (%s); "
-                  "sending still works, and the bridge will try again"
-                  % error, flush=True)
         if "--sync" in argv:
+            # Asked for by name, so it finishes before it answers.
+            client.connect()
+            client.sync(print)
             client.close()
             return 0
+        # The server first, the import behind it. /health is what
+        # `make muse` waits for, and it now means "Hanabi can talk to this
+        # bridge" rather than "Muse has finished telling us everything".
+        server = serve(config, client)
+        client.import_in_background(print, full=True)
 
         client.start_live()
         def refresh_loop():
@@ -3109,11 +3150,8 @@ def main(argv):
                 time.sleep(120)
                 # Subscriptions do the real work. This slower pass catches a
                 # chat Muse started elsewhere and any line that died quietly.
-                with contextlib.suppress(Exception):
-                    client.sync(full=True)
-                    client.start_live()
+                client.import_in_background(full=True)
         threading.Thread(target=refresh_loop, daemon=True).start()
-        server = serve(config, client)
         print("==> muse gadget bridge: %s (Spaces at "
               "http://127.0.0.1:%d/spaces/)" % (config.base_url, config.port),
               flush=True)

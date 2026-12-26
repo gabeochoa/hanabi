@@ -1245,6 +1245,18 @@ class Client {
         return std::make_unique<NoopSub>();
     }
 
+    // Conversations whose local store file moved outside this client
+    // since the catalog last read it or the client last wrote it -- a
+    // bridge importing history in the background, say. Ids, not rows:
+    // the loader refetches the ones a reader can see and asks for one
+    // catalog read for the rest. Answering consumes the news, so a change
+    // whose catalog read then fails waits for the ordinary poll rather
+    // than hammering a backend that's down once a second. The call stats
+    // a directory; it never reads a transcript, because the loader makes
+    // it on the frame thread once a second. Empty for every client whose
+    // conversations don't live in files.
+    virtual std::vector<std::string> local_store_changes() { return {}; }
+
     // How often the catalog is re-read with no feed delivering, and with
     // one. Zero means this backend wants no periodic poll at all (the mock
     // is static; a timer against it would only move fixtures).

@@ -7,7 +7,8 @@
 # rule here that builds anything.
 #
 # Knobs:   make ... TLS=0            ->  zig build ... -Dtls=false
-#          make ... OPT=2            ->  zig build ... -Dopt=2   (run/live are -O0 dev builds without it)
+#          make ... OPT=0            ->  zig build ... -Dopt=0   (run/live/muse are -O2 without it;
+#                                         make run-dev is the fast unoptimised edit loop)
 #          make ... WERROR=0         ->  zig build ... -Dwerror=false
 #          make app APP_NAME=Ember   ->  zig build app -Dapp-name=Ember   (and
 #          BUNDLE_ID / EXECUTABLE_NAME / URL_SCHEME the same way)

@@ -247,12 +247,13 @@ const tests = [_]TestSpec{
     .{ .name = "test_data", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_data.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm", "src/api/disk_cache.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_settings", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_settings.cpp", "src/settings.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm", "src/afterhours_files.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_e2e", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_e2e.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_perf", .kind = .perf, .arc = false, .srcs = &.{ "tests/e2e/test_perf.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_perf", .kind = .perf, .arc = false, .srcs = &.{ "tests/e2e/test_perf.cpp", "src/api/disk_cache.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_background_budget", .kind = .perf, .arc = false, .srcs = &.{ "tests/perf/test_background_budget.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_real", .kind = .app, .arc = true, .srcs = &.{ "tests/e2e/test_real.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_journal", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_journal.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_menubar", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_menubar.mm", "src/menubar.mm", "src/settings.cpp", "src/afterhours_files.cpp" }, .frameworks = &.{ "AppKit", "Carbon" } },
     .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
+    .{ .name = "bench_chat_providers", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_chat_providers.cpp", "src/api/chat_providers.cpp", "src/api/backend_endpoints.cpp", "src/api/http_client.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_journal_local", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_journal_local.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_native_extras", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_extras.mm", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents", "ServiceManagement" } },
     .{ .name = "test_file_drop_bridge", .kind = .app, .arc = false, .srcs = &.{ "tests/unit/test_file_drop_bridge.mm", "src/native_extras.mm", "src/sokol_impl.mm" }, .frameworks = &.{  } },
@@ -594,12 +595,19 @@ pub fn build(b: *std.Build) void {
     // of the fault, and -O0 makes the harness too slow to fuzz with. An
     // explicit -Dopt still wins, because somebody asking for -O2 reports is
     // asking what the shipped optimisation does.
-    const opt_option = b.option(u8, "opt", "App optimisation level (0-3). With none given the installed app is -O2 and the interactive dev app is -O0; under -Dsanitize=true both are -O1. An explicit level applies to both, and the gates then refuse anything that isn't their -O2 (or sanitized) binary");
+    const opt_option = b.option(u8, "opt", "App optimisation level (0-3). With none given the installed app -- the one run, run-mock and live launch -- is -O2 and the dev app is -O0; under -Dsanitize=true both are -O1. An explicit level applies to both, and the gates then refuse anything that isn't their -O2 (or sanitized) binary");
     const opt = opt_option orelse (if (sanitize) @as(u8, 1) else @as(u8, 2));
-    // What `run`, `run-mock` and `live` build. Nobody launching the app to
-    // look at an edit is measuring it, so they don't pay the optimizer
-    // unless they say so (`make live OPT=2`). Sanitized stays -O1 for the
-    // reason above: -O0 under ASan is too slow to fuzz or soak with.
+    // What `dev`, `dev-uitest` and `run-dev` build, and nothing else. The
+    // interactive launches used to take this app on the theory that nobody
+    // launching Hanabi to look at an edit is measuring it. The theory was
+    // wrong in the way that matters: `make run` and `make muse` are also
+    // how a person USES Hanabi all day, and at -O0 every frame missed a
+    // 120 Hz budget (12-17 ms of thread CPU against 1.5-3.6 at -O2, on the
+    // same fixtures), so the app a person felt was seven to nine times
+    // slower than the app every gate measured. Docs/perf/DAILY_DRIVER.md
+    // has the paired numbers. Editing keeps its fast loop here; it just has
+    // to ask for it by name now. Sanitized stays -O1 for the reason above:
+    // -O0 under ASan is too slow to fuzz or soak with.
     const dev_opt = opt_option orelse (if (sanitize) @as(u8, 1) else @as(u8, 0));
     const openssl_prefix = detectOpenSsl(b);
     const tls = b.option(bool, "tls", "Link OpenSSL for https backends (default: on when `brew --prefix openssl@3` resolves)") orelse (openssl_prefix != null);
@@ -726,9 +734,9 @@ pub fn build(b: *std.Build) void {
     uitest_build.dependOn(&resources.step);
 
     // ---- the development build ----------------------------------------------
-    // `zig build dev` is the app at -O0, `zig build dev-uitest` the harness
-    // the same way, and `run` / `run-mock` / `live` below launch the dev app.
-    // They land under output/dev/, NOT at the paths every gate script reads.
+    // `zig build dev` is the app at -O0 and `zig build dev-uitest` the
+    // harness the same way. Only `run-dev` below launches it. They land
+    // under output/dev/, NOT at the paths every gate script reads.
     //
     // That separation is the whole safety story, so it's worth being precise
     // about which accidents it closes and which one needs a second lock.
@@ -797,13 +805,22 @@ pub fn build(b: *std.Build) void {
     }
 
     // ---- run -----------------------------------------------------------------
-    // Interactive launches build the dev app, never the install step.
-    // `make run OPT=2` / `make live OPT=2` is the escape hatch when the thing
-    // being looked at is speed itself.
-    const run = b.step("run", "Build the dev app, then run it (.settings.json, then .env; the mock without either)");
-    run.dependOn(&command(b, &.{ "bash", "scripts/run_app.sh" }, dev_step).step);
-    const run_mock = b.step("run-mock", "Build the dev app, then run it against the offline mock backend");
-    const rm = command(b, &.{"output/dev/hanabi.exe"}, dev_step);
+    // Interactive launches build the installed -O2 app, because they're how
+    // a person uses Hanabi, not only how an edit gets looked at. The price
+    // is real and worth naming: touching a UI unit and typing `make run`
+    // pays the optimizer for that unit, which is tens of seconds where the
+    // dev loop is a few. `make run-dev` is that loop, stated outright,
+    // rather than a default that quietly serves everybody the slow app.
+    // A launch with nothing edited costs the same no-op either way, and a
+    // pull that moves a few units pays for those units once.
+    const run = b.step("run", "Build the optimised app, then run it (.settings.json, then .env; the mock without either)");
+    run.dependOn(&command(b, &.{ "bash", "scripts/run_app.sh" }, b.getInstallStep()).step);
+    const run_dev = b.step("run-dev", "Build the unoptimised dev app, then run it -- the fast edit loop, at a frame cost nobody should judge the app by");
+    const rd = command(b, &.{ "bash", "scripts/run_app.sh" }, dev_step);
+    rd.setEnvironmentVariable("HANABI_EXE", "./output/dev/hanabi.exe");
+    run_dev.dependOn(&rd.step);
+    const run_mock = b.step("run-mock", "Build the optimised app, then run it against the offline mock backend");
+    const rm = command(b, &.{"output/hanabi.exe"}, b.getInstallStep());
     rm.setEnvironmentVariable("HANABI_BACKEND", "mock");
     run_mock.dependOn(&rm.step);
     // The live review run, and the one step here that refuses rather than
@@ -819,9 +836,9 @@ pub fn build(b: *std.Build) void {
     // graph fails on it as early as a graph can, but the compiles are
     // shared with every other step, so `make live` runs the same check
     // before it hands over to zig at all.
-    const live = b.step("live", "Build the dev app, then run it against the live socket backend from .settings.json or the HANABI_JOURNAL_* environment (refuses rather than falling back to the mock)");
+    const live = b.step("live", "Build the optimised app, then run it against the live socket backend from .settings.json or the HANABI_JOURNAL_* environment (refuses rather than falling back to the mock)");
     const live_check = command(b, &.{ "bash", "scripts/run_live.sh", "--check" }, null);
-    const live_run = command(b, &.{ "bash", "scripts/run_live.sh" }, dev_step);
+    const live_run = command(b, &.{ "bash", "scripts/run_live.sh" }, b.getInstallStep());
     live_run.step.dependOn(&live_check.step);
     live.dependOn(&live_run.step);
 

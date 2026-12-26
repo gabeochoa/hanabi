@@ -980,6 +980,35 @@ void LoaderSystem::start_backfill(AppComponent& app) {
     }).detach();
 }
 
+// Chats a bridge imported while the app was already open.
+//
+// `make muse` doesn't wait for its import any more, so the window comes up
+// on whatever the store already held and the fresh chats land in that
+// directory seconds later. Nothing else here would notice them in time:
+// the catalog feed speaks only for the primary backend, and behind a live
+// feed the poll that would have caught them stands ten minutes out.
+//
+// One stat sweep a second, which measured 0.1 ms over twenty-three chats
+// and reads no transcript. A moved chat asks for one catalog read, and a
+// moved chat somebody has open takes the ordinary live-refetch path, so
+// the transcript reconciles in place instead of being replaced under the
+// reader's scroll position. Hidden tabs keep their fifteen-second
+// catch-up. The client's own writes never appear here, which is what
+// stops a streaming reply -- saved every two seconds -- from asking for a
+// catalog read each time it does.
+void LoaderSystem::drive_local_store(AppComponent& app) {
+    if (!app.client || app.listPending) return;
+    const double now = steady_now();
+    if (now - app.lastLocalStoreCheck < 1.0) return;
+    app.lastLocalStoreCheck = now;
+    const std::vector<std::string> moved = app.client->local_store_changes();
+    if (moved.empty()) return;
+    app.requestListRefresh = true;
+    for (const std::string& id : moved)
+        if (const auto held = app.liveSubs.find(id); held != app.liveSubs.end())
+            held->second.dirty->store(true);
+}
+
 void LoaderSystem::drive_live_events(AppComponent& app) {
     if (!app.client) return;
     const auto now = std::chrono::steady_clock::now();
@@ -1120,13 +1149,16 @@ void LoaderSystem::drive_live_events(AppComponent& app) {
 }
 
 void LoaderSystem::sync_subscriptions(AppComponent& app) {
-    if (!app.client || !app.client->supports_events()) {
-        // Backend can't stream: drop any stale pool (e.g. after a backend
-        // swap) so we don't leak workers.
+    if (!app.client || (!app.client->supports_events() &&
+                        app.backendSettings.chat_providers.empty())) {
         reap_all(app);
         app.openThreadLive = false;
         return;
     }
+    // A backend with no live events still keeps pool entries for the chats
+    // that live in local files, below. Their entries hold no socket and no
+    // worker; they exist so a bridge's import can refetch an open chat the
+    // one way this app refetches anything.
     // Collect the set of currently-open tab session ids. A PREVIEW tab is
     // deliberately left out: a preview is a look at what the thread said
     // when you opened it, and holding a live subscription open behind every
@@ -1165,8 +1197,16 @@ void LoaderSystem::sync_subscriptions(AppComponent& app) {
     const auto hot = app.transcriptCache.live_hot_set(keptOpenIds, visible);
     std::set<std::string> openIds;
     for (const std::string& id : hot)
-        if (app.client_for(id) && app.client_for(id)->supports_events())
+        if ((app.client_for(id) && app.client_for(id)->supports_events()) ||
+            api::chat_provider::is_id(id))
             openIds.insert(id);
+    // A local chat a reader can see stands in the pool even as a preview.
+    // The preview rule above is about not holding a socket behind a row
+    // somebody glanced at; this entry holds no socket, and without it an
+    // import landing while the chat is on screen updates its sidebar row
+    // and leaves the transcript in front of the reader stale.
+    for (const std::string& id : visible)
+        if (api::chat_provider::is_id(id)) openIds.insert(id);
 
     // Reap subscriptions whose tab closed (detach so stop()/join is off the
     // UI thread — the blocking SSE read can sit up to the read timeout).
@@ -1218,7 +1258,12 @@ void LoaderSystem::sync_subscriptions(AppComponent& app) {
                     std::chrono::steady_clock::now().time_since_epoch())
                     .count());
         };
-        ls.sub = app.client->subscribe_events(id, std::move(sink));
+        // A local chat has nobody to subscribe to. drive_local_store flips
+        // the same dirty flag a socket worker would, and openThreadLive
+        // still needs a real subscription, so the live dot never claims a
+        // connection this chat hasn't got.
+        if (app.client_for(id) && app.client_for(id)->supports_events())
+            ls.sub = app.client->subscribe_events(id, std::move(sink));
         // A hidden tab's first catch-up is 15 s out (it was just loaded);
         // a shown one's first event still refetches at once.
         ls.subscribedAt = std::chrono::steady_clock::now();

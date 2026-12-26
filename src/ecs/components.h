@@ -784,6 +784,7 @@ struct AppComponent : public afterhours::BaseComponent {
     bool appWasActive = false;
     bool appActiveKnown = false;
     double lastCatalogReadBegan = 0;  // steady seconds, 0 = none yet
+    double lastLocalStoreCheck = 0;   // steady seconds; see drive_local_store
     double lastEventRefresh = 0;
     // What search says about its own coverage, written by the loader.
     std::string searchIndexingLine;

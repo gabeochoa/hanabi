@@ -1302,10 +1302,17 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     bool rowHot = false;
     // Bake the hover wash into the row's BASE fill whenever the pointer is
     // anywhere in the row's subtree, so the fill never flickers as hot moves
-    // between the row and its star (see note above).
+    // between the row and its star (see note above). Last frame's hot is
+    // only half the question, though: on its own it left the row the
+    // pointer had just left lit for one more frame, so a hand moving down
+    // the list dragged a second highlight behind it. The pointer still
+    // standing in the rect is what keeps the wash honest. Entering a row
+    // needs none of this -- the renderer paints the hover colour from this
+    // frame's hot, which is why the highlight itself lands on the frame the
+    // mouse moved.
     {
-        rowHot = ctx.mouse_in_subtree(row.ent().id) ||
-                 ctx.mouse_was_in_subtree(row.ent().id) ||
+        rowHot = (ctx.mouse_was_in_subtree(row.ent().id) &&
+                  pointer_in(ctx, row.ent())) ||
                  hanabi::test_hooks::force_hover("row:" + s.id);
         if (rowHot && !selected) {
             if (row.ent().has<afterhours::HasColor>())

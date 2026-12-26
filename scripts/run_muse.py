@@ -7,10 +7,11 @@ The default now uses Muse's published Gadget protocol, so there's no
 Chrome in the path at all. The first run asks for an SDK token with hidden
 input, advertises this Mac over Bluetooth while the reader approves it in
 the Muse phone app, and saves the paired credentials privately. Every run
-after that imports the main conversation and finished Spaces directly from
-the reader's Muse machine, starts the loopback bridge, points Hanabi's
-muse row at it, and launches the app. Quitting Hanabi stops what this run
-started.
+after that starts the loopback bridge, points Hanabi's muse row at it, and
+launches the app, while the bridge imports the main conversation and
+finished Spaces behind the window. Hanabi watches its chat store, so the
+fresh chats appear in the sidebar when the import lands rather than holding
+the launch until it does. Quitting Hanabi stops what this run started.
 
 `make muse-web` keeps the older dedicated-Chrome route as a fallback. That
 route still imports the sidebar it can see and types into the real page;
@@ -260,18 +261,19 @@ def point_settings(config):
 
 
 def ensure_gadget_bridge(config, say=print):
-    """The Gadget bridge. It connects and imports before it calls itself healthy."""
+    """The Gadget bridge, listening. Its import runs behind the window."""
     if muse_gadget_bridge.healthy(config):
         say("==> muse: the Gadget bridge is already running at %s"
             % config.base_url)
         # An already-running bridge still refreshes history and Spaces, so
-        # relaunching Hanabi doesn't show yesterday's main chat.
+        # relaunching Hanabi doesn't show yesterday's main chat. It answers
+        # as soon as the import has started.
         import urllib.request
         try:
             request = urllib.request.Request(
                 "http://127.0.0.1:%d/refresh" % config.port, data=b"",
                 method="POST")
-            urllib.request.urlopen(request, timeout=120).read()
+            urllib.request.urlopen(request, timeout=5).read()
         except Exception as error:
             say("==> muse: couldn't refresh the running bridge (%s)" % error)
         return None
@@ -285,15 +287,18 @@ def ensure_gadget_bridge(config, say=print):
         [sys.executable, str(ROOT / "scripts" / "muse_gadget_bridge.py"),
          "--serve"], cwd=ROOT, env=env, stdout=log, stderr=log,
         start_new_session=True)
-    deadline = time.monotonic() + 180
+    # A loopback server and a thread start. Anything longer than this is a
+    # bridge that isn't coming up, and saying so beats a silent terminal.
+    deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         if muse_gadget_bridge.healthy(config):
-            say("==> muse: Gadget bridge running at %s; Spaces are at "
-                "http://127.0.0.1:%d/spaces/" % (config.base_url, config.port))
+            say("==> muse: Gadget bridge running at %s, importing in the "
+                "background; Spaces are at http://127.0.0.1:%d/spaces/"
+                % (config.base_url, config.port))
             return process
         if process.poll() is not None:
             break
-        time.sleep(0.2)
+        time.sleep(0.02)
     stop(process)
     raise BridgeError("the Muse Gadget bridge didn't start; its log is at %s"
                       % (config.config_dir / "muse-gadget-bridge.log"))

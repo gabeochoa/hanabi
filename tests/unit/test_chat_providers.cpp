@@ -4,6 +4,7 @@
 // loopback server here, because refusal, retry and Stop are exactly the
 // paths a fake would let this suite imagine.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -502,6 +503,72 @@ int main() {
     CHECK(client->client_for(id)->supports_stream());
     CHECK(!client->client_for(id)->supports_attachments());
     CHECK(!client->client_for(id)->supports_server_queue());
+
+    // A bridge writing behind the app's back, which is how `make muse`
+    // imports now that it doesn't hold the window for it. The change check
+    // stats the directory and names what moved, once; Hanabi's own writes
+    // aren't news, or a streaming reply would ask for a catalog read every
+    // time it saved.
+    {
+        CHECK(again->list_sessions().ok);
+        CHECK(again->local_store_changes().empty());
+        const auto write_import = [&](const std::string& title,
+                                      const std::string& reply) {
+            std::ofstream out(store / "muse" / "muse-main.json");
+            out << "{\"version\":1,\"provider\":\"muse\","
+                   "\"chat\":\"muse-main\",\"title\":\""
+                << title
+                << "\",\"model\":\"muse-spark\",\"created_at\":10,"
+                   "\"updated_at\":20,\"next_seq\":3,\"messages\":["
+                   "{\"id\":1,\"role\":\"user\",\"text\":\"Pots?\","
+                   "\"created_at\":10,\"complete\":true},"
+                   "{\"id\":2,\"role\":\"assistant\",\"text\":\""
+                << reply << "\",\"created_at\":20,\"complete\":true}]}\n";
+        };
+        write_import("Main chat", "Three pots");
+        CHECK(again->local_store_changes() ==
+              std::vector<std::string>{"cp4_muse_muse-main"});
+        CHECK(again->local_store_changes().empty());  // said once
+        const auto imported = again->list_sessions();
+        const auto row = std::find_if(
+            imported.value.begin(), imported.value.end(),
+            [](const SessionSummary& r) { return r.id == "cp4_muse_muse-main"; });
+        CHECK(row != imported.value.end() && row->preview == "Three pots" &&
+              row->last_seq == 2 && row->last_run_complete_unix_ms == 20000);
+        // A second import of the same chat is news again, and the cached
+        // row gives way to it rather than standing in front of it.
+        write_import("Main chat, later", "Four pots and a long hose");
+        CHECK(again->local_store_changes().size() == 1);
+        CHECK(again->get_session("cp4_muse_muse-main").value.summary.title ==
+              "Main chat, later");
+        {
+            const auto later = again->list_sessions();
+            const auto moved = std::find_if(
+                later.value.begin(), later.value.end(),
+                [](const SessionSummary& r) {
+                    return r.id == "cp4_muse_muse-main";
+                });
+            CHECK(moved != later.value.end() &&
+                  moved->preview == "Four pots and a long hose");
+        }
+        CHECK(again->rename_session("cp4_muse_muse-main", "Mine").ok);
+        CHECK(again->local_store_changes().empty());
+        // A file Hanabi can't parse costs that row and nothing else, and
+        // its name stays reserved for minting.
+        { std::ofstream(store / "muse" / "c900.json") << "not json at all"; }
+        CHECK(again->local_store_changes().size() == 1);
+        const auto with_corrupt = again->list_sessions();
+        CHECK(std::none_of(with_corrupt.value.begin(),
+                           with_corrupt.value.end(),
+                           [](const SessionSummary& r) {
+                               return r.id == "cp4_muse_c900";
+                           }));
+        CHECK(again->create_provider_chat("muse").value.id ==
+              "cp4_muse_c901");
+        fs::remove(store / "muse" / "muse-main.json");
+        CHECK(again->local_store_changes() ==
+              std::vector<std::string>{"cp4_muse_muse-main"});
+    }
 
     server.stop();
     fs::remove_all(store);

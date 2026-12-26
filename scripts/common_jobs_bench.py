@@ -173,6 +173,20 @@ def typing_scene():
     return "\n".join(lines) + "\n"
 
 
+def hover_scene():
+    # A hand moving down the sidebar: one row after another, a frame
+    # each. Mouse motion is an immediate wake, so this frame is the whole
+    # distance between the pointer arriving and the highlight landing --
+    # and at -O0 it missed a 120 Hz budget on its own, before vsync had
+    # any say (docs/perf/DAILY_DRIVER.md).
+    lines = ["wait_frames 40", "perf_begin hover_sweep"]
+    for i in range(120):
+        lines += ["mouse_move 140 %d" % (180 + (i * 7) % 640),
+                  "wait_frames 1"]
+    lines.append("perf_end")
+    return "\n".join(lines) + "\n"
+
+
 SOAK_ARMS = {
     "idle_long": ("idle", {}),
     "scroll_long": ("read", {}),
@@ -319,7 +333,8 @@ def main():
         for _ in range(a.runs):
             merged = {}
             for name, text in (("streaming", streaming_scene()),
-                               ("typing", typing_scene())):
+                               ("typing", typing_scene()),
+                               ("hover", hover_scene())):
                 r = run_script(a.uitest, name, text)
                 if r["errors"]:
                     print("scene errors", name, r["errors"], file=sys.stderr)

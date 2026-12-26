@@ -20,6 +20,10 @@ API, and a private home stands in for the reader. Two processes:
    band can be photographed at the size a real history gives it. Its
    main chat carries an old stamp and two side chats carry emoji, so
    the same picture holds the order, the titles and the scrollbar.
+5. One chat, opened, while this script plays the bridge and imports
+   behind the window. The longer transcript and the new row have to
+   arrive on their own, because that's what lets `make muse` open
+   before it has finished importing.
 
 Between the processes this script reads the store and the layout itself.
 The layout may hold chat ids and nothing more: no address, no key, no
@@ -503,6 +507,65 @@ def main():
         if made.is_file():
             shutil.move(str(made), out / "placement.png")
             print("  placement.png: twenty-four chats under Multiplexes")
+        # The import behind the window. This script is the bridge: it
+        # waits until the app says the old chat is on screen, then writes
+        # the longer one and a new one into the store.
+        late = work / "late-home"
+        late_held = late / "Library" / "Application Support" / "hanabi"
+        late_store = late_held / "chat-providers" / "muse"
+        late_store.mkdir(parents=True)
+        (late_held / "settings.json").write_text(found.group(1) + "\n")
+
+        def stored(chat, title, messages, when=1781520000):
+            return {"version": 1, "provider": "muse", "chat": chat,
+                    "title": title, "title_is_human": False,
+                    "model": "muse-spark", "created_at": when - 600,
+                    "updated_at": when, "archived": False,
+                    "next_seq": len(messages) + 1,
+                    "preview": messages[-1][1],
+                    "messages": [
+                        {"id": at + 1, "role": role, "text": text,
+                         "created_at": when - 600 + at, "local_id": "",
+                         "complete": True}
+                        for at, (role, text) in enumerate(messages)]}
+
+        (late_store / "muse-main.json").write_text(json.dumps(stored(
+            "muse-main", "Main chat",
+            [("user", "How are the pots?"),
+             ("assistant", "The pots are where you left them.")]), indent=2))
+        ready = Path("/tmp/hanabi_chat_providers_late_ready.png")
+        ready.unlink(missing_ok=True)
+        Path("/tmp/hanabi_chat_providers_late_import.png").unlink(missing_ok=True)
+
+        def bridge():
+            for _ in range(600):
+                if ready.is_file():
+                    break
+                time.sleep(0.1)
+            (late_store / "muse-main.json").write_text(json.dumps(stored(
+                "muse-main", "Main chat",
+                [("user", "How are the pots?"),
+                 ("assistant", "The pots are where you left them."),
+                 ("user", "I bought another one"),
+                 ("assistant", "And now there are four pots.")],
+                when=1781523600), indent=2))
+            (late_store / "muse-late.json").write_text(json.dumps(stored(
+                "muse-late", "A chat the import brought",
+                [("user", "Late?"), ("assistant", "Right on time.")],
+                when=1781523600), indent=2))
+
+        threading.Thread(target=bridge, daemon=True).start()
+        got = run_process(
+            exe, ROOT / "tests/restart/chat_providers_late_import.e2e",
+            late, settings, out, "06-late-import", windowed=False,
+            extra_env={"HANABI_OPEN": "t2", "HANABI_WIN_W": "1500",
+                       "HANABI_WIN_H": "900"})
+        if got is None:
+            return 1
+        made = Path("/tmp/hanabi_chat_providers_late_import.png")
+        if made.is_file():
+            shutil.move(str(made), out / "late-import.png")
+            print("  late-import.png: the import arrived behind the window")
         for name, shot in shots.items():
             print("  %s: %s" % (name, "captured" if shot else
                                  "not captured (locked screen, or no Screen "

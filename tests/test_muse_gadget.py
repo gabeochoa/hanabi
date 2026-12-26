@@ -380,5 +380,36 @@ class AccountAndServer(unittest.TestCase):
             server.shutdown()
 
 
+class Launch(unittest.TestCase):
+    def test_the_bridge_answers_while_the_import_is_still_running(self):
+        # `make muse` waits for /health, so health arriving only after the
+        # import would put Muse's wake-up and every history page back in
+        # front of the window.
+        held = config(HANABI_MUSE_BRIDGE_PORT="0")
+        client = gadget.Client(held, crypto=object())
+        release = threading.Event()
+        client.connect = lambda force=False: None
+        client.sync = lambda say=lambda text: None, full=True: (
+            release.wait(10), (0, False))[1]
+        server = gadget.serve(held, client)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = "http://127.0.0.1:%d" % held.port
+        try:
+            self.assertTrue(client.import_in_background())
+            self.assertFalse(client.import_in_background())  # one at a time
+            health = json.loads(urllib.request.urlopen(
+                base + "/health", timeout=5).read())
+            self.assertTrue(health["ok"] and health["importing"])
+            # A relaunch asking a running bridge to refresh gets an answer
+            # when the import starts, not when it finishes.
+            answer = urllib.request.urlopen(urllib.request.Request(
+                base + "/refresh", data=b"", method="POST"), timeout=5)
+            self.assertEqual(answer.status, 202)
+            self.assertFalse(json.loads(answer.read())["started"])
+        finally:
+            release.set()
+            server.shutdown()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

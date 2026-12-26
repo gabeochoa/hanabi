@@ -292,3 +292,12 @@ still fail on debt that predates this work — stale gap citations, an
 unclassified settings key, the palette's create path, missing Pillow — and
 the checkers the move itself affected were taught to read the units rather
 than left reading headers that no longer hold the code.
+
+### That default didn't survive being used
+
+`run`, `run-mock` and `live` launch the optimised app again. The section above
+priced the dev default in build seconds and got that part right; what it
+didn't price is that those targets are also how a person uses Hanabi all day,
+where an unoptimised frame missed a 120 Hz budget outright. `make run-dev`
+keeps the fast edit loop for somebody who asks for it by name, and
+`DAILY_DRIVER.md` has the paired frame numbers.

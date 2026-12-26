@@ -7,6 +7,13 @@ exist but not what Hanabi calls the work now. This script reads the real
 step list from `zig build --help` first, so it can't drift from build.zig:
 known targets run exactly as before, and unknown ones stop with the launch
 targets people usually want.
+
+The launch targets skip that read. `zig build --help` evaluates the whole
+graph, which measured about half a second on a busy Mac -- half a second of
+every `make run` and every `make muse`, spent proving a name the makefile
+itself spells still exists. Zig still refuses a step it hasn't got, and
+`--check` below is what catches a launch name drifting out of build.zig, in
+the gates rather than in somebody's launch.
 """
 
 import difflib
@@ -14,6 +21,9 @@ import os
 import re
 import subprocess
 import sys
+
+# The names a person types to get a window. `--check` keeps this honest.
+LAUNCH = {"run", "run-mock", "run-dev"}
 
 
 def steps(zig):
@@ -62,12 +72,15 @@ def main(argv):
         print("usage: make_step.py <zig> <target> [zig flags...]", file=sys.stderr)
         return 2
     zig, target, flags = argv[1], argv[2], argv[3:]
+    if target in LAUNCH:
+        print(f"make {target} -> {zig} build {target} {' '.join(flags)}".rstrip())
+        os.execvp(zig, [zig, "build", target, *flags])
     known = steps(zig)
     if target == "--check":
         # Every name the makefile forwards must be a step Zig really has.
         # The wildcard accepts this list and nothing else, while `live`
         # also has an explicit make rule in front of its step.
-        required = {"live", "run", "run-mock", "test", "gate"}
+        required = {"live", "test", "gate"} | LAUNCH
         missing = sorted(required - set(known))
         if missing:
             print(f"make targets missing from build.zig: {', '.join(missing)}", file=sys.stderr)

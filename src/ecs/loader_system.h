@@ -1018,6 +1018,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     }
 
     void drive_catalog_liveness(AppComponent& app);
+    void drive_local_store(AppComponent& app);
 
     void apply_catalog_update(AppComponent& app, api::CatalogUpdate update);
 

@@ -693,6 +693,18 @@ def main():
                  "created_at": 1781100000, "local_id": "", "complete": True}]}))
         print("=== muse gadget proof: reference VM, Noise, scratch home ===")
         _, bridge = run_muse.setup_gadget(config)
+        # Setup answers when the bridge is listening, because `make muse`
+        # opens the window there. This proof is about what the import
+        # brought, so it waits for /health to say the import is done --
+        # the wait a person no longer spends in front of a terminal.
+        for _ in range(300):
+            health = json.loads(urllib.request.urlopen(
+                "http://127.0.0.1:%d/health" % config.port).read())
+            if not health.get("importing") and reference.registered:
+                break
+            time.sleep(0.1)
+        check(not health.get("importing"),
+              "the bridge answered before its import finished")
         check(reference.refreshes == 1,
               "a stale access token rotated once through device_token/refresh")
         saved = json.loads((gadget.gadget_dir(config) / "pairing.json").read_text())

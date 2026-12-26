@@ -1211,10 +1211,17 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         if (!ctx.mouse.right_just_pressed) return false;
         if (app.rowMenuOpen || app.messageMenuOpen || app.paletteOpen || app.renameOpen ||             app.companionCovers || app.showShortcuts || app.showBugReport)
             return false;
+        return pointer_in(ctx, e);
+    }
+    // This frame's pointer against last frame's rect, which is the rect
+    // the reader is actually aiming at. Hot hasn't resolved while anything
+    // builds, so this is the only current-frame answer a row can get.
+    static bool pointer_in(UIContext<InputAction>& ctx, Entity& e) {
         if (!e.has<afterhours::ui::UIComponent>()) return false;
         const RectangleType r = afterhours::ui::detail::apply_ancestor_transform(
             e, e.get<afterhours::ui::UIComponent>().rect());
-        return ctx.mouse.pos.x >= r.x && ctx.mouse.pos.x < r.x + r.width && ctx.mouse.pos.y >= r.y &&
+        return r.width > 0 && r.height > 0 && ctx.mouse.pos.x >= r.x &&
+               ctx.mouse.pos.x < r.x + r.width && ctx.mouse.pos.y >= r.y &&
                ctx.mouse.pos.y < r.y + r.height;
     }
     static bool pointer_click(UIContext<InputAction>& ctx, Entity& e) {

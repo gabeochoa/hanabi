@@ -1,0 +1,21 @@
+# An import that lands after the window did.
+#
+# `make muse` opens Hanabi before the bridge has finished importing, so
+# the driver stands in for that bridge: it waits for the ready picture
+# below, then writes a longer main chat and a chat that wasn't there at
+# all, straight into the store. Nothing reloads and nobody relaunches.
+# The open transcript has to gain the new reply in place and the sidebar
+# has to gain the new row, because a window that's merely early isn't
+# allowed to stay stale.
+#
+# settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1,"session_grouping":"status","collapsed_sections":["needs_you","recent","archived"]}
+wait_wall 2
+expect_text "MUSE"
+click_ui chat_row_id_cp4_muse_muse-main
+wait_frames 30
+expect_text "The pots are where you left them"
+expect_no_text "A chat the import brought"
+screenshot /tmp/hanabi_chat_providers_late_ready.png
+wait_until_wall 15 expect_text "And now there are four pots"
+wait_until_wall 15 expect_text "A chat the import brought"
+screenshot /tmp/hanabi_chat_providers_late_import.png

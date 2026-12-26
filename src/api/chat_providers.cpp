@@ -371,12 +371,52 @@ bool write_atomic(const fs::path& path, const std::string& body) {
 }
 
 std::optional<std::string> read_file(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) return std::nullopt;
-    std::ostringstream body;
-    body << in.rdbuf();
-    if (in.bad()) return std::nullopt;
-    return body.str();
+    const std::streamoff size = in.tellg();
+    if (size < 0) return std::nullopt;
+    std::string body(static_cast<std::size_t>(size), '\0');
+    in.seekg(0);
+    if (size > 0 && !in.read(body.data(), size)) return std::nullopt;
+    return body;
+}
+
+// A store file's identity, cheaply: how big it is and when it last moved.
+// Writes here are atomic renames of a whole document, so a change a reader
+// could see always moves at least one of the two, and stat-ing a directory
+// of chats costs microseconds where parsing them costs tens of
+// milliseconds. That's the whole difference between a catalog poll the app
+// can afford and one it felt.
+struct FileStamp {
+    std::uintmax_t size = 0;
+    fs::file_time_type written{};
+    bool operator==(const FileStamp&) const = default;
+};
+
+// What a catalog row needs from a chat, and nothing the transcript holds.
+// Keeping this rather than the parsed chat is what stops the cache from
+// becoming a second copy of every conversation a person ever had.
+struct RowFacts {
+    StoredChat head;  // messages left empty, always
+    std::string preview;
+    bool last_is_finished_reply = false;
+};
+
+RowFacts facts_of(const StoredChat& chat) {
+    RowFacts out;
+    out.head.chat = chat.chat;
+    out.head.title = chat.title;
+    out.head.title_is_human = chat.title_is_human;
+    out.head.model = chat.model;
+    out.head.created_at = chat.created_at;
+    out.head.updated_at = chat.updated_at;
+    out.head.archived = chat.archived;
+    out.head.next_seq = chat.next_seq;
+    out.preview = preview_of(chat);
+    out.last_is_finished_reply =
+        !chat.messages.empty() && chat.messages.back().role == "assistant" &&
+        chat.messages.back().complete;
+    return out;
 }
 
 json chat_json(const StoredChat& chat, const std::string& provider) {
@@ -510,9 +550,20 @@ class ProviderClient : public Client {
 
     Result<std::vector<SessionSummary>> list_sessions() override {
         std::lock_guard<std::mutex> lock(mu_);
+        // The directory's stamps first, the bytes second. Recording what
+        // stood there before reading it means a bridge that writes during
+        // this read is still news afterwards, rather than a change this
+        // read claims to have seen.
+        const std::map<std::string, FileStamp> store = scan_store();
+        known_ = store;
+        catalog_read_ = true;
+        std::erase_if(rows_, [&store](const auto& held) {
+            return store.count(held.first) == 0;
+        });
         std::vector<SessionSummary> out;
-        for (const StoredChat& chat : every_chat())
-            out.push_back(summary_of(chat));
+        for (const auto& [chat, stamp] : store)
+            if (const RowFacts* facts = row_facts(chat, stamp))
+                out.push_back(summary_of(*facts));
         std::sort(out.begin(), out.end(),
                   [](const SessionSummary& a, const SessionSummary& b) {
                       if (a.updated_at != b.updated_at)
@@ -554,9 +605,39 @@ class ProviderClient : public Client {
 
     Result<std::int64_t> session_created_at(const std::string& id) override {
         std::lock_guard<std::mutex> lock(mu_);
+        if (const RowFacts* facts = row_facts(id))
+            return Result<std::int64_t>::success(facts->head.created_at);
+        // Missing or unreadable: the full read says which, in the words
+        // this client has always used.
         auto held = load_held(id);
         if (!held.ok) return Result<std::int64_t>::failure(held.error);
         return Result<std::int64_t>::success(held.value.created_at);
+    }
+
+    // Files a bridge moved while the app was running. This is what lets
+    // `make muse` open a window before it has imported anything: the
+    // import lands in this directory seconds later, and a stat sweep here
+    // is how the sidebar and the open transcript hear about it, instead
+    // of a catalog poll five or ten minutes out. Own writes aren't news --
+    // save() records the stamp it just wrote -- so a reply streaming into
+    // a chat doesn't ask for a catalog read every two seconds.
+    std::vector<std::string> local_store_changes() override {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (!catalog_read_) return {};  // the first read hasn't happened
+        const std::map<std::string, FileStamp> store = scan_store();
+        std::vector<std::string> moved;
+        for (const auto& [chat, stamp] : store) {
+            const auto held = known_.find(chat);
+            if (held == known_.end() || held->second != stamp)
+                moved.push_back(chat_provider::make_id(config_.id, chat));
+        }
+        for (const auto& [chat, stamp] : known_) {
+            (void)stamp;
+            if (store.count(chat) == 0)
+                moved.push_back(chat_provider::make_id(config_.id, chat));
+        }
+        known_ = store;
+        return moved;
     }
 
     Result<SessionSummary> create_chat() {
@@ -587,6 +668,8 @@ class ProviderClient : public Client {
         if (!fs::remove(path_of(parsed->chat), ec) && ec)
             return Result<std::string>::failure(
                 "Hanabi couldn't delete that chat from its store");
+        rows_.erase(parsed->chat);
+        known_.erase(parsed->chat);
         return Result<std::string>::success(id);
     }
 
@@ -706,8 +789,14 @@ class ProviderClient : public Client {
         std::string current;
         std::vector<std::string> offered;
         {
+            // The picker asks this on every frame it stands open, so it
+            // has to cost a stat and a map look-up. It used to read and
+            // parse the whole transcript here to learn one model name:
+            // 70 ms a frame in the unoptimised app over a thousand-message
+            // chat, which is a picker that can't animate at all.
             std::lock_guard<std::mutex> lock(mu_);
-            if (auto held = load_held(id); held.ok) current = held.value.model;
+            if (const RowFacts* facts = row_facts(id))
+                current = facts->head.model;
         }
         {
             std::lock_guard<std::mutex> lock(models_mu_);
@@ -844,8 +933,9 @@ class ProviderClient : public Client {
         return Result<StoredChat>::success(std::move(*chat));
     }
 
-    std::vector<StoredChat> every_chat() const {
-        std::vector<StoredChat> out;
+    // Every chat file and its stamp, without opening one. Callers hold mu_.
+    std::map<std::string, FileStamp> scan_store() const {
+        std::map<std::string, FileStamp> out;
         std::error_code ec;
         if (dir_.empty() || !fs::is_directory(dir_, ec)) return out;
         for (const auto& entry : fs::directory_iterator(dir_, ec)) {
@@ -854,21 +944,83 @@ class ProviderClient : public Client {
             if (path.extension() != ".json") continue;
             const std::string chat = path.stem().string();
             if (!chat_provider::valid_part(chat, 128)) continue;
-            // One unreadable file costs that chat's row, never the list.
-            // The file itself stays where it is, because Hanabi
-            // deleting a conversation it couldn't parse would be the
-            // worst possible answer to a corrupt byte.
-            if (const auto body = read_file(path))
-                if (auto held = chat_of(*body, chat))
-                    out.push_back(std::move(*held));
+            if (const auto stamp = stamp_of(path)) out[chat] = *stamp;
         }
         return out;
     }
 
+    static std::optional<FileStamp> stamp_of(const fs::path& path) {
+        std::error_code ec;
+        const std::uintmax_t size = fs::file_size(path, ec);
+        if (ec) return std::nullopt;
+        const fs::file_time_type written = fs::last_write_time(path, ec);
+        if (ec) return std::nullopt;
+        return FileStamp{size, written};
+    }
+
+    // A chat's row, parsed once per version of its file.
+    //
+    // The catalog used to read and parse every transcript whole -- every
+    // message, every word -- on every poll, every catalog snapshot and
+    // every catalog read a local chat asked for, then throw the words away
+    // and keep a title. Over the twenty-three chats `make muse` imports
+    // that was 46 ms of thread CPU at -O2 and 385 ms in the unoptimised
+    // app a person was actually running, all of it under the lock the
+    // frame thread also takes. A file that hasn't moved hasn't changed its
+    // mind about its title, so it's answered from here.
+    //
+    // Validation is the full read's, on the first sight of each version: a
+    // chat Hanabi couldn't parse still costs that chat's row and never the
+    // list, and the file itself stays where it is, because deleting a
+    // conversation it couldn't parse would be the worst possible answer to
+    // a corrupt byte. The refusal is cached beside the stamp too, or a
+    // corrupt megabyte would be re-parsed on every poll forever.
+    const RowFacts* row_facts(const std::string& chat, FileStamp stamp) {
+        const auto held = rows_.find(chat);
+        if (held != rows_.end() && held->second.first == stamp)
+            return held->second.second ? &*held->second.second : nullptr;
+        std::optional<RowFacts> facts;
+        if (const auto body = read_file(path_of(chat)))
+            if (const auto parsed = chat_of(*body, chat))
+                facts = facts_of(*parsed);
+        // A writer that landed during the read leaves bytes this stamp
+        // doesn't describe. Answering with them is fine -- they're newer --
+        // but caching them under the old stamp would let the next read
+        // trust a pairing that never existed.
+        if (stamp_of(path_of(chat)) != std::optional<FileStamp>(stamp)) {
+            rows_.erase(chat);
+            scratch_ = std::move(facts);
+            return scratch_ ? &*scratch_ : nullptr;
+        }
+        const auto placed =
+            rows_.insert_or_assign(chat, std::pair{stamp, std::move(facts)});
+        return placed.first->second.second ? &*placed.first->second.second
+                                           : nullptr;
+    }
+
+    const RowFacts* row_facts(const std::string& id) {
+        const auto parsed = chat_provider::parse(id);
+        if (!parsed || parsed->provider != config_.id) return nullptr;
+        const auto stamp = stamp_of(path_of(parsed->chat));
+        return stamp ? row_facts(parsed->chat, *stamp) : nullptr;
+    }
+
+    // Callers hold mu_. The row this write just made true goes into the
+    // cache under the stamp it landed with, so the catalog read a send
+    // asks for doesn't parse the transcript back, and the change check
+    // doesn't mistake Hanabi's own words for a bridge's.
     bool save(const StoredChat& chat) const {
         if (dir_.empty()) return false;
-        return write_atomic(path_of(chat.chat),
-                            chat_json(chat, config_.id).dump(1) + "\n");
+        if (!write_atomic(path_of(chat.chat),
+                          chat_json(chat, config_.id).dump(1) + "\n"))
+            return false;
+        if (const auto stamp = stamp_of(path_of(chat.chat))) {
+            rows_[chat.chat] = {*stamp, facts_of(chat)};
+            if (catalog_read_) known_[chat.chat] = *stamp;
+        } else {
+            rows_.erase(chat.chat);
+        }
+        return true;
     }
 
     // Chat names are counted, not random, and the count is kept. A
@@ -880,9 +1032,15 @@ class ProviderClient : public Client {
             const long long read = std::atoll(held->c_str());
             if (read > 0) next = static_cast<std::uint64_t>(read);
         }
-        for (const StoredChat& chat : every_chat()) {
-            if (chat.chat.size() > 1 && chat.chat.front() == 'c') {
-                const long long read = std::atoll(chat.chat.c_str() + 1);
+        // Names come from filenames. Minting one used to parse every
+        // transcript in the store to learn them, on the frame thread,
+        // which put most of a second between New Chat and its tab. A file
+        // Hanabi can't parse keeps its name reserved here too, which the
+        // parse never did.
+        for (const auto& [chat, stamp] : scan_store()) {
+            (void)stamp;
+            if (chat.size() > 1 && chat.front() == 'c') {
+                const long long read = std::atoll(chat.c_str() + 1);
                 if (read > 0)
                     next = std::max(next, static_cast<std::uint64_t>(read) + 1);
             }
@@ -893,6 +1051,11 @@ class ProviderClient : public Client {
     }
 
     SessionSummary summary_of(const StoredChat& chat) const {
+        return summary_of(facts_of(chat));
+    }
+
+    SessionSummary summary_of(const RowFacts& facts) const {
+        const StoredChat& chat = facts.head;
         SessionSummary out;
         out.id = chat_provider::make_id(config_.id, chat.chat);
         out.title = chat.title.empty() ? "New chat" : chat.title;
@@ -900,7 +1063,7 @@ class ProviderClient : public Client {
         out.updated_at = chat.updated_at;
         out.created_at = chat.created_at;
         out.last_seq = static_cast<std::int64_t>(chat.next_seq - 1);
-        out.preview = preview_of(chat);
+        out.preview = facts.preview;
         const bool arriving = active_.count(chat.chat) != 0;
         out.status = chat.archived ? "archived" : arriving ? "active" : "idle";
         out.state = chat.archived ? ThreadState::Archived
@@ -909,9 +1072,7 @@ class ProviderClient : public Client {
         out.tag = ThreadTag::None;
         if (chat.updated_at > 0) {
             out.last_event_unix_ms = chat.updated_at * 1000;
-            if (!chat.messages.empty() &&
-                chat.messages.back().role == "assistant" &&
-                chat.messages.back().complete)
+            if (facts.last_is_finished_reply)
                 out.last_run_complete_unix_ms = chat.updated_at * 1000;
         }
         // An authoritative empty policy set: this chat runs under no
@@ -1018,6 +1179,17 @@ class ProviderClient : public Client {
     ChatProvider config_;
     fs::path dir_;
     mutable std::mutex mu_;
+    // Rows by chat, each beside the stamp of the file it was read from;
+    // what the catalog last saw, for telling a bridge's writes from ours;
+    // and one row that couldn't be cached because its file moved mid-read.
+    // All three live under mu_, which is why they're mutable: save() is
+    // const and still has to keep them true.
+    mutable std::map<std::string,
+                     std::pair<FileStamp, std::optional<RowFacts>>>
+        rows_;
+    mutable std::map<std::string, FileStamp> known_;
+    mutable std::optional<RowFacts> scratch_;
+    mutable bool catalog_read_ = false;
     std::set<std::string> active_;
     std::map<std::string, std::shared_ptr<std::atomic<bool>>> stops_;
     // The model cache is shared with the discovery thread, so it's one
@@ -1668,6 +1840,13 @@ class RoutingClient : public Client {
     }
     void note_app_active(bool active) override {
         primary_->note_app_active(active);
+    }
+    std::vector<std::string> local_store_changes() override {
+        std::vector<std::string> moved = primary_->local_store_changes();
+        for (const auto& held : *providers_)
+            for (std::string& id : held->local_store_changes())
+                moved.push_back(std::move(id));
+        return moved;
     }
     void refresh_credential() override { primary_->refresh_credential(); }
 

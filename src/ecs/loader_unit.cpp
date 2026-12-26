@@ -1815,6 +1815,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
     drive_load_older(app);
     drive_catalog_liveness(app);
     sync_subscriptions(app);
+    drive_local_store(app);
     drive_live_events(app);
     drive_ask_refresh(app, dt);
     drive_queue_jobs(app);

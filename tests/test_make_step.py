@@ -15,7 +15,7 @@ class MakeStep(unittest.TestCase):
             "#!/bin/sh\n"
             "if [ \"$2\" = --help ]; then\n"
             "  printf 'Steps:\\n  install (default)  x\\n  run  x\\n  run-mock  x\\n"
-            "  live  x\\n  test  x\\n  gate  x\\n\\nGeneral Options:\\n'\n"
+            "  run-dev  x\\n  live  x\\n  test  x\\n  gate  x\\n\\nGeneral Options:\\n'\n"
             "else\n"
             "  printf 'ran:%s\\n' \"$*\"\n"
             "fi\n",
@@ -37,6 +37,13 @@ class MakeStep(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("ran:build test -Dopt=0", done.stdout)
 
+    def test_a_launch_target_doesnt_read_the_step_list(self):
+        # The fake's --help would answer, so the evidence is the command it
+        # ran: a launch goes straight to the build.
+        done = self.run_step("run")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ran:build run", done.stdout)
+
     def test_unknown_target_explains_launch_targets(self):
         done = self.run_step("launch-it")
         self.assertEqual(done.returncode, 2)
@@ -49,7 +56,7 @@ class MakeStep(unittest.TestCase):
     def test_check_requires_the_forwarded_launch_and_gate_steps(self):
         done = self.run_step("--check")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("all 6 forwarded names are real", done.stdout)
+        self.assertIn("all 7 forwarded names are real", done.stdout)
 
 
 if __name__ == "__main__":
