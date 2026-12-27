@@ -66,7 +66,7 @@ def main(argv):
         *[[ "/usr/bin/python3", "tests/test_%s.py" % name] for name in
           ("branding", "vocabulary", "submodule_pin", "compile_object",
            "e2e_sources", "make_step", "reference_store", "open_web_panel", "open_chat_provider",
-           "muse_bridge", "muse_gadget")],
+           "muse_bridge", "muse_gadget", "butterfly")],
         *[["python3", check] for check in CHECKS],
         ["python3", "scripts/compare.py", "--selftest"],
         ["python3", "scripts/check_build_switches.py", "--selftest"],

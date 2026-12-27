@@ -24,6 +24,14 @@
 #   scripts/run_live.sh --check   validate the environment, launch nothing
 #   scripts/run_live.sh [args]    validate, then exec the app with args
 #
+# The launch itself puts Butterfly in front of the app, reusing the one
+# already running where there is one, and hands it the same settings
+# file this script just validated. The endpoint this script chose stays
+# the endpoint that runs, by id -- Butterfly carries the service and
+# its traffic, and it doesn't get a vote on which live socket a review
+# is against. A Butterfly that won't start doesn't stop the review
+# either; the launch says so and goes direct, the way it went before.
+#
 # `--check` is what lets `make live` refuse before it builds anything. The
 # build graph cannot do that on its own: the compiles are shared with
 # every other step, so gating them on this script would make a plain
@@ -31,6 +39,23 @@
 set -u
 ORIGINAL_CWD="$PWD"
 cd "$(dirname "$0")/.."
+
+# See scripts/butterfly_launch.py for the rules all three launches share.
+# --check never reaches this: checking a configuration shouldn't start a
+# service, and `make live` runs the check before it builds anything.
+export_butterfly() {
+    local url=""
+    if [ -n "${1:-}" ]; then
+        url="$(/usr/bin/python3 scripts/butterfly_launch.py --settings "$1")" || url=""
+    else
+        url="$(/usr/bin/python3 scripts/butterfly_launch.py)" || url=""
+    fi
+    if [ -n "$url" ]; then
+        export HANABI_BUTTERFLY_URL="$url"
+    else
+        echo "==> butterfly: running without it, the way this launch ran before." >&2
+    fi
+}
 
 # The endpoint file, when there is one. The helper mirrors the app's
 # search order and refusals and prints only an endpoint id; pinning the
@@ -48,6 +73,7 @@ if [ -n "$SETTINGS_FILE" ]; then
     export HANABI_SETTINGS_JSON="$SETTINGS_FILE"
     export HANABI_BACKEND_ENDPOINT="$ENDPOINT"
     export HANABI_TOKEN_FILE=/dev/null
+    export_butterfly "$SETTINGS_FILE"
     echo "==> backend: live socket (.settings.json; no mock fallback)"
     exec "${HANABI_EXE:-./output/hanabi.exe}" "$@"
 fi
@@ -236,6 +262,12 @@ export HANABI_BACKEND_ENDPOINT=environment
 # this launch has no stored token to adopt. The rest of the config file
 # (display bases, budgets) still applies.
 export HANABI_TOKEN_FILE=/dev/null
+
+# No settings file to hand over here, because the environment describes
+# this socket and Butterfly describes files. It still comes up for the
+# chat services beside the review, and the app keeps the environment's
+# endpoint by the name this script just exported.
+export_butterfly ""
 
 # No value is printed. The host is somebody's deployment, and a terminal
 # is where screenshots come from.

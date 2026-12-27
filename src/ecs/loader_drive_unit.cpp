@@ -356,6 +356,32 @@ void LoaderSystem::drive_queue_jobs(AppComponent& app) {
             land_refetch(pane, std::move(fresh));
             app.transcriptCache.put(*pane.openSession);
         }
+        if (!landed) {
+            // Nobody is looking at it, but the cache may still be holding
+            // it, and a cache hit is authoritative -- the next open renders
+            // that copy with no revalidation behind it. Dropping the answer
+            // here is therefore not a no-op. A reply whose last line drew
+            // just before the reader clicked away settles with no pane
+            // showing it, this refresh is the one fetch that owes the turn,
+            // and throwing its result away leaves the empty copy cached at
+            // chat creation standing forever: the chat reopens blank, and
+            // the store watcher never helps because the client's own
+            // writes don't appear in it. Land the answer in the cached
+            // copy the same way a pane would have taken it. A chat the
+            // cache doesn't hold needs nothing, since its next open misses
+            // and fetches.
+            if (const api::Session* held = app.transcriptCache.peek(id)) {
+                Pane cached;
+                cached.openSession = *held;
+                api::Session fresh = r.value;
+                prune_settled_stream(app, cached, fresh);
+                reconcile_optimistic(cached, fresh);
+                apply_local_overlay(fresh.summary);
+                land_refetch(cached, std::move(fresh));
+                app.transcriptCache.put(*cached.openSession);
+                landed = true;
+            }
+        }
         if (landed) app.clear_transcript_fetch_failure(id);
     }
 }

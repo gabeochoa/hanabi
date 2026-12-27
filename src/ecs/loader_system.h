@@ -431,7 +431,14 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     // id AND by text, since the server may assign a new id), and append them so
     // they stay visible until a later refetch includes the real turn.
     static void reconcile_optimistic(const Pane& pane, api::Session& fresh) {
-        if (!pane.openSession) return;
+        // Only the same conversation. A pane keeps showing its old
+        // session while the next one loads, and the fetch that lands
+        // the new one would otherwise carry the old session's local
+        // bubbles into it -- a reply from the chat somebody just left,
+        // standing at the top of the chat they opened, and cached there.
+        if (!pane.openSession ||
+            pane.openSession->summary.id != fresh.summary.id)
+            return;
         for (const auto& m : pane.openSession->messages) {
             // Any LOCALLY-ORIGINATED message (sync != None) is a candidate: a
             // just-sent bubble is LocalOnly/Persisting/Failed, and even after

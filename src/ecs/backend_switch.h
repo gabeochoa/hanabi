@@ -22,6 +22,7 @@
 #include <thread>
 #include <utility>
 
+#include "../api/butterfly_client.h"
 #include "../api/chat_providers.h"
 #include "../api/disk_cache.h"
 #include "../api/issue_runner.h"
@@ -340,14 +341,14 @@ inline std::string endpoint_name(const AppComponent& app, const std::string& id)
     return id;
 }
 
-// Consume one requested switch. True when the client changed.
-inline bool drive(TabStripComponent& strip, AppComponent& app) {
-    if (!app.requestBackendSwitch) return false;
-    const std::string id = *app.requestBackendSwitch;
-    app.requestBackendSwitch.reset();
+// Move the whole app to one endpoint of the settings it already holds.
+// A reader's switch and a Butterfly reload that changed the primary
+// backend underneath them are the same move, so they share it rather
+// than each keeping a list of what has to be cleared.
+inline bool switch_to(TabStripComponent& strip, AppComponent& app,
+                      const std::string& id) {
     const api::BackendEndpoint* endpoint = app.backendSettings.find(id);
     if (id != api::kMockEndpointId && endpoint == nullptr) return false;
-    if (id == app.backendEndpointId && app.backendError.empty()) return false;
 
     // Where the reader is standing, with the document holding this
     // frame's selections and pins before anything prunes it.
@@ -432,6 +433,119 @@ inline bool drive(TabStripComponent& strip, AppComponent& app) {
     app.raise_toast("Backend: " + endpoint_name(app, id), std::string(),
                     AppComponent::ToastUndo::None);
     return true;
+}
+
+// Discovery went stale: the sheet saved a service, or the reader asked
+// for a reload. The fetch runs here, at the top of a frame, for the
+// same reason the switch does -- nothing may read a catalog from a
+// client that's about to be replaced, and api::butterfly::state() is
+// read by Settings without a lock. It's one short loopback request in
+// the usual case, behind a write that already happened on a worker.
+//
+// Most reloads change nothing about the primary backend. Those keep
+// every tab, transcript and socket exactly where it stood and swap
+// only the client, because closing somebody's work over a chat service
+// they just added would arrive as a bug report. A primary that vanished,
+// moved to another host, or never answered at launch takes the full
+// switch above instead, with all of its clearing.
+inline bool drive_butterfly_reload(TabStripComponent& strip,
+                                   AppComponent& app) {
+    if (!app.butterflyReloadRequested) return false;
+    app.butterflyReloadRequested = false;
+    std::string error;
+    std::optional<api::BackendSettings> fresh =
+        api::butterfly::refetch(&error);
+    if (!fresh || !fresh->error.empty()) {
+        // The working app stays working. A reload that can't reach
+        // Butterfly is a sentence in Settings, not a reason to take
+        // away services that were answering a moment ago.
+        app.connectService.notice =
+            !error.empty() ? error
+                           : fresh ? fresh->error
+                                   : "Butterfly didn't answer.";
+        return false;
+    }
+    // A document with no journal endpoint doesn't replace a backend,
+    // here as at launch, so the environment's endpoint (or Mock) is put
+    // back before anything compares identities. Without it, saving a
+    // first chat service would quietly move a mock launch somewhere.
+    if (fresh->endpoints.empty()) {
+        if (auto env = api::environment_endpoint(app.backendBaseConfig))
+            fresh->endpoints.push_back(std::move(*env));
+        fresh->default_endpoint =
+            api::make_client(app.backendBaseConfig)->backend_label() == "mock"
+                ? api::kMockEndpointId
+                : api::kEnvironmentEndpointId;
+    }
+    const std::string id = app.backendEndpointId;
+    // A reader standing on the environment stays there when Butterfly
+    // gains a journal service. Its endpoint isn't Butterfly's to
+    // describe, so discovery won't carry it either way.
+    if (id == api::kEnvironmentEndpointId && fresh->find(id) == nullptr) {
+        if (auto env = api::environment_endpoint(app.backendBaseConfig))
+            fresh->endpoints.push_back(std::move(*env));
+    }
+    const api::BackendEndpoint* before = app.backendSettings.find(id);
+    const api::BackendEndpoint* after = fresh->find(id);
+    const bool same_primary =
+        app.backendError.empty() &&
+        ((id == api::kMockEndpointId && after == nullptr) ||
+         (before != nullptr && after != nullptr &&
+          before->cache_key() == after->cache_key()));
+    app.backendSettings = std::move(*fresh);
+    app.connectService.notice = app.backendSettings.chat_providers_error;
+    if (!same_primary) {
+        // Where they were standing when it's still there, even under a
+        // new host; otherwise what a launch would have chosen.
+        const std::string wanted =
+            id == api::kMockEndpointId ||
+                    app.backendSettings.find(id) != nullptr
+                ? id
+                : api::select_backend_endpoint(
+                      app.backendSettings,
+                      Settings::get().get_backend_endpoint(), "")
+                      .id;
+        return switch_to(strip, app, wanted);
+    }
+
+    // Only the catalog has to stop. Its feed sink captured the old
+    // provider list when it was routed, and a list already in flight
+    // would land without the new service's chats; live session sockets
+    // and transcript reads name conversations of a backend that didn't
+    // change, so they keep going.
+    stop(std::move(app.catalogFeedSub));
+    app.catalogFeedClient = nullptr;
+    app.catalogFeed = std::make_shared<model::CatalogFeedState>();
+    reset(app.listFuture);
+    app.listPending = false;
+    const api::BackendEndpoint* endpoint = app.backendSettings.find(id);
+    app.client = api::with_chat_providers(
+        endpoint != nullptr
+            ? api::make_endpoint_client(*endpoint, app.backendBaseConfig)
+            : api::make_client(api::Config{}),
+        app.backendSettings);
+    app.on_client_replaced();
+    app.backend_label = app.client ? app.client->backend_label() : "none";
+    app.webBaseUrl = endpoint != nullptr ? endpoint->web_base_url
+                                         : app.backendBaseConfig.web_base_url;
+    // The sidebar carve keys itself on the provider sections in
+    // backendSettings, so the new heading is already due this frame.
+    // The catalog read is for the chats under it.
+    app.requestListRefresh = true;
+    return true;
+}
+
+// Consume what the reader asked for, reload first: a switch named in
+// the same frame should land on the services Butterfly just described,
+// not the ones it replaced. True when the client changed.
+inline bool drive(TabStripComponent& strip, AppComponent& app) {
+    const bool reloaded = drive_butterfly_reload(strip, app);
+    if (!app.requestBackendSwitch) return reloaded;
+    const std::string id = *app.requestBackendSwitch;
+    app.requestBackendSwitch.reset();
+    if (id == app.backendEndpointId && app.backendError.empty())
+        return reloaded;
+    return switch_to(strip, app, id) || reloaded;
 }
 
 }  // namespace ecs::backend_switch

@@ -61,12 +61,65 @@ bool endpoint_id(const std::string& s) {
     });
 }
 
+// A machine on the reader's own Tailscale network: a `*.ts.net` name,
+// or an address in 100.64/10, the carrier-grade NAT range Tailscale
+// hands its nodes. Plain http to one of these isn't plain http across
+// the internet -- the tunnel under it is already encrypted and already
+// authenticated, which is the same reason a loopback address gets the
+// exception. Exactly that range, though. 100.63 and 100.128 are
+// ordinary addresses on the far side of it, and a name that merely
+// ends in the right letters without a label of its own isn't a node.
+bool tailscale_host(const std::string& lower) {
+    constexpr std::string_view suffix = ".ts.net";
+    if (lower.size() > suffix.size() &&
+        lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0) {
+        const std::string_view labels(lower.data(),
+                                      lower.size() - suffix.size());
+        std::size_t from = 0;
+        while (from <= labels.size()) {
+            const std::size_t dot = labels.find('.', from);
+            const std::string_view label = labels.substr(
+                from, (dot == std::string_view::npos ? labels.size() : dot) -
+                          from);
+            if (label.empty() || label.front() == '-' || label.back() == '-' ||
+                !std::all_of(label.begin(), label.end(), [](unsigned char c) {
+                    return std::isalnum(c) != 0 || c == '-';
+                }))
+                return false;
+            if (dot == std::string_view::npos) return true;
+            from = dot + 1;
+        }
+        return false;
+    }
+    std::size_t from = 0;
+    int parts[4] = {};
+    for (int part = 0; part < 4; ++part) {
+        const std::size_t dot = lower.find('.', from);
+        if ((part < 3) != (dot != std::string::npos)) return false;
+        const std::string piece = lower.substr(
+            from, (dot == std::string::npos ? lower.size() : dot) - from);
+        if (piece.empty() || piece.size() > 3 ||
+            !std::all_of(piece.begin(), piece.end(),
+                         [](unsigned char c) { return std::isdigit(c) != 0; }))
+            return false;
+        parts[part] = std::stoi(piece);
+        if (parts[part] > 255) return false;
+        from = dot + 1;
+    }
+    return parts[0] == 100 && parts[1] >= 64 && parts[1] <= 127;
+}
+
 // A page a web panel may open. The store validator can't answer this one,
 // because it refuses fragments and a shared link often carries one. What
 // stays refused: credentials in the address, anything that isn't https
 // (plain http on this Mac excepted, for a local page), and characters no
-// address contains.
-bool web_panel_url(const std::string& url) {
+// address contains. Chat providers take the same rule with one addition:
+// their Butterfly may be another of the reader's own machines, reached
+// over Tailscale by its node name or its 100.64/10 address, and making
+// that demand a certificate would make the private network the one
+// place the app doesn't just work. Panels don't get the addition,
+// because a browser view holding its own login is a different promise.
+bool web_panel_url(const std::string& url, bool allow_tailscale = false) {
     if (url.empty() || url.size() > 2048) return false;
     for (unsigned char c : url)
         if (c <= ' ' || c == '\\' || c == '"' || c == '<' || c == '>') return false;
@@ -98,7 +151,8 @@ bool web_panel_url(const std::string& url) {
     for (char& c : lower) c = static_cast<char>(std::tolower((unsigned char)c));
     const bool loopback = lower == "localhost" || lower == "[::1]" ||
                           lower.rfind("127.", 0) == 0;
-    return scheme == "https" || loopback;
+    return scheme == "https" || loopback ||
+           (allow_tailscale && tailscale_host(lower));
 }
 
 bool loopback_url(const std::string& url) {
@@ -603,11 +657,13 @@ BackendSettings parse_backend_settings(const std::string& text,
                 // has nothing to say about an API root, and a key pasted
                 // into one would ride every request and every log line a
                 // path reaches.
-                if (!web_panel_url(provider.base_url) ||
+                if (!web_panel_url(provider.base_url,
+                                   /*allow_tailscale=*/true) ||
                     provider.base_url.find_first_of("?#") != std::string::npos) {
                     drop("needs \"base_url\" to be an https:// address, or "
-                         "http:// on this Mac, with no credentials, query "
-                         "or fragment in it"); continue;
+                         "http:// on this Mac or on your Tailscale network "
+                         "(a *.ts.net name, or 100.64.0.0/10), with no "
+                         "credentials, query or fragment in it"); continue;
                 }
                 if (row.contains("api_key") && row.contains("api_key_env")) {
                     drop("names a key twice; keep \"api_key\" or "

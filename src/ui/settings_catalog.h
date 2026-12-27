@@ -281,7 +281,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 139> kRows{{
+inline constexpr std::array<Row, 140> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -563,6 +563,10 @@ inline constexpr std::array<Row, 139> kRows{{
     {"identity", Pane::Connection, "Auth identity",
      "identity account user who login sign auth server", Origin::FromServer, "Server",
      true},
+    {"services", Pane::Connection, "Connect a service",
+     "connect service services butterfly pelican muse ollama local server "
+     "openai provider remote add reload providers folder",
+     Origin::FromServer, "Services"},
     {"default_model", Pane::Model, "Model",
      "model default server opus fable sonnet gpt aurora pick new "
      "conversation start automatic",

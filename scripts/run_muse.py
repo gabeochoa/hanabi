@@ -13,6 +13,13 @@ finished Spaces behind the window. Hanabi watches its chat store, so the
 fresh chats appear in the sidebar when the import lands rather than holding
 the launch until it does. Quitting Hanabi stops what this run started.
 
+The bridge goes to Butterfly as a muse service before the window opens,
+so the chats arrive through the same process every other service does
+and the client holds no address for the bridge at all. The local
+settings row is still kept pointing at the bridge, because the proofs
+drive the app straight off that file and a launch whose Butterfly
+won't start should still open Muse the way it always did.
+
 `make muse-web` keeps the older dedicated-Chrome route as a fallback. That
 route still imports the sidebar it can see and types into the real page;
 the reader's everyday Chrome is never touched either way. `make muse-pair`
@@ -31,6 +38,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import butterfly_launch  # noqa: E402
 import muse_bridge  # noqa: E402
 import muse_gadget_bridge  # noqa: E402
 from muse_bridge import BridgeError, Browser, Config  # noqa: E402
@@ -260,6 +268,44 @@ def point_settings(config):
                           "Muse bridge")
 
 
+def hand_to_butterfly(config, say=print):
+    """Butterfly's address, once it holds this bridge as a muse service.
+
+    Nothing when it wouldn't start or wouldn't take the service: the
+    settings row point_settings just wrote still describes the bridge
+    exactly, so the launch goes direct rather than not at all.
+    """
+    from backend_settings import find
+    settings = find(os.getcwd(), str(ROOT))
+    # The row the reader may have named and modelled by hand. This run
+    # owns the address, the way point_settings owns it; the rest is theirs.
+    row = {}
+    if settings:
+        with contextlib.suppress(OSError, ValueError):
+            held = json.loads(Path(settings).read_text(encoding="utf-8"))
+            row = next((r for r in held.get("chat_providers", [])
+                        if isinstance(r, dict) and r.get("id") == "muse"), {})
+    provider = {
+        "id": "muse",
+        "name": row.get("name") or "Muse",
+        "kind": "muse",
+        "base_url": config.base_url,
+        "send_chat_id": True,
+    }
+    if row.get("models"):
+        provider["models"] = row["models"]
+    if row.get("model") or not row.get("models"):
+        provider["model"] = row.get("model") or "muse-spark"
+    try:
+        url = butterfly_launch.ensure(settings, say=say)
+        butterfly_launch.post(url, "/api/butterfly/providers", provider)
+    except butterfly_launch.ButterflyError as error:
+        say("==> muse: %s, so Hanabi will talk to the bridge directly" % error)
+        return None
+    say("==> muse: Butterfly holds the bridge as a muse service")
+    return url
+
+
 def ensure_gadget_bridge(config, say=print):
     """The Gadget bridge, listening. Its import runs behind the window."""
     if muse_gadget_bridge.healthy(config):
@@ -348,9 +394,17 @@ def main(argv):
             return 0
         chrome, bridge = setup(config) if mode == "web" \
             else setup_gadget(config)
+        env = dict(os.environ)
+        url = hand_to_butterfly(config)
+        if url:
+            env["HANABI_BUTTERFLY_URL"] = url
+        else:
+            # An address that didn't take the service shouldn't turn a
+            # working bridge into an unavailable window.
+            env.pop("HANABI_BUTTERFLY_URL", None)
         print("==> muse: launching Hanabi; Muse chats are under MUSE in the "
               "sidebar")
-        process = subprocess.Popen(command, cwd=ROOT)
+        process = subprocess.Popen(command, cwd=ROOT, env=env)
         try:
             return process.wait()
         except KeyboardInterrupt:

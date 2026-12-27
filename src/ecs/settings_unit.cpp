@@ -9,6 +9,7 @@
 #include "system_units.h"
 
 #include "settings_system.h"
+#include "connect_service.h"
 #include "shortcuts_system.h"
 
 namespace ecs {
@@ -31,6 +32,9 @@ void SettingsSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     auto* app = find_singleton<AppComponent>();
     if (!app) return;
 
+    // A Butterfly round trip outlives the sheet and the Settings tab
+    // alike, so it's polled before either one decides whether to draw.
+    drive_butterfly_work(*app);
     drain_reapply(*app);
     // Apply a PENDING font swap at the top of the frame, BEFORE any text is
     // rendered this frame — mutating the FontManager's DEFAULT_FONT handle
@@ -46,6 +50,7 @@ void SettingsSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
             --restoreFrames_;
             ctx.set_focus(restoreId_);
         }
+        render_connect_service_sheet(ctx, *app);
         return;
     }
 
@@ -95,7 +100,9 @@ void SettingsSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     stops.content = static_cast<int>(paneRows.size());
     stops.searching = searching;
     stops.results = static_cast<int>(hits.size());
-    apply_keyboard(ctx, *app, stops, hits, paneRows);
+    // The sheet owns the keyboard while it's up: Tab and the arrows
+    // behind its scrim would move a focus nobody can see.
+    if (!app->connectService.open) apply_keyboard(ctx, *app, stops, hits, paneRows);
 
     const cat::Focus focus = read_focus(*app, stops);
 
@@ -239,7 +246,7 @@ void SettingsSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     // beside it. Hosted in a tab, the grab is spent once (the frames
     // counter the open sets) and then the caret belongs to whoever
     // takes it.
-    if (!ctx.mouse.just_pressed) {
+    if (!ctx.mouse.just_pressed && !app->connectService.open) {
         if (focus.zone == cat::Zone::Search) {
             // Hosted in a tab, the grab may KEEP the caret but never
             // TAKE it: re-focusing the field it already owns is what
@@ -280,6 +287,7 @@ void SettingsSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
 
     if (app->settingsRevealFrames > 0) --app->settingsRevealFrames;
     if (app->settingsRevealFrames == 0) app->settingsRevealRow.clear();
+    render_connect_service_sheet(ctx, *app);
 }
 
 void SettingsSystem::apply_keyboard(UIContext<InputAction>& ctx, AppComponent& app,
@@ -923,6 +931,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "import_prefs") render_import_prefs_row(ctx, parent, app);
     else if (id == "endpoint") render_endpoint_row(ctx, parent, app);
     else if (id == "identity") render_account_row(ctx, parent, app);
+    else if (id == "services") render_services_row(ctx, parent, app);
     else if (id == "memory_backend") render_memory_backend_row(ctx, parent, app);
     else if (id == "auto_archive") render_autoarchive_row(ctx, parent, app);
     else if (id == "default_model") render_default_model_row(ctx, parent, app);

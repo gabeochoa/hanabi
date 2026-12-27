@@ -72,6 +72,14 @@ companion, and a conformance checklist. The local mock server in
 [`tools/mock_server/`](tools/mock_server/) is a useful first target because it
 exercises the real HTTP adapter offline.
 
+[Butterfly](docs/BUTTERFLY.md) holds the services themselves. It's a small
+separate process that the launches start for you, and it keeps the addresses
+and keys outside the client, whether a service is a journal backend, Muse, a
+model server on this Mac, or a second Butterfly on a studio machine whose
+models fold into the same sidebar. Settings > Connection connects a new one
+without editing JSON, and [chat providers](docs/CHAT_PROVIDERS.md) covers what
+those conversations do once they're open.
+
 ## Plugins and stores
 
 Hanabi ships with no store and no plugins of its own. Point Settings → Store

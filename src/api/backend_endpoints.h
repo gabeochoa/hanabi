@@ -135,8 +135,9 @@ struct ChatProvider {
     std::string id;
     std::string name;
     std::string kind = "openai_compat";  // the one spelling, for now
-    // The API root, usually ending in /v1. https, or http on this Mac,
-    // with no credentials, query or fragment in it.
+    // The API root, usually ending in /v1. https, or http on this Mac
+    // or on the reader's Tailscale network, with no credentials, query
+    // or fragment in it.
     std::string base_url;
     std::string api_key;
     std::string api_key_env;

@@ -5,8 +5,10 @@ ordinary Hanabi conversations. They sit in the sidebar under the provider's
 own heading, open in real panes with the real transcript and composer, split
 beside each other, and come back after a restart. There's no web view in any
 of it. Hanabi ships one setup, for Muse, and it's below. Every other provider is
-yours to name, and the address you configure lives in your gitignored
-`.settings.json`.
+yours to name. [Butterfly](BUTTERFLY.md) holds those services and carries
+their traffic now, including services on another of your machines, so the
+client never holds a provider's key; an older row in your gitignored
+`.settings.json` still works as well.
 
 The server has to speak the widely used OpenAI-shaped chat completions API,
 the one local model servers and many hosted ones publish. Hanabi sends a
@@ -64,8 +66,9 @@ route won't discover a side chat created only on the phone. It pages forward
 with `after_seq` while Muse says there's more; if Muse gives the newest
 window first, messages older than that window aren't something the route can
 ask for. Attachments, generated images and approval cards don't come across
-as themselves yet. Plain `make run` shows the stored chats, but sending needs
-the bridge that `make muse` starts.
+as themselves yet. Quitting Hanabi stops the bridge that run started, while
+Butterfly keeps running with the Muse section still in the sidebar, so plain `make run`
+shows the stored chats and sending needs the bridge that `make muse` starts.
 
 `make muse-web` keeps the older dedicated-Chrome route as a fallback. It can
 still import up to 30 chats from the sidebar it sees, then it types into the
@@ -85,6 +88,16 @@ against a reference machine, since nobody should run a proof against their
 real account.
 
 ## Naming one
+
+Settings > Connection > **Connect Service…** is the shortest route: pick
+"OpenAI-compatible or local server", test the address, and Save puts the new
+section in the sidebar without a relaunch. Writing the provider file yourself
+is just as supported, and [BUTTERFLY.md](BUTTERFLY.md) has that schema beside
+Muse, journal backends and a Butterfly on another machine.
+
+What follows is the older settings row. Butterfly folds it in when the file is
+there, and a launch without Butterfly reads it directly, so it hasn't stopped
+meaning anything:
 
 ```json
 "chat_providers": [
@@ -113,10 +126,13 @@ https address and whatever model ids that host publishes:
 }
 ```
 
-`kind` can stay out, since there's only one kind. `model` can too when
-`models` is there, and the first entry is the default. The base address has
-to be https, or http on this Mac, and it can't carry credentials, a query or
-a fragment. Up to 32 providers fit in the file, each with its own section.
+`kind` can stay out of a settings row, since this is the only kind it names.
+`model` can too when `models` is there, and the first entry is the default.
+An address the client dials itself has to be https, or http on this Mac or
+your Tailscale network, and it can't carry credentials, a query or a
+fragment. A provider file doesn't have the network restriction, because
+Butterfly does the dialling and the client only sees Butterfly. Up to 32
+providers fit in the file, each with its own section.
 A row that doesn't make sense drops on its own and says why, without
 repeating what you wrote, and your backend and your other providers keep
 working. A provider on its own is a whole settings file, so a fresh clone
@@ -133,11 +149,14 @@ were.
 ## Your key
 
 Put the key in the environment variable the row names, as `api_key_env` does
-above. Hanabi reads it at request time and sends it as a bearer token to that
-provider's server. The key isn't written to the settings file by any script
-here, it doesn't go in the chat store, the layout, a log line or an error
-message, and a server that echoes a refused key back in its error sentence
-gets that sentence shown with the key taken out.
+above. Through Butterfly, which is how the ordinary launches run, Butterfly
+reads it at request time from its own environment and injects it on the way
+to the server, so the client never holds the key at all; a key file works
+there too. A direct launch reads the variable itself. Either way, the key
+isn't written to the settings file by any script here, it doesn't go in the
+chat store, the layout, a log line or an error message, and a server that
+echoes a refused key back in its error sentence gets that sentence shown
+with the key taken out.
 
 An `api_key` field in the local file also works, for a key that only means
 anything to a server on this Mac. The two spellings can't appear together,
@@ -185,8 +204,8 @@ provider chats makes no requests at all.
 Your backend hears nothing about any of this. Provider ids never reach it:
 not in a catalog read, a pin or folder write, a link preview, a subscription,
 or a search. Links in a provider transcript only go anywhere when you click
-one. Removing a provider from `.settings.json` doesn't touch its store. A tab
-you left open says the provider isn't in the file any more, and putting the
+one. Removing a provider, from the providers folder or `.settings.json`, doesn't
+touch its store. A tab you left open says the provider isn't in the file any more, and putting the
 row back brings the chat back where it was.
 
 ## When a reply doesn't arrive

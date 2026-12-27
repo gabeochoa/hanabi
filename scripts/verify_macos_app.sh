@@ -29,6 +29,8 @@ plutil -lint "$plist" >/dev/null
 [[ "$(actual CFBundleURLTypes:0:CFBundleURLName)" == "$expected_url_name" ]]
 [[ "$(actual CFBundleURLTypes:0:CFBundleURLSchemes:0)" == "$expected_scheme" ]]
 [[ -x "$exe" ]]
+[[ -x "$app/Contents/Helpers/butterfly" ]]
+[[ "$(head -n 1 "$app/Contents/Helpers/butterfly")" == '#!/usr/bin/python3' ]]
 [[ -f "$app/Contents/Resources/fonts/Roboto-Regular.ttf" ]]
 [[ ! -e "$app/Contents/Resources/macos/branding.json" ]]
 codesign --verify --deep --strict "$app"

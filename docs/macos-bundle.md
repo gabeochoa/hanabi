@@ -48,10 +48,23 @@ manifest key, WebSocket diagnostic label, and local data namespace all derive
 from the four validated fields. `zig build source-checks` verifies generated outputs
 and rejects duplicated default identity literals in identity-sensitive source.
 
-The bundle contains the executable, UI resources, and the OpenSSL runtime
-libraries required by the TLS build. Packaging rewrites those libraries to
+The bundle contains the executable, UI resources, the OpenSSL runtime
+libraries required by the TLS build, and Butterfly at
+`Contents/Helpers/butterfly`. Packaging rewrites those libraries to
 `@rpath`, seals the complete bundle with a local ad-hoc signature, and runs
 `codesign --verify --deep --strict`.
+
+The helper is the one standard-library Python script the repository runs, with
+the system interpreter named outright, since a bundle launched from Finder
+inherits a PATH that says nothing about which Python its reader develops
+with. When nobody named `HANABI_BUTTERFLY_URL`, the bundled app reuses a
+healthy Butterfly on the default loopback port or starts the helper detached
+and waits briefly for it. That relative `../Helpers/butterfly` path is
+deliberately the only place the client looks: a binary in `output/` has no
+Helpers directory beside it, so gates and captures can't pick a service up by
+accident. A helper that won't start doesn't cost anybody their window either,
+because nobody asked for it by name; the bundle opens the way it always did.
+[docs/BUTTERFLY.md](BUTTERFLY.md) covers what the helper serves.
 
 The ad-hoc signature proves the local bundle is internally consistent. It is not
 a Developer ID signature, is not notarized, and makes no rollout distribution

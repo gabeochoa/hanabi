@@ -110,6 +110,7 @@ enum class EscapeIntent {
     CloseContextMenu,
     CloseRename,
     CloseSpaceSettings,
+    CloseConnectService,
     CancelShortcutRecording,
     CloseShortcuts,
     CloseBugReport,
@@ -465,6 +466,47 @@ struct AppComponent : public afterhours::BaseComponent {
     std::string backendEndpointId = api::kMockEndpointId;
     std::string backendError;
     std::optional<std::string> requestBackendSwitch;
+    // Butterfly gained or re-read a service, so discovery is stale. The
+    // backend switch consumes this and rebuilds clients in place; the
+    // sheet that saved the service never rebuilds anything itself.
+    bool butterflyReloadRequested = false;
+    // The Connect Service sheet (ecs/connect_service.h) and the one
+    // Butterfly round trip it may have in flight. Reload lives here too,
+    // because the Settings row can ask for it with no sheet up, and two
+    // in-flight writes to one Butterfly would race its state either way.
+    struct ConnectService {
+        bool open = false;
+        int kind = 2;  // templates in contract order; a local server is the usual ask
+        // One draft per template, so looking at Muse doesn't cost the
+        // reader the local address they already typed.
+        std::array<std::string, 4> names{"Pelican", "Muse", "", ""};
+        std::array<std::string, 4> urls{"", "http://127.0.0.1:18610/v1", "", ""};
+        std::array<std::string, 4> models{"", "muse-spark", "", ""};
+        std::string keyEnv, tokenEnv;
+        std::string host, mintHost, verifier, appId;
+        std::string proxyHost = "127.0.0.1", proxyPort = "10054";
+        // The sheet's last answer, kept in the sheet rather than a toast:
+        // a test that failed is only useful beside the fields that caused it.
+        std::string status;
+        bool statusOk = false;
+        std::string notice;  // the Settings row's reload failure, if any
+        int focusFrames = 0;
+        int work = 0;  // 0 none, 1 test, 2 save, 3 reload
+        std::future<std::pair<bool, std::string>> pending;
+        void close() {
+            // An async future blocks in its destructor, so a round trip
+            // still in flight crosses the reset rather than freezing the
+            // window on it.
+            const std::string keptNotice = notice;
+            const int keptWork = work;
+            auto keptPending = std::move(pending);
+            *this = ConnectService{};
+            notice = keptNotice;
+            work = keptWork;
+            pending = std::move(keptPending);
+        }
+    };
+    ConnectService connectService;
     std::string webBaseUrl;
     // Where a work-tracker id in a message points (from config
     // tracker_base_url / env HANABI_TRACKER_BASE_URL). Empty => ids in the
@@ -3921,6 +3963,7 @@ inline bool overlay_up(const AppComponent& app) {
     // so leaving them out kept the caret in the draft behind the scrim
     // (typing edited the message and Enter sent it).
     return app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
+           app.connectService.open ||
            app.showShortcuts || app.showAuth || app.paletteOpen ||
            app.showBugReport || app.markupOpen || app.companionCovers;
 }

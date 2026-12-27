@@ -1,0 +1,75 @@
+# Two Butterflies, one window (scripts/butterfly_proof.py): a service on
+# this machine and a service the studio Butterfly folds in stand in
+# sections of their own, although Hanabi was told nothing but where the
+# local Butterfly is. The script starts a chat in each, both replies
+# stream through Butterfly -- the studio one through two of them, because
+# the local Butterfly proxies to the studio Butterfly and never straight
+# to the server behind it -- and then the studio chat goes into a split
+# beside the local one.
+#
+# The driver counts what reached each completions server and reads the
+# chat store afterward. A picture can show two transcripts; only the
+# servers can say which key each request carried.
+#
+# settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1,"session_grouping":"status","collapsed_sections":["needs_you","recent","archived"]}
+require_thread t2
+presented_begin
+wait_frames 20
+expect_text "DESK MODELS"
+expect_text "STUDIO · OLLAMA"
+assert_ui sb_chat_new_desk hidden=false
+assert_ui sb_chat_new_studio--ollama hidden=false
+expect_web_mounts 0 within=180
+
+click_ui sb_chat_new_desk
+wait_frames 30
+expect_text_drawn "Start this conversation"
+click_ui composer_reply_input
+type "Help me plan a small vegetable garden for a sunny Seattle balcony"
+key ENTER
+wait_until_wall 15 expect_text "A balcony garden that earns its space"
+expect_text_drawn "A balcony garden that earns its space" within=540
+# The last line, not just the heading: the heading is the first chunk
+# of the stream, and the next chat shouldn't start while this reply
+# is still arriving.
+wait_until_wall 15 expect_text "nights stay above 50 degrees"
+expect_text_drawn "nights stay above 50 degrees" within=540
+expect_text_drawn "desk-small" within=180
+
+click_ui sb_chat_new_studio--ollama
+wait_frames 30
+click_ui composer_reply_input
+type "My sourdough keeps coming out dense. What should I change first?"
+key ENTER
+wait_until_wall 15 expect_text "Fix the proof before the recipe"
+expect_text_drawn "Fix the proof before the recipe" within=540
+wait_until_wall 15 expect_text "learn more from that than from three new recipes"
+expect_text_drawn "learn more from that than from three new recipes" within=540
+expect_text_drawn "studio-large" within=180
+
+click_ui chat_row_id_cp4_desk_c1
+wait_frames 20
+hold_modifier alt
+click_ui chat_row_id_cp14_studio--ollama_c1
+wait_frames 10
+release_modifier alt
+wait_frames 30
+expect_layout "row(tabs(t2,cp4_desk_c1),tabs(cp14_studio--ollama_c1))"
+# Which copy the split opens from depends on a real race: the studio
+# reply may settle before the click away, after it, or while the queue
+# refresh it owes is still in flight, and the pane answers from the
+# cache, that refresh, or the refresh landing on the pane itself. The
+# headings drawing is the signal all three endings share, so the script
+# waits on those in wall time rather than spending frames, which at
+# this refresh rate say nothing about a worker.
+wait_until_wall 15 expect_text "A balcony garden that earns its space"
+wait_until_wall 15 expect_text "Fix the proof before the recipe"
+expect_text_drawn "A balcony garden that earns its space" within=540
+expect_text_drawn "Fix the proof before the recipe" within=540
+expect_web_mounts 0 within=180
+wait_wall 2
+mouse_move 750 860
+wait_frames 30
+capture_presented /tmp/hanabi_butterfly_federated.png
+capture_receipt sb_chat_new_studio--ollama
+wait_wall 3

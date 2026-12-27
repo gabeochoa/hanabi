@@ -74,6 +74,7 @@
 
 #include "api/client.h"
 #include "api/disk_cache.h"
+#include "api/butterfly_client.h"
 #include "api/chat_providers.h"
 #include "api/http_client.h"
 #include "api/token_store.h"
@@ -184,7 +185,18 @@ static bool in_quiet_hours_now() {
 static std::string g_layoutFileArg;
 
 static const api::BackendSettings& backend_settings_once() {
-    static const api::BackendSettings settings = api::load_backend_settings();
+    // Butterfly first, when this launch has one, and at this seam rather
+    // than beside the client construction: the layout import below and
+    // the appearance in setup both read these settings before a client
+    // exists, and a service list that arrived without the reader's
+    // windows and theme wouldn't be the same setup. launch_settings()
+    // answers nothing when Butterfly isn't in use, which leaves the
+    // local file -- and every gate that depends on it -- untouched.
+    static const api::BackendSettings settings = [] {
+        if (auto butterfly = api::butterfly::launch_settings())
+            return std::move(*butterfly);
+        return api::load_backend_settings();
+    }();
     return settings;
 }
 
@@ -389,7 +401,12 @@ static void setup_app_state() {
     app.backendSettings = backend_settings_once();
     // A file that only names a layout, a look, a web panel or a chat provider doesn't
     // describe a backend, so it doesn't replace one. A file that tried to
-    // and got it wrong still does, error and all.
+    // and got it wrong still does, error and all. A Butterfly document
+    // keeps both halves of that rule: a Butterfly that didn't answer
+    // arrives present with its error and becomes the unavailable client
+    // below, while one holding only chat services doesn't invent a
+    // journal backend -- or refuse the mock and environment the same
+    // settings in a file would have kept.
     const bool endpointFile =
         app.backendSettings.present &&
         (!app.backendSettings.endpoints.empty() ||
@@ -425,6 +442,15 @@ static void setup_app_state() {
             : backendEnv != nullptr && std::string(backendEnv) == "mock"
                 ? "mock"
                 : "";
+        // `make live` names the environment outright, and Butterfly may
+        // hold journal services of its own beside it. The explicit name
+        // has to keep meaning the socket this launch configured, rather
+        // than becoming unknown because a providers folder exists.
+        if (overrideValue == api::kEnvironmentEndpointId &&
+            app.backendSettings.find(overrideValue) == nullptr) {
+            if (auto env = api::environment_endpoint(cfg))
+                app.backendSettings.endpoints.push_back(std::move(*env));
+        }
         const api::EndpointSelection choice =
             app.backendSettings.error.empty() || overrideValue == "mock"
                 ? api::select_backend_endpoint(

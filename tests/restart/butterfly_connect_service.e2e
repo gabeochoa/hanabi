@@ -1,0 +1,80 @@
+# Connecting a service, end to end, in one process: Settings > Connection
+# lists what Butterfly is serving, the sheet tests a local server before
+# anything is saved, and Save puts the new section in the sidebar without a
+# relaunch. That last assertion is the one that matters, because a provider
+# file on disk and a window that can't see it until tomorrow would look
+# exactly the same in a directory listing.
+#
+# The harness owns the world around this script, the way the plugin store
+# proof owns its store:
+#
+#   @LOCAL_SERVER_URL@    the base address of a loopback completions server
+#                         the harness started, ending in /v1
+#   @LOCAL_SERVER_MODEL@  a model that server serves
+#
+# It also starts the app against a Butterfly with no services yet
+# (HANABI_BUTTERFLY_URL naming it) and the mock backend, so t2 stands
+# where the chat providers proof leaves it and LOCAL MODELS can't be there
+# before Save puts it there. The window is tall enough that Connection
+# doesn't have to scroll for its buttons.
+#
+# settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1,"session_grouping":"status","collapsed_sections":["needs_you","recent","archived"]}
+require_thread t2
+presented_begin
+wait_frames 20
+expect_no_ui sb_chat_new_local-models
+expect_web_mounts 0 within=180
+
+click_ui sb_settings
+wait_frames 12
+click_ui settings_nav_connection
+wait_frames 12
+expect_text "Services"
+expect_text "No services yet."
+assert_ui connect_service_open hidden=false
+assert_ui connect_service_reload hidden=false
+
+click_ui connect_service_open
+wait_frames 12
+expect_text "Connect Service"
+click_ui connect_service_template_local_server
+wait_frames 8
+click_ui connect_service_name
+wait_frames 4
+type "Local Models"
+click_ui connect_service_url
+wait_frames 4
+type "@LOCAL_SERVER_URL@"
+click_ui connect_service_model
+wait_frames 4
+type "@LOCAL_SERVER_MODEL@"
+wait_frames 6
+expect_text "local-models.json"
+
+# Nothing has been saved yet, and the test is what says the address is real.
+click_ui connect_service_test
+wait_until_wall 15 expect_text "The server answered"
+expect_text_drawn "The server answered" within=540
+# The sheet itself, with the test's answer in it. The capture at the
+# end shows Connection after Save, which is the aftermath; the flow
+# somebody wants to look at is this one.
+mouse_move 750 860
+wait_frames 20
+capture_presented /tmp/hanabi_butterfly_connect_service.png
+capture_receipt connect_service_panel
+wait_wall 3
+
+click_ui connect_service_save
+wait_until_wall 15 expect_text "LOCAL MODELS"
+expect_text_drawn "LOCAL MODELS" within=540
+assert_ui sb_chat_new_local-models hidden=false
+expect_no_ui connect_service_panel
+# Settings is still open and now lists the service Butterfly took, which
+# together with the heading is the live reload seen from both sides.
+expect_text "Local Models"
+expect_web_mounts 0 within=180
+mouse_move 750 860
+wait_frames 30
+capture_presented /tmp/hanabi_butterfly_connected.png
+capture_receipt sb_chat_new_local-models
+wait_wall 3

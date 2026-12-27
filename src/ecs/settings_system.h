@@ -52,6 +52,7 @@
 
 #include <afterhours/src/plugins/files.h>
 
+#include "../api/butterfly_client.h"
 #include "../api/disk_cache.h"
 #include "../core/surface_tabs.h"
 #include "../settings.h"
@@ -3080,6 +3081,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                             AppComponent::ToastUndo::None);
         }
     }
+
+    // Connection > Services and the sheet behind its button
+    // (ecs/connect_service.h). They aren't a system of their own for the
+    // same reason Space settings isn't: a registered system costs the
+    // frame loop traffic whether or not it draws, and Settings already
+    // runs every frame to poll the round trip a closed sheet left behind.
+    void render_services_row(UIContext<InputAction>& ctx, Entity& parent,
+                             AppComponent& app);
+    void render_connect_service_sheet(UIContext<InputAction>& ctx,
+                                      AppComponent& app);
+    void drive_butterfly_work(AppComponent& app);
 
     void render_endpoint_row(UIContext<InputAction>& ctx, Entity& parent,
                              AppComponent& app) {

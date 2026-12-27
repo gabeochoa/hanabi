@@ -90,7 +90,8 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
         app.requestRetryMessage.has_value() || app.composerSubmit.has_value() ||
         app.requestStream.has_value() || app.requestAuthCancel ||
         !app.requestRenameId.empty() || app.renameSubmit ||
-        app.requestSettings || !app.pendingSendQueue.empty() ||
+        app.requestSettings || app.butterflyReloadRequested ||
+        !app.pendingSendQueue.empty() ||
         app.refocusComposer;
     s.split_change = app.splitDragging || app.requestSplitClose ||
                      app.requestSplitToggle || !app.requestSplitOpen.empty() ||
@@ -129,7 +130,7 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
         s.pending_future || app.listPending || app.kickoffPending ||
         app.steerPending || app.sendPending ||
         app.authBeginPending || app.renamePending || app.settingsPending ||
-        app.createdAtPending;
+        app.createdAtPending || app.connectService.work != 0;
     s.async_ready = s.async_ready || frame_future_ready(app.listFuture) ||
                     frame_future_ready(app.createdAtFuture) ||
                     frame_future_ready(app.kickoffFuture) ||
@@ -138,7 +139,8 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
                     frame_future_ready(app.streamCollectFuture) ||
                     frame_future_ready(app.authBeginFuture) ||
                     frame_future_ready(app.renameFuture) ||
-                    frame_future_ready(app.settingsFuture);
+                    frame_future_ready(app.settingsFuture) ||
+                    frame_future_ready(app.connectService.pending);
 
     const FrameSignals lifecycle = lifecycle_frame_signals({
         .fork_request = !app.requestForkSourceId.empty(),

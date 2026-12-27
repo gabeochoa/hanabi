@@ -64,6 +64,12 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseRename;
         else if (app->spaceSettings.open && app->spaceSettings.busy.empty())
             app->escape = EscapeIntent::CloseSpaceSettings;
+        else if (app->connectService.open)
+            // Busy means the press goes nowhere: Escape must not fall
+            // through the sheet and close Settings behind it.
+            app->escape = app->connectService.work == 0
+                              ? EscapeIntent::CloseConnectService
+                              : EscapeIntent::None;
         else if (app->shortcutRecording >= 0 || app->triageRecording >= 0 ||
                  app->globalRecording >= 0)
             app->escape = EscapeIntent::CancelShortcutRecording;
