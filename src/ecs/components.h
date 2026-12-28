@@ -3365,6 +3365,8 @@ struct AppComponent : public afterhours::BaseComponent {
                 s.title = title;
                 subagentChanged = true;
             }
+        if (const auto side = sideChatRows.find(id); side != sideChatRows.end())
+            side->second.title = title;
         for (Pane& p : panes)
             if (p.openSession && p.openSession->summary.id == id)
                 p.openSession->summary.title = title;

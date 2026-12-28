@@ -741,8 +741,8 @@ float MainPaneSystem::side_chat_bar(UIContext<InputAction>& ctx, Entity& parent,
             if (app.panes[i].selectedId == want) return static_cast<int>(i);
         return -1;
     };
-    const auto band = [&](float height, const char* name) {
-        auto bar = div(ctx, mk(parent, 7510),
+    const auto band = [&](float height, const char* name, int entity = 7510) {
+        auto bar = div(ctx, mk(parent, entity),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(paneW), pixels(height)})
                 .with_flex_direction(FlexDirection::Column)
@@ -761,6 +761,7 @@ float MainPaneSystem::side_chat_bar(UIContext<InputAction>& ctx, Entity& parent,
         return bar;
     };
 
+    float total = 0.0f;
     if (const api::side_chats::Record* held = app.side_chat(id);
         held != nullptr) {
         const std::string parentId = held->parent;
@@ -867,13 +868,15 @@ float MainPaneSystem::side_chat_bar(UIContext<InputAction>& ctx, Entity& parent,
             app.view = SmartView::Chat;
             app.request_composer_focus();
         }
-        return kBarH;
+        total += kBarH;
     }
 
     const std::vector<api::side_chats::Record> children =
         api::side_chats::for_parent(app.sideChats, id);
-    if (children.empty()) return 0.0f;
-    // The parent is where a hidden child stays reachable. Chips wrap
+    if (children.empty()) return total;
+    // The parent is where a hidden child stays reachable, and a side
+    // chat can be a parent itself, so this runs under its own bar
+    // rather than instead of it. Chips wrap
     // onto as many lines as they need rather than dropping the oldest,
     // because a side chat no surface names is a fork the reader lost.
     constexpr float kLabelW = 86.0f;
@@ -887,7 +890,7 @@ float MainPaneSystem::side_chat_bar(UIContext<InputAction>& ctx, Entity& parent,
         360.0f, std::max(kChipW, (room - 8.0f * static_cast<float>(widest - 1)) /
                                       static_cast<float>(widest)));
     const float barH = static_cast<float>(rows) * 32.0f + 8.0f;
-    auto bar = band(barH, "side_chats_bar");
+    auto bar = band(barH, "side_chats_bar", 7511);
     for (std::size_t r = 0; r < rows; ++r) {
         auto line = div(ctx, mk(bar.ent(), static_cast<int>(r) + 1),
             ComponentConfig{}
@@ -956,7 +959,7 @@ float MainPaneSystem::side_chat_bar(UIContext<InputAction>& ctx, Entity& parent,
             }
         }
     }
-    return barH;
+    return total + barH;
 }
 
 }  // namespace ecs

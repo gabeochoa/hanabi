@@ -628,6 +628,10 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 return row.id == id;
             });
             app.coldSessions.erase(id);
+            // A deleted side chat leaves no chip pointing at nothing.
+            api::side_chats::forget(app.sideChats, id);
+            app.sideChatRows.erase(id);
+            api::disk_cache::save_side_chats(app.sideChats);
             app.mark_session_catalog_changed();
             app.transcriptCache.erase(id);
             api::disk_cache::erase_cached_transcript(id);
