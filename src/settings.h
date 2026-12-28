@@ -3,12 +3,12 @@
 #include <afterhours/src/singleton.h>
 
 #include "appearance_overrides.h"
-#include "keybindings.h"
-#include "quit_confirmation.h"
 #include "shortcuts.h"
 #include "message_index_limits.h"
 #include "transcript_cache_limits.h"
 #include "global_hotkeys.h"
+#include "keybindings.h"
+#include "quit_confirmation.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
 
