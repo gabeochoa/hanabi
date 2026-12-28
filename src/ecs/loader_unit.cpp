@@ -1214,6 +1214,102 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 c, std::async(std::launch::async, [c] { return c->model_menu(); }));
         }
     }
+    // An effort chord. It asks for the menu itself when nobody has, so
+    // the picker doesn't have to open first, then steps through the
+    // current model's own list. Only a backend that serves no menu gets
+    // the flat ladder the panel would have shown.
+    if (app.pendingEffortStep && app.client) {
+        const auto now = std::chrono::steady_clock::now();
+        if (app.modelMenu.request_if_stale(app.client, now)) {
+            std::shared_ptr<api::Client> c = app.client;
+            app.modelMenu.launched(
+                c, std::async(std::launch::async, [c] { return c->model_menu(); }));
+        } else if (!app.modelMenu.inFlight.valid() &&
+                   !app.modelMenu.deferred_for_capacity()) {
+            const auto step = *app.pendingEffortStep;
+            app.pendingEffortStep.reset();
+            const auto say = [&app](const std::string& words) {
+                app.raise_toast(words, "", AppComponent::ToastUndo::None);
+            };
+            const auto flat = [] {
+                std::vector<std::string> out;
+                for (const auto& l : hanabi::effort::all()) out.emplace_back(l.id);
+                return out;
+            };
+            const auto no_step = [&](const std::vector<std::string>& efforts,
+                                     const std::string& current) {
+                const bool listed =
+                    std::find(efforts.begin(), efforts.end(),
+                              current.empty() ? std::string() : current) != efforts.end() ||
+                    current.empty();
+                say(!listed ? "That effort isn't in this model's menu; open the model picker"
+                            : step.delta > 0 ? "Already at the highest effort"
+                                             : "Already at the lowest effort");
+            };
+            if (step.sessionId.empty()) {
+                const auto launch = app.resolved_launch();
+                if (launch.source == hanabi::model_defaults::Source::Automatic) {
+                    say("Automatic routing chooses the effort");
+                } else {
+                    const auto efforts = app.modelMenu.loaded ? launch.efforts : flat();
+                    if (efforts.empty()) {
+                        say("This model doesn't offer effort levels");
+                    } else if (const auto next = hanabi::model_defaults::stepped_effort(
+                                   efforts, launch.effort,
+                                   launch.effort_default.empty()
+                                       ? hanabi::effort::default_id()
+                                       : launch.effort_default,
+                                   step.delta)) {
+                        Settings::get().set_default_effort(*next);
+                        Settings::get().remember_model_effort(launch.display_model, *next);
+                        say("Effort for new conversations: " + *next);
+                    } else {
+                        no_step(efforts, launch.effort);
+                    }
+                }
+            } else {
+                const api::Session* session = nullptr;
+                for (const auto& pane : app.panes)
+                    if (pane.openSession && pane.openSession->summary.id == step.sessionId)
+                        session = &*pane.openSession;
+                const api::Client* owner = app.client_for(step.sessionId);
+                if (session == nullptr) {
+                    // The thread closed while the menu was on its way.
+                } else if (api::chat_provider::is_id(step.sessionId) || !owner ||
+                           !owner->supports_session_options()) {
+                    say("This backend doesn't offer effort levels here");
+                } else if (app.requestSessionOptions || app.tuningFuture.valid()) {
+                    say("Waiting for the server to confirm the last change");
+                } else {
+                    std::vector<std::string> efforts;
+                    std::string effort_default = std::string(hanabi::effort::default_id());
+                    if (app.modelMenu.loaded) {
+                        const auto* row = app.modelMenu.row_for(session->model.harness);
+                        const auto* entry = hanabi::model_defaults::entry_for(
+                            row, session->model.requested);
+                        if (entry != nullptr) {
+                            efforts = entry->efforts;
+                            if (!entry->effort_default.empty())
+                                effort_default = entry->effort_default;
+                        }
+                    } else {
+                        efforts = flat();
+                    }
+                    if (efforts.empty()) {
+                        say("This model doesn't offer effort levels");
+                    } else if (const auto next = hanabi::model_defaults::stepped_effort(
+                                   efforts, session->model.requested_effort,
+                                   effort_default, step.delta)) {
+                        app.requestSessionOptions = AppComponent::SessionOptionsAsk{
+                            step.sessionId, step.pane,
+                            api::SessionOptionsPatch::set_effort(*next), true};
+                    } else {
+                        no_step(efforts, session->model.requested_effort);
+                    }
+                }
+            }
+        }
+    }
     if (app.nodeRosterFuture.valid() &&
         app.nodeRosterFuture.wait_for(std::chrono::seconds(0)) ==
             std::future_status::ready) {
@@ -1506,19 +1602,40 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         auto r = app.tuningFuture.get();
         const std::string id = app.tuningInFlight ? app.tuningInFlight->sessionId
                                                   : std::string();
+        const bool announce = app.tuningInFlight && app.tuningInFlight->announceEffort;
+        const auto sent = app.tuningInFlight ? app.tuningInFlight->patch
+                                             : api::SessionOptionsPatch{};
         app.tuningInFlight.reset();
         const bool boundaryNotice = app.slashNotice.rfind("Compaction boundary: ", 0) == 0;
         if (r.ok) {
             app.apply_session_tuning(id, r.value);
+            // What the server confirmed is what this Mac remembers for
+            // the model. The last pick doesn't move: retuning an old
+            // thread shouldn't silently retune every new one.
+            if (!r.value.model.empty()) {
+                if (sent.effort.has_value())
+                    Settings::get().remember_model_effort(r.value.model, r.value.effort);
+                if (sent.fast && r.value.fast)
+                    Settings::get().remember_model_fast(r.value.model, *r.value.fast);
+            }
+            if (announce)
+                app.raise_toast("Effort: " + r.value.effort, "",
+                                AppComponent::ToastUndo::None);
             if (boundaryNotice)
                 app.slashNotice = hanabi::slash_extras::session_autocompact_notice(
                     r.value.autocompact_pct, Settings::get().get_account_autocompact());
         } else if (r.refused) {
             app.note_tuning_outcome(AppComponent::TuningOutcome::Refused, r.error, id);
+            if (announce)
+                app.raise_toast("Effort refused: " + r.error, "",
+                                AppComponent::ToastUndo::None);
             if (boundaryNotice) app.slashNotice = "Compaction boundary refused: " + r.error;
         } else {
             // Sent, not confirmed: unknown. Not a refusal, not a retry.
             app.note_tuning_outcome(AppComponent::TuningOutcome::Unconfirmed, r.error, id);
+            if (announce)
+                app.raise_toast("Effort sent, but not confirmed", "",
+                                AppComponent::ToastUndo::None);
             if (boundaryNotice) app.slashNotice = "Compaction boundary not confirmed: " + r.error;
         }
     }

@@ -1,0 +1,61 @@
+# The launch layers stay separate until a conversation starts. The account
+# chose Opus on the web, this Mac's fallback is Sonnet, and its last pick is
+# Fable -- which the server's menu doesn't carry any more. Settings has to
+# show all three and say why Sonnet is in charge, the create has to carry
+# Sonnet with the effort remembered for it, and the effort chords then step
+# the real thread without the picker ever opening.
+#
+# settings: {"window_width":1280,"window_height":860,"open_tabs":[],"active_tab":"","theme":"dark","default_model":"claude-fable-5","default_effort":"max","fallback_model":"claude-sonnet-5","model_options":{"claude-sonnet-5":{"effort":"low","fast":false}}}
+# env: HANABI_TEST_OVERLAY=composer HANABI_MOCK_MODELS=claude-opus-5,claude-sonnet-5,gpt-5.5 HANABI_MOCK_SYNCED_HARNESS=native HANABI_MOCK_SYNCED_MODEL=claude-opus-5 HANABI_MOCK_SYNCED_EFFORT=medium
+wait_frames 24
+expect_text "Only you"
+# The composer already names what the create will use.
+expect_text "Sonnet 5 · low"
+
+click_ui sb_settings
+wait_frames 16
+hover_ui settings_nav
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
+click_ui settings_nav_model
+wait_frames 16
+expect_text "Account default"
+expect_text "Opus 5 · medium · journal"
+expect_text "Fallback model"
+expect_text "Last pick"
+expect_text "Fable 5"
+expect_text "New conversations use Sonnet 5 · low, from your fallback, because Fable 5 isn't in the server's"
+expect_text "Effort display"
+assert_ui settings_fallback_model_picker hidden=false
+assert_ui settings_default_model_picker hidden=false
+click_ui settings_effort_display_bars
+wait_frames 8
+click_ui settings_effort_display_label
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+
+# The create carries the fallback, not the retired pick and not the account.
+click_ui composer_reply_input
+type "start with the fallback"
+wait_frames 6
+click_ui composer_send
+wait_frames 60
+require_thread new1
+expect_backend_message new1 "start with the fallback"
+expect_backend_tuning new1 claude-sonnet-5 low
+expect_text "Sonnet 5 (low)"
+
+# One chord each way. The backend's own tuning is the receipt, and the
+# picker stays closed throughout.
+key CTRL+SHIFT+PERIOD
+wait_frames 16
+expect_backend_tuning new1 claude-sonnet-5 medium
+expect_no_ui model_popover
+expect_text "Sonnet 5 (medium)"
+key CTRL+SHIFT+COMMA
+wait_frames 16
+expect_backend_tuning new1 claude-sonnet-5 low
+expect_no_ui model_popover
+expect_text "Sonnet 5 (low)"

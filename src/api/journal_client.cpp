@@ -5279,6 +5279,10 @@ bool fold_options_changed(const std::string& msg_json, SessionOptionsEcho& out) 
     out.model = llm_model_of(options);
     out.effort = llm_effort_of(options);
     out.autocompact_pct = llm_autocompact_of(options);
+    const json& llm = obj_at(options, "llm");
+    out.selection = str_or(llm, "selection", "");
+    if (llm.contains("fast") && llm["fast"].is_boolean())
+        out.fast = llm["fast"].get<bool>();
     return true;
 }
 
@@ -5295,6 +5299,15 @@ bool echo_satisfies_patch(const SessionOptionsPatch& patch, const SessionOptions
         const std::string want = patch.effort->has_value() ? **patch.effort : std::string();
         if (echo.effort != want) return false;
     }
+    if (patch.autocompact_pct.has_value()) {
+        const int want = patch.autocompact_pct->has_value() ? **patch.autocompact_pct : 0;
+        if (echo.autocompact_pct != want) return false;
+    }
+    // Older servers don't echo these two; a value they do send still
+    // has to be the one this patch asked for.
+    if (!patch.selection.empty() && !echo.selection.empty() &&
+        echo.selection != patch.selection) return false;
+    if (patch.fast && echo.fast && echo.fast != patch.fast) return false;
     return true;
 }
 

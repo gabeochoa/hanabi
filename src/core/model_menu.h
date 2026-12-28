@@ -10,12 +10,11 @@
 // `models` control command on the chat socket
 // (the journal control handler),
 // which answers per-harness rows with the deployment's default marked and the
-// caller's entitlements applied. hanabi does not speak that command yet, so
-// this is the curated list copied verbatim from the server's own source —
-// ids exactly as the gateway serves them (`aurora-spark-1.2` keeps its
-// suffix; the tidier spelling 404s), display names exactly as the menu spells
-// them. When hanabi learns the `models` verb, this becomes the fallback for a
-// server that answers nothing.
+// caller's entitlements applied. Hanabi speaks that command, so this
+// curated list is only the fallback for a server that answers nothing.
+// Its ids stay exactly as the gateway serves them (`aurora-spark-1.2`
+// keeps its suffix; the tidier spelling 404s), with display names exactly
+// as the menu spells them.
 //
 // WHAT PICKING ONE DOES. The settings sheet's "Default model" row writes
 // `Settings::set_default_model`: the LAUNCH default, stamped on a new

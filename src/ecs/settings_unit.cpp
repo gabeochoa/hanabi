@@ -935,7 +935,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "services") render_services_row(ctx, parent, app);
     else if (id == "memory_backend") render_memory_backend_row(ctx, parent, app);
     else if (id == "auto_archive") render_autoarchive_row(ctx, parent, app);
+    else if (id == "account_model") render_account_model_row(ctx, parent, app);
+    else if (id == "fallback_model") render_fallback_model_row(ctx, parent, app);
     else if (id == "default_model") render_default_model_row(ctx, parent, app);
+    else if (id == "effort_display") render_effort_display_row(ctx, parent, app);
     else if (id == "default_effort")
         render_default_effort_row(ctx, parent, app);
     else if (id == "slash_commands")

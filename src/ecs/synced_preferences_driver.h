@@ -100,6 +100,12 @@ inline void adopt(AppComponent& app, State& st, const Answer& answer) {
     // The boundary, kept for the next launch too: a thread created before
     // this read lands still asks for the person's boundary.
     s.set_account_autocompact(api::synced::autocompact_pct(doc).value_or(0));
+    // The account's launch choice, read-only. It stays in its own layer
+    // rather than overwriting this Mac's last pick, and no write below
+    // names these keys: the write shape isn't contracted yet.
+    const auto launch = api::synced::launch_default(doc);
+    s.set_account_launch(launch.harness.value_or(""), launch.model.value_or(""),
+                         launch.effort.value_or(""));
 
     const auto choices = api::synced::notification_choices(doc);
     if (choices.chime && !st.pendingChime) s.set_run_chime(*choices.chime);
@@ -156,6 +162,8 @@ inline void drive(AppComponent& app) {
         st = State{};
         std::thread([old = std::move(old)]() mutable { (void)old; }).detach();
         hanabi::experiments::web_state() = {};
+        Settings::get().set_account_autocompact(0);
+        Settings::get().set_account_launch("", "", "");
     }
     if (!st.baseline) st.baseline = local_now();
     if (!app.client || !app.client->supports_web_routes()) return;

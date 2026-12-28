@@ -7,6 +7,7 @@
 #include "message_index_limits.h"
 #include "transcript_cache_limits.h"
 #include "global_hotkeys.h"
+#include "ui/model_defaults.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
 
@@ -989,6 +990,20 @@ struct Settings {
     const std::string& get_default_effort() const;
     void set_default_effort(const std::string& effort);  // auto-persists
 
+    // The launch layers (ui/model_defaults.h): the account's read-only
+    // choice as last read, this Mac's fallback, the last pick above, and
+    // what each model was last tuned to here. One composite, because no
+    // reader should resolve half the layers on its own.
+    hanabi::model_defaults::Layers get_model_layers() const;
+    void set_account_launch(const std::string& harness, const std::string& model,
+                            const std::string& effort);
+    void set_fallback_model(const std::string& model);
+    void remember_model_effort(const std::string& model, const std::string& effort);
+    void remember_model_fast(const std::string& model, bool fast);
+    // "label" or "bars" on the composer's model chip.
+    const std::string& get_effort_display() const;
+    void set_effort_display(const std::string& display);
+
     // Which keystroke in the composer sends: hanabi::kSendKeyReturn (plain
     // Return, the default every chat app trains people to expect) or
     // hanabi::kSendKeyCmdReturn (Cmd+Return, for people who want Return free).
@@ -1235,6 +1250,12 @@ struct Settings {
     std::string memory_backend_ = "traditional";
     std::string default_model_ = "default";
     std::string default_effort_ = "high";
+    std::string account_harness_;
+    std::string account_model_;
+    std::string account_effort_;
+    std::string fallback_model_;
+    hanabi::model_defaults::Memory model_options_;
+    std::string effort_display_ = "label";
     std::string send_key_ = "return";
     std::array<std::optional<hanabi::shortcuts::Shortcut>,
                hanabi::shortcuts::kDefinitions.size()>

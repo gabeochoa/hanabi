@@ -121,6 +121,11 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
+    // One effort step on the focused composer, through the current
+    // model's own supported list. Control on the Mac too, because
+    // Command-comma already opens Settings.
+    DecreaseEffort,
+    IncreaseEffort,
     Count,
 };
 
@@ -633,6 +638,18 @@ inline constexpr std::array<Definition,
          "Open Web Panel",
          "View",
          {},},
+        {Command::DecreaseEffort,
+         "decrease_effort",
+         "Decrease Effort",
+         "Edit",
+         {afterhours::keys::COMMA,
+          static_cast<std::uint8_t>(ControlModifier | ShiftModifier)},},
+        {Command::IncreaseEffort,
+         "increase_effort",
+         "Increase Effort",
+         "Edit",
+         {afterhours::keys::PERIOD,
+          static_cast<std::uint8_t>(ControlModifier | ShiftModifier)},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty

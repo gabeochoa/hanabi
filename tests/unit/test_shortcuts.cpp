@@ -302,6 +302,13 @@ static void test_the_menu_is_the_one_list() {
     CHECK(commands == static_cast<int>(kDefinitions.size()));
     CHECK(menus().size() == 6);
     CHECK(path_of(Command::FindInThread) == "Edit");
+    // Effort steps use Control on the Mac too; Command-comma is Settings.
+    CHECK(definition(Command::DecreaseEffort).shortcut ==
+          (Shortcut{afterhours::keys::COMMA,
+                    static_cast<std::uint8_t>(ControlModifier | ShiftModifier)}));
+    CHECK(definition(Command::IncreaseEffort).shortcut ==
+          (Shortcut{afterhours::keys::PERIOD,
+                    static_cast<std::uint8_t>(ControlModifier | ShiftModifier)}));
     CHECK(path_of(Command::CaptureIssue) == "Help");
     // System conventions hide by selector, and the palette drops what can't act.
     CHECK(system_convention("undo:") && !system_convention("onCommand:"));

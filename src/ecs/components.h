@@ -1880,13 +1880,31 @@ struct AppComponent : public afterhours::BaseComponent {
     // empty. The reference reads its stored launch choice at the same point
     // (SessionList.createSession -> socket.create(model:effort:)).
     std::optional<api::OutgoingMessage> requestKickoff;
+    // The launch layers against the menu this client actually holds.
+    // A compose surface contributes its staged harness, Automatic choice
+    // and fast flag; a create from elsewhere mustn't spend those.
+    hanabi::model_defaults::Resolved resolved_launch(bool staged = true) const {
+        auto layers = Settings::get().get_model_layers();
+        if (staged) {
+            layers.staged_harness = newThreadHarness;
+            layers.selection = newThreadSelection;
+            layers.staged_fast = newThreadFast;
+        }
+        return hanabi::model_defaults::resolve(layers, modelMenu.menu,
+                                                modelMenu.loaded);
+    }
     void request_kickoff(api::OutgoingMessage message, bool spendStaged = true) {
         const Settings& s = Settings::get();
-        if (message.launch.model.empty()) {
-            const std::string m = s.get_default_model();
-            if (m != "default") message.launch.model = m;
+        const auto launch = resolved_launch(spendStaged);
+        const bool callerModel = !message.launch.model.empty();
+        if (!callerModel) message.launch.model = launch.model;
+        if (!callerModel && message.launch.effort.empty())
+            message.launch.effort = launch.effort;
+        if (message.launch.harness.empty()) message.launch.harness = launch.harness;
+        if (!callerModel) {
+            message.launch.selection = launch.selection;
+            message.launch.fast = launch.fast;
         }
-        if (message.launch.effort.empty()) message.launch.effort = s.get_default_effort();
         // The compaction boundary the person set on the web, so this thread
         // compacts where theirs do on the web (the reference's iss-xxxx).
         if (message.launch.autocompactPct == 0) message.launch.autocompactPct = s.get_account_autocompact();
@@ -1907,9 +1925,6 @@ struct AppComponent : public afterhours::BaseComponent {
         // launcher creates neither take it nor clear it. An unknown Space
         // falls back to Personal rather than filing into a stale id.
         if (spendStaged) {
-            message.launch.harness = newThreadHarness;
-            message.launch.selection = newThreadSelection;
-            message.launch.fast = newThreadFast;
             message.node_ids = pendingNodeIds;
             if (message.node_ids.empty() && !pendingNodeId.empty())
                 message.node_ids.push_back(pendingNodeId);
@@ -3016,7 +3031,17 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string sessionId;
         int pane = 0;
         api::SessionOptionsPatch patch;
+        bool announceEffort = false;  // a chord has no panel to report in
     };
+    // An effort chord waiting only for the model menu, when the client
+    // hasn't read one yet. The loader asks once and then steps through
+    // the descriptor that came back; a chord never waits on a panel.
+    struct EffortStep {
+        std::string sessionId;  // "" tunes the next new conversation
+        int pane = 0;
+        int delta = 0;
+    };
+    std::optional<EffortStep> pendingEffortStep;
     std::optional<SessionOptionsAsk> requestSessionOptions;  // one-shot
     std::optional<SessionOptionsAsk> tuningInFlight;
     std::future<api::Result<api::SessionOptionsEcho>> tuningFuture;
@@ -3327,12 +3352,20 @@ struct AppComponent : public afterhours::BaseComponent {
         for (Pane& p : panes) {
             if (!p.openSession || p.openSession->summary.id != id) continue;
             auto& m = p.openSession->model;
+            const std::string was = m.requested;
             m.model_pinned = !echo.model.empty();
             m.requested = m.model_pinned ? echo.model : m.harness_default;
             m.requested_effort = echo.effort;
             m.autocompact_pct = echo.autocompact_pct;
-            m.serving = m.requested;
-            m.fallback = false;
+            if (!echo.selection.empty()) m.selection = echo.selection;
+            if (echo.fast) m.fast = *echo.fast;
+            // The echo carries tuning, not who is serving. An effort
+            // change can't end a live fallback, so only a different
+            // requested model retires what the attach reported.
+            if (m.requested != was) {
+                m.serving = m.requested;
+                m.fallback = false;
+            }
             ++applied;
         }
         return applied;

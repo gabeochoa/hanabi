@@ -430,6 +430,19 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
         case Command::ChooseModel:
             if (app.view == SmartView::Chat) app.modelPopoverOpen = !app.modelPopoverOpen;
             break;
+        case Command::DecreaseEffort:
+        case Command::IncreaseEffort: {
+            if (app.view != SmartView::Chat) break;
+            // The focused pane at the press, captured like the panel's
+            // rows. A pane with no thread tunes the next new one.
+            const int pane = app.clamp_pane(app.focusedPane);
+            const auto& session = app.panes[static_cast<std::size_t>(pane)].openSession;
+            std::string id = session ? session->summary.id : std::string();
+            if (model::surface_of(id)) id.clear();
+            app.pendingEffortStep = AppComponent::EffortStep{
+                id, pane, command == Command::IncreaseEffort ? 1 : -1};
+            break;
+        }
         case Command::PreviousDay:
             app.requestDayStep = -1;
             break;
@@ -606,6 +619,8 @@ struct System : afterhours::System<> {
             enable(C::ExportAsMarkdown, conversation);
             enable(C::CopyConversation, conversation);
             enable(C::ChooseModel, app->view == SmartView::Chat);
+            enable(C::DecreaseEffort, app->view == SmartView::Chat);
+            enable(C::IncreaseEffort, app->view == SmartView::Chat);
             enable(C::PreviousDay, conversation);
             enable(C::NextDay, conversation);
             enable(C::ToggleCompanion, conversation);

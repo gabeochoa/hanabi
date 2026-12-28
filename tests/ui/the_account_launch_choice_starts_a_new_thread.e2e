@@ -1,0 +1,36 @@
+# The account's launch choice was parsed for a long time and read by
+# nothing. With no local pick, the composer now names the model and effort
+# chosen on the web, and the create carries exactly those. The live
+# fallback on another thread stays a different fact: its panel names the
+# model that was asked for and the one actually serving.
+#
+# settings: {"window_width":1280,"window_height":860,"open_tabs":[],"active_tab":"","theme":"dark","default_model":"default","default_effort":""}
+# env: HANABI_TEST_OVERLAY=composer HANABI_MODEL_DEMO=1 HANABI_MOCK_MODELS=claude-opus-5,claude-sonnet-5,claude-fable-5 HANABI_MOCK_SYNCED_HARNESS=native HANABI_MOCK_SYNCED_MODEL=claude-sonnet-5 HANABI_MOCK_SYNCED_EFFORT=xhigh
+wait_frames 24
+expect_text "Sonnet 5 · xhigh"
+click_ui composer_reply_input
+type "start from my account choice"
+wait_frames 6
+click_ui composer_send
+wait_frames 60
+require_thread new1
+expect_backend_tuning new1 claude-sonnet-5 xhigh
+
+# A live refusal fallback isn't this Mac's fallback setting. Fable was
+# asked for and Opus is serving, and an effort chord can't erase that by
+# confirming a tuning echo that says nothing about who is serving.
+open_thread rmodel
+wait_frames 20
+expect_open rmodel
+expect_text "Opus 4.8 (fell back)"
+click_ui composer_model
+wait_frames 12
+assert_ui model_popover_fallback_note hidden=false
+expect_text "Fable 5 isn't serving; Opus 4.8 is."
+key ESCAPE
+wait_frames 8
+key CTRL+SHIFT+PERIOD
+wait_frames 16
+expect_backend_tuning rmodel - xhigh
+expect_no_ui model_popover
+expect_text "Opus 4.8 (xhigh, fell back)"
