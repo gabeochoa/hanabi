@@ -93,6 +93,7 @@ CLASS = {
     "preview_tabs": ("settings", "preview_tabs"),
     "double_click_tab_handle_zoom": ("settings", "double_click_tab_handle_zoom"),
     "confirm_quit": ("settings", "confirm_quit"),
+    "quit_shortcut_mode": ("settings", "confirm_quit"),
     "escape_stops": ("settings", "escape_stops"),
     "inbox_triage": ("settings", "inbox_triage"),
     # Bindings are displayed in the inbox_triage row; the setter is unused
@@ -150,6 +151,7 @@ CLASS = {
     "plugin_storage_json": ("settings", "store_installed"),
     "composer_templates": ("settings", "templates"),
     "shortcuts": ("settings", "command_chords"),
+    "keybindings": ("settings", "command_chords"),
     "shortcuts_off": ("settings", "command_chords"),
     "global_shortcuts": ("settings", "global_chords"),
     "global_shortcuts_off": ("settings", "global_chords"),

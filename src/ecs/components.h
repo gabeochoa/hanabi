@@ -1760,6 +1760,14 @@ struct AppComponent : public afterhours::BaseComponent {
     // Home and the smart views. Empty = no cursor; the first arrow press puts
     // one on the nearest end of the list.
     std::string listCursorId;
+    // Where that row sat on screen last frame, published by the card
+    // that drew it. Shift+F10 opens the row's menu from the row
+    // itself, the way a right-click opens it from the pointer; a
+    // width of zero means no frame has drawn the cursor row yet.
+    float listCursorRectX = 0.0f;
+    float listCursorRectY = 0.0f;
+    float listCursorRectW = 0.0f;
+    float listCursorRectH = 0.0f;
     // Test/screenshot only: a run of text to pre-select in the transcript, so
     // the selection band can be captured without a live drag. Empty normally.
     std::string selectDemo;

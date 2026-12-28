@@ -558,6 +558,108 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
     }
 }
 
+// What a `when` clause can ask about, read off live state at the
+// moment a chord lands. Every key here is something the app already
+// tracks for its own reasons; none is kept just for rules, so none
+// can drift from what the reader sees. A key that isn't here reads
+// false (keybindings.h), which is how a rule naming some other
+// build's surface stays quiet instead of misfiring.
+inline hanabi::keybindings::Context keybinding_context(
+    AppComponent& app, LayoutComponent* layout) {
+    hanabi::keybindings::Context out;
+    const bool composer = app.keyboardClaim.caretInComposer;
+    const bool field = app.keyboardClaim.caretInField;
+    const bool find = app.pane().findOpen || app.viewerFindOpen;
+    const auto* record = companion_open::record(app, companion_open::focused_session(app));
+    out.set("composerFocus", composer);
+    out.set("editableFocus", composer || field);
+    out.set("findOpen", find);
+    // The find bar's field isn't the composer, so a caret in some
+    // other field while find is up is find's caret in every state the
+    // reader can actually reach without clicking away first.
+    out.set("findFocus", find && field);
+    out.set("panelOpen", (record != nullptr && record->open) ||
+                             !app.viewerImagePath.empty());
+    out.set("viewerOpen", !app.viewerImagePath.empty());
+    out.set("paletteOpen", app.paletteOpen);
+    out.set("listCursor", !app.listCursorId.empty());
+    out.set("chatOpen", !conversation_on_screen(app).empty());
+    out.set("draftThread", model::is_new_panel(app.pane().selectedId));
+    out.set("composerEmpty", !app.composerHasContent);
+    out.set("turnRunning",
+            app.pane().openSession &&
+                (app.pane().openSession->summary.state == api::ThreadState::Running ||
+                 app.pane().openSession->summary.state == api::ThreadState::Working));
+    out.set("sidebarOpen", layout == nullptr || !layout->sidebarCollapsed);
+    out.set("isMac", true);
+    return out;
+}
+
+// The registry commands with no menu row. Each re-checks its own
+// target, the way the menu dispatch does, so a rule that fires in a
+// context its author didn't picture no-ops rather than acting on
+// whatever happens to be nearby.
+inline bool dispatch_extra(std::string_view id, AppComponent& app) {
+    if (id == "close_panel") {
+        const auto* record =
+            companion_open::record(app, companion_open::focused_session(app));
+        if ((record == nullptr || !record->open) && app.viewerImagePath.empty())
+            return false;
+        companion_open::close_panel(app);
+        return true;
+    }
+    if (id == "close_find") {
+        if (!app.pane().findOpen && !app.viewerFindOpen) return false;
+        app.pane().findOpen = false;
+        app.viewerFindOpen = false;
+        app.refocusComposer = true;
+        return true;
+    }
+    if (id == "focus_composer") {
+        app.request_composer_focus();
+        app.refocusComposer = true;
+        return true;
+    }
+    if (id == "show_row_menu") {
+        if (app.listCursorId.empty() || app.listCursorRectW <= 0.0f) return false;
+        app.close_row_menu();
+        app.rowMenuOpen = true;
+        app.rowMenuSessionId = app.listCursorId;
+        // From the row, not from a pointer that may be anywhere: the
+        // menu drops from the cursor row's lower left, and the menu
+        // placement keeps it on screen from there.
+        app.rowMenuX = app.listCursorRectX + 24.0f;
+        app.rowMenuY = app.listCursorRectY + app.listCursorRectH;
+        return true;
+    }
+    if (id == "star_current_conversation") {
+        const std::string here = conversation_on_screen(app);
+        if (here.empty()) return false;
+        app.requestToggleStar = here;
+        return true;
+    }
+    return false;
+}
+
+// Run one registry command if the app can run it now. Menu commands
+// keep every gate the polling loop always applied -- a sheet owns the
+// keyboard, a switched-off chord stays off, a command with no current
+// target doesn't act. The rest answer to the sheet gate and their own
+// target check. False means nothing ran.
+inline bool dispatch_registered(const hanabi::keybindings::CommandInfo& command,
+                                AppComponent& app, LayoutComponent* layout) {
+    if (command.menu) {
+        if (command_blocked_by_sheet(app, *command.menu)) return false;
+        if (!Settings::get().get_shortcut_enabled(*command.menu)) return false;
+        if (!menubar_command_enabled(static_cast<int>(*command.menu))) return false;
+        dispatch(*command.menu, app, layout);
+        return true;
+    }
+    if (command_blocked_by_sheet(app, hanabi::shortcuts::Command::Count))
+        return false;
+    return dispatch_extra(command.id, app);
+}
+
 struct System : afterhours::System<> {
     bool should_iterate() const override { return false; }
 
@@ -571,7 +673,22 @@ struct System : afterhours::System<> {
         if (revision != shortcutRevision_) {
             shortcutRevision_ = revision;
             menubar_refresh_shortcuts();
+            registry_ = hanabi::keybindings::build(Settings::get().get_shortcuts(),
+                                                    Settings::get().keybinding_rules());
+            chords_ = registry_.chords();
+            // A dropped rule says so once, where the reader will see
+            // it; Settings > Keyboard keeps the full list. Silence
+            // here would read as the chord simply not working.
+            if (!warned_ && !Settings::get().keybinding_warnings().empty()) {
+                warned_ = true;
+                app->raise_toast(Settings::get().keybinding_warnings().front(), "",
+                                 AppComponent::ToastUndo::None);
+            }
         }
+        if (const int hint = menubar_take_quit_hint(); hint != 0)
+            app->raise_toast(hint == 1 ? "Keep holding Cmd+Q to quit"
+                                       : "Press Cmd+Q again to quit",
+                             "", AppComponent::ToastUndo::None);
 
         menubar_set_command_enabled(
             static_cast<int>(hanabi::shortcuts::Command::ArchiveCurrentConversation),
@@ -652,27 +769,45 @@ struct System : afterhours::System<> {
                          *app, layout);
 
         if (app->shortcutRecording >= 0 || app->triageRecording >= 0 ||
-            app->globalRecording >= 0)
+            app->globalRecording >= 0) {
+            // A chord pressed at a recorder belongs to the recorder.
+            // Dropping the monitor's copy here keeps it from firing
+            // when the recording ends.
+            int droppedKey = 0;
+            unsigned char droppedModifiers = 0;
+            (void)menubar_take_rule_chord(&droppedKey, &droppedModifiers);
             return;
-        for (const auto& item : hanabi::shortcuts::kDefinitions) {
-            const auto bound = Settings::get().get_shortcut(item.command);
-            if (bound.empty()) continue;
-            const auto alias = hanabi::shortcuts::shifted_alias(item.command, bound);
+        }
+        // A Cmd chord the reader's rules claim, taken by the native
+        // monitor before the menu could answer it (menubar.mm). The
+        // registry decides what it means here, defaults included, so
+        // a clause that doesn't hold falls back to the menu command
+        // the chord always had.
+        int ruleKey = 0;
+        unsigned char ruleModifiers = 0;
+        if (menubar_take_rule_chord(&ruleKey, &ruleModifiers)) {
+            const auto context = keybinding_context(*app, layout);
+            if (const auto* command =
+                    registry_.resolve({ruleKey, ruleModifiers}, context))
+                dispatch_registered(*command, *app, layout);
+            return;
+        }
+        for (const auto chord : chords_) {
             // Poll before the enabled checks: a switched-off or currently
             // unavailable chord is read and refused, not invisible.
-            const bool pressed = hanabi::keys::shortcut_pressed(bound) ||
-                                 (alias && hanabi::keys::shortcut_pressed(*alias));
-            if (!pressed) continue;
-            if (command_blocked_by_sheet(*app, item.command)) continue;
-            if (!Settings::get().get_shortcut_enabled(item.command)) continue;
-            if (!menubar_command_enabled(static_cast<int>(item.command))) continue;
-            dispatch(item.command, *app, layout);
-            break;
+            if (!hanabi::keys::shortcut_pressed(chord)) continue;
+            const auto context = keybinding_context(*app, layout);
+            const auto* command = registry_.resolve(chord, context);
+            if (command != nullptr && dispatch_registered(*command, *app, layout))
+                break;
         }
     }
 
    private:
     std::uint64_t shortcutRevision_ = std::numeric_limits<std::uint64_t>::max();
+    hanabi::keybindings::Registry registry_;
+    std::vector<hanabi::shortcuts::Shortcut> chords_;
+    bool warned_ = false;
 };
 
 }  // namespace ecs::commands
