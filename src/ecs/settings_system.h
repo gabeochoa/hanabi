@@ -1848,8 +1848,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_diff_layout_row(UIContext<InputAction>& ctx, Entity& parent,
                                 AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 920, "Diff layout", "settings_diff_layout_label");
-        real_segmented(ctx, parent, 921, {"Stacked", "Split"},
+        row_name(ctx, parent, row_element_id(), "Diff layout", "settings_diff_layout_label");
+        real_segmented(ctx, parent, row_element_id(1), {"Stacked", "Split"},
                        Settings::get().get_diff_layout() == "split" ? 1 : 0,
                        "settings_diff_layout", [](int i) {
                            Settings::get().set_diff_layout(i == 1 ? "split" : "stacked");
@@ -1859,9 +1859,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_diff_hide_whitespace_row(UIContext<InputAction>& ctx, Entity& parent,
                                          AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 922, "Hide whitespace changes",
+        row_name(ctx, parent, row_element_id(), "Hide whitespace changes",
                  "settings_diff_hide_whitespace_label");
-        real_switch(ctx, parent, 923, Settings::get().get_diff_hide_whitespace(),
+        real_switch(ctx, parent, row_element_id(1), Settings::get().get_diff_hide_whitespace(),
                     "settings_diff_hide_whitespace",
                     [](bool v) { Settings::get().set_diff_hide_whitespace(v); });
     }
@@ -1869,8 +1869,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_diff_colors_row(UIContext<InputAction>& ctx, Entity& parent,
                                 AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 924, "Diff colors", "settings_diff_colors_label");
-        real_segmented(ctx, parent, 925, {"Red and green", "Blue and orange"},
+        row_name(ctx, parent, row_element_id(), "Diff colors", "settings_diff_colors_label");
+        real_segmented(ctx, parent, row_element_id(1), {"Red and green", "Blue and orange"},
                        Settings::get().get_diff_colors() == "blue_orange" ? 1 : 0,
                        "settings_diff_colors", [](int i) {
                            Settings::get().set_diff_colors(i == 1 ? "blue_orange" : "red_green");
