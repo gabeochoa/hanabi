@@ -687,12 +687,15 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
     // half-written tables and fences and the settled row must never be
     // served that answer, and it says whether a tool row stands under
     // the words, because that row is in the height.
-    const std::string key =
+    std::string key =
         (m.id.empty() ? ("i" + std::to_string(index)) : m.id) +
         (raw ? "|raw" : rich ? "|r" : "|f") +
         (isLive ? (live_activity(m).empty() ? "|live" : "|live+tool") : "") +
-        (hanabi::redact::broadcast_mode() ? "|bc" : "") + zoom_key() +
+        zoom_key() +
         (refs.signature.empty() ? std::string() : "|t" + refs.signature);
+    // A masked body measures differently from the same body in the
+    // clear, so the two can't share a cache entry.
+    if (hanabi::redact::broadcast_mode()) key += "|bc";
     const std::size_t staleWas =
         hanabi::prof::enabled() ? render_cache().stale() : 0;
     {
