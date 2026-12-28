@@ -60,6 +60,10 @@ enum class Command : int {
     // File > Archive Current Conversation (the reference's 0.8.3). Unassigned by
     // default, like the reference: the user picks its key in Settings.
     ArchiveCurrentConversation,
+    // File > Settle Thread. It earns a chord where archiving didn't,
+    // because settling is the reversible filing: new activity undoes
+    // it on its own, so a key pressed by mistake costs nothing.
+    SettleThread,
     // Help > Report a Bug (the reference's 0.8.9 bug report). Unassigned.
     ReportBug,
     FocusPreviousPane,
@@ -121,10 +125,6 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
-    // File > Settle Thread. It earns a chord where archiving didn't,
-    // because settling is the reversible filing: new activity undoes
-    // it on its own, so a key pressed by mistake costs nothing.
-    SettleThread,
     Count,
 };
 
@@ -386,6 +386,12 @@ inline constexpr std::array<Definition,
          "Archive Current Conversation",
          "File",
          {},},
+        {Command::SettleThread,
+         "thread.settle",
+         "Settle Thread",
+         "File",
+         {afterhours::keys::S,
+          static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
         {Command::ReportBug,
          "report_bug",
          "Report a Bug\xe2\x80\xa6",
@@ -637,12 +643,6 @@ inline constexpr std::array<Definition,
          "Open Web Panel",
          "View",
          {},},
-        {Command::SettleThread,
-         "thread.settle",
-         "Settle Thread",
-         "File",
-         {afterhours::keys::S,
-          static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty

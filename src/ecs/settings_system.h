@@ -1549,10 +1549,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_auto_settle_days_row(UIContext<InputAction>& ctx,
                                      Entity& parent, AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 920, "Days before auto-settle",
+        row_name(ctx, parent, row_element_id(), "Days before auto-settle",
                  "settings_auto_settle_days");
         const int days = Settings::get().get_auto_settle_days();
-        real_stepper(ctx, parent, 921,
+        real_stepper(ctx, parent, row_element_id(1),
                      std::to_string(days) + (days == 1 ? " day" : " days"),
                      days > hanabi::settlement::kMinIdleDays,
                      days < hanabi::settlement::kMaxIdleDays,
