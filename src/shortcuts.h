@@ -992,9 +992,15 @@ inline Validation validate(Command command, Shortcut candidate,
                              (candidate.modifiers & CommandModifier) == 0;
     const bool controlModel = candidate.key == M &&
                               candidate.modifiers == ControlModifier;
+    // The effort pair is admitted by its exact shape. Control with a
+    // punctuation key generally still belongs to typing.
+    const bool controlEffort =
+        (candidate.key == COMMA || candidate.key == PERIOD) &&
+        candidate.modifiers ==
+            static_cast<std::uint8_t>(ControlModifier | ShiftModifier);
     const bool functionKey = candidate.key >= F1 && candidate.key <= F12;
     if ((candidate.modifiers & CommandModifier) == 0 && !controlTab &&
-        !optionArrow && !controlModel && !functionKey)
+        !optionArrow && !controlModel && !controlEffort && !functionKey)
         return {
             false,
             "Include Command so normal typing and navigation stay unchanged."};
