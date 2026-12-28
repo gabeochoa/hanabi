@@ -27,8 +27,16 @@ wait_frames 10
 expect_text "Auto-settle inactive threads"
 expect_text "Days before auto-settle"
 expect_text "7 days"
+# The gap notes sit at the foot of the pane, below the confirmations
+# and the archived list that joined it since.
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -20
+wait_frames 8
 expect_text "Auto-settle merged threads"
 expect_text "Needs server support"
+scroll_wheel 0 600
+wait_frames 8
 
 # Off gives the rule's thread back; on files it again.
 click_ui settings_auto_settle_idle

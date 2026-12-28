@@ -297,6 +297,8 @@ bool Settings::load_save_file_from_disk() {
         yap_level_ = j.value("yap_level", yap_level_);
         auto_archive_days_ = j.value("auto_archive_days", auto_archive_days_);
         auto_settle_idle_ = j.value("auto_settle_idle", false);
+        confirm_unpin_ = j.value("confirm_unpin", false);
+        confirm_archive_ = j.value("confirm_archive", false);
         ++settlement_revision_;
         auto_settle_days_ = hanabi::settlement::clamped_days(
             j.value("auto_settle_days", hanabi::settlement::kDefaultIdleDays));
@@ -781,6 +783,8 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["auto_archive_days"] = auto_archive_days_;
     j["auto_settle_idle"] = auto_settle_idle_;
     j["auto_settle_days"] = auto_settle_days_;
+    j["confirm_unpin"] = confirm_unpin_;
+    j["confirm_archive"] = confirm_archive_;
     {
         nlohmann::json records = nlohmann::json::object();
         for (const auto& [id, r] : thread_settlement_) {
@@ -1903,6 +1907,19 @@ void Settings::set_auto_settle_days(int days) {
     request_save();
 }
 
+bool Settings::get_confirm_unpin() const { return confirm_unpin_; }
+void Settings::set_confirm_unpin(bool on) {
+    if (on == confirm_unpin_) return;
+    confirm_unpin_ = on;
+    request_save();
+}
+bool Settings::get_confirm_archive() const { return confirm_archive_; }
+void Settings::set_confirm_archive(bool on) {
+    if (on == confirm_archive_) return;
+    confirm_archive_ = on;
+    request_save();
+}
+
 const hanabi::settlement::Inputs& Settings::settlement_inputs(
     std::int64_t now) const {
     if (settlement_cache_revision_ != settlement_revision_ ||
@@ -2072,6 +2089,13 @@ void Settings::set_read_seq(const std::string& id, int64_t seq) {
     if (id.empty() || seq <= 0) return;
     auto it = read_seq_.find(id);
     if (it != read_seq_.end() && it->second >= seq) return;
+    read_seq_[id] = seq;
+    ++read_revision_;
+    request_save();
+}
+void Settings::rewind_read_seq(const std::string& id, int64_t seq) {
+    if (id.empty() || seq <= 0) return;
+    if (get_read_seq(id) == seq) return;
     read_seq_[id] = seq;
     ++read_revision_;
     request_save();

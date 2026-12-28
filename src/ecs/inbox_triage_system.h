@@ -157,10 +157,7 @@ struct InboxTriageSystem : afterhours::System<UIContext<InputAction>> {
                 for (const auto& option : hanabi::snooze_presets::options(now)) {
                     if (option.choice != hanabi::snooze_presets::Choice::Tomorrow8am)
                         continue;
-                    hanabi::inbox_sync::SnoozeRequest req;
-                    req.session_id = app->listCursorId;
-                    req.until = option.until;
-                    app->inbox.request = req;
+                    app->lifecycle.ask_snooze(app->listCursorId, option.until);
                     break;
                 }
                 break;

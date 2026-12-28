@@ -13,7 +13,7 @@ expect_no_ui tab_menu_archive_close
 assert_ui tab_menu_close hidden=false
 click_ui tab_menu_archive
 wait_frames 8
-expect_no_ui toast
+expect_text "Thread unarchived"
 # Reopening the menu proves it landed: the combined row is back.
 right_click_ui tab_active
 wait_frames 8

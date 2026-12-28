@@ -30,9 +30,8 @@ click_ui row_menu_archive
 wait_frames 8
 
 expect_text "PERSONAL (10)"
-# One thread gets no archive toast and no Undo. The bulk fixture proves
-# the multi-target toast still exists; this is the other half of that rule.
-expect_no_ui toast
+# One thread gets the same five seconds of undo as a selection does.
+expect_text "Thread archived"
 
 # Go looking for it under Archived, which is where the menu said it went.
 click_text Archived
@@ -46,5 +45,5 @@ wait_frames 6
 expect_text "Unarchive"
 click_ui row_menu_archive
 wait_frames 8
-expect_no_ui toast
+expect_text "Thread unarchived"
 expect_no_text "SKU backfill"

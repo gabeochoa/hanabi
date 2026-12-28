@@ -1170,7 +1170,8 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             mark.unreadStamp = newest;  // our own write, not a re-mark
         }
         const int64_t newestSeq = newest_seq_for(*pane.openSession, pane.transcriptMutation.revision);
-        if (newestSeq > 0 && newestSeq > Settings::get().get_read_seq(openId0)) {
+        if (newestSeq > 0 && newestSeq > Settings::get().get_read_seq(openId0) &&
+            !app.lifecycle.holds_unread(openId0, newestSeq)) {
             Settings::get().set_read_seq(openId0, newestSeq);
             mark.unreadSeq = newestSeq;
         }

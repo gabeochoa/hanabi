@@ -587,6 +587,9 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
     bool haveBand = false;
     std::vector<std::string> renderedIds;
     renderedIds.reserve(static_cast<size_t>(win.last - win.first));
+    // Every visual row, children as blanks, for a range drag.
+    std::vector<std::string> visualIds;
+    visualIds.reserve(static_cast<size_t>(win.last - win.first));
 
     render_row_spacer(ctx, parent, base + kSpacerAboveIdOffset, win.above);
 
@@ -621,7 +624,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
                     .with_roundness(0.0f)
                     .with_debug_name("child_row_wrap"));
             const afterhours::EntityID childEnt = render_chat_row(
-                ctx, wrap.ent(), 1, *s, app, archived, panelW, key);
+                ctx, wrap.ent(), 1, *s, app, archived, panelW, key, true);
             if (!haveBand) {
                 auto opt = EntityHelper::getEntityForID(childEnt);
                 if (opt.valid() && opt->has<afterhours::ui::UIComponent>()) {
@@ -629,6 +632,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
                     haveBand = true;
                 }
             }
+            visualIds.emplace_back();
             (void)slot;
             continue;
         }
@@ -659,6 +663,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
             render_snippet(ctx, wrap.ent(), snippetScratch_, q, panelW);
         }
         renderedIds.push_back(s->id);
+        visualIds.push_back(s->id);
         if (!haveBand) {
             auto opt = EntityHelper::getEntityForID(rowEnt);
             if (opt.valid() &&
@@ -673,7 +678,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
         // pinned-prefix cap are not draggable: their new place could not be
         // recorded, and a gesture that silently does nothing is worse than
         // one that never starts.
-        if (ctx.mouse.left_down && ctx.is_active(rowEnt) &&
+        if (!app.lifecycle.range.active() && ctx.mouse.left_down && ctx.is_active(rowEnt) &&
             static_cast<size_t>(slot) < model::kRowOrderMax) {
             if (drag.sessionId != s->id) {
                 drag = AppComponent::RowDrag{};
@@ -694,6 +699,24 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
     }
 
     render_row_spacer(ctx, parent, base + kSpacerBelowIdOffset, win.below);
+
+    if (haveBand && !band && q.empty()) {
+        // Where this section stood, header included, for a row dragged
+        // in from another one. Only the main list: a provider band has
+        // its own scroller and its rows file through their own sections.
+        app.lifecycle.bands.push_back(
+            {key, bandY - (headerless ? 0.0f : kSbSectionH),
+             bandY + kRowHeight * static_cast<float>(visualIds.size())});
+    }
+    if (haveBand && app.lifecycle.range.active() &&
+        app.lifecycle.range.section == key &&
+        !app.lifecycle.range.cancelled) {
+        const auto run = hanabi::lifecycle::range_ids(
+            visualIds, app.lifecycle.range.anchor,
+            hanabi::lifecycle::visual_row_at(ctx.mouse.pos.y, bandY, kRowHeight,
+                                             static_cast<int>(visualIds.size())));
+        if (!run.empty()) app.lifecycle.range.ids = run;
+    }
 
     if (drag.folderKey == key && !drag.sessionId.empty() && haveBand &&
         !renderedIds.empty()) {
@@ -724,7 +747,15 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
     // Drop. The manual order is sidebar-owned state (not the shared
     // sessions vector), so it is applied right here rather than parked as a
     // request: the geometry that decided the slot is only in hand now.
-    if (ctx.mouse.just_released && dragIsHere && !drag.visibleIds.empty()) {
+    if (ctx.mouse.just_released && dragIsHere && app.lifecycle.drop) {
+        // The row left its section. Filing it where it landed is the
+        // whole point of carrying it there, so the manual order of the
+        // section it came from doesn't move.
+        app.lifecycle.ask_one(*app.lifecycle.drop, drag.sessionId);
+        app.lifecycle.drop.reset();
+        app.lifecycle.drop_section.clear();
+        drag = AppComponent::RowDrag{};
+    } else if (ctx.mouse.just_released && dragIsHere && !drag.visibleIds.empty()) {
         auto next = model::reorder_rows(drag.visibleIds, drag.sessionId,
                                         drag.dropIndex);
         app.rowOrder[key] = next;

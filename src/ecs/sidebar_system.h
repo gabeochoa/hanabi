@@ -94,6 +94,7 @@
 #include "bug_report_open.h"
 #include "snooze_wake.h"
 #include "catalog_board_data.h"
+#include "thread_lifecycle.h"
 #include "../ui/field_caret.h"
 #include "../ui/field_chrome.h"
 #include "ui_imports.h"
@@ -365,10 +366,82 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // dragged group's rendered band (render_group), so the line the user sees
     // and the slot the drop uses are the same number. Clamped to the scroll
     // viewport so a drag past the last row cannot paint over the chrome.
+    // A small plate following the pointer, naming what letting go
+    // would do. The gesture's own words, where the reader is looking,
+    // rather than a tooltip that waits for them to stop.
+    void render_drag_pill(UIContext<InputAction>& ctx, Entity& uiRoot,
+                          const std::string& text, const char* dbg) {
+        const float w = std::ceil(theme::text_px(text, theme::type::CHROME_BODY)) + 20.0f;
+        const float x = std::clamp(ctx.mouse.pos.x + 14.0f, 4.0f,
+                                   std::max(4.0f, hanabi::viewport::width() - w - 4.0f));
+        const float y = std::clamp(ctx.mouse.pos.y + 14.0f, 4.0f,
+                                   std::max(4.0f, hanabi::viewport::height() - 30.0f));
+        div(ctx, mk(uiRoot, 8891),
+            ComponentConfig{}
+                .with_label(text)
+                .with_size(ComponentSize{pixels(w), pixels(24)})
+                .with_absolute_position()
+                .with_translate(x, y)
+                .with_custom_background(theme::accent_fill())
+                .with_custom_text_color(theme::on_fill(theme::accent_fill()))
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Center)
+                .with_corner_radius(12.0f)
+                .with_render_layer(21)
+                .with_ignore_pointer_events()
+                .with_debug_name(dbg));
+    }
+
     void render_drop_line(UIContext<InputAction>& ctx, Entity& uiRoot,
                           AppComponent& app, const LayoutComponent::Rect& r,
                           float scrollH) {
+        namespace lc = hanabi::lifecycle;
+        if (app.lifecycle.range.active()) {
+            // The release resolves here, after the rows drew: a row
+            // click on the same frame still sees the range standing and
+            // doesn't also open the thread under the pointer.
+            if (ctx.mouse.just_released || !ctx.mouse.left_down) {
+                if (!app.lifecycle.range.cancelled)
+                    app.lifecycle.ask(app.lifecycle.range.verb,
+                                      app.lifecycle.range.ids);
+                app.lifecycle.range = lc::Range{};
+                return;
+            }
+            if (!app.lifecycle.range.cancelled &&
+                !app.lifecycle.range.ids.empty())
+                render_drag_pill(
+                    ctx, uiRoot,
+                    lc::act_label(app.lifecycle.range.verb,
+                                  static_cast<int>(app.lifecycle.range.ids.size())),
+                    "range_drag_pill");
+            return;
+        }
         if (!app.rowDrag.live) return;
+        if (app.lifecycle.drop) {
+            // Another section: light where the row would land and say
+            // what landing there means, instead of a reorder line that
+            // promises a slot in a list the row is leaving.
+            for (const lc::Band& band : app.lifecycle.bands_shown)
+                if (band.key == app.lifecycle.drop_section)
+                    div(ctx, mk(uiRoot, 8890),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{
+                                pixels(r.width - 8.0f),
+                                pixels(std::max(0.0f, band.bottom - band.top))})
+                            .with_absolute_position()
+                            .with_translate(r.x + 4.0f, band.top)
+                            .with_custom_background(theme::wash(theme::accent(), 0.14))
+                            .with_border(theme::accent(), pixels(1.0f))
+                            .with_corner_radius(8.0f)
+                            .with_render_layer(20)
+                            .with_ignore_pointer_events()
+                            .with_debug_name("section_drop_zone"));
+            render_drag_pill(ctx, uiRoot,
+                             lc::verb_word(*app.lifecycle.drop),
+                             "section_drag_pill");
+            return;
+        }
         const float top = dragClipH_ > 0.0f
                               ? dragClipTop_
                               : r.y + scroll_top_offset(
@@ -461,6 +534,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // filter. The row in force carries a tick.
     static constexpr const char* kListMenuId = "\x1f" "list";
     static constexpr const char* kBulkMoveMenuId = "\x1f" "bulk-move";
+    static constexpr const char* kBulkTriageMenuId = "\x1f" "bulk-triage";
     static constexpr const char* kSpaceMenuPrefix = "\x1f" "space:";
     static constexpr const char* kSavedMenuId = "\x1f" "saved";
     static constexpr const char* kManageMenuId = "\x1f" "manage";
@@ -1505,6 +1579,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app, float panelW);
 
     void render_bulk_move_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app);
+    void render_bulk_triage_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app);
 
     void render_search(UIContext<InputAction>& ctx, Entity& parent,
                        AppComponent& app, float panelW);
@@ -2195,7 +2270,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                                          const api::SessionSummary& s,
                                          AppComponent& app, bool archived,
                                          float panelW,
-                                         const std::string& sectionKey = "");
+                                         const std::string& sectionKey = "",
+                                         bool child = false);
 
     // The indent of a child row under its parent: the parent's glyph slot
     // plus the gap, so the child's own glyph lines up under the parent's

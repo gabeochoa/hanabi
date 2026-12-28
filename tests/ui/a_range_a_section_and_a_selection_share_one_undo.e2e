@@ -1,0 +1,183 @@
+# Filing threads by hand, every way the sidebar offers it, with one undo
+# behind all of them. A hovered row's button drags out a contiguous range
+# (Escape calls it off), a row carried into another section files itself
+# where it lands, and a selection pins, settles and snoozes beyond the
+# archive it could already do. Each act gets exactly one notice, and
+# Cmd+Z or its Undo puts every thread that act touched back where it was.
+#
+# The fixture pins one thread, settles another and folds Needs you, so
+# Pinned, Recents and Settled all stand on screen together. The writes
+# are this Mac's filing plus the mock's inbox state; nothing here claims
+# a live backend.
+#
+# env: HANABI_SETTLEMENT_DEMO=1 HANABI_READ_SEQ_DEMO=1 HANABI_WIN_W=1100 HANABI_WIN_H=900
+# settings: {"window_width":1100,"window_height":900,"open_tabs":["rexempt"],"active_tab":"rexempt","theme":"dark","session_grouping":"status","collapsed_sections":["needs_you"],"starred":["r8"],"thread_settlement":{"rsettled":{"settled_at":1781524800}},"shortcuts":{"thread.toggleRead":"cmd+shift+u"}}
+require_thread rexempt
+wait_frames 16
+expect_text "PINNED"
+expect_text "RECENTS"
+expect_text "SETTLED"
+
+# Escape calls a range off before anything moves.
+hover_ui chat_row_id_t3
+wait_frames 8
+assert_ui row_file_t3 hidden=false
+mouse_down_ui row_file_t3
+wait_frames 4
+hover_ui chat_row_id_r11
+wait_frames 6
+expect_text "Settle 4 threads"
+key ESCAPE
+wait_frames 4
+mouse_up
+wait_frames 12
+expect_settlement t3 active
+expect_no_ui toast
+
+# The same drag, let go: four threads, one notice, and Cmd+Z with no
+# field focused takes the whole act back.
+hover_ui chat_row_id_t3
+wait_frames 8
+mouse_down_ui row_file_t3
+wait_frames 4
+hover_ui chat_row_id_r11
+wait_frames 6
+mouse_up
+wait_frames 16
+expect_text "4 threads settled"
+expect_settlement t3 manual
+expect_settlement r11 manual
+key CMD+Z
+wait_frames 16
+expect_settlement t3 active
+expect_settlement r11 active
+
+# A row carried into Settled. The section lights up and the pill names
+# what letting go means, rather than a reorder line promising a slot.
+mouse_down_ui chat_row_id_rexempt
+wait_frames 3
+hover_ui chat_row_id_r11
+wait_frames 3
+hover_ui folder_head_Settled
+wait_frames 6
+assert_ui section_drop_zone hidden=false
+expect_text "Move to Settled"
+mouse_up
+wait_frames 16
+expect_settlement rexempt manual
+click_ui toast_undo
+wait_frames 16
+expect_settlement rexempt active
+
+# And a pin carried back to the live list, which is an unpin by drag.
+mouse_down_ui chat_row_id_r8
+wait_frames 3
+hover_ui folder_head_Recents
+wait_frames 6
+expect_text "Move to the live list"
+mouse_up
+wait_frames 16
+expect_starred r8 no
+click_ui toast_undo
+wait_frames 16
+expect_starred r8 yes
+
+# A selection snoozes together. The inbox driver takes one write at a
+# time, so this also proves the second snooze and the undo behind it
+# weren't dropped for arriving too quickly.
+click_ui sb_search_filter
+wait_frames 6
+click_ui list_menu_select
+wait_frames 6
+click_ui chat_row_id_t3
+wait_frames 4
+click_ui chat_row_id_r11
+wait_frames 4
+expect_text "2 selected"
+click_ui bulk_triage
+wait_frames 8
+click_ui bulk_triage_snooze
+wait_frames 6
+click_ui bulk_triage_snooze_one_hour
+wait_frames 40
+expect_text "2 threads snoozed"
+expect_filing t3 snoozed yes
+expect_filing r11 snoozed yes
+click_ui toast_undo
+wait_frames 60
+expect_filing t3 snoozed no
+expect_filing r11 snoozed no
+
+# The same selection pins and settles, one notice each.
+click_ui chat_row_id_t3
+wait_frames 4
+click_ui chat_row_id_r11
+wait_frames 4
+click_ui bulk_triage
+wait_frames 8
+click_ui bulk_triage_pin
+wait_frames 16
+expect_text "2 threads pinned"
+expect_starred t3 yes
+click_ui toast_undo
+wait_frames 16
+expect_starred t3 no
+expect_starred r11 no
+click_ui chat_row_id_t3
+wait_frames 4
+click_ui chat_row_id_r11
+wait_frames 4
+click_ui bulk_triage
+wait_frames 8
+click_ui bulk_triage_settle
+wait_frames 16
+expect_settlement t3 manual
+click_ui toast_undo
+wait_frames 16
+expect_settlement t3 active
+key ESCAPE
+wait_frames 8
+
+# Snoozed is a shelf of its own here, so carrying a row out of its band
+# altogether is how you wake it by drag.
+right_click_ui chat_row_id_t3
+wait_frames 8
+click_ui row_menu_snooze
+wait_frames 6
+click_ui row_menu_snooze_one_hour
+wait_frames 40
+expect_filing t3 snoozed yes
+expect_text "Thread snoozed"
+click_text "Snoozed" under=sidebar
+wait_frames 12
+assert_ui chat_row_id_t3 hidden=false
+mouse_down_ui chat_row_id_t3
+wait_frames 3
+mouse_move 140 700
+wait_frames 6
+expect_text "Wake"
+mouse_up
+wait_frames 60
+expect_filing t3 snoozed no
+click_text "Home" under=sidebar
+wait_frames 12
+
+# The chords: Cmd+Shift+P pins the thread on screen without opting into
+# triage keys, and the reader's own read chord survives the open pane,
+# which would otherwise mark the thread read again on the next frame.
+key CMD+SHIFT+P
+wait_frames 16
+expect_starred rexempt yes
+key CMD+SHIFT+P
+wait_frames 16
+expect_starred rexempt no
+click_ui chat_row_id_rseq
+wait_frames 20
+require_thread rseq
+expect_filing rseq unread no
+key CMD+SHIFT+U
+wait_frames 20
+expect_filing rseq unread yes
+key CMD+SHIFT+U
+wait_frames 20
+expect_filing rseq unread no

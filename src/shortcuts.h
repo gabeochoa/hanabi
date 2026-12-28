@@ -125,6 +125,16 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
+    // File > Pin Thread, on Cmd+Shift+P beside settle's Cmd+Shift+S.
+    // Pinning used to need a menu or the opt-in triage keys, which made
+    // the commonest filing act the one with no chord of its own. It
+    // toggles, where settle doesn't: a pin is visible at the top of the
+    // list, so a second press can't hide anything by mistake.
+    PinThread,
+    // File > Mark Read or Unread. Unassigned, the way it ships
+    // elsewhere: it's a command you can give a chord to, not one that
+    // should claim a letter from everyone who never triages by key.
+    ToggleThreadRead,
     Count,
 };
 
@@ -643,6 +653,17 @@ inline constexpr std::array<Definition,
          "Open Web Panel",
          "View",
          {},},
+        {Command::PinThread,
+         "thread.pin",
+         "Pin Thread",
+         "File",
+         {afterhours::keys::P,
+          static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
+        {Command::ToggleThreadRead,
+         "thread.toggleRead",
+         "Mark Read or Unread",
+         "File",
+         {},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty
@@ -653,7 +674,8 @@ inline constexpr bool unassigned_by_default(Command command) {
            command == Command::About || command == Command::ToggleCompanion ||
            command == Command::DockCompanion || command == Command::CatchUp ||
            command == Command::LiveAgents || command == Command::OpenWelcome ||
-           command == Command::ToggleWebPanel;
+           command == Command::ToggleWebPanel ||
+           command == Command::ToggleThreadRead;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;

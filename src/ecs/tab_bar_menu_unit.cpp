@@ -718,10 +718,7 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 if (pickedAction == hanabi::snooze_menu::kCustomId) {
                     app.requestSnoozeCustom = keepId;
                 } else if (const auto pick = hanabi::snooze_menu::parse(pickedAction)) {
-                    hanabi::inbox_sync::SnoozeRequest req;
-                    req.session_id = keepId;
-                    req.until = pick->until;
-                    app.inbox.request = req;
+                    app.lifecycle.ask_snooze(keepId, pick->until);
                 }
                 break;
             case Archive:

@@ -431,10 +431,7 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                 } else if (action == hanabi::snooze_menu::kCustomId) {
                     app.requestSnoozeCustom = strip.menuSessionId;
                 } else if (const auto pick = hanabi::snooze_menu::parse(action)) {
-                    hanabi::inbox_sync::SnoozeRequest req;
-                    req.session_id = strip.menuSessionId;
-                    req.until = pick->until;
-                    app.inbox.request = req;
+                    app.lifecycle.ask_snooze(strip.menuSessionId, pick->until);
                 }
             }
         }

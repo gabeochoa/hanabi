@@ -96,6 +96,7 @@
 #include "tab_keep_flash.h"
 #include "companion_open.h"
 #include "tab_model.h"
+#include "../ui/read_cursor.h"
 #include "pane_zoom_system.h"
 #include "ui_clock.h"
 #include "../resize_drive.h"
@@ -7247,6 +7248,38 @@ struct HandleExpectSettlementCommand
     void for_each_with(afterhours::Entity&,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
+        if (cmd.is("expect_filing")) {
+            if (cmd.is_consumed()) return;
+            if (!cmd.has_args(3)) {
+                cmd.fail("expect_filing requires <session id> <archived|snoozed|unread> <yes|no>");
+                return;
+            }
+            const ecs::AppComponent* app = app_component();
+            const api::SessionSummary* s = app ? app->find_summary(cmd.arg(0)) : nullptr;
+            bool got = false;
+            if (s != nullptr) {
+                if (cmd.arg(1) == "archived") got = ecs::model::is_archived(*s);
+                else if (cmd.arg(1) == "snoozed")
+                    got = ecs::parked_snoozes(*app).count(s->id) > 0;
+                else if (cmd.arg(1) == "unread")
+                    got = hanabi::read_cursor::unread_count(
+                              s->last_seq, Settings::get().get_read_seq(s->id)) > 0;
+                else {
+                    cmd.fail("expect_filing: unknown fact '" + cmd.arg(1) + "'");
+                    return;
+                }
+            }
+            if (s != nullptr && got == (cmd.arg(2) == "yes")) {
+                cmd.consume();
+                return;
+            }
+            if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+            cmd.fail(std::format("expect_filing: '{}' {} is {}, expected {}",
+                                 cmd.arg(0), cmd.arg(1),
+                                 s == nullptr ? "unknown" : (got ? "yes" : "no"),
+                                 cmd.arg(2)));
+            return;
+        }
         if (cmd.is_consumed() || !cmd.is("expect_settlement")) return;
         if (!cmd.has_args(2)) {
             cmd.fail("expect_settlement requires <session id> <active|manual|idle|linked-change>");

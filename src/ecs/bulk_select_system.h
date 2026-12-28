@@ -14,6 +14,7 @@
 #include "components.h"
 #include "keyboard_focus.h"
 #include "thread_model.h"
+#include "thread_lifecycle.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -110,7 +111,8 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
                 break;
             case Action::Kind::MarkUnread:
                 if (s != nullptr && s->last_seq > 0) {
-                    Settings::get().set_read_seq(id, std::max<std::int64_t>(1, s->last_seq - 1));
+                    Settings::get().rewind_read_seq(id, std::max<std::int64_t>(1, s->last_seq - 1));
+                    app.lifecycle.unread_held[id] = s->last_seq;
                     app.readMirrored.erase(id);
                 }
                 break;
@@ -143,6 +145,16 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
         b.action = a;
         b.phase = Phase::Running;
         for (const std::string& id : ids) b.outcomes.erase(id);
+        // What these threads looked like before the writes, for the one
+        // undo a bulk archive leaves. Only the threads that actually
+        // filed go into it.
+        archiveBefore_.clear();
+        if (a.kind == Action::Kind::Archive) {
+            const std::set<std::string> snoozed = parked_snoozes(app);
+            for (const std::string& id : ids)
+                if (const auto* s = app.find_summary(id))
+                    archiveBefore_[id] = lifecycle_snapshot(app, *s, snoozed);
+        }
         b.pending.assign(ids.begin(), ids.end());
     }
 
@@ -158,9 +170,15 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
                 if (o.kind == Outcome::Kind::Succeeded) filed.push_back(id);
             if (!filed.empty()) {
                 b.undoIds = filed;
-                app.raise_toast(hanabi::bulk::archived_toast(static_cast<int>(filed.size())), "bulk-archive",
-                                AppComponent::ToastUndo::BulkArchive);
+                hanabi::lifecycle::Undo undo;
+                undo.verb = hanabi::lifecycle::Verb::Archive;
+                for (const std::string& id : filed)
+                    if (const auto it = archiveBefore_.find(id);
+                        it != archiveBefore_.end())
+                        undo.before.push_back(it->second);
+                lifecycle_offer_undo(app, std::move(undo));
             }
+            archiveBefore_.clear();
         } else if (a.kind == Action::Kind::Unarchive) {
             b.undoIds.clear();
         }
@@ -170,6 +188,8 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>&, float) override {
         auto* app = find_singleton<AppComponent>();
         if (!app) return;
+        // Filing acts other surfaces asked for, before anything draws.
+        lifecycle_drain(*app);
         auto& b = app->bulk;
         if (b.selecting && hanabi::keys::pressed(hanabi::keys::kEscape) && list_has_the_keyboard(*app) &&
             !b.moveMenuOpen) {
@@ -253,6 +273,7 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
     int recheckFramesLeft_ = 0;
     std::vector<std::string> recheckIds_;
     Action lastAction_;
+    std::map<std::string, hanabi::lifecycle::Snapshot> archiveBefore_;
 };
 
 }  // namespace ecs

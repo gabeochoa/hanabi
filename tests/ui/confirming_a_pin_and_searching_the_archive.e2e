@@ -1,0 +1,62 @@
+# The confirmations a reader can ask for, and the archive as a page.
+# Both switches ship off because every act now has five seconds of undo,
+# so this fixture turns them on: unpin asks and Cancel keeps the pin,
+# Archive asks too, and "not now" gets its own button., and the confirmed acts still
+# leave the same undo as unconfirmed ones. Settings then searches the
+# archive by title and unarchives from the list, which is the half the
+# sidebar's fifty-at-a-time Archived shelf can't do.
+#
+# env: HANABI_SETTLEMENT_DEMO=1 HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["rexempt"],"active_tab":"rexempt","theme":"dark","session_grouping":"status","collapsed_sections":["needs_you"],"starred":["r8"],"confirm_unpin":true,"confirm_archive":true,"archived":{"t3":true,"r11":true}}
+require_thread rexempt
+wait_frames 16
+# Unpin asks first, and Cancel means it.
+right_click_ui chat_row_id_r8
+wait_frames 8
+click_ui row_menu_pin
+wait_frames 12
+expect_text "Unpin 1 thread?"
+click_ui lifecycle_confirm_cancel
+wait_frames 12
+expect_starred r8 yes
+right_click_ui chat_row_id_r8
+wait_frames 8
+click_ui row_menu_pin
+wait_frames 12
+click_ui lifecycle_confirm_go
+wait_frames 16
+expect_starred r8 no
+expect_text "Thread unpinned"
+click_ui toast_undo
+wait_frames 16
+expect_starred r8 yes
+# Archive asks too, and "not now" gets its own button.
+right_click_ui chat_row_id_r8
+wait_frames 8
+click_ui row_menu_archive
+wait_frames 12
+expect_text "Archive 1 thread?"
+click_ui lifecycle_confirm_snooze
+wait_frames 60
+expect_filing r8 archived no
+expect_filing r8 snoozed yes
+click_ui toast_undo
+wait_frames 60
+expect_filing r8 snoozed no
+# The archive in Settings, grouped and searchable.
+click_ui sb_settings
+wait_frames 16
+click_ui settings_nav_sidebar
+wait_frames 12
+expect_text "Confirm unpin"
+expect_text "Confirm archive"
+expect_text "Archived threads"
+assert_ui settings_archived_search hidden=false
+click_ui settings_archived_search
+type "style guide"
+wait_frames 12
+expect_text "style guide written"
+expect_no_ui settings_archived_row_r11
+click_ui settings_unarchive_t3
+wait_frames 20
+expect_filing t3 archived no

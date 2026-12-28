@@ -57,7 +57,15 @@ inline EditOwner perform(AppComponent& app, EditVerb verb) {
             pending_field_edits().push(focused_text_entity(), verb);
             break;
         case EditOwner::Transcript: hanabi::text_select::copy(); break;
-        case EditOwner::None: break;
+        case EditOwner::None:
+            // Cmd+Z with no field focused takes back the last filing
+            // act, while its notice stands. The Edit menu owns this
+            // chord in a real window, so here is the only door it has;
+            // a rebindable command on the same chord would fight AppKit
+            // for the composer. Inside a field the field keeps it, which
+            // is what the owner check above already decided.
+            if (verb == EditVerb::Undo) app.lifecycle.undo_requested = true;
+            break;
     }
     return owner;
 }

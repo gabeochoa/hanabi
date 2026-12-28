@@ -1562,6 +1562,166 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                      });
     }
 
+    // The archive as a page you can search, grouped by Space. The
+    // sidebar's Archived shelf pages fifty rows at a time in activity
+    // order, which is the right shape for "what did I just file" and
+    // the wrong one for "where is that thread from March". Most of the
+    // archive is cold, so the list is gathered once per catalog change
+    // rather than scanned on every frame Settings stands open.
+    void render_archived_threads_row(UIContext<InputAction>& ctx,
+                                     Entity& parent, AppComponent& app) {
+        row_name(ctx, parent, row_element_id(), "Archived threads",
+                 "settings_archived_threads");
+        pendingRowLine_ = nullptr;
+        const std::string key =
+            std::to_string(app.sessionCatalogRevision) + ":" +
+            std::to_string(app.coldSessions.generation()) + ":" +
+            std::to_string(app.spacesRevision);
+        if (key != archivedRowsKey_) {
+            archivedRowsKey_ = key;
+            archivedRows_.clear();
+            const auto group_of = [&app](const api::SessionSummary& s) {
+                if (s.space_group.rfind("space:", 0) != 0)
+                    return std::string("Personal");
+                for (const auto& sp : app.spaces)
+                    if (sp.id == s.space_group.substr(6))
+                        return sp.name.empty() ? std::string("Space") : sp.name;
+                return std::string("Space");
+            };
+            const auto take = [&](const api::SessionSummary& s) {
+                if (s.parent_id.empty() && model::is_archived(s))
+                    archivedRows_.push_back({s.id, s.title, group_of(s),
+                                             s.updated_at});
+            };
+            for (const auto& s : app.sessions) take(s);
+            app.scan_cold(take);
+            std::sort(archivedRows_.begin(), archivedRows_.end(),
+                      [](const ArchivedRow& a, const ArchivedRow& b) {
+                          if (a.group != b.group) return a.group < b.group;
+                          if (a.updated != b.updated) return a.updated > b.updated;
+                          return a.id < b.id;
+                      });
+        }
+        auto chrome = hanabi::surface::field(content_w(), 11, 28.0f);
+        chrome.with_corner_radius(6.0f).with_margin(Margin{.bottom = pixels(8)});
+        auto field = hanabi::ui::edged_text_input(
+            ctx, mk(parent, row_element_id(1)), archivedQuery_, chrome,
+            "settings_archived_search", theme::type::MD, "Search archived");
+        hanabi::a11y::set_name(field.ent(), "Search archived threads");
+        anchor_control(field.ent());
+        const auto low = [](std::string s) {
+            for (char& c : s)
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return s;
+        };
+        const std::string q = low(archivedQuery_);
+        std::vector<const ArchivedRow*> shown;
+        for (const auto& r : archivedRows_)
+            if (q.empty() || low(r.title).find(q) != std::string::npos ||
+                low(r.group).find(q) != std::string::npos)
+                shown.push_back(&r);
+        auto list = div(ctx, mk(parent, row_element_id(2)),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), children()})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("settings_archived_list"));
+        int at = 0;
+        if (shown.empty()) {
+            div(ctx, mk(list.ent(), ++at),
+                ComponentConfig{}
+                    .with_label(archivedRows_.empty()
+                                    ? "Nothing archived."
+                                    : "No archived thread matches that search.")
+                    .with_size(ComponentSize{pixels(content_w()), pixels(24)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_archived_empty"));
+            return;
+        }
+        // Forty rows, and the count says what the search is holding
+        // back. Drawing the whole archive would make Settings pay for
+        // history every frame, which is what the cold catalog exists
+        // to avoid.
+        constexpr std::size_t kCap = 40;
+        std::string group;
+        for (std::size_t i = 0; i < std::min(kCap, shown.size()); ++i) {
+            const ArchivedRow& r = *shown[i];
+            if (r.group != group) {
+                group = r.group;
+                div(ctx, mk(list.ent(), ++at),
+                    ComponentConfig{}
+                        .with_label(group)
+                        .with_size(ComponentSize{pixels(content_w()), pixels(22)})
+                        .with_margin(Margin{.top = pixels(i == 0 ? 0.0f : 8.0f)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_secondary())
+                        .with_font_size(theme::type::SM)
+                        .with_font_weight(theme::type::EMPHASIS)
+                        .with_alignment(TextAlignment::Left)
+                        .with_roundness(0.0f)
+                        .with_debug_name("settings_archived_group"));
+            }
+            auto row = div(ctx, mk(list.ent(), ++at),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(content_w()), pixels(30)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_archived_row_" + r.id));
+            div(ctx, mk(row.ent(), 1),
+                ComponentConfig{}
+                    .with_label(r.title.empty() ? "Untitled thread" : r.title)
+                    .with_size(ComponentSize{pixels(content_w() - 100.0f), pixels(20)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::MD)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_archived_title_" + r.id));
+            auto back = button(ctx, mk(row.ent(), 2),
+                ComponentConfig{}
+                    .with_label("Unarchive")
+                    .with_size(ComponentSize{pixels(92), pixels(24)})
+                    .with_margin(Margin{.left = pixels(8)})
+                    .with_custom_background(
+                        theme::over_opacity(theme::text_primary(), card_color(), 0.08))
+                    .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::DESIGN_BUTTON)
+                    .with_font_weight(afterhours::colors::FontWeight::Medium)
+                    .with_alignment(TextAlignment::Center)
+                    .with_justify_content(JustifyContent::Center)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(6.0f)
+                    .with_debug_name("settings_unarchive_" + r.id));
+            if (back)
+                app.lifecycle.ask_one(hanabi::lifecycle::Verb::Unarchive, r.id);
+        }
+        if (shown.size() > kCap)
+            div(ctx, mk(list.ent(), ++at),
+                ComponentConfig{}
+                    .with_label(std::to_string(shown.size() - kCap) +
+                                " more. Search to narrow the archive.")
+                    .with_size(ComponentSize{pixels(content_w()), pixels(24)})
+                    .with_margin(Margin{.top = pixels(6)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_debug_name("settings_archived_more"));
+    }
+
     // Memory backend: Traditional vs Hindsight. WIRED locally (persists +
     // syncs the choice as memoryBackend). Note: Hindsight is admin-gated
     // server-side, but the client-local preference is safe to store either way.
@@ -3178,6 +3338,15 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     std::string editingTemplate_;
     int cardRowAt_ = 0;
     int rowCatalogAt_ = 0;
+    std::string archivedQuery_;
+    struct ArchivedRow {
+        std::string id;
+        std::string title;
+        std::string group;
+        std::int64_t updated = 0;
+    };
+    std::vector<ArchivedRow> archivedRows_;
+    std::string archivedRowsKey_;
     bool rowFocused_ = false;
     bool rowActivate_ = false;
     bool revealRow_ = false;

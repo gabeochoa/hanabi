@@ -941,6 +941,17 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                                Settings::get().get_auto_settle_idle(),
                                [](bool v) { Settings::get().set_auto_settle_idle(v); });
     else if (id == "auto_settle_days") render_auto_settle_days_row(ctx, parent, app);
+    else if (id == "confirm_unpin")
+        render_notify_kind_row(ctx, parent, "Confirm unpin",
+                               "settings_confirm_unpin",
+                               Settings::get().get_confirm_unpin(),
+                               [](bool v) { Settings::get().set_confirm_unpin(v); });
+    else if (id == "confirm_archive")
+        render_notify_kind_row(ctx, parent, "Confirm archive",
+                               "settings_confirm_archive",
+                               Settings::get().get_confirm_archive(),
+                               [](bool v) { Settings::get().set_confirm_archive(v); });
+    else if (id == "archived_threads") render_archived_threads_row(ctx, parent, app);
     else if (id == "default_model") render_default_model_row(ctx, parent, app);
     else if (id == "default_effort")
         render_default_effort_row(ctx, parent, app);

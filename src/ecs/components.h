@@ -46,6 +46,7 @@
 #include "../search/find_memo.h"
 #include "../native_menu.h"
 #include "../ui/bulk_select.h"
+#include "../core/thread_lifecycle.h"
 #include "../ui/composer_queue.h"
 #include "../ui/fold_menu.h"
 #include "../ui/send_chords.h"
@@ -1093,6 +1094,9 @@ struct AppComponent : public afterhours::BaseComponent {
     int requestTonePreview = 0;
     bool requestSettingsReapply = false;
 
+    // Filing acts, the one undo they leave, and the drag geometry the
+    // sidebar records (core/thread_lifecycle.h).
+    hanabi::lifecycle::State lifecycle;
     hanabi::inbox_sync::Driver inbox;
     std::string requestSnoozeCustom;
     std::optional<hanabi::snooze_custom::Pending> snoozeCustomPending;
@@ -2791,9 +2795,8 @@ struct AppComponent : public afterhours::BaseComponent {
     }
 
     // ==== Toast (a transient bar with one action) ==========================
-    // A bulk archive raises one so the action can be taken back without
-    // retracing every row; one thread doesn't, because its row leaving the
-    // list is receipt enough. Never persisted — a toast that outlived the launch that raised
+    // A filing act raises one, however many threads it covered, so the
+    // action can be taken back without retracing every row. Never persisted — a toast that outlived the launch that raised
     // it would offer to undo something already forgotten.
     //
     // Star and mute raise one for the same reason from the other direction:
@@ -2804,7 +2807,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // Which toggle Undo re-runs is carried HERE rather than inferred from the
     // message text: the bar knew only how to unarchive, so a mute toast wired
     // to the same button would have archived the thread instead of unmuting it.
-    enum class ToastUndo { None, Mute, Star, CopyText, FolderDelete, BulkArchive, RetryArchive };
+    enum class ToastUndo { None, Mute, Star, CopyText, FolderDelete, BulkArchive, RetryArchive, Lifecycle };
     static constexpr float kToastSeconds = 10.0f;
     std::string toastMessage;
     std::string toastUndoSessionId;  // empty = no Undo affordance
@@ -2812,7 +2815,8 @@ struct AppComponent : public afterhours::BaseComponent {
     bool toastRetryArchived = false;
     float toastSecondsLeft = 0.0f;
     void raise_toast(std::string message, std::string undoSessionId,
-                     ToastUndo kind, bool retryArchived = false) {
+                     ToastUndo kind, bool retryArchived = false,
+                     float seconds = kToastSeconds) {
         toastRetryArchived = retryArchived;
         // An acknowledgement ("Archived", "Muted") must not erase the one
         // notice holding words the person cannot otherwise reach. The held
@@ -2825,7 +2829,7 @@ struct AppComponent : public afterhours::BaseComponent {
         // nothing, so the two travel together or not at all.
         toastUndoKind = toastUndoSessionId.empty() ? ToastUndo::None : kind;
         if (toastUndoKind == ToastUndo::None) toastUndoSessionId.clear();
-        toastSecondsLeft = kToastSeconds;
+        toastSecondsLeft = seconds;
     }
     // The text a Copy toast puts on the clipboard, plus the names of any
     // files that were staged with it, so a message that could not be sent

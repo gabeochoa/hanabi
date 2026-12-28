@@ -647,6 +647,16 @@ struct Settings {
     void set_auto_settle_idle(bool on);
     int get_auto_settle_days() const;
     void set_auto_settle_days(int days);  // clamped to the rule's range
+    // Ask before an explicit unpin or archive. Both ship off, because
+    // every filing act now leaves five seconds of undo and a dialog in
+    // front of a reversible act is mostly friction; they are here for
+    // readers whose pins took real arranging and who would rather be
+    // asked than quick. A drag doesn't ask: carrying a row somewhere
+    // and letting go is already the deliberate form of the gesture.
+    bool get_confirm_unpin() const;
+    void set_confirm_unpin(bool on);
+    bool get_confirm_archive() const;
+    void set_confirm_archive(bool on);
     // The rules and records together, against a clock the caller
     // rounded. Cached here because the list, the badges and the rail
     // each ask on every frame, and copying the record map three times
@@ -692,6 +702,10 @@ struct Settings {
     void set_last_read(const std::string& id, int64_t stamp);  // auto-persists
     int64_t get_read_seq(std::string_view id) const;
     void set_read_seq(const std::string& id, int64_t seq);
+    // The reader marking a thread unread on purpose. set_read_seq only
+    // ever advances, because a pane rendering shouldn't un-read what
+    // somebody saw; this is the one deliberate way back.
+    void rewind_read_seq(const std::string& id, int64_t seq);
     std::uint64_t read_revision() const;
 
     // The read-stamp map is the ONE per-thread record this app writes without
@@ -1163,6 +1177,8 @@ struct Settings {
     std::vector<std::string> muted_ids_;
     std::map<std::string, hanabi::settlement::Record> thread_settlement_;
     bool auto_settle_idle_ = false;
+    bool confirm_unpin_ = false;
+    bool confirm_archive_ = false;
     int auto_settle_days_ = hanabi::settlement::kDefaultIdleDays;
     std::uint64_t settlement_revision_ = 0;
     mutable hanabi::settlement::Inputs settlement_cache_;

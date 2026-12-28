@@ -183,10 +183,9 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
         for (auto& s : app->sessions) {
             if (s.id == star_id) {
                 const bool starred = directed ? app->requestSetStarTo : !s.starred;
-                model::set_thread_pinned(*app, find_singleton<TabStripComponent>(), s.id,
-                                         starred);
-                app->raise_toast(starred ? "Thread pinned" : "Thread unpinned", s.id,
-                                 AppComponent::ToastUndo::Star);
+                lifecycle_apply(*app, {starred ? hanabi::lifecycle::Verb::Pin
+                                               : hanabi::lifecycle::Verb::Unpin,
+                                       {s.id}});
                 break;
             }
         }
@@ -208,16 +207,17 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
             const bool was = model::is_archived(s);
             const bool nowArchived = directed ? app->requestSetArchiveTo : !was;
             if (nowArchived != was) {
-                if (app->archivePrior.count(s.id) == 0) app->archivePrior[s.id] = s.archive_override;
-                app->apply_archived(s.id, nowArchived);
-                Settings::get().set_archived(s.id, nowArchived);
-                app->queue_archive_write(s.id, nowArchived);
-                // No toast for one thread. The reference reserves the
-                // archive Undo for a multi-target archive, where finding
-                // every row again is the hard part; one row moving out of
-                // the list in front of you says what happened, and the
-                // Archived view holds the way back. A write that doesn't
-                // land still raises its own Retry toast.
+                // One thread gets the same five seconds of undo as a
+                // selection does. A row leaving the list says what
+                // happened, but it doesn't give you a way back that
+                // doesn't start with remembering the title. A write that
+                // doesn't land still raises its own Retry toast.
+                lifecycle_apply(*app, {nowArchived
+                                           ? hanabi::lifecycle::Verb::Archive
+                                           : hanabi::lifecycle::Verb::Unarchive,
+                                       {s.id},
+                                       std::nullopt,
+                                       directed});
             }
             break;
         }
@@ -272,6 +272,36 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
 
     Entity& uiRoot = ui_imm::getUIRootEntity();
     const auto& r = layout->sidebar;
+    {
+        // Last frame's sections, and what a live drag would do if it
+        // ended under the pointer right now. Snoozed is a shelf of its
+        // own here rather than a Home section, so carrying a row out
+        // of its band altogether is how you wake it by drag.
+        namespace lc = hanabi::lifecycle;
+        app->lifecycle.bands_shown.swap(app->lifecycle.bands);
+        app->lifecycle.bands.clear();
+        if (app->lifecycle.range.active() &&
+            hanabi::keys::pressed(hanabi::keys::kEscape)) {
+            app->lifecycle.range.cancelled = true;
+            app->lifecycle.range.ids.clear();
+        }
+        app->lifecycle.drop.reset();
+        app->lifecycle.drop_section.clear();
+        const auto& drag = app->rowDrag;
+        if (drag.live && ctx.mouse.pos.x >= r.x &&
+            ctx.mouse.pos.x <= r.x + r.width) {
+            const lc::Section from = lc::section_of(drag.folderKey);
+            const lc::Band* band =
+                lc::band_at(app->lifecycle.bands_shown, ctx.mouse.pos.y);
+            if (band != nullptr && band->key != drag.folderKey) {
+                app->lifecycle.drop =
+                    lc::drop_verb(from, lc::section_of(band->key));
+                if (app->lifecycle.drop) app->lifecycle.drop_section = band->key;
+            } else if (band == nullptr && from == lc::Section::Snoozed) {
+                app->lifecycle.drop = lc::Verb::Wake;
+            }
+        }
+    }
     // The width decides, not the target: see
     // LayoutSystem::sidebar_shows_rail. A fold keeps the full column
     // until it reaches the width that column was built for, and an
