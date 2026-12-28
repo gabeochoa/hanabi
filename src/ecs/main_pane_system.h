@@ -2514,6 +2514,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         policy.wrap_width = wrapWidth;
         policy.fold_long_messages = fold_long_messages();
         policy.show_reasoning = show_reasoning();
+        policy.broadcast_mode = hanabi::redact::broadcast_mode();
         policy.fold_revision = foldRevision;
         const auto& out = pane.findMemo.collect(
             s, pane.transcriptVersion, q, policy,

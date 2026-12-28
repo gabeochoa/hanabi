@@ -281,7 +281,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 140> kRows{{
+inline constexpr std::array<Row, 141> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -405,6 +405,9 @@ inline constexpr std::array<Row, 140> kRows{{
      "fold collapse truncate show more long wall", Origin::Device, "Reading"},
     {"pin_prompt_at_top", Pane::Chat, "Pin prompt at top",
      "pin prompt sticky top header turn question scroll long reply",
+     Origin::Device, "Reading"},
+    {"broadcast_mode", Pane::Chat, "Broadcast mode",
+     "broadcast screen share sharing stream present mask hide email address ip privacy demo",
      Origin::Device, "Reading"},
     {"date_dividers", Pane::Chat, "Date dividers",
      "date divider day separator calendar", Origin::Device, "Reading"},

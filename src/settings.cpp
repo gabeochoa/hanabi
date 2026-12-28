@@ -7,6 +7,7 @@
 #include "line_spacing.h"
 #include "util/acknowledged.h"
 #include "util/prof.h"
+#include "ecs/redact_secrets.h"
 #include <branding.h>
 
 #include <afterhours/src/plugins/files.h>
@@ -215,6 +216,8 @@ bool Settings::load_save_file_from_disk() {
             j.value("pane_ring_strength", pane_ring_strength_));
         load_earlier_automatically_ = j.value("load_earlier_automatically", load_earlier_automatically_);
         pin_prompt_at_top_ = j.value("pin_prompt_at_top", pin_prompt_at_top_);
+        broadcast_mode_ = j.value("broadcast_mode", broadcast_mode_);
+        hanabi::redact::set_broadcast_mode(broadcast_mode_);
         jump_to_latest_ = j.value("jump_to_latest", jump_to_latest_);
         show_minimap_ = j.value("show_minimap", show_minimap_);
         minimap_hidden_marks_ =
@@ -715,6 +718,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["pane_ring_strength"] = pane_ring_strength_;
     j["load_earlier_automatically"] = load_earlier_automatically_;
     j["pin_prompt_at_top"] = pin_prompt_at_top_;
+    j["broadcast_mode"] = broadcast_mode_;
     j["jump_to_latest"] = jump_to_latest_;
     j["show_minimap"] = show_minimap_;
     j["minimap_hidden_marks"] = minimap_hidden_marks_;
@@ -1475,6 +1479,14 @@ void Settings::set_pin_prompt_at_top(bool on) {
     if (on == pin_prompt_at_top_) return;
     pin_prompt_at_top_ = on;
     if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_broadcast_mode() const { return broadcast_mode_; }
+void Settings::set_broadcast_mode(bool on) {
+    if (on == broadcast_mode_) return;
+    broadcast_mode_ = on;
+    hanabi::redact::set_broadcast_mode(on);
+    request_save();
 }
 
 bool Settings::get_jump_to_latest() const { return jump_to_latest_; }

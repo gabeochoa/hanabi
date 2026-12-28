@@ -1338,6 +1338,19 @@ static void test_pin_prompt_at_top_starts_off_and_round_trips() {
     CHECK(!s.get_pin_prompt_at_top());
 }
 
+static void test_broadcast_mode_starts_off_and_round_trips() {
+    std::printf("test_broadcast_mode_starts_off_and_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(!s.get_broadcast_mode());
+    s.set_broadcast_mode(true);
+    s.load_save_file();
+    CHECK(s.get_broadcast_mode());
+    s.set_broadcast_mode(false);
+    s.load_save_file();
+    CHECK(!s.get_broadcast_mode());
+}
+
 // Every composer chip starts visible, and hiding one survives a reload
 // without taking the others with it. An install whose file predates the
 // keys gets today's strip.
@@ -1676,6 +1689,7 @@ int main() {
     test_tasks_in_companion_round_trips();
     test_load_earlier_automatically_round_trips();
     test_pin_prompt_at_top_starts_off_and_round_trips();
+    test_broadcast_mode_starts_off_and_round_trips();
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();

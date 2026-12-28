@@ -1057,6 +1057,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
         render_notify_kind_row(ctx, parent, 65, "pin_prompt_at_top",
                                "settings_pin_prompt_at_top", Settings::get().get_pin_prompt_at_top(),
                                [](bool v) { Settings::get().set_pin_prompt_at_top(v); });
+    else if (id == "broadcast_mode")
+        render_notify_kind_row(ctx, parent, 66, "broadcast_mode",
+                               "settings_broadcast_mode", Settings::get().get_broadcast_mode(),
+                               [](bool v) { Settings::get().set_broadcast_mode(v); });
     else if (id == "pane_ring_strength") render_ring_strength_row(ctx, parent, app);
     else if (id == "transcript_cache_threads") render_cache_count_row(ctx, parent, app, true);
     else if (id == "transcript_cache_messages") render_cache_count_row(ctx, parent, app, false);
@@ -1094,6 +1098,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "jump_latest") help = "Only if you left at the bottom.";
     else if (id == "pin_prompt_at_top")
         help = "The prompt for the turn you're reading, once it scrolls away. Press it to go back.";
+    else if (id == "broadcast_mode")
+        help = "Emails and IP addresses mask on screen. Copy and sends don't change.";
     else if (id == "apply_mode") help = "Interrupt ends the current run.";
     else if (id == "preview_tabs")
         help = "Opening a conversation again makes its tab permanent.";

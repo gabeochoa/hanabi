@@ -430,6 +430,11 @@ struct Settings {
     // they switch it on.
     bool get_pin_prompt_at_top() const;
     void set_pin_prompt_at_top(bool on);  // auto-persists
+    // Mask email and IP addresses on screen, for sharing it. Display
+    // only: copy, export and sends carry the real text. Keys mask
+    // whether this is on or not.
+    bool get_broadcast_mode() const;
+    void set_broadcast_mode(bool on);  // auto-persists
     bool get_jump_to_latest() const;
     void set_jump_to_latest(bool on);  // auto-persists
     bool get_show_minimap() const;
@@ -1090,6 +1095,7 @@ struct Settings {
     int pane_ring_strength_ = hanabi::kPaneRingStrengthDefaultPercent;
     bool load_earlier_automatically_ = true;
     bool pin_prompt_at_top_ = false;
+    bool broadcast_mode_ = false;
     bool jump_to_latest_ = true;
     bool show_minimap_ = true;
     std::string minimap_hidden_marks_;

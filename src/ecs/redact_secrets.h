@@ -59,13 +59,37 @@
 //     doing. Known shapes don't rely on a label at all, including a
 //     bare `Bearer …` or `Basic …` and `sk-proj-…`, none of which the
 //     old rules caught.
+//
+// The composer asks the same scanner a harder question, before a send
+// instead of after one: `quarantine_secrets` takes recognised keys out
+// of a draft and hands back only what they were called, never their
+// values. Its floor is higher than the display mask's -- a short
+// labelled value people might be discussing (`password=hunter2`) stays
+// sendable and still masks on screen -- because blocking a send costs
+// more than masking a line. Broadcast mode is the third reader: while
+// it's on, every display path through here also masks email addresses
+// and IP addresses, and nothing underneath changes, so copy, export
+// and the send itself carry the real text.
 
+#include <atomic>
 #include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace hanabi::redact {
+
+// Whether broadcast mode is masking addresses as well as keys. The
+// setting lives with the rest of them; this is the one flag the display
+// paths read, kept here so a preview, a pinned prompt and a transcript
+// body can't disagree about whether the screen is being shared. The
+// caches in front of those paths name the flag in their keys.
+inline std::atomic<bool>& broadcast_flag() {
+    static std::atomic<bool> on{false};
+    return on;
+}
+inline bool broadcast_mode() { return broadcast_flag().load(); }
+inline void set_broadcast_mode(bool on) { broadcast_flag().store(on); }
 
 inline const std::string& mask() {
     static const std::string m =
@@ -764,6 +788,221 @@ inline size_t bare_url_end(std::string_view s, size_t at) {
 
 }  // namespace detail
 
+
+// -- The composer's guard --------------------------------------------------
+//
+// What a recognised secret is called on its chip. Labels are the only
+// thing the guard keeps: the value leaves the draft and isn't stored
+// anywhere, so there's no copy in the composer state, the draft file or
+// a log for a later bug to spill.
+inline const char* secret_label(std::string_view text, std::size_t at,
+                                std::string_view value) {
+    if (value.starts_with("-----")) return "Private key";
+    if (value.starts_with("eyJ")) return "Sign-in token";
+    if (value.starts_with("AKIA") || value.starts_with("ghp_") ||
+        value.starts_with("gho_") || value.starts_with("ghu_") ||
+        value.starts_with("ghs_") || value.starts_with("ghr_") ||
+        value.starts_with("github_pat_") || value.starts_with("xox"))
+        return "Access token";
+    if (value.starts_with("sk-")) return "API key";
+    // A labelled value or an auth scheme. The words just before it say
+    // which, and reading a few bytes back is enough: the scheme stays in
+    // the draft, a key-shaped label names a key, and anything else the
+    // scanner was sure enough about is a secret of some kind.
+    const std::string_view before =
+        text.substr(at > 32 ? at - 32 : 0, at > 32 ? 32 : at);
+    std::string low;
+    for (const char c : before) low.push_back(detail::lower(c));
+    if (low.ends_with("bearer ") || low.ends_with("basic ") ||
+        low.ends_with("token "))
+        return "Access token";
+    if (low.find("key") != std::string::npos) return "API key";
+    if (low.find("token") != std::string::npos) return "Access token";
+    if (low.find("passw") != std::string::npos) return "Password";
+    return "Secret";
+}
+
+struct Quarantined {
+    std::string text;
+    std::vector<std::string> labels;  // one a secret, in draft order
+};
+
+// The display scanner's hits, filtered to the ones worth stopping a
+// send for. Twelve bytes is the floor: every known key shape clears it,
+// while a short labelled value -- the `password=hunter2` in a bug
+// report about passwords -- doesn't hold a message hostage. That value
+// still masks if it reaches a transcript.
+inline Quarantined quarantine_secrets(const std::string& in) {
+    Quarantined out;
+    std::string_view rest(in);
+    std::size_t base = 0;
+    while (!rest.empty()) {
+        detail::Hit h = detail::first_credential(rest);
+        if (h.at == std::string::npos) break;
+        // A labelled value runs to whitespace, which inside an address
+        // would take the query parameters after the secret with it.
+        // The display pass sanitizes addresses separately; the guard
+        // stops a hit at the next parameter instead.
+        {
+            const std::string_view token = rest.substr(0, h.at);
+            const std::size_t space =
+                token.find_last_of(" \t\n\r");
+            const std::string_view word =
+                space == std::string_view::npos ? token
+                                                : token.substr(space + 1);
+            if (word.find("://") != std::string_view::npos &&
+                word.find('?') != std::string_view::npos) {
+                const std::size_t amp =
+                    rest.substr(h.at, h.len).find('&');
+                if (amp != std::string_view::npos) h.len = amp;
+            }
+        }
+        if (h.len < 12) {
+            out.text.append(rest.substr(0, h.at + h.len));
+            base += h.at + h.len;
+            rest.remove_prefix(h.at + h.len);
+            continue;
+        }
+        out.text.append(rest.substr(0, h.at));
+        out.labels.emplace_back(
+            secret_label(in, base + h.at, rest.substr(h.at, h.len)));
+        base += h.at + h.len;
+        rest.remove_prefix(h.at + h.len);
+        // `deploy with <key> please` shouldn't keep both spaces where
+        // the key stood. Only a space either side of the hole goes;
+        // newlines are structure somebody pasted on purpose.
+        if (!out.text.empty() && out.text.back() == ' ' &&
+            !rest.empty() && rest.front() == ' ') {
+            rest.remove_prefix(1);
+            ++base;
+        }
+    }
+    out.text.append(rest);
+    return out;
+}
+
+inline bool holds_secret(const std::string& in) {
+    return !quarantine_secrets(in).labels.empty();
+}
+
+// -- Broadcast mode --------------------------------------------------------
+//
+// Addresses, masked for a shared screen. An IPv4 address has to have
+// four real octets and nothing dotted after it, so a version with five
+// parts stays; four parts still mask, because nothing in the text
+// separates `1.2.3.4` the version from the address, and broadcast mode
+// errs toward the screen. IPv6 needs the `::` or all eight groups, so a
+// clock time isn't an address.
+
+namespace detail {
+
+inline std::size_t email_at(std::string_view s, std::size_t i) {
+    if (!is_alnum(s[i])) return 0;
+    std::size_t j = i;
+    while (j < s.size() &&
+           (is_alnum(s[j]) || std::string_view("._%+-").find(s[j]) !=
+                                  std::string_view::npos))
+        ++j;
+    if (j == i || j >= s.size() || s[j] != '@') return 0;
+    std::size_t k = j + 1, dots = 0, label = k, last_dot = 0;
+    while (k < s.size() && (is_alnum(s[k]) || s[k] == '-' || s[k] == '.')) {
+        if (s[k] == '.') {
+            if (k == label) return 0;
+            ++dots;
+            last_dot = k;
+            label = k + 1;
+        }
+        ++k;
+    }
+    while (k > j + 1 && (s[k - 1] == '.' || s[k - 1] == '-')) --k;
+    last_dot = s.rfind('.', k - 1);
+    if (dots == 0 || last_dot <= j || k - last_dot < 3) return 0;
+    for (std::size_t m = last_dot + 1; m < k; ++m)
+        if (!((s[m] >= 'A' && s[m] <= 'Z') || (s[m] >= 'a' && s[m] <= 'z')))
+            return 0;
+    return k - i;
+}
+
+inline std::size_t ipv4_at(std::string_view s, std::size_t i) {
+    if (s[i] < '0' || s[i] > '9') return 0;
+    std::size_t j = i;
+    for (int part = 0; part < 4; ++part) {
+        if (part > 0) {
+            if (j >= s.size() || s[j] != '.') return 0;
+            ++j;
+        }
+        const std::size_t start = j;
+        int value = 0;
+        while (j < s.size() && s[j] >= '0' && s[j] <= '9' && j - start < 3)
+            value = value * 10 + (s[j++] - '0');
+        if (j == start || value > 255 ||
+            (j < s.size() && s[j] >= '0' && s[j] <= '9'))
+            return 0;
+    }
+    if (j + 1 < s.size() && s[j] == '.' && s[j + 1] >= '0' && s[j + 1] <= '9')
+        return 0;
+    return j - i;
+}
+
+inline std::size_t ipv6_at(std::string_view s, std::size_t i) {
+    if (!is_hex(s.substr(i, 1)) && s[i] != ':') return 0;
+    std::size_t j = i;
+    while (j < s.size() && (is_hex(s.substr(j, 1)) || s[j] == ':')) ++j;
+    while (j > i && s[j - 1] == ':' &&
+           !(j - i >= 2 && s[j - 2] == ':'))
+        --j;
+    const std::string_view v = s.substr(i, j - i);
+    if (v.find(':') == std::string_view::npos) return 0;
+    std::size_t groups = 0, doubles = 0, at = 0;
+    while (at <= v.size()) {
+        const std::size_t colon = v.find(':', at);
+        const std::size_t end =
+            colon == std::string_view::npos ? v.size() : colon;
+        if (end - at > 4) return 0;
+        if (end > at) ++groups;
+        if (colon == std::string_view::npos) break;
+        if (colon + 1 < v.size() && v[colon + 1] == ':') ++doubles;
+        at = colon + 1;
+    }
+    if (doubles > 1) return 0;
+    if (doubles == 1) return groups >= 1 && v.size() >= 3 ? j - i : 0;
+    return groups == 8 ? j - i : 0;
+}
+
+inline std::string mask_addresses(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    std::string_view s(in);
+    for (std::size_t i = 0; i < s.size();) {
+        // Start only at a boundary, so the tail of a longer identifier
+        // or address isn't rescanned as its own thing.
+        const bool boundary =
+            i == 0 || (!word_char(s[i - 1]) && s[i - 1] != '.' &&
+                       s[i - 1] != ':' && s[i - 1] != '@' && s[i - 1] != '-');
+        if (boundary) {
+            if (const std::size_t n = email_at(s, i)) {
+                out += "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2[email]";
+                i += n;
+                continue;
+            }
+            if (const std::size_t n = ipv4_at(s, i)) {
+                out += "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2[IP]";
+                i += n;
+                continue;
+            }
+            if (const std::size_t n = ipv6_at(s, i)) {
+                out += "\xe2\x80\xa2\xe2\x80\xa2\xe2\x80\xa2[IP]";
+                i += n;
+                continue;
+            }
+        }
+        out.push_back(s[i++]);
+    }
+    return out;
+}
+
+}  // namespace detail
+
 inline std::string redact_secrets(const std::string& in) {
     std::string out;
     out.reserve(in.size());
@@ -841,7 +1080,7 @@ inline std::string redact_secrets(const std::string& in) {
         ++i;
     }
     flush_plain(n);
-    return out;
+    return broadcast_mode() ? detail::mask_addresses(out) : out;
 }
 
 }  // namespace hanabi::redact
