@@ -259,12 +259,17 @@ static void test_archive_current_conversation_ships_without_a_key() {
     // Archive and Report a Bug ship unassigned as the reference has them;
     // About and the Companion pair have no chord to copy, the search panel
     // gave Cmd+Shift+F to Capture, neither board nor the welcome tour earned a chord,
-    // and the web panel is disabled until somebody configures one.
+    // and the web panel is disabled until somebody configures one. The
+    // chip pair joins them: the chord a reader would expect for copying
+    // a thread reference already copies the whole conversation, and
+    // citing only means anything while text is selected.
     int unassigned = 0;
     for (const auto& item : kDefinitions)
         if (unassigned_by_default(item.command)) ++unassigned;
-    CHECK(unassigned == 10);
+    CHECK(unassigned == 12);
     CHECK(unassigned_by_default(Command::ReportBug));
+    CHECK(unassigned_by_default(Command::CopyThreadReference));
+    CHECK(unassigned_by_default(Command::CiteSelection));
 }
 
 static void test_workspace_slots_name_their_position() {

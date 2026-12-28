@@ -1994,7 +1994,8 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             catalog.state = AppComponent::SkillCatalog::State::Pending;
     }
     const hanabi::chips::Known chipKnown =
-        composer_chips::known_for(app, openId, composerState);
+        replyDraft.empty() ? hanabi::chips::Known{}
+                           : composer_chips::known_for(app, openId, composerState);
     // The draft and caret the field starts this frame with, so the edit
     // it makes -- typing, a paste, a menu cut -- can be reconciled with
     // the chips below rather than guessed at from the result alone.
