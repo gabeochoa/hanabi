@@ -75,6 +75,12 @@ enum class Command : int {
     ChooseModel,
     PreviousDay,
     NextDay,
+    // Edit > Previous Turn / Next Turn: step between the reader's own
+    // prompts in a long thread. Unassigned, the way the commands this
+    // answers ship elsewhere -- day jumping already holds the obvious
+    // chords, and a reader who steps turns can record their own.
+    PreviousTurn,
+    NextTurn,
     PreviousConversation,
     NextConversation,
     PreviousUnread,
@@ -121,12 +127,6 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
-    // Edit > Previous Turn / Next Turn: step between the reader's own
-    // prompts in a long thread. Unassigned, the way the commands this
-    // answers ship elsewhere -- day jumping already holds the obvious
-    // chords, and a reader who steps turns can record their own.
-    PreviousTurn,
-    NextTurn,
     Count,
 };
 
@@ -464,6 +464,16 @@ inline constexpr std::array<Definition,
          "Next Day",
          "Edit",
          {afterhours::keys::DOWN, static_cast<std::uint8_t>(CommandModifier | OptionModifier)},},
+        {Command::PreviousTurn,
+         "previous_turn",
+         "Previous Turn",
+         "Edit",
+         {},},
+        {Command::NextTurn,
+         "next_turn",
+         "Next Turn",
+         "Edit",
+         {},},
         {Command::PreviousConversation,
          "previous_conversation",
          "Previous Conversation",
@@ -638,16 +648,6 @@ inline constexpr std::array<Definition,
          "toggle_web_panel",
          "Open Web Panel",
          "View",
-         {},},
-        {Command::PreviousTurn,
-         "previous_turn",
-         "Previous Turn",
-         "Edit",
-         {},},
-        {Command::NextTurn,
-         "next_turn",
-         "Next Turn",
-         "Edit",
          {},},
     }};
 

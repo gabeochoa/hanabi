@@ -1984,7 +1984,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_tool_calls_row(UIContext<InputAction>& ctx, Entity& parent,
                                AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 800, "Tool calls in chat",
+        row_name(ctx, parent, row_element_id(), "Tool calls in chat",
                  "settings_tool_calls_label");
         static constexpr const char* kIds[] = {"show_all", "hide_successful",
                                                "hide_all", "zen"};
@@ -1992,7 +1992,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         int selected = 0;
         for (int i = 0; i < 4; ++i)
             if (cur == kIds[i]) selected = i;
-        real_segmented(ctx, parent, 801,
+        real_segmented(ctx, parent, row_element_id(1),
                        {"Show all", "Hide successful", "Hide all", "Zen"},
                        selected, "settings_tool_calls",
                        [](int idx) { Settings::get().set_tool_calls_in_chat(kIds[idx]); },
@@ -2002,14 +2002,14 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_response_streaming_row(UIContext<InputAction>& ctx,
                                        Entity& parent, AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 802, "Response streaming",
+        row_name(ctx, parent, row_element_id(), "Response streaming",
                  "settings_response_streaming_label");
         static constexpr const char* kIds[] = {"live", "paragraph", "turn"};
         const std::string& cur = Settings::get().get_response_streaming();
         int selected = 0;
         for (int i = 0; i < 3; ++i)
             if (cur == kIds[i]) selected = i;
-        real_segmented(ctx, parent, 803,
+        real_segmented(ctx, parent, row_element_id(1),
                        {"As it arrives", "Finished paragraphs", "Whole turn"},
                        selected, "settings_response_streaming",
                        [](int idx) { Settings::get().set_response_streaming(kIds[idx]); },
