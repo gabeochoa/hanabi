@@ -21,7 +21,8 @@ namespace ecs::theme_apply {
 
 inline void theme(AppComponent& app, const std::string& value) {
     app.themeChoice = value;
-    // Persist the CHOICE, so System stays System across relaunch and
+    // "System" now tracks the real macOS appearance, and the choice
+    // persists as the CHOICE, so System stays System across relaunch and
     // re-resolves against the OS each launch. The setter asks for the
     // coalesced save; writing here too would put the whole file back
     // inside the click that picked the theme.
