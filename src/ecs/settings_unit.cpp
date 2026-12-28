@@ -824,6 +824,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
         render_notify_kind_row(ctx, parent, "Needs you first",
                                "settings_needs_you_first", Settings::get().get_needs_you_first(),
                                [](bool v) { Settings::get().set_needs_you_first(v); });
+    else if (id == "working_section")
+        render_notify_kind_row(ctx, parent, "Working section",
+                               "settings_working_section", Settings::get().get_working_section(),
+                               [](bool v) { Settings::get().set_working_section(v); });
     else if (id == "search_content")
         render_notify_kind_row(ctx, parent, "Search message content",
                                "settings_search_content", Settings::get().get_search_content(),

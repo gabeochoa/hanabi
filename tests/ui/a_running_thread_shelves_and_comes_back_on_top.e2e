@@ -1,0 +1,66 @@
+# The Working shelf against the fixture catalog, with the state change
+# driven through the mock server rather than seeded twice. The catalog
+# opens with five threads running or waiting on helpers and one running
+# thread pinned; the script then has the server list one of them
+# finished, so the row has to leave the shelf and stand at the top of
+# Recents on the list that arrives. The fold and the Settings switch
+# finish it, because a shelf the reader can't fold or turn off isn't
+# theirs. Needs you starts folded so the whole list fits the window.
+#
+# env: HANABI_SETTLEMENT_DEMO=1 HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["rexempt"],"active_tab":"rexempt","theme":"dark","session_grouping":"status","starred":["t9"],"collapsed_sections":["needs_you"],"auto_settle_idle":true,"auto_settle_days":7,"thread_settlement":{"rexempt":{"auto_opt_out":true}}}
+require_thread rexempt
+wait_frames 16
+
+# A pin outranks the shelf, the five unpinned runners stand under
+# Working with their count, and Settled keeps its place below them.
+expect_a11y "WORKING (5)"
+expect_ui_rel chat_row_id_t9 above folder_head_Recents
+expect_ui_rel chat_row_id_t8 outside_below folder_head_Working
+expect_ui_rel folder_head_Settled outside_below chat_row_id_t6
+expect_ui_rel chat_row_id_rsettled outside_below folder_head_Settled
+
+# The server next lists the triage thread finished. Finishing is
+# activity, so the same list carries its new stamp, and the row comes
+# back at the top of Recents with the shelf one thread lighter.
+mock_session_rests t8
+refresh_list
+wait_frames 40
+expect_a11y "WORKING (4)"
+expect_ui_rel chat_row_id_t8 outside_below folder_head_Recents
+expect_ui_rel chat_row_id_t8 above chat_row_id_r8
+expect_ui_rel chat_row_id_t8 above folder_head_Working
+
+# The header folds the shelf away behind its count and unfolds it
+# again. The fold itself is this device's settings; the unit tests and
+# a same-home relaunch cover it surviving.
+click_ui folder_head_Working
+wait_frames 12
+expect_text "WORKING"
+expect_no_text "profiling the disk"
+click_ui folder_head_Working
+wait_frames 12
+expect_text "profiling the disk"
+
+# Settings owns the shelf. Off puts the runners back in Recents at
+# once; on shelves them again.
+click_ui sb_settings
+wait_frames 16
+click_ui settings_nav_sidebar
+wait_frames 10
+expect_text "Working section"
+click_ui settings_working_section
+wait_frames 10
+click_ui tab_close
+wait_frames 16
+expect_no_text "WORKING"
+expect_ui_rel chat_row_id_r5 outside_below folder_head_Recents
+click_ui sb_settings
+wait_frames 16
+click_ui settings_nav_sidebar
+wait_frames 10
+click_ui settings_working_section
+wait_frames 10
+click_ui tab_close
+wait_frames 16
+expect_a11y "WORKING (4)"

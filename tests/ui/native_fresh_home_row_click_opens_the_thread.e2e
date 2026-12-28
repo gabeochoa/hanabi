@@ -38,11 +38,12 @@ native_key 53
 wait_frames 20
 expect_no_text "Search Hanabi or start a session"
 
-# The row itself, one that is on screen without scrolling: scheduler-tick
-# is t9 in the mock catalog.
-native_click_text "scheduler-tick"
+# The row itself, one that is on screen without scrolling. It comes from
+# Recents rather than the Working shelf below it, which a fresh install
+# now draws under the live list: quota migration is r8 in the mock catalog.
+native_click_text "quota migration, week 3"
 wait_frames 40
-expect_open t9
+expect_open r8
 assert_ui tab_active hidden=false
 expect_no_ui tab_strip_surface
 

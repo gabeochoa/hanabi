@@ -600,6 +600,7 @@ bool Settings::load_save_file_from_disk() {
         hide_sessions_matching_ =
             j.value("hide_sessions_matching", std::string("^hide-this-session-"));
         needs_you_first_ = j.value("needs_you_first", false);
+        working_section_ = j.value("working_section", true);
         search_content_ = j.value("search_content", true);
         search_include_subagents_ = j.value("search_include_subagents", false);
         search_include_settings_ = j.value("search_include_settings", false);
@@ -608,7 +609,11 @@ bool Settings::load_save_file_from_disk() {
         collapsed_sections_.clear();
         if (j.contains("collapsed_sections") && j["collapsed_sections"].is_array())
             for (const auto& e : j["collapsed_sections"])
-                if (e.is_string()) collapsed_sections_.push_back(e.get<std::string>());
+                if (e.is_string() &&
+                    std::find(collapsed_sections_.begin(),
+                              collapsed_sections_.end(),
+                              e.get<std::string>()) == collapsed_sections_.end())
+                    collapsed_sections_.push_back(e.get<std::string>());
         expanded_parents_.clear();
         if (j.contains("expanded_parents") && j["expanded_parents"].is_array()) {
             for (const auto& e : j["expanded_parents"])
@@ -915,6 +920,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["show_hidden_sessions"] = show_hidden_sessions_;
     j["hide_sessions_matching"] = hide_sessions_matching_;
     j["needs_you_first"] = needs_you_first_;
+    j["working_section"] = working_section_;
     j["search_content"] = search_content_;
     j["search_include_subagents"] = search_include_subagents_;
     j["search_include_settings"] = search_include_settings_;
@@ -1966,9 +1972,14 @@ void Settings::set_sidebar_panel(const std::string& id) {
 const std::vector<std::string>& Settings::get_collapsed_sections() const {
     return collapsed_sections_;
 }
-void Settings::set_collapsed_sections(std::vector<std::string> keys) {
-    if (keys == collapsed_sections_) return;
-    collapsed_sections_ = std::move(keys);
+void Settings::set_section_collapsed(const std::string& key, bool collapsed) {
+    const auto it =
+        std::find(collapsed_sections_.begin(), collapsed_sections_.end(), key);
+    if (collapsed == (it != collapsed_sections_.end())) return;
+    if (collapsed)
+        collapsed_sections_.push_back(key);
+    else
+        collapsed_sections_.erase(it);
     request_save();
 }
 bool Settings::get_show_hidden_sessions() const { return show_hidden_sessions_; }
@@ -1989,6 +2000,12 @@ bool Settings::get_needs_you_first() const { return needs_you_first_; }
 void Settings::set_needs_you_first(bool on) {
     if (on == needs_you_first_) return;
     needs_you_first_ = on;
+    request_save();
+}
+bool Settings::get_working_section() const { return working_section_; }
+void Settings::set_working_section(bool on) {
+    if (on == working_section_) return;
+    working_section_ = on;
     request_save();
 }
 

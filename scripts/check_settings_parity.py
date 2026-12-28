@@ -173,6 +173,7 @@ CLASS = {
     "hide_sessions_matching": ("settings", "hide_matching"),
     "menu_bar_counts": ("settings", "menu_bar_counts"),
     "needs_you_first": ("settings", "needs_you_first"),
+    "working_section": ("settings", "working_section"),
     "run_music": ("settings", "run_music"),
     "search_content": ("settings", "search_content"),
     "search_include_archived": ("settings", "search_archived"),

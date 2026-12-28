@@ -13,7 +13,9 @@ assert_ui welcome_card hidden=false
 expect_no_ui tab_strip_surface
 expect_text "Home"
 mouse_move 140 600
-scroll_wheel 0 -10
+# The Working shelf stands below Recents on a fresh install, so the
+# running row this script opens sits a few rows lower than it used to.
+scroll_wheel 0 -14
 wait_frames 10
 click_text "SKU backfill"
 wait_frames 20

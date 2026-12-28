@@ -105,6 +105,7 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "hide_sessions_matching",
     "menu_bar_counts",
     "needs_you_first",
+    "working_section",
     "run_music",
     "search_content",
     "search_include_archived",
