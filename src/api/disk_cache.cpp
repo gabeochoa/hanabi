@@ -2091,6 +2091,7 @@ void save_draft_state(const std::string& key, const Draft& draft) {
         for (const auto& attachment : draft.attachments)
             values.push_back(to_json(attachment));
         entry["attachments"] = std::move(values);
+        entry["link_model"] = draft.link_model;
     });
 }
 
@@ -2102,6 +2103,7 @@ Draft load_draft_state(const std::string& key) {
     if (!drafts.contains(key) || !drafts[key].is_object()) return draft;
     const auto& entry = drafts[key];
     draft.text = entry.value("text", "");
+    draft.link_model = entry.value("link_model", "");
     if (entry.contains("attachments") && entry["attachments"].is_array())
         for (const auto& value : entry["attachments"]) {
             Attachment attachment = attachment_from_json(value);

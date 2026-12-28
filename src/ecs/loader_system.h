@@ -540,7 +540,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         state.persistedAttachments = state.attachments;
         api::disk_cache::save_draft_state_async(
             model::persisted_reply_key(paneIndex, id),
-            api::disk_cache::Draft{state.replyDraft, state.attachments});
+            api::disk_cache::Draft{state.replyDraft, state.attachments, state.linkModel});
     }
 
     // ---- Settings-sync state (see drive_settings_sync) -------------------

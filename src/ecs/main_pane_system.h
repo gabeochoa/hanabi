@@ -2808,6 +2808,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             if (found != state.attachments.end()) state.attachments.erase(found);
         }
         state.replyDraft.clear();
+        // The draft a link wrote is spent; its provenance and staged
+        // model don't carry into whatever the person types next.
+        state.linkNotice.clear();
+        state.linkModel.clear();
+        state.persistedLinkModel.clear();
         if (!message.attachments.empty()) state.attachmentNotice.clear();
         state.persistedReplyDraft.clear();
         state.persistedAttachments = state.attachments;

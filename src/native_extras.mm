@@ -42,6 +42,7 @@
 #include <utility>
 
 #include "api/attachments.h"
+#include "core/prompt_link.h"
 #include "ui/image_markup.h"
 #include "native_e2e_guard.h"
 #include "native_extras.h"
@@ -1538,6 +1539,62 @@ bool native_take_open_settings(char* out, int cap) {
     return true;
 }
 
+// Prompt links wait here, parsed. The words never reach a log: a draft
+// is conversation content, and this handler can't know who sent it.
+static std::mutex g_prompt_link_mu;
+static std::deque<hanabi::prompt_link::Link> g_pending_prompt_links;
+
+static bool queue_prompt_link(NSString* url) {
+    if (url == nil) return false;
+    const std::string raw([url UTF8String] ? [url UTF8String] : "");
+    hanabi::prompt_link::Link link =
+        hanabi::prompt_link::parse(raw, product_branding::kUrlScheme);
+    if (link.kind == hanabi::prompt_link::Kind::NotPromptLink) return false;
+    std::lock_guard<std::mutex> lk(g_prompt_link_mu);
+    if (g_pending_prompt_links.size() < 4)
+        g_pending_prompt_links.push_back(std::move(link));
+    return true;
+}
+
+bool native_prompt_link_pending(void) {
+    std::lock_guard<std::mutex> lk(g_prompt_link_mu);
+    return !g_pending_prompt_links.empty();
+}
+
+int native_take_prompt_link(char* thread, int thread_cap, char* prompt,
+                            int prompt_cap, char* model, int model_cap,
+                            char* change, int change_cap, char* refusal,
+                            int refusal_cap, int* removed) {
+    if (thread == nullptr || prompt == nullptr || model == nullptr ||
+        change == nullptr || refusal == nullptr || removed == nullptr)
+        return 0;
+    hanabi::prompt_link::Link link;
+    {
+        std::lock_guard<std::mutex> lk(g_prompt_link_mu);
+        if (g_pending_prompt_links.empty()) return 0;
+        link = std::move(g_pending_prompt_links.front());
+        g_pending_prompt_links.pop_front();
+    }
+    const auto put = [](char* out, int cap, const std::string& value) {
+        if (cap <= 0) return;
+        std::strncpy(out, value.c_str(), static_cast<size_t>(cap - 1));
+        out[cap - 1] = '\0';
+    };
+    put(thread, thread_cap, link.thread_id);
+    put(prompt, prompt_cap, link.prompt);
+    put(model, model_cap, link.model);
+    put(change, change_cap, link.change);
+    put(refusal, refusal_cap, link.refusal);
+    *removed = static_cast<int>(link.removed);
+    switch (link.kind) {
+        case hanabi::prompt_link::Kind::NewThread: return 1;
+        case hanabi::prompt_link::Kind::Thread: return 2;
+        case hanabi::prompt_link::Kind::Refused: return 3;
+        case hanabi::prompt_link::Kind::NotPromptLink: return 0;
+    }
+    return 0;
+}
+
 @interface HanabiURLHandler : NSObject
 - (void)handleGetURLEvent:(NSAppleEventDescriptor*)event
            withReplyEvent:(NSAppleEventDescriptor*)reply;
@@ -1549,6 +1606,10 @@ bool native_take_open_settings(char* out, int cap) {
     (void)reply;
     NSString* urlStr =
         [[event paramDescriptorForKeyword:keyDirectObject] stringValue];
+    if (queue_prompt_link(urlStr)) {
+        [NSApp activateIgnoringOtherApps:YES];
+        return;
+    }
     if (parse_new_url(urlStr)) {
         g_pending_open_new.store(true);
         [NSApp activateIgnoringOtherApps:YES];
@@ -1577,6 +1638,7 @@ static HanabiURLHandler* g_url_handler = nil;
 void native_simulate_open_url(const char* url) {
     if (url == nullptr) return;
     NSString* value = [NSString stringWithUTF8String:url];
+    if (queue_prompt_link(value)) return;
     if (parse_new_url(value)) g_pending_open_new.store(true);
     set_pending_open_settings(parse_scheme_url(value, "settings"));
     set_pending_open_thread(parse_scheme_url(value, "thread"));

@@ -67,7 +67,13 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
                 for (const auto& h : app.modelMenu.menu.harnesses)
                     if (h.offered) { kickoffTuning.harness = h.harness; break; }
         }
-        const std::string model = Settings::get().get_default_model();
+        // A prompt link staged this draft's model; the panel shows it
+        // as the choice it is, and picking a row below replaces it.
+        const std::string& staged =
+            staged_state(app.composer_target_for(pane_index(app, ownPane)))
+                .linkModel;
+        const std::string model =
+            staged.empty() ? Settings::get().get_default_model() : staged;
         kickoffTuning.model_pinned = model != "default" && !model.empty();
         kickoffTuning.requested = kickoffTuning.model_pinned ? model : std::string();
         kickoffTuning.requested_effort = Settings::get().get_default_effort();
@@ -537,9 +543,13 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
             row, [&app, current, sessionId, paneAt, patch] {
                 if (current) return;
                 if (sessionId.empty()) {
-                    if (patch.model.has_value())
+                    if (patch.model.has_value()) {
+                        // The person's pick outranks a link's.
+                        staged_state(app.composer_target_for(paneAt))
+                            .linkModel.clear();
                         Settings::get().set_default_model(
                             patch.model->has_value() ? **patch.model : "default");
+                    }
                     if (patch.effort.has_value())
                         Settings::get().set_default_effort(
                             patch.effort->has_value() ? **patch.effort : "");
@@ -1717,7 +1727,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
                                    : std::string("__kickoff__");
         api::disk_cache::save_draft_state_async(
             model::persisted_reply_key(app.focusedPane, id),
-            api::disk_cache::Draft{state.replyDraft, attachments});
+            api::disk_cache::Draft{state.replyDraft, attachments, state.linkModel});
         state.persistedAttachments = attachments;
     }
 }

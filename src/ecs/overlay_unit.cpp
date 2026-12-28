@@ -12,6 +12,7 @@
 #include "issue_system.h"
 #include "markup_system.h"
 #include "rename_modal_system.h"
+#include "prompt_link_system.h"
 #include "view_editor.h"
 #include "new_thread.h"
 #include "toast_system.h"
@@ -36,6 +37,10 @@ std::unique_ptr<afterhours::SystemBase> make_markup_system() {
 
 std::unique_ptr<afterhours::SystemBase> make_rename_modal_system() {
     return std::make_unique<RenameModalSystem>();
+}
+
+std::unique_ptr<afterhours::SystemBase> make_prompt_link_system() {
+    return std::make_unique<PromptLinkSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_view_editor_system() {

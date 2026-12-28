@@ -242,6 +242,18 @@ bool native_take_open_settings(char* out, int cap);
 // The standing Spotlight result's half: <scheme>://new starts a conversation.
 bool native_take_open_new(void);
 
+// A prompt link (core/prompt_link.h), already parsed and sanitised at
+// this boundary so no raw stranger URL reaches the frame loop. Returns
+// 0 when none is waiting, 1 for a new conversation, 2 for a thread,
+// and 3 for a refusal whose plain reason rides in `refusal`. The queue
+// is small and bounded; the frame loop takes one only when no earlier
+// link is still being answered, so a burst can't stack sheets.
+bool native_prompt_link_pending(void);
+int native_take_prompt_link(char* thread, int thread_cap, char* prompt,
+                            int prompt_cap, char* model, int model_cap,
+                            char* change, int change_cap, char* refusal,
+                            int refusal_cap, int* removed);
+
 // ---- 6. Attachments: clipboard paste + file drop ---------------------------
 //
 // Both answer with a filesystem path. Image paths feed the thumbnail cache;

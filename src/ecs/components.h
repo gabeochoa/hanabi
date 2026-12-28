@@ -34,6 +34,7 @@
 #include "../api/session_catalog.h"
 #include "../api/backend_endpoints.h"
 #include "../core/chat_provider_id.h"
+#include "../core/prompt_link.h"
 #include "../api/client.h"
 #include "../api/cold_catalog.h"
 #include "memory_page.h"
@@ -109,6 +110,7 @@ enum class EscapeIntent {
     SidebarSearch,
     CloseContextMenu,
     CloseRename,
+    ClosePromptLink,
     CloseSpaceSettings,
     CloseConnectService,
     CancelShortcutRecording,
@@ -2898,6 +2900,16 @@ struct AppComponent : public afterhours::BaseComponent {
     // Set by Return in the field (the listener cannot decide anything — see the
     // composerSubmit note above); routed by the modal on the next frame.
     bool renameSubmit = false;
+    // The overwrite question a prompt link may raise. One at a time
+    // on purpose: the native queue holds the rest, so a burst of links
+    // can't stack sheets or race drafts.
+    struct PromptLinkAsk {
+        hanabi::prompt_link::Link link;
+        std::string existing;  // what Replace would remove, as shown
+        int pane = 0;
+        bool hasFiles = false;
+    };
+    std::optional<PromptLinkAsk> promptLinkAsk;
     // The composer's Stop: one-shot session id for the loader, then the
     // future it waits on. `interruptPending` keeps the button's slot showing
     // a spinner until the server has taken it (the reference: ProgressView in the
@@ -3962,7 +3974,8 @@ inline bool overlay_up(const AppComponent& app) {
     // yield, typed seeding and the character backlog read this function,
     // so leaving them out kept the caret in the draft behind the scrim
     // (typing edited the message and Enter sent it).
-    return app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
+    return app.renameOpen || app.promptLinkAsk.has_value() ||
+           app.viewEditor.open || app.spaceSettings.open ||
            app.connectService.open ||
            app.showShortcuts || app.showAuth || app.paletteOpen ||
            app.showBugReport || app.markupOpen || app.companionCovers;

@@ -280,6 +280,9 @@ inline const char* new_draft_key() { return "new"; }
 struct Draft {
     std::string text;
     std::vector<Attachment> attachments;
+    // The model a prompt link staged for this draft, so a restart
+    // doesn't quietly send it under a different one.
+    std::string link_model = "";  // none staged
 };
 
 std::string artifact_path(const std::string& id, const std::string& version,

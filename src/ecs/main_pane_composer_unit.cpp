@@ -82,8 +82,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         if (replyDraft.empty()) replyDraft = saved.text;
         if (composerState.attachments.empty())
             composerState.attachments = saved.attachments;
+        if (composerState.linkModel.empty())
+            composerState.linkModel = saved.link_model;
         composerState.persistedReplyDraft = replyDraft;
         composerState.persistedAttachments = composerState.attachments;
+        composerState.persistedLinkModel = composerState.linkModel;
         composerState.replyDraftLoaded = true;
         composerState.lastSlashDraft = replyDraft;
     }
@@ -312,6 +315,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     } else {
         notices.outbox.clear();
     }
+    notices.link = composerState.linkNotice;
     notices.command =
         app.slashNoticePane == paneIndex ? app.slashNotice : std::string();
     notices.attachment = composerState.attachmentNotice;
@@ -572,7 +576,9 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         app.modelMenu.launched(c, std::async(std::launch::async,
                                              [c] { return c->model_menu(); }));
     }
-    if (targetKickoff && Settings::get().get_default_model() == "default") {
+    if (targetKickoff && !composerState.linkModel.empty())
+        tbModelName = hanabi::models::display_name(composerState.linkModel);
+    else if (targetKickoff && Settings::get().get_default_model() == "default") {
         const std::string harness = app.newThreadHarness.empty() ? "native" : app.newThreadHarness;
         const std::string resolved = app.modelMenu.resolved_model(harness, "");
         if (!resolved.empty()) tbModelName = hanabi::models::display_name(resolved);
@@ -644,7 +650,9 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     int launchEffortTotal = 0;
     if (capsule) {
         std::string harness = app.newThreadHarness.empty() ? "native" : app.newThreadHarness;
-        std::string key = Settings::get().get_default_model();
+        std::string key = composerState.linkModel.empty()
+                              ? Settings::get().get_default_model()
+                              : composerState.linkModel;
         if (key == "default") key = app.modelMenu.resolved_model(harness, "");
         std::vector<std::string> efforts;
         std::string effort = Settings::get().get_default_effort();
@@ -2429,6 +2437,9 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             case model::NoticeSlot::Outbox:
                 composerState.outboxNoticeDismissed = true;
                 break;
+            case model::NoticeSlot::Link:
+                composerState.linkNotice.clear();
+                break;
             case model::NoticeSlot::Command:
                 app.slashNotice.clear();
                 break;
@@ -2601,7 +2612,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         api::disk_cache::save_draft_state_async(
             model::persisted_reply_key(target.pane_index,
                                        target.draft_key),
-            api::disk_cache::Draft{text, targetState.attachments});
+            api::disk_cache::Draft{text, targetState.attachments, targetState.linkModel});
         if (target == composerTarget) set_field(text);
     };
     if (app.serverDrafts.picked && app.serverDrafts.pane == paneIndex) {
@@ -3645,12 +3656,14 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                          .text();
     if (!draftKey.empty() &&
         (replyDraft != composerState.persistedReplyDraft ||
-         composerState.attachments != composerState.persistedAttachments)) {
+         composerState.attachments != composerState.persistedAttachments ||
+         composerState.linkModel != composerState.persistedLinkModel)) {
         api::disk_cache::save_draft_state_async(
             persistedDraftKey,
-            api::disk_cache::Draft{replyDraft, composerState.attachments});
+            api::disk_cache::Draft{replyDraft, composerState.attachments, composerState.linkModel});
         composerState.persistedReplyDraft = replyDraft;
         composerState.persistedAttachments = composerState.attachments;
+        composerState.persistedLinkModel = composerState.linkModel;
     }
     composerState.lastSlashDraft = replyDraft;
 

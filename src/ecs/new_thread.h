@@ -65,6 +65,17 @@ inline void open_new_thread(Pane& pane, const std::string& fromId) {
     ecs::model::reset_pane_to(pane, "");
 }
 
+// A fresh new-conversation tab id. One mint, because the id is also
+// the draft key and two mints could one day hand out the same draft.
+inline std::string mint_new_panel_id() {
+    static std::uint64_t minted = 0;
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count();
+    return std::string(kNewPanelPrefix) + std::to_string(now) + "-" +
+           std::to_string(++minted);
+}
+
 // Where an empty-box Escape goes. Empty means nothing is behind the surface.
 [[nodiscard]] inline std::string new_thread_return_target(const Pane& pane) {
     return pane.newThreadReturnId;
@@ -87,15 +98,9 @@ struct NewThreadSystem : afterhours::System<UIContext<InputAction>> {
             // panel: deselecting the pane meant a split or a tab switch
             // threw the draft and its files away, because nothing in the
             // layout knew the surface existed.
-            static std::uint64_t minted = 0;
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 std::chrono::system_clock::now().time_since_epoch())
-                                 .count();
             if (!pane.selectedId.empty() && !model::is_new_panel(pane.selectedId))
                 pane.newThreadReturnId = pane.selectedId;
-            app->requestOpenTab = std::string(model::kNewPanelPrefix) +
-                                  std::to_string(now) + "-" +
-                                  std::to_string(++minted);
+            app->requestOpenTab = model::mint_new_panel_id();
             app->requestOpenTabPane = app->focusedPane;
             app->requestOpenTabKeep = true;
             // The landing composer's draft and files belong to the tab

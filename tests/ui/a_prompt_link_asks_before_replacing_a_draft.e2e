@@ -1,0 +1,29 @@
+# A thread prompt link meets a draft somebody already typed. The sheet
+# shows both, Escape keeps the person's words, and a second link
+# replaced on purpose lands as a draft the backend hasn't seen. The
+# link's model isn't applied to an existing thread.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "my own half-typed reply"
+wait_frames 10
+open_url hanabi://thread/t2?prompt=One+more+pass+over+the+shader&model=claude-opus-5
+wait_frames 30
+expect_text "Replace the draft in"
+expect_text "my own half-typed reply"
+expect_text "One more pass over the shader"
+expect_text "wasn't applied to this thread"
+key ESCAPE
+wait_frames 20
+expect_no_ui prompt_link_panel
+expect_input_text composer_reply_input "my own half-typed reply"
+open_url hanabi://thread/t2?prompt=One+more+pass+over+the+shader&model=claude-opus-5
+wait_frames 30
+click_ui prompt_link_replace
+wait_frames 30
+expect_no_ui prompt_link_panel
+expect_input_text composer_reply_input "One more pass over the shader"
+expect_text "nothing was sent"
+expect_backend_no_message t2 One more pass over the shader

@@ -27,7 +27,7 @@ window they're reading.
 | Message and artifact authors | Content to display, not instructions to the app | Native renderers, link policy, artifact caps and exits |
 | A configured plugin store | Its catalog, plugin pages, and install-sync records for its account | Store validation, consent, sync merge |
 | An installed plugin page | Its own placement and the capabilities somebody granted | Non-persistent web view, origin lock, bridge table |
-| Other local apps | Narrow requests such as opening a thread or Settings pane | Deep-link parser and native queues |
+| Other local apps | Narrow requests such as opening a thread, a Settings pane, or a reviewable draft | Deep-link and prompt-link parsers, native queues |
 | macOS | Account isolation, keychain and permission prompts, WebKit process isolation, window server | AppKit, WebKit, filesystem permissions |
 
 A configured endpoint isn't trusted merely because it's configured. The code
@@ -254,6 +254,27 @@ forward and ask it to show those surfaces, and thread ids may appear in local
 diagnostic logs. A deep link can't send a message, install a plugin, change a
 backend, or grant a permission.
 
+Prompt links ([PROMPT_LINKS.md](PROMPT_LINKS.md)) add words to that surface,
+so their parser is narrower than a general URL parser and treats the author as
+a stranger. Only a prompt, a model token and a change token may ride along;
+unknown or repeated parameters refuse the whole link, percent-decoding happens
+exactly once, and scheme, host and parameter names must be exact ASCII. There
+is no parameter that sends or runs a command and no encoding that becomes one.
+The prompt has to be valid UTF-8 within a size cap, and invisible,
+direction-changing and tag characters come out before the draft is shown, with
+the count stated in the composer. The words never reach a log.
+
+Applying a link keeps the same line. A new conversation gets a fresh tab and
+stages the model on that draft alone, never in a standing preference; an
+existing thread keeps its model, permissions and files, and a composer that
+already holds a draft asks before anything is replaced. A draft opening with
+a slash lands disarmed, so Return would send words rather than run a command
+a link chose. Nothing is fetched about a named change, and the words reach a
+backend only through the person's own Send. The honest residue is the one the
+plain links already had: a local app can bring Hanabi forward, open a thread
+id the backend will then be asked about, and leave a draft sitting in a
+composer. It can't make that draft go anywhere.
+
 Notifications can carry a reply the person typed in macOS's own interface.
 Screen capture, notifications, login items, and Spotlight follow macOS
 permissions and settings; opening Permissions doesn't raise a prompt just to
@@ -279,6 +300,8 @@ notarized, so Hanabi doesn't provide a distribution trust chain.
 - A plugin shouldn't read conversations, credentials, files, the clipboard, or
   another plugin's storage, and it shouldn't send messages or update its own
   grant.
+- A link another app opened shouldn't send a message, run a command, hide
+  words inside a draft, or replace one the person already typed.
 - A crash, dropped connection, backend switch, or store outage shouldn't quietly
   lose drafts, sends, installed-plugin snapshots, or the distinction between
   backends.

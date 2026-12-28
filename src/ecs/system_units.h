@@ -78,6 +78,7 @@ std::unique_ptr<afterhours::SystemBase> make_bug_report_system();
 std::unique_ptr<afterhours::SystemBase> make_issue_system();
 std::unique_ptr<afterhours::SystemBase> make_markup_system();
 std::unique_ptr<afterhours::SystemBase> make_rename_modal_system();
+std::unique_ptr<afterhours::SystemBase> make_prompt_link_system();
 std::unique_ptr<afterhours::SystemBase> make_view_editor_system();
 std::unique_ptr<afterhours::SystemBase> make_new_thread_system();
 std::unique_ptr<afterhours::SystemBase> make_toast_system();

@@ -948,6 +948,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(ecs::make_catalog_board_panels_system());
     sm.register_update_system(ecs::make_palette_system());
     sm.register_update_system(ecs::make_rename_modal_system());
+    sm.register_update_system(ecs::make_prompt_link_system());
     sm.register_update_system(ecs::make_view_editor_system());
     sm.register_update_system(ecs::make_artifact_viewer_system());
     sm.register_update_system(ecs::make_toast_system());
@@ -2048,7 +2049,8 @@ static void app_frame_body() {
     // are drained by AttachmentIntakeSystem, which runs in the scripted-UI
     // loop as well as this one.
     native_filedrop_install();
-    nativeWake = nativeWake || hanabi::pinch_bridge::pending() ||
+    nativeWake = nativeWake || native_prompt_link_pending() ||
+                 hanabi::pinch_bridge::pending() ||
                  native_file_drop_activity() ||
                  menubar_command_pending() ||
                  menubar_recorded_shortcut_pending();
