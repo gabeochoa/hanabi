@@ -81,7 +81,7 @@ static void test_safe_custom_chord_is_accepted() {
     using namespace hanabi::shortcuts;
     using namespace afterhours::keys;
     auto bindings = defaults();
-    Shortcut custom{P,
+    Shortcut custom{J,
                     static_cast<std::uint8_t>(CommandModifier | ShiftModifier)};
     CHECK(validate(Command::OpenPalette, custom, bindings).ok);
     bindings[index(Command::OpenPalette)] = custom;
@@ -259,11 +259,12 @@ static void test_archive_current_conversation_ships_without_a_key() {
     // Archive and Report a Bug ship unassigned as the reference has them;
     // About and the Companion pair have no chord to copy, the search panel
     // gave Cmd+Shift+F to Capture, neither board nor the welcome tour earned a chord,
-    // and the web panel is disabled until somebody configures one.
+    // the web panel is disabled until somebody configures one, and mark
+    // read or unread waits for a reader who triages by key.
     int unassigned = 0;
     for (const auto& item : kDefinitions)
         if (unassigned_by_default(item.command)) ++unassigned;
-    CHECK(unassigned == 10);
+    CHECK(unassigned == 11);
     CHECK(unassigned_by_default(Command::ReportBug));
 }
 
