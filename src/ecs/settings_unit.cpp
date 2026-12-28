@@ -771,6 +771,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     rowActivate_ = activate;
     revealRow_ = app.settingsRevealRow == row.id;
     rowTitle_ = row.title;
+    rowCatalogAt_ = static_cast<int>(&row - cat::kRows.data());
     const std::string_view id = row.id;
 
     if (id == "send_key") render_send_key_row(ctx, parent, app);
@@ -782,7 +783,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "open_items_in") render_open_items_row(ctx, parent, app);
     else if (id == "timestamps") render_timestamps_row(ctx, parent, app);
     else if (id == "bare_replies")
-        render_notify_kind_row(ctx, parent, 9, "Agent replies without bubbles",
+        render_notify_kind_row(ctx, parent, "Agent replies without bubbles",
                                "settings_bare_replies", Settings::get().get_bare_replies(),
                                [](bool v) { Settings::get().set_bare_replies(v); });
     else if (id == "escape_stops") render_escape_stops_row(ctx, parent, app);
@@ -816,38 +817,38 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "accent") render_accent_row(ctx, parent, app);
     else if (id == "highlight") render_highlight_row(ctx, parent, app);
     else if (id == "thread_colours")
-        render_notify_kind_row(ctx, parent, 4, "Thread colours",
+        render_notify_kind_row(ctx, parent, "Thread colours",
                                "settings_thread_colours", Settings::get().get_thread_colours(),
                                [](bool v) { Settings::get().set_thread_colours(v); });
     else if (id == "needs_you_first")
-        render_notify_kind_row(ctx, parent, 7, "Needs you first",
+        render_notify_kind_row(ctx, parent, "Needs you first",
                                "settings_needs_you_first", Settings::get().get_needs_you_first(),
                                [](bool v) { Settings::get().set_needs_you_first(v); });
     else if (id == "search_content")
-        render_notify_kind_row(ctx, parent, 31, "Search message content",
+        render_notify_kind_row(ctx, parent, "Search message content",
                                "settings_search_content", Settings::get().get_search_content(),
                                [](bool v) { Settings::get().set_search_content(v); });
     else if (id == "search_subagents")
-        render_notify_kind_row(ctx, parent, 32, "Include sub-agents",
+        render_notify_kind_row(ctx, parent, "Include sub-agents",
                                "settings_search_subagents", Settings::get().get_search_include_subagents(),
                                [](bool v) { Settings::get().set_search_include_subagents(v); });
     else if (id == "search_archived")
-        render_notify_kind_row(ctx, parent, 33, "Archived chats in Cmd+K",
+        render_notify_kind_row(ctx, parent, "Archived chats in Cmd+K",
                                "settings_search_archived", Settings::get().get_search_include_archived(),
                                [](bool v) { Settings::get().set_search_include_archived(v); });
     else if (id == "search_settings")
-        render_notify_kind_row(ctx, parent, 34, "Include settings",
+        render_notify_kind_row(ctx, parent, "Include settings",
                                "settings_search_settings", Settings::get().get_search_include_settings(),
                                [](bool v) { Settings::get().set_search_include_settings(v); });
     else if (id == "search_live")
-        render_notify_kind_row(ctx, parent, 35, "Live results",
+        render_notify_kind_row(ctx, parent, "Live results",
                                "settings_search_live", Settings::get().get_search_panel_live(),
                                [](bool v) { Settings::get().set_search_panel_live(v); });
     else if (id == "hide_matching") render_hide_matching_row(ctx, parent, app);
     else if (id == "search_index") render_search_index_row(ctx, parent, app);
     else if (id == "message_index_size") render_message_index_size_row(ctx, parent, app);
     else if (id == "show_hidden")
-        render_notify_kind_row(ctx, parent, 8, "Show hidden sessions",
+        render_notify_kind_row(ctx, parent, "Show hidden sessions",
                                "settings_show_hidden", Settings::get().get_show_hidden_sessions(),
                                [](bool v) { Settings::get().set_show_hidden_sessions(v); });
     else if (id == "background") render_background_row(ctx, parent, app);
@@ -855,7 +856,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "reasoning") render_reasoning_row(ctx, parent, app);
     else if (id == "fold_long") render_foldlong_row(ctx, parent, app);
     else if (id == "compress_runs")
-        render_notify_kind_row(ctx, parent, 6, "Fold unattended work into one line",
+        render_notify_kind_row(ctx, parent, "Fold unattended work into one line",
                                "settings_compress_runs", Settings::get().get_compress_runs(),
                                [](bool v) { Settings::get().set_compress_runs(v); });
     else if (id == "date_dividers") render_date_dividers_row(ctx, parent, app);
@@ -871,34 +872,34 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "quiet_preset") render_quiet_preset_row(ctx, parent, app);
     else if (id == "notify_show") render_notify_show_row(ctx, parent, app);
     else if (id == "spoken_alerts")
-        render_notify_kind_row(ctx, parent, 21, "Speak notifications aloud",
+        render_notify_kind_row(ctx, parent, "Speak notifications aloud",
                                "settings_spoken_alerts", Settings::get().get_spoken_alerts(),
                                [](bool v) {
                                    Settings::get().set_spoken_alerts(v);
                                    if (v) native_request_focus_permission();
                                });
     else if (id == "spoken_blocked")
-        render_notify_kind_row(ctx, parent, 22, "Speak blocked runs",
+        render_notify_kind_row(ctx, parent, "Speak blocked runs",
                                "settings_spoken_blocked", Settings::get().get_spoken_blocked(),
                                [](bool v) { Settings::get().set_spoken_blocked(v); });
     else if (id == "spoken_waiting")
-        render_notify_kind_row(ctx, parent, 23, "Speak runs waiting on you",
+        render_notify_kind_row(ctx, parent, "Speak runs waiting on you",
                                "settings_spoken_waiting", Settings::get().get_spoken_waiting(),
                                [](bool v) { Settings::get().set_spoken_waiting(v); });
     else if (id == "spoken_finished")
-        render_notify_kind_row(ctx, parent, 24, "Speak finished runs",
+        render_notify_kind_row(ctx, parent, "Speak finished runs",
                                "settings_spoken_finished", Settings::get().get_spoken_finished(),
                                [](bool v) { Settings::get().set_spoken_finished(v); });
     else if (id == "run_music")
-        render_notify_kind_row(ctx, parent, 25, "Music while a run works",
+        render_notify_kind_row(ctx, parent, "Music while a run works",
                                "settings_run_music", Settings::get().get_run_music(),
                                [](bool v) { Settings::get().set_run_music(v); });
     else if (id == "dock_badge")
-        render_notify_kind_row(ctx, parent, 26, "Dock badge",
+        render_notify_kind_row(ctx, parent, "Dock badge",
                                "settings_dock_badge", Settings::get().get_dock_badge(),
                                [](bool v) { Settings::get().set_dock_badge(v); });
     else if (id == "menu_bar_counts")
-        render_notify_kind_row(ctx, parent, 27,
+        render_notify_kind_row(ctx, parent,
                                "Show working, needs-you and your next meeting",
                                "settings_menu_bar_counts", Settings::get().get_menu_bar_counts(),
                                [](bool v) { Settings::get().set_menu_bar_counts(v); });
@@ -908,19 +909,19 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "notify_subagents")
         render_notify_subagents_row(ctx, parent, app);
     else if (id == "notify_finished")
-        render_notify_kind_row(ctx, parent, 1, "A run finished", "settings_notify_finished",
+        render_notify_kind_row(ctx, parent, "A run finished", "settings_notify_finished",
                                Settings::get().get_notify_finished(),
                                [](bool v) { Settings::get().set_notify_finished(v); });
     else if (id == "notify_blocked")
-        render_notify_kind_row(ctx, parent, 2, "A run is blocked", "settings_notify_blocked",
+        render_notify_kind_row(ctx, parent, "A run is blocked", "settings_notify_blocked",
                                Settings::get().get_notify_blocked(),
                                [](bool v) { Settings::get().set_notify_blocked(v); });
     else if (id == "notify_waiting")
-        render_notify_kind_row(ctx, parent, 3, "A run is waiting on you", "settings_notify_waiting",
+        render_notify_kind_row(ctx, parent, "A run is waiting on you", "settings_notify_waiting",
                                Settings::get().get_notify_waiting(),
                                [](bool v) { Settings::get().set_notify_waiting(v); });
     else if (id == "notify_updates")
-        render_notify_kind_row(ctx, parent, 5, "An app update is ready", "settings_notify_updates",
+        render_notify_kind_row(ctx, parent, "An app update is ready", "settings_notify_updates",
                                Settings::get().get_notify_updates(),
                                [](bool v) { Settings::get().set_notify_updates(v); });
     else if (id == "usage_data") render_usage_data_row(ctx, parent, app);
@@ -953,112 +954,112 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "debug_build") render_debug_build_row(ctx, parent, app);
     else if (id == "debug_gates") render_debug_gates_row(ctx, parent, app);
     else if (id == "preview_tabs")
-        render_notify_kind_row(ctx, parent, 40, "preview_tabs",
+        render_notify_kind_row(ctx, parent, "preview_tabs",
                                "settings_preview_tabs", Settings::get().get_preview_tabs(),
                                [](bool v) { Settings::get().set_preview_tabs(v); });
     else if (id == "pane_focus_ring")
-        render_notify_kind_row(ctx, parent, 41, "pane_focus_ring",
+        render_notify_kind_row(ctx, parent, "pane_focus_ring",
                                "settings_pane_focus_ring", Settings::get().get_pane_focus_ring(),
                                [](bool v) { Settings::get().set_pane_focus_ring(v); });
     else if (id == "chip_subagents")
-        render_notify_kind_row(ctx, parent, 42, "chip_subagents",
+        render_notify_kind_row(ctx, parent, "chip_subagents",
                                "settings_chip_subagents", Settings::get().get_chip_subagents(),
                                [](bool v) { Settings::get().set_chip_subagents(v); });
     else if (id == "chip_nodes")
-        render_notify_kind_row(ctx, parent, 43, "chip_nodes",
+        render_notify_kind_row(ctx, parent, "chip_nodes",
                                "settings_chip_nodes", Settings::get().get_chip_nodes(),
                                [](bool v) { Settings::get().set_chip_nodes(v); });
     else if (id == "chip_model")
-        render_notify_kind_row(ctx, parent, 44, "chip_model",
+        render_notify_kind_row(ctx, parent, "chip_model",
                                "settings_chip_model", Settings::get().get_chip_model(),
                                [](bool v) { Settings::get().set_chip_model(v); });
     else if (id == "chip_context")
-        render_notify_kind_row(ctx, parent, 45, "chip_context",
+        render_notify_kind_row(ctx, parent, "chip_context",
                                "settings_chip_context", Settings::get().get_chip_context(),
                                [](bool v) { Settings::get().set_chip_context(v); });
     else if (id == "chip_skills")
-        render_notify_kind_row(ctx, parent, 46, "chip_skills",
+        render_notify_kind_row(ctx, parent, "chip_skills",
                                "settings_chip_skills", Settings::get().get_chip_skills(),
                                [](bool v) { Settings::get().set_chip_skills(v); });
     else if (id == "chip_changes")
-        render_notify_kind_row(ctx, parent, 47, "chip_changes",
+        render_notify_kind_row(ctx, parent, "chip_changes",
                                "settings_chip_changes", Settings::get().get_chip_changes(),
                                [](bool v) { Settings::get().set_chip_changes(v); });
     else if (id == "chip_plan")
-        render_notify_kind_row(ctx, parent, 48, "chip_plan",
+        render_notify_kind_row(ctx, parent, "chip_plan",
                                "settings_chip_plan", Settings::get().get_chip_plan(),
                                [](bool v) { Settings::get().set_chip_plan(v); });
     else if (id == "thinking_open_by_default")
-        render_notify_kind_row(ctx, parent, 49, "thinking_open_by_default",
+        render_notify_kind_row(ctx, parent, "thinking_open_by_default",
                                "settings_thinking_open_by_default", Settings::get().get_thinking_open_by_default(),
                                [](bool v) { Settings::get().set_thinking_open_by_default(v); });
     else if (id == "deliveries_open_by_default")
-        render_notify_kind_row(ctx, parent, 50, "deliveries_open_by_default",
+        render_notify_kind_row(ctx, parent, "deliveries_open_by_default",
                                "settings_deliveries_open_by_default", Settings::get().get_deliveries_open_by_default(),
                                [](bool v) { Settings::get().set_deliveries_open_by_default(v); });
     else if (id == "load_earlier_automatically")
-        render_notify_kind_row(ctx, parent, 51, "load_earlier_automatically",
+        render_notify_kind_row(ctx, parent, "load_earlier_automatically",
                                "settings_load_earlier_automatically", Settings::get().get_load_earlier_automatically(),
                                [](bool v) { Settings::get().set_load_earlier_automatically(v); });
     else if (id == "mark_status")
-        render_notify_kind_row(ctx, parent, 52, "mark_status",
+        render_notify_kind_row(ctx, parent, "mark_status",
                                "settings_mark_status", Settings::get().get_mark_status(),
                                [](bool v) { Settings::get().set_mark_status(v); });
     else if (id == "mark_pin")
-        render_notify_kind_row(ctx, parent, 53, "mark_pin",
+        render_notify_kind_row(ctx, parent, "mark_pin",
                                "settings_mark_pin", Settings::get().get_mark_pin(),
                                [](bool v) { Settings::get().set_mark_pin(v); });
     else if (id == "mark_subagent_total")
-        render_notify_kind_row(ctx, parent, 54, "mark_subagent_total",
+        render_notify_kind_row(ctx, parent, "mark_subagent_total",
                                "settings_mark_subagent_total", Settings::get().get_mark_subagent_total(),
                                [](bool v) { Settings::get().set_mark_subagent_total(v); });
     else if (id == "mark_working_subagents")
-        render_notify_kind_row(ctx, parent, 55, "mark_working_subagents",
+        render_notify_kind_row(ctx, parent, "mark_working_subagents",
                                "settings_mark_working_subagents", Settings::get().get_mark_working_subagents(),
                                [](bool v) { Settings::get().set_mark_working_subagents(v); });
     else if (id == "mark_last_updated")
-        render_notify_kind_row(ctx, parent, 56, "mark_last_updated",
+        render_notify_kind_row(ctx, parent, "mark_last_updated",
                                "settings_mark_last_updated", Settings::get().get_mark_last_updated(),
                                [](bool v) { Settings::get().set_mark_last_updated(v); });
     else if (id == "mark_muted_bell")
-        render_notify_kind_row(ctx, parent, 57, "mark_muted_bell",
+        render_notify_kind_row(ctx, parent, "mark_muted_bell",
                                "settings_mark_muted_bell", Settings::get().get_mark_muted_bell(),
                                [](bool v) { Settings::get().set_mark_muted_bell(v); });
     else if (id == "mark_archive")
-        render_notify_kind_row(ctx, parent, 58, "mark_archive",
+        render_notify_kind_row(ctx, parent, "mark_archive",
                                "settings_mark_archive", Settings::get().get_mark_archive(),
                                [](bool v) { Settings::get().set_mark_archive(v); });
     else if (id == "spotlight_indexing")
-        render_notify_kind_row(ctx, parent, 59, "spotlight_indexing",
+        render_notify_kind_row(ctx, parent, "spotlight_indexing",
                                "settings_spotlight_indexing", Settings::get().get_spotlight_indexing(),
                                [](bool v) { Settings::get().set_spotlight_indexing(v); });
     else if (id == "tasks_in_companion")
-        render_notify_kind_row(ctx, parent, 60, "tasks_in_companion",
+        render_notify_kind_row(ctx, parent, "tasks_in_companion",
                                "settings_tasks_in_companion", Settings::get().get_tasks_in_companion(),
                                [](bool v) { Settings::get().set_tasks_in_companion(v); });
     else if (id == "node_picker_kinds")
-        render_notify_kind_row(ctx, parent, 61, "node_picker_kinds",
+        render_notify_kind_row(ctx, parent, "node_picker_kinds",
                                "settings_node_picker_kinds", Settings::get().get_node_picker_kinds(),
                                [](bool v) { Settings::get().set_node_picker_kinds(v); });
     else if (id == "element_table_tools")
-        render_notify_kind_row(ctx, parent, 62, "element_table_tools",
+        render_notify_kind_row(ctx, parent, "element_table_tools",
                                "settings_element_table_tools", Settings::get().get_element_table_tools(),
                                [](bool v) { Settings::get().set_element_table_tools(v); });
     else if (id == "pinch_pane_zoom")
-        render_notify_kind_row(ctx, parent, 63, "pinch_pane_zoom",
+        render_notify_kind_row(ctx, parent, "pinch_pane_zoom",
                                "settings_pinch_pane_zoom", Settings::get().get_pinch_pane_zoom(),
                                [](bool v) { Settings::get().set_pinch_pane_zoom(v); });
     else if (id == "double_click_tab_handle_zoom")
-        render_notify_kind_row(ctx, parent, 64, "double_click_tab_handle_zoom",
+        render_notify_kind_row(ctx, parent, "double_click_tab_handle_zoom",
                                "settings_double_click_tab_handle_zoom",
                                Settings::get().get_double_click_tab_handle_zoom(),
                                [](bool v) { Settings::get().set_double_click_tab_handle_zoom(v); });
     else if (id == "pin_prompt_at_top")
-        render_notify_kind_row(ctx, parent, 65, "pin_prompt_at_top",
+        render_notify_kind_row(ctx, parent, "pin_prompt_at_top",
                                "settings_pin_prompt_at_top", Settings::get().get_pin_prompt_at_top(),
                                [](bool v) { Settings::get().set_pin_prompt_at_top(v); });
     else if (id == "broadcast_mode")
-        render_notify_kind_row(ctx, parent, 66, "broadcast_mode",
+        render_notify_kind_row(ctx, parent, "broadcast_mode",
                                "settings_broadcast_mode", Settings::get().get_broadcast_mode(),
                                [](bool v) { Settings::get().set_broadcast_mode(v); });
     else if (id == "pane_ring_strength") render_ring_strength_row(ctx, parent, app);
