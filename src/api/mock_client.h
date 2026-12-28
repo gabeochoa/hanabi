@@ -3627,7 +3627,7 @@ class MockClient : public Client {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
         "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO", "HANABI_PREVIEW_DEMO", "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
-        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO",
+        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO", "HANABI_SETTLEMENT_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_BIG_TALL_TURN",
@@ -6168,6 +6168,35 @@ class MockClient : public Client {
                  days_ago(21), ""},
             };
             v.push_back(std::move(s));
+        }
+
+        // SETTLEMENT FIXTURE: two threads that finished nine days
+        // before the fixture clock, so the seven-day rule has something
+        // to judge without the ordinary catalog moving for every other
+        // script. Which one the reader exempted lives in the script's
+        // settings, because the exemption is this Mac's filing rather
+        // than anything a backend reports.
+        if (const char* sd = std::getenv("HANABI_SETTLEMENT_DEMO");
+            sd && *sd && std::string(sd) != "0") {
+            const auto quiet = [&](const char* id, const char* title,
+                                   const char* ask, const char* done) {
+                Session s;
+                s.summary = pf(id, title, 9 * 24 * 60, "idle",
+                               ThreadState::Unknown, ThreadTag::Done, done);
+                s.messages = {
+                    {"m1", Role::User, ask, days_ago(9) - 3600, ""},
+                    {"m2", Role::Assistant, done, days_ago(9), ""},
+                };
+                v.push_back(std::move(s));
+            };
+            quiet("rsettled", "harvest ledger reconciliation",
+                  "reconcile the harvest ledger against the invoices",
+                  "Reconciled. Every crate matches an invoice, and the "
+                  "two late rows are listed rather than counted twice.");
+            quiet("rexempt", "orchard watering plan",
+                  "draft the watering plan for the dry rows",
+                  "Drafted. Rows one to three water at dawn, and the dry "
+                  "row gets a second pass on Thursdays.");
         }
 
         // DATE FIXTURE: a thread worked across three calendar days, seeded

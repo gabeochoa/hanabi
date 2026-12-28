@@ -281,7 +281,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 140> kRows{{
+inline constexpr std::array<Row, 142> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -431,6 +431,12 @@ inline constexpr std::array<Row, 140> kRows{{
      Origin::Device, "Thread list"},
     {"auto_archive", Pane::Sidebar, "Auto-archive",
      "archive age days old automatic tidy", Origin::Device, "Thread list"},
+    {"auto_settle_idle", Pane::Sidebar, "Auto-settle inactive threads",
+     "settle settled inactive idle quiet automatic finished tidy section",
+     Origin::Device, "Thread list"},
+    {"auto_settle_days", Pane::Sidebar, "Days before auto-settle",
+     "settle days idle inactive week seven automatic",
+     Origin::Device, "Thread list"},
     {"thread_colours", Pane::Sidebar, "Thread colours",
      "thread colour color sidebar mark accent per-thread theme row",
      Origin::Device, "Colours"},
@@ -669,7 +675,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 28> kGaps{{
+inline constexpr std::array<Gap, 29> kGaps{{
     {"gap_smart_log", Pane::General, "Smart log", "", "smart log nodes", Badge::NotBuilt},
     {"gap_windows", Pane::General, "Many open conversations",
      "Hanabi has one window.",
@@ -701,6 +707,10 @@ inline constexpr std::array<Gap, 28> kGaps{{
     {"gap_speech", Pane::Chat, "Speech",
      "Spoken alerts work; dictation and reading aloud don't exist.",
      "speech voice dictation microphone read aloud push to talk", Badge::NotBuilt},
+    {"gap_auto_settle_merged", Pane::Sidebar, "Auto-settle merged threads",
+     "No backend reports a thread's linked change.",
+     "settle merged closed linked change pull request keep threads with a pr",
+     Badge::NeedsApi},
     {"gap_row_marks", Pane::Sidebar, "Machines, tasks and tag dots", "",
      "row marks machines tasks harness badge tag dots two-line separate chats",
      Badge::NotBuilt},

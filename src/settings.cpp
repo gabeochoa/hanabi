@@ -296,6 +296,10 @@ bool Settings::load_save_file_from_disk() {
                     hanabi::message_index_limits::kDefaultBytes));
         yap_level_ = j.value("yap_level", yap_level_);
         auto_archive_days_ = j.value("auto_archive_days", auto_archive_days_);
+        auto_settle_idle_ = j.value("auto_settle_idle", false);
+        ++settlement_revision_;
+        auto_settle_days_ = hanabi::settlement::clamped_days(
+            j.value("auto_settle_days", hanabi::settlement::kDefaultIdleDays));
         notification_sound_ =
             j.value("notification_sound", notification_sound_);
         show_timestamps_ = j.value("show_timestamps", show_timestamps_);
@@ -559,6 +563,25 @@ bool Settings::load_save_file_from_disk() {
             for (const auto& [k, v] : j["archived"].items())
                 if (v.is_boolean()) archived_[k] = v.get<bool>();
         }
+        thread_settlement_.clear();
+        if (j.contains("thread_settlement") &&
+            j["thread_settlement"].is_object()) {
+            for (const auto& [k, v] : j["thread_settlement"].items()) {
+                if (!v.is_object() || k.empty()) continue;
+                hanabi::settlement::Record r;
+                r.settled_at = v.value("settled_at", std::int64_t{0});
+                r.settled_against = {v.value("settled_activity_at", std::int64_t{0}),
+                                     v.value("settled_seq", std::int64_t{0})};
+                r.kept_active_against = {
+                    v.value("kept_active_activity_at", std::int64_t{0}),
+                    v.value("kept_active_seq", std::int64_t{0})};
+                r.auto_opt_out = v.value("auto_opt_out", false);
+                // A hand-edited file can name anything. Negative stamps
+                // and an empty record say nothing, so neither survives.
+                if (r.settled_at < 0) r.settled_at = 0;
+                if (!r.empty()) thread_settlement_[k] = r;
+            }
+        }
         muted_ids_.clear();
         muted_set_.clear();
         if (j.contains("muted") && j["muted"].is_array()) {
@@ -756,6 +779,26 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["message_index_bytes"] = message_index_bytes_;
     j["yap_level"] = yap_level_;
     j["auto_archive_days"] = auto_archive_days_;
+    j["auto_settle_idle"] = auto_settle_idle_;
+    j["auto_settle_days"] = auto_settle_days_;
+    {
+        nlohmann::json records = nlohmann::json::object();
+        for (const auto& [id, r] : thread_settlement_) {
+            nlohmann::json one = nlohmann::json::object();
+            if (r.settled_at > 0) {
+                one["settled_at"] = r.settled_at;
+                one["settled_activity_at"] = r.settled_against.at;
+                one["settled_seq"] = r.settled_against.seq;
+            }
+            if (r.kept_active_against.known()) {
+                one["kept_active_activity_at"] = r.kept_active_against.at;
+                one["kept_active_seq"] = r.kept_active_against.seq;
+            }
+            if (r.auto_opt_out) one["auto_opt_out"] = true;
+            if (!one.empty()) records[id] = std::move(one);
+        }
+        j["thread_settlement"] = std::move(records);
+    }
     j["notification_sound"] = notification_sound_;
     j["show_timestamps"] = show_timestamps_;
     j["mark_status"] = mark_status_;
@@ -1819,6 +1862,59 @@ void Settings::set_muted(const std::string& id, bool muted) {
         return;  // no change — skip the write
     }
     request_save();
+}
+
+const std::map<std::string, hanabi::settlement::Record>&
+Settings::get_thread_settlement() const {
+    return thread_settlement_;
+}
+hanabi::settlement::Record Settings::settlement_record(
+    const std::string& id) const {
+    const auto it = thread_settlement_.find(id);
+    return it == thread_settlement_.end() ? hanabi::settlement::Record{}
+                                          : it->second;
+}
+void Settings::set_settlement_record(const std::string& id,
+                                     hanabi::settlement::Record record) {
+    if (id.empty()) return;
+    if (record.empty()) {
+        if (thread_settlement_.erase(id) == 0) return;
+    } else {
+        const auto it = thread_settlement_.find(id);
+        if (it != thread_settlement_.end() && it->second == record) return;
+        thread_settlement_[id] = record;
+    }
+    ++settlement_revision_;
+    request_save();
+}
+bool Settings::get_auto_settle_idle() const { return auto_settle_idle_; }
+void Settings::set_auto_settle_idle(bool on) {
+    if (on == auto_settle_idle_) return;
+    auto_settle_idle_ = on;
+    ++settlement_revision_;
+    request_save();
+}
+int Settings::get_auto_settle_days() const { return auto_settle_days_; }
+void Settings::set_auto_settle_days(int days) {
+    days = hanabi::settlement::clamped_days(days);
+    if (days == auto_settle_days_) return;
+    auto_settle_days_ = days;
+    ++settlement_revision_;
+    request_save();
+}
+
+const hanabi::settlement::Inputs& Settings::settlement_inputs(
+    std::int64_t now) const {
+    if (settlement_cache_revision_ != settlement_revision_ ||
+        settlement_cache_.now != now) {
+        settlement_cache_ = {};
+        settlement_cache_.rules.idle = auto_settle_idle_;
+        settlement_cache_.rules.idle_days = auto_settle_days_;
+        settlement_cache_.records = thread_settlement_;
+        settlement_cache_.now = now;
+        settlement_cache_revision_ = settlement_revision_;
+    }
+    return settlement_cache_;
 }
 
 const std::vector<std::string>& Settings::get_row_order(
