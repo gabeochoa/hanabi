@@ -189,10 +189,17 @@ inline theme::color::Rgb metadata_ink(theme::color::Rgb ink,
                              channels[1] + away[1] * fit,
                              channels[2] + away[2] * fit};
     }
+    // Five grounds, one luminance each. The search below tries up to a
+    // hundred candidates against them, and it runs for every metadata
+    // label of every frame over a backdrop, so recomputing the grounds
+    // per candidate was most of the frame's pow() calls.
+    double ground_luminance[5];
+    for (int i = 0; i < 5; ++i) ground_luminance[i] = luminance(grounds[i]);
     const auto worst = [&](Rgb candidate) {
+        const double lx = luminance(candidate);
         double out = 21.0;
-        for (const Rgb ground : grounds)
-            out = std::min(out, contrast(candidate, ground));
+        for (const double ground : ground_luminance)
+            out = std::min(out, contrast_of(lx, ground));
         return out;
     };
     const double bar = glyph ? 3.0 : 4.5;

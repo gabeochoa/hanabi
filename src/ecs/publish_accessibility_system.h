@@ -88,19 +88,19 @@ struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
         published_ = signature;
         publishedCount_ = staged_.size();
 
-        nodes_.clear();
-        names_.clear();
-        parents_.clear();
-        nodes_.reserve(staged_.size());
-        names_.reserve(staged_.size());
-        parents_.reserve(staged_.size());
-        for (const auto& staged : staged_) {
-            names_.emplace_back(staged.name);
-            if (staged.spoken)
-                for (char& c : names_.back())
+        // The slots stay: clearing them freed every long name and the
+        // next scroll frame bought them all back. Assigning into the
+        // same strings keeps their room.
+        nodes_.resize(staged_.size());
+        names_.resize(staged_.size());
+        parents_.resize(staged_.size());
+        for (std::size_t i = 0; i < staged_.size(); ++i) {
+            names_[i].assign(staged_[i].name);
+            if (staged_[i].spoken)
+                for (char& c : names_[i])
                     if (c == '_') c = ' ';
-            parents_.emplace_back(staged.parent);
-            nodes_.push_back(staged.node);
+            parents_[i].assign(staged_[i].parent);
+            nodes_[i] = staged_[i].node;
         }
         for (std::size_t i = 0; i < nodes_.size(); ++i) {
             nodes_[i].name = names_[i].c_str();

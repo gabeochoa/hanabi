@@ -1038,9 +1038,12 @@ class Butterfly:
                 # refusing to start would cost the launch its services.
                 self.warnings.append(str(refusal) + ", so this instance serves TCP alone")
                 self.socket_path = None
+        # Half a second, the socketserver default: the interval only
+        # bounds how long shutdown() waits, and at a tenth each of the
+        # two listeners woke an idle daemon ten times a second forever.
         for server in self._servers:
             threading.Thread(target=server.serve_forever,
-                             kwargs={"poll_interval": 0.1}, daemon=True).start()
+                             kwargs={"poll_interval": 0.5}, daemon=True).start()
         self._started = True
         return self
 

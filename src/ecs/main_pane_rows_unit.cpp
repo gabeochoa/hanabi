@@ -1169,7 +1169,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             Settings::get().set_last_read(openId0, newest);
             mark.unreadStamp = newest;  // our own write, not a re-mark
         }
-        const int64_t newestSeq = hanabi::read_cursor::newest_seq(msgs);
+        const int64_t newestSeq = newest_seq_for(*pane.openSession, pane.transcriptMutation.revision);
         if (newestSeq > 0 && newestSeq > Settings::get().get_read_seq(openId0)) {
             Settings::get().set_read_seq(openId0, newestSeq);
             mark.unreadSeq = newestSeq;
@@ -1179,12 +1179,12 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
         const api::SessionSummary* sum = app.find_summary(openId0);
         auto mirrored = app.readMirrored.find(openId0);
         const int64_t last = mirrored == app.readMirrored.end() ? 0 : mirrored->second;
-        if (std::getenv("HANABI_DUMP") && atBottom && last < readSeq)
+        if (atBottom && last < readSeq && std::getenv("HANABI_DUMP"))
             std::fprintf(stderr,
                          "read mirror: %s readSeq=%lld newestSeq=%lld lastSeq=%lld sum=%d inbox=%d "
                          "pending=%s\n",
                          openId0.c_str(), static_cast<long long>(readSeq),
-                         static_cast<long long>(hanabi::read_cursor::newest_seq(msgs)),
+                         static_cast<long long>(newest_seq_for(*pane.openSession, pane.transcriptMutation.revision)),
                          static_cast<long long>(sum ? sum->last_seq : -1), sum ? 1 : 0,
                          (app.client_for(openId0) && app.client_for(openId0)->supports_inbox_state()) ? 1 : 0,
                          app.requestReadWrite.c_str());

@@ -239,7 +239,17 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
             if (!pane.openSession) continue;
             const std::string sessionId = pane.openSession->summary.id;
             auto& msgs = pane.openSession->messages;
-            for (std::size_t i = 0; i < msgs.size(); ++i) {
+            // Which rows are artifacts only moves when the transcript
+            // does. Scanning every message of every pane in every frame
+            // to rediscover the same handful -- usually none -- was a
+            // whole-transcript walk a scroll paid per cell, so the rows
+            // are remembered against the pane's mutation revision and
+            // only they are resolved until it moves. A fetch landing
+            // notes an update, which re-derives the rows once.
+            const std::vector<std::size_t>& rows = artifact_rows(
+                sessionId, pane.transcriptMutation.revision, msgs);
+            for (const std::size_t i : rows) {
+                if (i >= msgs.size()) continue;
                 api::Message& m = msgs[i];
                 if (m.kind != api::EventKind::Artifact) continue;
                 observed.push_back(key_of(m.artifact()));
@@ -254,6 +264,32 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
     }
 
   private:
+    struct RowsMemo {
+        std::string sessionId;
+        std::uint64_t revision = 0;
+        std::size_t messages = 0;
+        std::vector<std::size_t> rows;
+    };
+    const std::vector<std::size_t>& artifact_rows(
+        const std::string& sessionId, std::uint64_t revision,
+        const std::vector<api::Message>& msgs) {
+        for (RowsMemo& m : rowsMemos_)
+            if (m.sessionId == sessionId && m.revision == revision &&
+                m.messages == msgs.size())
+                return m.rows;
+        std::vector<std::size_t> rows;
+        for (std::size_t i = 0; i < msgs.size(); ++i)
+            if (msgs[i].kind == api::EventKind::Artifact) rows.push_back(i);
+        for (RowsMemo& m : rowsMemos_)
+            if (m.sessionId == sessionId) {
+                m = {sessionId, revision, msgs.size(), std::move(rows)};
+                return m.rows;
+            }
+        if (rowsMemos_.size() >= 8) rowsMemos_.erase(rowsMemos_.begin());
+        rowsMemos_.push_back({sessionId, revision, msgs.size(), std::move(rows)});
+        return rowsMemos_.back().rows;
+    }
+    std::vector<RowsMemo> rowsMemos_;
     std::unordered_map<std::string, Slot> slots_;
 };
 

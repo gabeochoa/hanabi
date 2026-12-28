@@ -25,6 +25,9 @@ int main() {
     CHECK(rc::seq_of("") == 0);
     CHECK(rc::seq_of("run_finished:3") == 0);
     CHECK(rc::seq_of("12345678901234567890") == 0);
+    CHECK(rc::seq_of("00042") == 42);
+    CHECK(rc::seq_of("999999999999999999") == 999999999999999999LL);
+    CHECK(rc::seq_of("42 ") == 0 && rc::seq_of("-42") == 0);
     CHECK(rc::ids_are_seqs("1", "9") && !rc::ids_are_seqs("m1", "9"));
     CHECK(rc::unread_count(10, 7) == 3);
     CHECK(rc::unread_count(10, 10) == 0 && rc::unread_count(10, 12) == 0);

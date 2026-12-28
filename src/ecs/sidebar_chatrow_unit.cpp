@@ -473,7 +473,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
             app.requestOpenTab = s.id;
         }
     }
-    if (std::getenv("HANABI_DUMP") && (rowClicked || ctx.mouse.just_released) &&
+    if ((rowClicked || ctx.mouse.just_released) && std::getenv("HANABI_DUMP") &&
         ctx.mouse_was_in_subtree(row.ent().id))
         std::fprintf(stderr,
                      "row click: %s rowClicked=%d bell=%d fold=%d down=%d hot=%d "

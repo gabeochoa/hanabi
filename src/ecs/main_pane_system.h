@@ -1433,6 +1433,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     bool contextPopoverWasOpen_ = false;
     bool planPopoverWasOpen_ = false;
     bool changesPopoverWasOpen_ = false;
+    bool nodePopoverWasOpen_ = false;
+    bool foldPopoverWasOpen_ = false;
+    bool folderPopoverWasOpen_ = false;
+    bool optionsPopoverWasOpen_ = false;
     // The @ picker's rows for the last draft that asked (render_composer).
     struct MentionMemo {
         std::string draft;
@@ -1461,8 +1465,22 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     struct ChangesMemo {
         std::string sessionId;
         std::size_t signature = 0;
+        std::uint64_t revision = 0;
+        std::size_t messages = 0;
+        bool derived = false;
         std::vector<api::changes::File> files;
     };
+    // The newest seq a pane's transcript holds, on the same terms as
+    // the strip facts below. Marking a thread read asks for it in every
+    // frame the reader sits at the bottom, and the answer used to walk
+    // and re-parse every message id in the thread each time.
+    struct ReadSeqMemo {
+        std::string sessionId;
+        std::uint64_t revision = 0;
+        std::size_t messages = 0;
+        int64_t seq = 0;
+    };
+    std::vector<ReadSeqMemo> readSeqMemos_;
     std::vector<ChangesMemo> changesMemos_;
     // The strip's other whole-transcript facts, on the same terms: the
     // distinct skills and the token estimate each walked every message,
@@ -3700,7 +3718,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // The files this session changed, re-folded only when an edit/write row
     // changed: the signature walks the rows (no allocation) and the parse runs
     // when it moves.
-    const std::vector<api::changes::File>& changes_for(const api::Session& session) {
+    const std::vector<api::changes::File>& changes_for(const api::Session& session,
+                                                       std::uint64_t revision) {
+        ChangesMemo* memo = nullptr;
+        for (ChangesMemo& m : changesMemos_)
+            if (m.sessionId == session.summary.id) memo = &m;
+        // A scroll doesn't move the transcript, so it doesn't owe even
+        // the signature walk -- that walk touched every message, up to
+        // three times a pane a frame, to prove the fold still stood.
+        if (memo != nullptr && memo->derived && memo->revision == revision &&
+            memo->messages == session.messages.size())
+            return memo->files;
         // Only the rows the fold reads: counting every message meant a
         // live prose row landing re-parsed and re-diffed every edit in the
         // thread, in the frame that showed it.
@@ -3711,15 +3739,15 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             sig = sig * 1000003u + i * 31u + m.tool_input.size() * 7u +
                   m.tool_status.size();
         }
-        ChangesMemo* memo = nullptr;
-        for (ChangesMemo& m : changesMemos_)
-            if (m.sessionId == session.summary.id) memo = &m;
         if (memo == nullptr) {
             if (changesMemos_.size() >= 8) changesMemos_.erase(changesMemos_.begin());
-            changesMemos_.push_back(ChangesMemo{session.summary.id, 0, {}});
+            changesMemos_.push_back(ChangesMemo{session.summary.id});
             memo = &changesMemos_.back();
             memo->signature = sig + 1;  // fold below, whatever sig is
         }
+        memo->revision = revision;
+        memo->messages = session.messages.size();
+        memo->derived = true;
         if (memo->signature != sig) {
             hanabi::prof::Scope _p("composer.changes_fold");
             hanabi::prof::tick("composer.changes_folds");
@@ -3733,6 +3761,23 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             memo->signature = sig;
         }
         return memo->files;
+    }
+
+    int64_t newest_seq_for(const api::Session& session, std::uint64_t revision) {
+        for (ReadSeqMemo& m : readSeqMemos_)
+            if (m.sessionId == session.summary.id && m.revision == revision &&
+                m.messages == session.messages.size())
+                return m.seq;
+        const int64_t seq = hanabi::read_cursor::newest_seq(session.messages);
+        for (ReadSeqMemo& m : readSeqMemos_)
+            if (m.sessionId == session.summary.id) {
+                m = {session.summary.id, revision, session.messages.size(), seq};
+                return seq;
+            }
+        if (readSeqMemos_.size() >= 8) readSeqMemos_.erase(readSeqMemos_.begin());
+        readSeqMemos_.push_back(
+            {session.summary.id, revision, session.messages.size(), seq});
+        return seq;
     }
 
     const StripFacts& strip_facts(const api::Session& session, std::uint64_t revision) {

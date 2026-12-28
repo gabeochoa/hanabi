@@ -70,10 +70,19 @@ inline double luminance(Rgb c) {
            0.0722 * linear_channel(c.b);
 }
 
-inline double contrast(Rgb a, Rgb b) {
-    const double la = luminance(a);
-    const double lb = luminance(b);
+// The ratio itself, for searches that hold one side (or every ground)
+// still while the other moves. luminance() is three pow() calls, and the
+// contrast searches below used to recompute both sides -- grounds
+// included -- for every candidate they tried, in every frame that drew
+// metadata over a backdrop. These spellings hand the search the
+// luminances it already knows; the arithmetic, and so every colour the
+// searches return, is unchanged.
+inline double contrast_of(double la, double lb) {
     return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+inline double contrast(Rgb a, Rgb b) {
+    return contrast_of(luminance(a), luminance(b));
 }
 
 // `c` at opacity `o` over `surface`, per gamma-encoded sRGB channel. This is
@@ -121,13 +130,14 @@ inline bool is_light_gamma(Rgb canvas) {
 // already clears the bar; otherwise a 24-step search over the peak component
 // aiming a tenth past the bar, because the result gets drawn in 8 bits.
 inline Rgb deepened(Rgb base, double bar) {
-    if (contrast(base, kWhite) >= bar) return base;
+    const double white = luminance(kWhite);
+    if (contrast_of(luminance(base), white) >= bar) return base;
     const double aim = bar + 0.1;
     double low = 0.0;
     double high = std::max({base.r, base.g, base.b});
     for (int i = 0; i < 24; ++i) {
         const double mid = (low + high) / 2.0;
-        if (contrast(dimmed(base, mid), kWhite) >= aim)
+        if (contrast_of(luminance(dimmed(base, mid)), white) >= aim)
             low = mid;
         else
             high = mid;
@@ -141,17 +151,27 @@ namespace detail {
 // lightest ground decides the direction, against the 0.18 luminance flip.
 inline Rgb toward_contrast(Rgb c, std::span<const Rgb> grounds, double bar,
                            double aim, int iterations = 24) {
+    std::array<double, 4> ground_luminance{};
+    const std::size_t n = std::min(grounds.size(), ground_luminance.size());
+    for (std::size_t i = 0; i < n; ++i)
+        ground_luminance[i] = luminance(grounds[i]);
     const auto worst = [&](Rgb x) {
+        const double lx = luminance(x);
         double out = 1e9;
-        for (const Rgb g : grounds) out = std::min(out, contrast(x, g));
+        for (std::size_t i = 0; i < n; ++i)
+            out = std::min(out, contrast_of(lx, ground_luminance[i]));
+        for (std::size_t i = n; i < grounds.size(); ++i)
+            out = std::min(out, contrast_of(lx, luminance(grounds[i])));
         return out;
     };
     if (worst(c) >= bar) return c;
-    Rgb lightest = grounds.front();
-    for (const Rgb g : grounds)
-        if (luminance(g) > luminance(lightest)) lightest = g;
+    double lightest = ground_luminance[0];
+    for (std::size_t i = 1; i < n; ++i)
+        lightest = std::max(lightest, ground_luminance[i]);
+    for (std::size_t i = n; i < grounds.size(); ++i)
+        lightest = std::max(lightest, luminance(grounds[i]));
     const Rgb target =
-        luminance(lightest) > kDirectionFlipLuminance ? kBlack : kWhite;
+        lightest > kDirectionFlipLuminance ? kBlack : kWhite;
     double low = 0.0;
     double high = 1.0;
     for (int i = 0; i < iterations; ++i) {
@@ -181,10 +201,13 @@ inline Rgb secondary_ink(Rgb muted, Rgb canvas, Rgb surface, Rgb accent) {
 // a translucent colour rather than a hex.
 inline double tertiary_alpha(Rgb muted, Rgb canvas, Rgb surface) {
     const std::array<Rgb, 2> grounds{canvas, surface};
+    const std::array<double, 2> ground_luminance{luminance(grounds[0]),
+                                                 luminance(grounds[1])};
     const auto worst = [&](double o) {
         double out = 1e9;
-        for (const Rgb g : grounds)
-            out = std::min(out, contrast(tinted(muted, g, o), g));
+        for (std::size_t i = 0; i < grounds.size(); ++i)
+            out = std::min(out, contrast_of(luminance(tinted(muted, grounds[i], o)),
+                                            ground_luminance[i]));
         return out;
     };
     if (worst(0.75) >= 3.0) return 0.75;
@@ -336,6 +359,7 @@ inline Rgb syntax_surface(Rgb canvas, Rgb elevated, bool dark, int* step_out) {
 // palettes contribute hue and saturation only.
 inline Rgb syntax_fit(double hue, double sat, Rgb bg, double target,
                       bool dark) {
+    const double bg_luminance = luminance(bg);
     for (int step = 0; step < 9; ++step) {
         const double s = std::max(0.0, sat - step * 0.09);
         double low = dark ? 0.20 : 0.0;
@@ -344,7 +368,7 @@ inline Rgb syntax_fit(double hue, double sat, Rgb bg, double target,
         for (int i = 0; i < 28; ++i) {
             const double mid = (low + high) / 2.0;
             const Rgb candidate = hsb_color(hue, s, mid);
-            if (contrast(candidate, bg) >= target) {
+            if (contrast_of(luminance(candidate), bg_luminance) >= target) {
                 best = candidate;
                 if (dark)
                     high = mid;
@@ -513,6 +537,17 @@ inline Matrix generic_matrix() {
                         0.719573974609375}});
 }
 
+// The profile matrices never move, so their inverses are constants of
+// the program rather than a Gauss-Jordan pass inside every blend.
+inline const Matrix& srgb_inverse() {
+    static const Matrix m = inverse(srgb_matrix());
+    return m;
+}
+inline const Matrix& generic_inverse() {
+    static const Matrix m = inverse(generic_matrix());
+    return m;
+}
+
 inline constexpr double kGenericGamma = 461.0 / 256.0;
 
 inline double srgb_encode(double v) {
@@ -531,7 +566,7 @@ inline Rgb blended_generic(Rgb c, double fraction, Rgb other) {
                          linear_channel(x.b)};
         const Rgb xyz = detail::apply(detail::srgb_matrix(), linear);
         const Rgb g =
-            detail::apply(detail::inverse(detail::generic_matrix()), xyz);
+            detail::apply(detail::generic_inverse(), xyz);
         const auto encode = [](double v) {
             return std::pow(std::clamp(v, 0.0, 1.0),
                             1.0 / detail::kGenericGamma);
@@ -545,7 +580,7 @@ inline Rgb blended_generic(Rgb c, double fraction, Rgb other) {
     const Rgb xyz = detail::apply(
         detail::generic_matrix(),
         Rgb{decode(mixed_g.r), decode(mixed_g.g), decode(mixed_g.b)});
-    const Rgb linear = detail::apply(detail::inverse(detail::srgb_matrix()), xyz);
+    const Rgb linear = detail::apply(detail::srgb_inverse(), xyz);
     return {detail::srgb_encode(linear.r), detail::srgb_encode(linear.g),
             detail::srgb_encode(linear.b)};
 }
@@ -580,11 +615,13 @@ inline std::array<Rgb, 3> behinds(Rgb ground) {
 }
 
 inline double fill_floor(Rgb text, Rgb fill, std::span<const Rgb> behind) {
+    const double text_luminance = luminance(text);
     for (int hundredth = 0; hundredth <= 100; ++hundredth) {
         const double a = hundredth / 100.0;
         bool clears = true;
         for (const Rgb b : behind)
-            clears = clears && contrast(text, tinted(fill, b, a)) >= 4.5;
+            clears = clears &&
+                     contrast_of(text_luminance, luminance(tinted(fill, b, a))) >= 4.5;
         if (clears) return a;
     }
     return 1.0;

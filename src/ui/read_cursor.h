@@ -9,9 +9,15 @@ namespace hanabi::read_cursor {
 
 inline std::int64_t seq_of(std::string_view id) {
     if (id.empty() || id.size() > 18) return 0;
-    for (char c : id)
+    // By hand: the digits are already the whole validation, and handing
+    // a copy of the id to strtoll -- locale lookup included -- for every
+    // message of every pane was a visible slice of a split frame.
+    std::int64_t seq = 0;
+    for (char c : id) {
         if (c < '0' || c > '9') return 0;
-    return std::strtoll(std::string(id).c_str(), nullptr, 10);
+        seq = seq * 10 + (c - '0');
+    }
+    return seq;
 }
 
 inline bool ids_are_seqs(std::string_view firstId, std::string_view lastId) {

@@ -138,24 +138,39 @@ inline bool same_local_day(int64_t a, int64_t b) {
 }
 
 // The name of the day a stamp falls on, for a transcript date row:
-// "Today", "Yesterday", else "Monday, August 19" — with the year appended
+// "Today", "Yesterday", else "Monday, August 19" -- with the year appended
 // once the date is in another year, since "August 19" alone is a different
 // day every year and the reader is being told WHICH one.
+//
+// Each stamp is broken down once. The obvious spelling asked
+// same_local_day twice and then localtime_r again for the fields, which
+// put up to six localtime_r calls -- timezone check and all -- behind
+// every message footer of every frame.
+namespace detail {
+inline bool broken_down(int64_t epoch, std::tm& out) {
+    const std::time_t t = static_cast<std::time_t>(epoch);
+    return localtime_r(&t, &out) != nullptr;
+}
+inline bool same_day(const std::tm& a, const std::tm& b) {
+    return a.tm_year == b.tm_year && a.tm_yday == b.tm_yday;
+}
+}  // namespace detail
+
 inline std::string day_label(int64_t epoch, int64_t now) {
     if (epoch <= 0) return "";
-    if (same_local_day(epoch, now)) return "Today";
-    if (same_local_day(epoch, now - kDaySecs)) return "Yesterday";
-    const std::time_t t = static_cast<std::time_t>(epoch);
-    std::tm tm{};
-    if (localtime_r(&t, &tm) == nullptr) return "";
+    std::tm tm{}, nowTm{}, yesterday{};
+    if (!detail::broken_down(epoch, tm)) return "";
+    const bool haveNow = detail::broken_down(now, nowTm);
+    if (haveNow && detail::same_day(tm, nowTm)) return "Today";
+    if (detail::broken_down(now - kDaySecs, yesterday) &&
+        detail::same_day(tm, yesterday))
+        return "Yesterday";
     char buf[64];
     if (std::strftime(buf, sizeof(buf), "%A, %B", &tm) == 0) return "";
     // The day number is appended rather than formatted (%d zero-pads and %e
     // space-pads; a date row wants neither "August 09" nor "August  9").
     std::string out = std::string(buf) + " " + std::to_string(tm.tm_mday);
-    std::tm nowTm{};
-    const std::time_t tnow = static_cast<std::time_t>(now);
-    if (localtime_r(&tnow, &nowTm) != nullptr && nowTm.tm_year != tm.tm_year)
+    if (haveNow && nowTm.tm_year != tm.tm_year)
         out += ", " + std::to_string(1900 + tm.tm_year);
     return out;
 }
@@ -165,12 +180,19 @@ inline std::string day_label(int64_t epoch) {
 
 inline std::string footer_time(int64_t epoch, int64_t now) {
     if (epoch <= 0) return "";
-    const std::string clock = clock_time_12(epoch);
-    if (clock.empty() || same_local_day(epoch, now)) return clock;
-    if (same_local_day(epoch, now - kDaySecs)) return "Yesterday at " + clock;
-    const std::time_t t = static_cast<std::time_t>(epoch);
     std::tm tm{};
-    if (localtime_r(&t, &tm) == nullptr) return clock;
+    if (!detail::broken_down(epoch, tm)) return "";
+    const int hour = tm.tm_hour % 12 == 0 ? 12 : tm.tm_hour % 12;
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%d:%02d %s", hour, tm.tm_min,
+                  tm.tm_hour < 12 ? "AM" : "PM");
+    const std::string clock(buf);
+    std::tm nowTm{}, yesterday{};
+    if (detail::broken_down(now, nowTm) && detail::same_day(tm, nowTm))
+        return clock;
+    if (detail::broken_down(now - kDaySecs, yesterday) &&
+        detail::same_day(tm, yesterday))
+        return "Yesterday at " + clock;
     char month[16];
     if (std::strftime(month, sizeof(month), "%b", &tm) == 0) return clock;
     return std::string(month) + " " + std::to_string(tm.tm_mday) + ", " +

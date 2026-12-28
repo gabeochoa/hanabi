@@ -619,7 +619,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     const bool tbShowSkills = tbSkills > 0;
     const bool tbShowChanges = tbSettings.get_chip_changes() && tbSession &&
                                !providerChat &&
-                               !changes_for(*tbSession).empty();
+                               !changes_for(*tbSession, ownPane.transcriptMutation.revision).empty();
     const bool tbHasPlan = tbSession && tbSession->plan &&
                            !tbSession->plan->steps.empty();
     const bool tbHasGoal = tbSession && tbSession->goal &&
@@ -825,7 +825,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                                          : "Sensitive: off");
         });
     if (tbShowChanges) {
-        const auto sum = api::changes::summary(changes_for(*tbSession));
+        const auto sum = api::changes::summary(changes_for(*tbSession, ownPane.transcriptMutation.revision));
         tbChip(model::StripChip::Changes, [&](int rung) {
             return api::changes::chip_label(
                 sum, rung <= static_cast<int>(model::StripRung::ChipGlyphs));
@@ -1627,7 +1627,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // The files this conversation changed: a chip beside the skills, and
     // the panel it opens (the reference's 0.8.9).
     if (tbShowChanges && stripPlan.draws(model::StripChip::Changes)) {
-        const auto& changed = changes_for(*stripSession);
+        const auto& changed = changes_for(*stripSession, ownPane.transcriptMutation.revision);
         {
             const auto sum = api::changes::summary(changed);
             const std::string label = api::changes::chip_label(

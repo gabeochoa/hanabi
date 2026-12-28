@@ -2634,14 +2634,23 @@ void MainPaneSystem::render_plan_popover(UIContext<InputAction>& ctx, Entity& pa
 void MainPaneSystem::render_fold_popover(UIContext<InputAction>& ctx, Entity& parent,
                          AppComponent& app, Entity& anchorEnt,
                          hanabi::fold::Mode current) {
+    if (!app.foldPopoverOpen && !foldPopoverWasOpen_) return;
     constexpr float kRowH = 30.0f;
     constexpr float kPopW = 230.0f;
     const auto& choices = hanabi::fold::all();
     const float popH = kRowH * static_cast<float>(choices.size()) + 8.0f;
     const RectangleType anchor =
         anchorEnt.get<afterhours::ui::UIComponent>().rect();
+    auto popRoot = mk(parent, 3500);
+    if (!app.foldPopoverOpen) {
+        afterhours::ui::imm::popover(ctx, popRoot, anchor, app.foldPopoverOpen,
+                                     afterhours::ui::overlay::Placement::Above);
+        foldPopoverWasOpen_ = false;
+        return;
+    }
+    foldPopoverWasOpen_ = true;
     auto pop = afterhours::ui::imm::popover(
-        ctx, mk(parent, 3500), anchor, app.foldPopoverOpen,
+        ctx, popRoot, anchor, app.foldPopoverOpen,
         afterhours::ui::overlay::Placement::Above,
         ComponentConfig{}
             .with_size(ComponentSize{pixels(kPopW), pixels(popH)})
@@ -2706,11 +2715,20 @@ void MainPaneSystem::render_fold_popover(UIContext<InputAction>& ctx, Entity& pa
 
 void MainPaneSystem::render_folder_popover(UIContext<InputAction>& ctx, Entity& parent,
                            AppComponent& app, Entity& anchorEnt) {
+    if (!app.folderPopoverOpen && !folderPopoverWasOpen_) return;
     constexpr float kRowH = 30.0f;
     const float popH = kRowH * static_cast<float>(app.webFolders.folders.size() + 1) + 8.0f;
     const RectangleType anchor = anchorEnt.get<afterhours::ui::UIComponent>().rect();
+    auto popRoot = mk(parent, 3650);
+    if (!app.folderPopoverOpen) {
+        afterhours::ui::imm::popover(ctx, popRoot, anchor, app.folderPopoverOpen,
+                                     afterhours::ui::overlay::Placement::Above);
+        folderPopoverWasOpen_ = false;
+        return;
+    }
+    folderPopoverWasOpen_ = true;
     auto pop = afterhours::ui::imm::popover(
-        ctx, mk(parent, 3650), anchor, app.folderPopoverOpen,
+        ctx, popRoot, anchor, app.folderPopoverOpen,
         afterhours::ui::overlay::Placement::Above,
         ComponentConfig{}
             .with_size(ComponentSize{pixels(260), pixels(popH)})
@@ -2749,12 +2767,21 @@ void MainPaneSystem::render_folder_popover(UIContext<InputAction>& ctx, Entity& 
 
 void MainPaneSystem::render_options_popover(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, Entity& anchorEnt) {
+    if (!app.optionsPopoverOpen && !optionsPopoverWasOpen_) return;
     constexpr float kRowH = 34.0f;
     const auto setups = Settings::get().get_launch_setups();
     const float popH = 42.0f + kRowH * static_cast<float>(setups.size() + 1) + 8.0f;
     const RectangleType anchor = anchorEnt.get<afterhours::ui::UIComponent>().rect();
+    auto popRoot = mk(parent, 3700);
+    if (!app.optionsPopoverOpen) {
+        afterhours::ui::imm::popover(ctx, popRoot, anchor, app.optionsPopoverOpen,
+                                     afterhours::ui::overlay::Placement::Above);
+        optionsPopoverWasOpen_ = false;
+        return;
+    }
+    optionsPopoverWasOpen_ = true;
     auto pop = afterhours::ui::imm::popover(
-        ctx, mk(parent, 3700), anchor, app.optionsPopoverOpen,
+        ctx, popRoot, anchor, app.optionsPopoverOpen,
         afterhours::ui::overlay::Placement::Above,
         ComponentConfig{}
             .with_size(ComponentSize{pixels(320), pixels(popH)})
@@ -2853,6 +2880,10 @@ void MainPaneSystem::render_options_popover(UIContext<InputAction>& ctx, Entity&
 void MainPaneSystem::render_node_popover(UIContext<InputAction>& ctx, Entity& parent,
                          AppComponent& app, Entity& anchorEnt,
                          const api::Session* session) {
+    // Closed, this still scanned every session for an attached node to
+    // price a panel nobody had opened -- the model popover's pattern,
+    // with one closing call so dismissal keeps its final frame.
+    if (!app.nodePopoverOpen && !nodePopoverWasOpen_) return;
     constexpr float kRowH = 30.0f;
     constexpr float kPopW = 300.0f;
     const std::vector<api::NodeInfo>& roster = app.nodeRoster;
@@ -2869,8 +2900,16 @@ void MainPaneSystem::render_node_popover(UIContext<InputAction>& ctx, Entity& pa
     const float popH = kRowH * static_cast<float>(rows) + 8.0f;
     const RectangleType anchor =
         anchorEnt.get<afterhours::ui::UIComponent>().rect();
+    auto popRoot = mk(parent, 3600);
+    if (!app.nodePopoverOpen) {
+        afterhours::ui::imm::popover(ctx, popRoot, anchor, app.nodePopoverOpen,
+                                     afterhours::ui::overlay::Placement::Above);
+        nodePopoverWasOpen_ = false;
+        return;
+    }
+    nodePopoverWasOpen_ = true;
     auto pop = afterhours::ui::imm::popover(
-        ctx, mk(parent, 3600), anchor, app.nodePopoverOpen,
+        ctx, popRoot, anchor, app.nodePopoverOpen,
         afterhours::ui::overlay::Placement::Above,
         ComponentConfig{}
             .with_size(ComponentSize{pixels(kPopW), pixels(popH)})

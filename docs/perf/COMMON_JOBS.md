@@ -198,3 +198,96 @@ The scripted UI suite passed 840 of 850 under parallel load. Serially, four of
 the ten failures reproduce exactly on the saved baseline binary and the other
 six pass; the two that first looked differential passed three straight times
 on both binaries.
+
+## The frame after Butterfly and the Multiplex, December 2026
+
+The library's render is still the floor. What this pass found on top of it
+was Hanabi doing the same whole-transcript and whole-catalog work in every
+frame, and a split paid it once per cell. UI build fell by roughly a
+quarter to two fifths in the ordinary soaks (1.26–1.59× by arm), the
+transcript's own build fell 0.86 → 0.54 ms a frame on the long-scroll
+fixture, and the presented window's scroll and tab-switch medians moved
+about 1.2×. Broad search, the palette corpus and launch didn't move in a
+way the noise supports, and this section doesn't claim they did.
+
+A sample of a three-pane scroll named the work plainly. The contrast
+search behind bare metadata tried up to a hundred candidates against five
+grounds and recomputed every ground's luminance — three `pow()` calls
+each — for every candidate, for every label, in every frame over a
+backdrop. Marking a thread read walked and re-parsed every message id
+through a copied string and `strtoll` whenever the reader sat at the
+bottom. The files-changed signature and the artifact scan each walked the
+whole transcript to prove nothing had moved, a closed node popover
+scanned the whole catalog for an attached node to price a panel nobody
+had opened, a message footer broke the same stamps down through
+`localtime_r` up to six times, and the colour blends ran Gauss-Jordan on
+two constant profile matrices inside every blend.
+
+None of the fixes changes an answer. The contrast searches now take the
+luminances they already know, so the arithmetic and every colour they
+return are unchanged, and the profile inverses are constants of the
+program. The transcript facts are remembered against the pane's mutation
+revision, on the same terms the strip facts already used: a streamed
+token or a fetch landing re-derives them, and a scroll never does. The
+node, fold, folder and options popovers take the model popover's pattern,
+with one closing call so dismissal keeps its final frame. Accessibility
+publishing reuses its name slots instead of freeing every long name for
+the next scroll frame to buy back. Butterfly's listeners also poll at
+the socketserver default of half a second rather than a tenth, since the
+interval only bounds how long shutdown waits.
+
+### How this was measured, and the numbers
+
+The baseline is clean `4fc55441`; both binaries were built at `-O2` and
+kept, then interleaved round by round, because this Mac was carrying load
+averages between 65 and 310 and a single back-to-back pair would have
+been an anecdote. The tables give medians of three interleaved rounds of
+`scripts/common_jobs_bench.py --runs 1` for the soaks, and medians of two
+interleaved rounds for the pane scenes and the real presented window.
+Thread CPU is the headline. Tails under that load partly measure the
+neighbours, so the UI-build zone and the allocation and cache counters —
+which don't — are worth reading beside them.
+
+| Soak arm | p50, ms | UI build, ms/frame | Render | Allocations/frame |
+|---|---:|---:|---:|---:|
+| `idle_long` | 2.580 → 2.098 | 1.187 → 0.747 | 1.120 → 1.014 | 1968 → 1966 |
+| `scroll_long` | 2.897 → 2.582 | 1.240 → 0.943 | 1.126 → 1.104 | 2697 → 2628 |
+| `resize_long` | 2.798 → 2.721 | 1.225 → 1.135 | 1.049 → 1.129 | 2335 → 2267 |
+| `split_scroll` | 2.717 → 2.348 | 1.256 → 0.905 | 1.145 → 1.068 | 2459 → 2460 |
+| `scroll_sidebar` | 2.693 → 2.291 | 1.125 → 0.789 | 1.095 → 1.039 | 2134 → 2076 |
+| `home2000` | 2.387 → 2.188 | 1.005 → 0.798 | 1.048 → 1.026 | 1955 → 1954 |
+
+The long-scroll counters were identical where they should be: the same
+3,822 ledger rows, the same advance, lines, fit and message-render cache
+hits, and no unfilled frames. The split scenes gained most, which is
+what removing per-cell work should do — `split_frame` p50
+4.291 → 3.623 ms, `split_down` 3.960 → 3.329, `split_tab_switch_back`
+3.998 → 3.427 — while the shell-demo Multiplex, whose cells hold short
+threads, gained only a few percent. That difference is the honest shape
+of the win: it's worth most where the transcripts are long.
+
+In the real presented window, over a 500-turn transcript and a
+2,000-session catalog, the long scroll's CPU p50 moved 5.937 → 4.982 ms
+(p95 7.387 → 6.798, p99 7.619 → 7.128), a tab switch 4.576 → 3.866, a
+three-cell Multiplex scroll 5.295 → 4.761, and a divider drag across
+eighty moves 5.280 → 5.023. Typing in a Multiplex cell didn't move at
+the median (5.013 → 5.044; its p95 fell 7.002 → 6.514). The three-pane
+gate passed on both binaries with the same six folds and 3,888 rows, at
+4,681 → 4,558 allocations a frame.
+
+Idle behaviour didn't change shape. Every `cpu_audit.sh` arm drew the
+same number of full frames — twenty in ten logical seconds, thirty with
+a caret — at essentially the same allocation rates; the CPU readings
+themselves aren't comparable across the two windows, given the load.
+Butterfly idle is cleaner to read: over twenty seconds with both
+listeners up, its context switches fell from 620 to 100, about 31 to 5
+a second, and shutdown still completed promptly.
+
+Launch and the click sweep's catalog jobs are the rows this pass leaves
+alone. First-frame medians swung by hundreds of milliseconds between
+rounds on both binaries, broad search and the palette corpus stayed
+where the earlier pass left them, and a settings write still costs about
+a millisecond inside whichever click crosses its debounce. Those are the
+next real targets, in that order of honesty: the settings write is
+app-owned and bounded, while search has to judge and hydrate what a
+broad result holds.
