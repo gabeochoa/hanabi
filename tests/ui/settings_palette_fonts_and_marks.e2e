@@ -38,7 +38,9 @@ click_ui settings_nav_chat
 wait_frames 10
 hover_ui settings_pane_scroll
 wait_frames 2
-scroll_wheel 0 -40
+# To the foot of the pane, where the scroll clamps: a distance measured
+# against today's Chat rows stops short the day Chat gains another.
+scroll_wheel 0 -600
 wait_frames 8
 expect_text "Marks on the minimap"
 expect_text "Starred marks shown"
