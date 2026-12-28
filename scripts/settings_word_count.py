@@ -94,7 +94,7 @@ def add(group, where, text):
 # --- catalog, read as data so keywords/summaries/ids cannot leak in ---
 cat = strip_comments((ROOT/"src/ui/settings_catalog.h").read_text())
 def block(name):
-    i = cat.index(name); i = cat.index("{{", i) + 1
+    i = cat.index(name); i = cat.index("{", cat.index("=", i))
     masked, depth, j = mask_strings(cat), 0, i
     while True:
         depth += (masked[j] == "{") - (masked[j] == "}")
