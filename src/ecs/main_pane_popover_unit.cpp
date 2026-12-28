@@ -2131,9 +2131,31 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
                                      "edit " + std::to_string(k + 1) + " of " +
                                          std::to_string(file->edits.size()),
                                      true});
-                for (auto& l : api::changes::diff_lines(file->edits[k].oldText,
-                                                        file->edits[k].newText))
-                    shown.push_back({l.side, std::move(l.text)});
+                // The diff settings reach this panel too: whitespace
+                // folds the way it does in a card, through the same model.
+                // At 520pt the panel stays stacked, because two columns
+                // of it would show less code than one.
+                std::vector<hanabi::unified_diff::Line> lines;
+                for (const auto& l : api::changes::diff_lines(file->edits[k].oldText,
+                                                              file->edits[k].newText))
+                    lines.push_back(
+                        l.side == api::changes::Side::Added
+                            ? hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Added,
+                                                         "+" + l.text}
+                        : l.side == api::changes::Side::Removed
+                            ? hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Removed,
+                                                         "-" + l.text}
+                            : hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Context,
+                                                         " " + l.text});
+                for (const auto& l : hanabi::diff_view::filter(
+                         lines, Settings::get().get_diff_hide_whitespace())
+                         .lines)
+                    shown.push_back({l.kind == hanabi::unified_diff::Kind::Added
+                                         ? api::changes::Side::Added
+                                     : l.kind == hanabi::unified_diff::Kind::Removed
+                                         ? api::changes::Side::Removed
+                                         : api::changes::Side::Context,
+                                     std::string(hanabi::diff_view::content(l))});
             }
         }
     }
@@ -2357,8 +2379,8 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
              (l.side == api::changes::Side::Removed ? "\xe2\x88\x92 " : "  "));
         const theme::Color ink =
             l.header ? theme::text_secondary()
-                     : (l.side == api::changes::Side::Added ? theme::status_review()
-                        : (l.side == api::changes::Side::Removed ? theme::status_blocked()
+                     : (l.side == api::changes::Side::Added ? theme::diff_added(diff_blue_orange())
+                        : (l.side == api::changes::Side::Removed ? theme::diff_removed(diff_blue_orange())
                                                                  : theme::text_primary()));
         // A files-changed line is selectable like a prose line
         // (iss-xxxx, the reference's quote-code-into-chat): drag-select a diff/whole-file line here and the

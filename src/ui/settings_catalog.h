@@ -281,7 +281,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 140> kRows{{
+inline constexpr std::array<Row, 143> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -399,6 +399,15 @@ inline constexpr std::array<Row, 140> kRows{{
      "jump latest bottom scroll follow return newest tail", Origin::Device, "navigation"},
     {"diff_cards", Pane::Chat, "Draw diffs as cards",
      "diff patch unified card code block red green hunks", Origin::Device, "Diffs"},
+    {"diff_layout", Pane::Chat, "Diff layout",
+     "diff layout stacked split side by side unified columns refactor",
+     Origin::Device, "Diffs"},
+    {"diff_hide_whitespace", Pane::Chat, "Hide whitespace changes",
+     "diff whitespace hide reformat formatter indentation spaces noise",
+     Origin::Device, "Diffs"},
+    {"diff_colors", Pane::Chat, "Diff colors",
+     "diff colors colours red green blue orange colorblind colourblind palette accessible",
+     Origin::Device, "Diffs"},
     {"reasoning", Pane::Chat, "Reasoning",
      "reasoning thinking thought chain hide show", Origin::Device, "Reading"},
     {"fold_long", Pane::Chat, "Fold long messages",
