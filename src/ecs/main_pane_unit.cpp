@@ -570,7 +570,8 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
              hanabi::slash::is_command_text(submitted.message.text) &&
              !hanabi::slash::sends_as_text(submitted.message.text, app.slashMenuOpen)) ||
             (app.mentionMenuOpen && app.mentionMenuPane == paneIndex &&
-             hanabi::mention::span_start(submitted.message.text))) {
+             (hanabi::mention::span_start(submitted.message.text) ||
+              hanabi::chips::skill_span_start(submitted.message.text)))) {
             out.slash = std::move(submitted);
         } else if (model::PaneState& qs = staged_state(target);
                    qs.editingQueued != 0 && app.held_edit(target.session_id) != nullptr) {

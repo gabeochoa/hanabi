@@ -238,7 +238,10 @@ std::vector<Row> rows(
         r.title = title;
         r.updated_at = s.updated_at;
         r.archived = isArchived(s);
-        r.alreadyNamed = names(draft, link_for(webBase, r.id));
+        // The composer holds a pick as a chip token until the send spells
+        // the URL, so either form means this draft already points there.
+        r.alreadyNamed = names(draft, link_for(webBase, r.id)) ||
+                         draft.find("[thread:" + r.id) != std::string_view::npos;
         if (slot == found.size())
             found.push_back({k, mine, std::move(r)});
         else

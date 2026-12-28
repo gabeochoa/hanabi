@@ -112,6 +112,7 @@
 #include "../ui/slash_rank.h"
 #include "../ui/composer_templates.h"
 #include "../ui/thread_mention.h"
+#include "composer_chips.h"
 #include "../ui/scroll_memory.h"
 #include "scroll_keep.h"
 #include "../api/session_changes.h"
@@ -2724,6 +2725,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         const api::Client* owner =
             target.session_id.empty() ? app.client.get()
                                       : app.client_for(target.session_id);
+        // Chips become their wire form here, where every door to a send
+        // meets: a thread token spells its canonical URL, and the rest
+        // go as written. The secret guard in the router reads this same
+        // text, so nothing a chip carried can slip past it on the way out.
+        text = hanabi::chips::wire_text(
+            text, composer_chips::known_for(app, target.session_id, state));
         return model::snapshot_outgoing(
             state, std::move(text), std::move(target),
             owner && owner->supports_attachments());

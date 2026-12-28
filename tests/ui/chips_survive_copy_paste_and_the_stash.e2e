@@ -1,0 +1,55 @@
+# Chips are tokens in the draft string, so the doors that carry a draft
+# carry them: cut and paste puts the same chips back, and the draft the
+# queued-message edit stashes -- on disk, while another message takes
+# the field -- comes back with its quote comment, thread and skill where
+# they stood. That's the whole reason the model is the text, so this
+# drives the real clipboard chords and the real queued edit rather than
+# asserting the property in the unit test alone.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_OPEN=t1 HANABI_MOCK_STREAM_HOLD=1 HANABI_WEB_BASE_URL=https://web.example.test/chat
+
+require_thread t1
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "second, queued"
+key ENTER
+wait_frames 20
+expect_queued t1 second, queued
+
+# A pasted sentence with three chips in it. The skill needs the
+# session's catalog, which the draft asking is what fetches.
+set_clipboard "Compare [quote:\"the retry budget is spent\"|why three?] with [thread:r5] and /code-review please"
+key CMD+V
+wait_frames 30
+assert_ui composer_chip_quote_0 hidden=false
+assert_ui composer_chip_thread_1 hidden=false
+assert_ui composer_chip_skill_2 hidden=false
+
+# Cut the whole draft and put it back: same words, same chips.
+key CMD+A
+key CMD+X
+wait_frames 6
+expect_input_text composer_reply_input ""
+key CMD+V
+wait_frames 10
+expect_input_text composer_reply_input "Compare [quote:\"the retry budget is spent\"|why three?] with [thread:r5] and /code-review please"
+assert_ui composer_chip_quote_0 hidden=false
+assert_ui composer_chip_skill_2 hidden=false
+
+# Editing the queued message stashes this draft; Escape brings it back
+# exactly, chips and comment included.
+wait_until_wall 10 assert_ui queued_edit_0 hidden=false
+click_ui queued_edit_0
+wait_frames 10
+expect_input_text composer_reply_input "second, queued"
+expect_no_ui composer_chip_quote_0
+key ESCAPE
+wait_frames 20
+expect_input_text composer_reply_input "Compare [quote:\"the retry budget is spent\"|why three?] with [thread:r5] and /code-review please"
+assert_ui composer_chip_quote_0 hidden=false
+assert_ui composer_chip_thread_1 hidden=false
+assert_ui composer_chip_skill_2 hidden=false

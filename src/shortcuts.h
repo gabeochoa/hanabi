@@ -121,6 +121,12 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
+    // Edit > Copy Thread Reference / Cite Selection in Composer.
+    // Unassigned: the chord a reader would expect for the first already
+    // copies the whole conversation, and the second only means anything
+    // while text is selected. Either takes a key in Settings.
+    CopyThreadReference,
+    CiteSelection,
     Count,
 };
 
@@ -633,6 +639,16 @@ inline constexpr std::array<Definition,
          "Open Web Panel",
          "View",
          {},},
+        {Command::CopyThreadReference,
+         "copy_thread_reference",
+         "Copy Thread Reference",
+         "Edit",
+         {},},
+        {Command::CiteSelection,
+         "cite_selection",
+         "Cite Selection in Composer",
+         "Edit",
+         {},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty
@@ -643,7 +659,9 @@ inline constexpr bool unassigned_by_default(Command command) {
            command == Command::About || command == Command::ToggleCompanion ||
            command == Command::DockCompanion || command == Command::CatchUp ||
            command == Command::LiveAgents || command == Command::OpenWelcome ||
-           command == Command::ToggleWebPanel;
+           command == Command::ToggleWebPanel ||
+           command == Command::CopyThreadReference ||
+           command == Command::CiteSelection;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;

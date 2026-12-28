@@ -1,4 +1,4 @@
-# Quoting a message seeds the composer with its opening line, keeps what was already typed under it, and leaves the caret in the field.
+# Quoting a message puts its opening line in the composer as a chip at the caret, and the caret lands in the chip's comment -- so what the reader types next comments on the quote instead of following it as loose prose.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 
 require_thread t2
@@ -8,8 +8,11 @@ wait_frames 4
 expect_text "Quote"
 click_ui msg_quote_btn
 wait_frames 6
-expect_text "> Reconcile this cycle's orchard harvest against the…"
+assert_ui composer_chip_quote_0 hidden=false
+expect_draft_contains Reconcile this cycle's orchard harvest against the…
 
 type "so which one wins?"
 wait_frames 6
-expect_text "so which one wins?"
+# The words went into the chip's comment, not after the chip.
+expect_draft_contains |so which one wins?]
+assert_ui composer_chip_quote_0 hidden=false

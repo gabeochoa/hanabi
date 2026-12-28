@@ -1155,6 +1155,7 @@ correction narrows them rather than closing them.
 | 672 | A blurred label is two GPU images and neither text cache bounds one frame: retired effect handles wait for the next pass, stroke handles wait forever | GRAPHICS / WRONG | CRIT | S | live - P0; app halo is a hard canvas copy and a checker bans rasterised text |
 | 673 | Mixed-direction text isn't ordered: Arabic shaping reverses every word in the label, Hebrew gets nothing | TEXT / WRONG | HIGH | M | live - app orders preview sub-lines only; the transcript still takes the library's answer |
 | 674 | A two-dimensional window can't decline its depth texture or third drawable, and can't size the draw buffers | GRAPHICS / PERF | HIGH | S | live - app interposes Sokol's setup calls and reallocates at frame boundaries |
+| 675 | The text area edits a plain string: no object runs, so a composer chip reserves its token's width and the app reconciles edits to keep it whole | TEXT / MISSING | MED | M | live - chips are draft tokens drawn over the field's own lines |
 | 550–559 | Session-lifecycle audit: no new framework gaps; existing #112/#458 and #326/#420 apply | NOT A GAP | — | — | unassigned |
 ---
 
