@@ -2921,32 +2921,41 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             app.clear_transcript_cache();
     }
 
+    // kind: 0 notifications, 1 Screen Recording, 2 Accessibility. The two
+    // capture grants also carry the helper's door, because a status and a
+    // bare trip to System Settings is what the helper exists to replace.
     void render_permission_row(UIContext<InputAction>& ctx, Entity& parent,
-                               AppComponent& app, bool notifications) {
-        (void)app;
-        const int base = notifications ? 820 : 830;
-        row_name(ctx, parent, base,
-                 notifications ? "Notifications" : "Screen Recording",
-                 notifications ? "settings_perm_notifications_label"
-                               : "settings_perm_screen_label");
-        const int state = notifications ? native_permission_notifications()
-                                        : native_permission_screen_recording();
+                               AppComponent& app, int kind) {
+        const int base = kind == 0 ? 820 : kind == 1 ? 830 : 860;
+        const char* name = kind == 0 ? "Notifications"
+                           : kind == 1 ? "Screen Recording" : "Accessibility";
+        const std::string key = kind == 0 ? "notifications" : kind == 1 ? "screen" : "accessibility";
+        row_name(ctx, parent, base, name, "settings_perm_" + key + "_label");
+        const int state = kind == 0   ? native_permission_notifications()
+                          : kind == 1 ? native_permission_screen_recording()
+                                      : native_permission_accessibility();
         const char* words = state == 1   ? "Allowed"
                             : state == 2 ? "Not allowed"
                             : state == 3 ? "Not asked yet"
                             : state == 4 ? "Unavailable in this build"
                                          : "Unknown";
         readout_line(ctx, parent, base + 1, words,
-                     notifications ? "settings_perm_notifications_value"
-                                   : "settings_perm_screen_value",
-                     false);
+                     "settings_perm_" + key + "_value", false);
+        if (kind == 2 && !Settings::get().get_capture_app_text())
+            help_line(ctx, parent, base + 2,
+                      "Only used when app text is on for screenshots.",
+                      "settings_perm_accessibility_help");
         if (state != 1 && state != 4 &&
             action_button(ctx, parent, base + 3, "Open System Settings",
-                          notifications ? "settings_perm_notifications_open"
-                                        : "settings_perm_screen_open")) {
-            if (notifications) native_open_notifications_settings();
-            else native_open_screen_recording_settings();
+                          "settings_perm_" + key + "_open")) {
+            if (kind == 0) native_open_notifications_settings();
+            else if (kind == 1) native_open_screen_recording_settings();
+            else native_open_accessibility_settings();
         }
+        if (kind == 1 &&
+            action_button(ctx, parent, base + 4, "Set up capture\xe2\x80\xa6",
+                          "settings_perm_capture_helper"))
+            app.captureHelperOpen = true;
     }
 
     void render_report_bug_row(UIContext<InputAction>& ctx, Entity& parent,

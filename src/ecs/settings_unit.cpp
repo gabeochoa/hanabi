@@ -944,9 +944,11 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "restore_views") render_restore_views_row(ctx, parent, app);
     else if (id == "memory_usage") render_memory_usage_row(ctx, parent, app);
     else if (id == "notifications_permission")
-        render_permission_row(ctx, parent, app, true);
+        render_permission_row(ctx, parent, app, 0);
     else if (id == "screen_recording")
-        render_permission_row(ctx, parent, app, false);
+        render_permission_row(ctx, parent, app, 1);
+    else if (id == "accessibility_permission")
+        render_permission_row(ctx, parent, app, 2);
     else if (id == "report_bug") render_report_bug_row(ctx, parent, app);
     else if (id == "autocompact") render_autocompact_row(ctx, parent, app);
     else if (id == "labs_web") render_labs_web_row(ctx, parent, app);
@@ -1213,7 +1215,6 @@ void SettingsSystem::render_global_rows(UIContext<InputAction>& ctx, Entity& out
 }
 
 void SettingsSystem::render_capture_hotkey_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app, int& id) {
-    (void)app;
     namespace sc = hanabi::screen_capture;
     const bool on = Settings::get().get_capture_hotkey_enabled();
     form_rule(ctx, parent, id + 400);
@@ -1257,6 +1258,41 @@ void SettingsSystem::render_capture_hotkey_row(UIContext<InputAction>& ctx, Enti
         native_capture_hotkey_set(!on);
     }
     help_line(ctx, parent, id++, "Captures the front window.", "settings_capture_note");
+
+    // The text beside the pixels, its own switch because it needs its own
+    // grant. Switching it on without Accessibility opens the helper at
+    // once, while the reader is still thinking about capture -- not at the
+    // next press, in another app.
+    const bool textOn = Settings::get().get_capture_app_text();
+    form_rule(ctx, parent, id + 401);
+    auto textRow = div(ctx, mk(parent, id++),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("settings_capture_text_row"));
+    div(ctx, mk(textRow.ent(), 1),
+        ComponentConfig{}
+            .with_label("Include app text")
+            .with_size(ComponentSize{pixels(std::max(50.0f, content_w() - 62.0f)), pixels(22)})
+            .with_transparent_bg()
+            .with_custom_text_color(textOn ? theme::text_primary() : theme::text_faint())
+            .with_font_size(form_body_px())
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f)
+            .with_debug_name("settings_capture_text_label"));
+    if (switch_button(ctx, textRow.ent(), 3, textOn, "settings_capture_text_switch",
+                      "Include app text")) {
+        Settings::get().set_capture_app_text(!textOn);
+        if (!textOn && native_permission_accessibility() != 1) app.captureHelperOpen = true;
+    }
+    help_line(ctx, parent, id++,
+              "Adds the window's title, text and controls as a text file.",
+              "settings_capture_text_note");
 }
 
 void SettingsSystem::render_shortcut_rows(UIContext<InputAction>& ctx, Entity& parent,

@@ -13,6 +13,8 @@
 #import <AVFoundation/AVFoundation.h>
 #import <Carbon/Carbon.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
+#import <ApplicationServices/ApplicationServices.h>  // the accessibility tree a capture reads
+#include <unistd.h>
 #include "ui/screen_capture.h"
 #include "ui/font_plan.h"
 #include "global_hotkeys.h"   // RegisterEventHotKey, kVK_ANSI_N, event handler
@@ -307,7 +309,8 @@ static int capture_write(CGImageRef image, const char* out, char* err, int errca
     return 0;
 }
 
-int native_capture_window(int pid, const char* out, char* err, int errcap) {
+int native_capture_window(int pid, const char* out, char* err, int errcap, int* frame) {
+    if (frame != nullptr) frame[0] = frame[1] = frame[2] = frame[3] = 0;
     using hanabi::screen_capture::Failure;
     if (out == nullptr) return capture_fail(Failure::EncodingFailed, err, errcap, nil);
     @autoreleasepool {
@@ -368,6 +371,12 @@ int native_capture_window(int pid, const char* out, char* err, int errcap) {
             dispatch_release(done);
             return capture_fail(Failure::NoWindow, err, errcap, nil);
         }
+        if (frame != nullptr) {
+            frame[0] = (int)target.frame.origin.x;
+            frame[1] = (int)target.frame.origin.y;
+            frame[2] = (int)target.frame.size.width;
+            frame[3] = (int)target.frame.size.height;
+        }
         SCContentFilter* filter = [[[SCContentFilter alloc] initWithDesktopIndependentWindow:target] autorelease];
         SCStreamConfiguration* config = [[[SCStreamConfiguration alloc] init] autorelease];
         const CGFloat scale = filter.pointPixelScale > 0 ? filter.pointPixelScale : 2.0;
@@ -397,6 +406,162 @@ int native_capture_window(int pid, const char* out, char* err, int errcap) {
     }
 }
 
+
+// ---- The window's own text ---------------------------------------------------
+// One AX attribute as a string, or empty. Numbers keep their plain spelling
+// ("1" for a checked box, which format_app_text reads); anything that isn't
+// text or a number isn't text the file should carry.
+static std::string ax_string(AXUIElementRef el, CFStringRef attr) {
+    CFTypeRef v = nullptr;
+    if (AXUIElementCopyAttributeValue(el, attr, &v) != kAXErrorSuccess || v == nullptr) return {};
+    std::string out;
+    if (CFGetTypeID(v) == CFStringGetTypeID()) {
+        const char* utf = [(__bridge NSString*)v UTF8String];
+        out = utf != nullptr ? utf : "";
+    } else if (CFGetTypeID(v) == CFNumberGetTypeID()) {
+        out = [[(__bridge NSNumber*)v stringValue] UTF8String];
+    } else if (CFGetTypeID(v) == CFBooleanGetTypeID()) {
+        out = CFBooleanGetValue((CFBooleanRef)v) ? "1" : "0";
+    }
+    CFRelease(v);
+    return out;
+}
+
+static bool ax_rect(AXUIElementRef el, int rect[4]) {
+    CFTypeRef pos = nullptr, size = nullptr;
+    const bool ok = AXUIElementCopyAttributeValue(el, kAXPositionAttribute, &pos) == kAXErrorSuccess &&
+                    AXUIElementCopyAttributeValue(el, kAXSizeAttribute, &size) == kAXErrorSuccess;
+    CGPoint p = {};
+    CGSize z = {};
+    if (ok) {
+        AXValueGetValue((AXValueRef)pos, kAXValueTypeCGPoint, &p);
+        AXValueGetValue((AXValueRef)size, kAXValueTypeCGSize, &z);
+        rect[0] = (int)p.x; rect[1] = (int)p.y; rect[2] = (int)z.width; rect[3] = (int)z.height;
+    }
+    if (pos != nullptr) CFRelease(pos);
+    if (size != nullptr) CFRelease(size);
+    return ok;
+}
+
+int native_capture_app_text(int pid, const char* app, const int* frame,
+                            const char* out, char* err, int errcap) {
+    if (out == nullptr || pid < 0) return 3;
+    const auto fail = [err, errcap](int code, const char* detail) {
+        if (err != nullptr && errcap > 0) std::strncpy(err, detail, (size_t)errcap - 1);
+        return code;
+    };
+    @autoreleasepool {
+        if (const char* t = std::getenv("HANABI_TEST_CAPTURE_TEXT"); t != nullptr && *t) {
+            const std::string mode = t;
+            if (mode == "denied") return fail(1, "not trusted for Accessibility");
+            if (mode == "none") return fail(2, "no matching window");
+            NSString* text = [NSString stringWithContentsOfFile:@(t)
+                                                       encoding:NSUTF8StringEncoding
+                                                          error:nil];
+            if (text == nil) return fail(3, "no fixture text");
+            return [text writeToFile:[NSString stringWithUTF8String:out]
+                          atomically:YES encoding:NSUTF8StringEncoding error:nil]
+                       ? 0 : fail(3, "could not write the text file");
+        }
+        if (std::getenv("HANABI_TEST_CAPTURE") != nullptr) return fail(2, "no matching window");
+
+        AXUIElementRef application = AXUIElementCreateApplication(pid);
+        // A hung app must not hang the capture with it. Half a second a
+        // message is generous for a tree read and bounds the worst case
+        // beside the node cap below.
+        AXUIElementSetMessagingTimeout(application, 0.5f);
+        CFTypeRef windowsValue = nullptr;
+        const AXError windowsError =
+            AXUIElementCopyAttributeValue(application, kAXWindowsAttribute, &windowsValue);
+        if (windowsError != kAXErrorSuccess || windowsValue == nullptr) {
+            CFRelease(application);
+            if (pid != (int)getpid() && !AXIsProcessTrusted())
+                return fail(1, "not trusted for Accessibility");
+            return fail(2, "the app exposes no windows");
+        }
+        NSArray* windows = (__bridge NSArray*)windowsValue;
+        // The same window the pixels came from: the one at the captured
+        // frame, allowing a point or two of disagreement between the window
+        // server and the accessibility tree. Without a frame, the largest
+        // -- the capture's own rule.
+        AXUIElementRef chosen = nullptr;
+        long long chosenScore = -1;
+        for (id w in windows) {
+            AXUIElementRef el = (__bridge AXUIElementRef)w;
+            int r[4] = {};
+            if (!ax_rect(el, r) || r[2] < hanabi::screen_capture::kMinimumEdge ||
+                r[3] < hanabi::screen_capture::kMinimumEdge)
+                continue;
+            if (frame != nullptr && frame[2] > 0) {
+                const long long score = std::llabs(r[0] - frame[0]) + std::llabs(r[1] - frame[1]) +
+                                        std::llabs(r[2] - frame[2]) + std::llabs(r[3] - frame[3]);
+                if (chosen == nullptr || score < chosenScore) { chosen = el; chosenScore = score; }
+            } else {
+                const long long area = (long long)r[2] * r[3];
+                if (area > chosenScore) { chosen = el; chosenScore = area; }
+            }
+        }
+        if (frame != nullptr && frame[2] > 0 && chosenScore > 16) chosen = nullptr;
+        if (chosen == nullptr) {
+            CFRelease(windowsValue);
+            CFRelease(application);
+            return fail(2, "no matching window");
+        }
+
+        const std::string title = ax_string(chosen, kAXTitleAttribute);
+        // Depth-first, in the tree's own order, with the walk itself capped:
+        // a browser window can hold more nodes than a draft should ever see,
+        // and the file says when it was cut.
+        std::vector<hanabi::screen_capture::AppTextNode> nodes;
+        std::vector<std::pair<AXUIElementRef, int>> stack;
+        std::vector<CFTypeRef> owned;  // every children array, released at the end
+        const auto push_children = [&](AXUIElementRef el, int depth) {
+            CFTypeRef kids = nullptr;
+            if (AXUIElementCopyAttributeValue(el, kAXChildrenAttribute, &kids) != kAXErrorSuccess ||
+                kids == nullptr)
+                return;
+            owned.push_back(kids);
+            NSArray* list = (__bridge NSArray*)kids;
+            for (NSInteger i = (NSInteger)list.count - 1; i >= 0; --i)
+                stack.emplace_back((__bridge AXUIElementRef)list[(NSUInteger)i], depth);
+        };
+        push_children(chosen, 0);
+        bool capped = false;
+        std::size_t visited = 0;
+        while (!stack.empty()) {
+            const auto [el, depth] = stack.back();
+            stack.pop_back();
+            if (++visited > 800) { capped = true; break; }
+            hanabi::screen_capture::AppTextNode n;
+            n.depth = depth;
+            n.role = ax_string(el, kAXRoleAttribute);
+            // A secure field calls itself a text field and keeps the truth
+            // in its subrole; its value is bullets, but even their count is
+            // the reader's business.
+            if (ax_string(el, kAXSubroleAttribute) == "AXSecureTextField")
+                n.role = "AXSecureTextField";
+            n.title = ax_string(el, kAXTitleAttribute);
+            n.description = ax_string(el, kAXDescriptionAttribute);
+            // A secure field's value is never even read, let alone written.
+            if (n.role != "AXSecureTextField") n.value = ax_string(el, kAXValueAttribute);
+            const std::string enabled = ax_string(el, kAXEnabledAttribute);
+            n.enabled = enabled != "0";
+            nodes.push_back(std::move(n));
+            if (depth < 14) push_children(el, depth + 1);
+            else capped = true;
+        }
+        const std::string text = hanabi::screen_capture::format_app_text(
+            app != nullptr ? app : "", title, nodes, capped);
+        for (CFTypeRef k : owned) CFRelease(k);
+        CFRelease(windowsValue);
+        CFRelease(application);
+        NSString* body = [NSString stringWithUTF8String:text.c_str()];
+        return [body writeToFile:[NSString stringWithUTF8String:out]
+                      atomically:YES encoding:NSUTF8StringEncoding error:nil]
+                   ? 0 : fail(3, "could not write the text file");
+    }
+}
+
 static void capture_install_handler(void) {
     if (g_handler_installed) return;
     EventTypeSpec evtSpec;
@@ -406,14 +571,19 @@ static void capture_install_handler(void) {
         g_handler_installed = true;
 }
 
-void native_open_screen_recording_settings(void) {
-    if (std::getenv("HANABI_TEST_CAPTURE") != nullptr) return;  // scripts never open System Settings
+static void open_privacy_pane(NSString* pane) {
+    if (std::getenv("HANABI_TEST_CAPTURE") != nullptr ||
+        std::getenv("HANABI_TEST_PERMISSIONS") != nullptr)
+        return;  // scripts never open System Settings
     @autoreleasepool {
         NSURL* url = [NSURL URLWithString:
-            @"x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"];
+            [@"x-apple.systempreferences:com.apple.preference.security?" stringByAppendingString:pane]];
         if (url != nil) [[NSWorkspace sharedWorkspace] openURL:url];
     }
 }
+
+void native_open_screen_recording_settings(void) { open_privacy_pane(@"Privacy_ScreenCapture"); }
+void native_open_accessibility_settings(void) { open_privacy_pane(@"Privacy_Accessibility"); }
 
 bool native_set_global_hotkeys(GlobalHotkeyRequest new_task,
                                GlobalHotkeyRequest palette) {
@@ -1383,6 +1553,13 @@ int native_permission_screen_recording(void) {
     // Preflight only. CGRequestScreenCaptureAccess is what puts the app in
     // the pane, and the first screenshot press already makes that call.
     return CGPreflightScreenCaptureAccess() ? 1 : 2;
+}
+
+int native_permission_accessibility(void) {
+    if (const int t = test_permission(); t >= 0) return t;
+    // No prompt option: asking here would spend a system dialog on a reader
+    // who only opened the helper to look. The helper's button is the move.
+    return AXIsProcessTrusted() ? 1 : 2;
 }
 
 void native_open_notifications_settings(void) {

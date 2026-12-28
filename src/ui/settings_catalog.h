@@ -281,7 +281,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 140> kRows{{
+inline constexpr std::array<Row, 141> kRows{{
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -543,6 +543,9 @@ inline constexpr std::array<Row, 140> kRows{{
      Origin::Device, "Permissions", true},
     {"screen_recording", Pane::Permissions, "Screen Recording",
      "screen recording screenshot capture permission allowed grant macos tcc",
+     Origin::Device, "Permissions", true},
+    {"accessibility_permission", Pane::Permissions, "Accessibility",
+     "accessibility app text screenshot capture controls permission allowed grant macos tcc",
      Origin::Device, "Permissions", true},
     {"report_bug", Pane::BugReporting, "Report a bug",
      "bug report capture issues screenshot feedback shake",

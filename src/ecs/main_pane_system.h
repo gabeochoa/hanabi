@@ -41,6 +41,7 @@
 #include "../api/ask_file.h"
 #include "../api/attachments.h"
 #include "../ui/attachment_chip_draw.h"
+#include "../ui/screen_capture.h"
 #include "../api/compaction.h"
 #include "../api/tool_kinds.h"
 #include "../api/notice_kinds.h"
@@ -2832,6 +2833,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     static constexpr float kAttachChipH = 38.0f;
     static constexpr float kAttachNoteH = 16.0f;
+    // A capture's card: the shot at a size a reader can recognise, its app
+    // text beside it. Fixed, because the preview's line count is fixed --
+    // the band shouldn't jump as drafts restore.
+    static constexpr float kCaptureCardH = 156.0f;
+    static std::size_t capture_cards(const std::vector<api::Attachment>& attachments) {
+        std::size_t n = 0;
+        for (const auto& a : attachments)
+            if (!a.capture_text.empty()) ++n;
+        return n;
+    }
     static float attachment_content_w(const AppComponent& app,
                                       float paneW = 0.0f) {
         // Staged files stand on the dock shelf at 14/14, like the ask card.
@@ -2890,7 +2901,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             state.attachments, attachment_content_w(app, paneW));
         state.attachmentLayoutHeight =
             kAttachChipH * static_cast<float>(rows) + kAttachNoteH + 6.0f +
-            (rows > 1 ? 8.0f : 0.0f);
+            (rows > 1 ? 8.0f : 0.0f) +
+            (kCaptureCardH + 8.0f) * static_cast<float>(capture_cards(state.attachments));
         state.attachmentLayoutGrace = 2;
         return state.attachmentLayoutHeight;
     }

@@ -320,6 +320,7 @@ bool Settings::load_save_file_from_disk() {
         account_autocompact_ = j.value("account_autocompact", 0);
         if (account_autocompact_ < 25 || account_autocompact_ > 90) account_autocompact_ = 0;
         capture_hotkey_enabled_ = j.value("capture_hotkey", capture_hotkey_enabled_);
+        capture_app_text_ = j.value("capture_app_text", capture_app_text_);
         // Strictly a JSON true: anything else (absent, a number, a string)
         // is the default, the browser.
         native_diffs_chosen_ =
@@ -775,6 +776,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["pins_migrated_to_web"] = pins_migrated_version_;
     if (account_autocompact_ != 0) j["account_autocompact"] = account_autocompact_;
     j["capture_hotkey"] = capture_hotkey_enabled_;
+    j["capture_app_text"] = capture_app_text_;
     if (native_diffs_chosen_) j["native_diff_companion"] = native_diffs_;
     j["tasks_in_companion"] = tasks_in_companion_;
     j["open_items_in"] = open_items_in_;
@@ -2305,6 +2307,13 @@ bool Settings::get_capture_hotkey_enabled() const { return capture_hotkey_enable
 void Settings::set_capture_hotkey_enabled(bool on) {
     if (on == capture_hotkey_enabled_) return;
     capture_hotkey_enabled_ = on;
+    request_save();
+}
+
+bool Settings::get_capture_app_text() const { return capture_app_text_; }
+void Settings::set_capture_app_text(bool on) {
+    if (on == capture_app_text_) return;
+    capture_app_text_ = on;
     request_save();
 }
 
