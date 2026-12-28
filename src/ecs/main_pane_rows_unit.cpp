@@ -571,10 +571,10 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     const auto stretch_kind = [&](int k) -> hanabi::stretch::Kind {
         using K = hanabi::stretch::Kind;
         const auto& m = msgs[k];
-        // The same line the pile draws: an error stands alone, a hidden
-        // row ends the block rather than being spanned by it, and a safety
-        // row was already a boundary below.
-        if (tool_failed(m) || display_hides(k)) return K::Boundary;
+        // A hidden row ends the block rather than being spanned by it.
+        // An error stays in its run, because the header's clock and counts
+        // are the run's; the block simply won't fold over it, below.
+        if (display_hides(k)) return K::Boundary;
         if (is_spawn_tool(m) || is_artifact(m) || is_element(m)) return K::Boundary;
         if (is_delivery(m)) return K::Wake;
         if (is_compaction(m)) return K::Compaction;
@@ -604,9 +604,32 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             static_cast<std::size_t>(k), static_cast<std::size_t>(n),
             [&](std::size_t j) { return stretch_kind(static_cast<int>(j)); });
         if (!hanabi::stretch::folds(b, static_cast<std::size_t>(n), threadLive)) return false;
+        for (std::size_t j = b.lo; j < b.hi; ++j)
+            if (tool_failed(msgs[static_cast<int>(j)])) return false;
         lo = static_cast<int>(b.lo);
         hi = static_cast<int>(b.hi);
         return true;
+    };
+    // A stretch holding a failed call doesn't fold, in any mode: its
+    // header stands open over the rows, the way a stretch the reader
+    // opened does. Collapsed behind "4 steps" is hidden, whatever the
+    // header admits to in passing.
+    const auto stretch_holds_error = [&](const hanabi::stretch::Block& b) {
+        for (std::size_t j = b.lo; j < b.hi; ++j)
+            if (tool_failed(msgs[static_cast<int>(j)])) return true;
+        return false;
+    };
+    const auto stretch_forced_open = [&](int k) {
+        if (!lf.compress_runs || k < 0 || k >= n ||
+            !hanabi::stretch::routine(stretch_kind(k)) ||
+            (k > 0 && hanabi::stretch::routine(stretch_kind(k - 1))))
+            return false;
+        const hanabi::stretch::Block b = hanabi::stretch::block_at(
+            static_cast<std::size_t>(k), static_cast<std::size_t>(n),
+            [&](std::size_t j) { return stretch_kind(static_cast<int>(j)); });
+        return hanabi::stretch::folds(b, static_cast<std::size_t>(n),
+                                      threadLive) &&
+               stretch_holds_error(b);
     };
     const auto classify = [&](std::size_t idx) -> model::RowClass {
         const int i = static_cast<int>(idx);
@@ -632,7 +655,9 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             c.hidden = i != lo;
             return c;
         }
-        if (lf.compress_runs && app.expandedStretches.count(id_of(idx)) != 0)
+        if (lf.compress_runs &&
+            (app.expandedStretches.count(id_of(idx)) != 0 ||
+             stretch_forced_open(i)))
             c.before += kStretchOpenHeadH;
         if (is_spawn_tool(m)) { c.kind = model::RowGeom::Spawn; return c; }
         const bool inRun = m.role == api::Role::Tool && run_bounds(i, lo, hi);
@@ -1219,7 +1244,8 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
                 date_divider(ctx, col, i, m.created_at, colW);
             if (i == firstUnread) new_divider(ctx, col, i, unreadCount, colW);
             if (g.kind != model::RowGeom::Stretch && lf.compress_runs &&
-                app.expandedStretches.count(id_of(static_cast<std::size_t>(i))) != 0)
+                (app.expandedStretches.count(id_of(static_cast<std::size_t>(i))) != 0 ||
+                 stretch_forced_open(i)))
                 stretch_head(ctx, col, i, msgs, stretch_kind, colW);
             const float top = y + g.before;
             const hanabi::prof::Scope _row(row_zone(g.kind));
