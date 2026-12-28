@@ -28,11 +28,12 @@ require_thread t2
 assert_ui transcript_scroll hidden=false
 expect_text "stale widgets 0"
 
-# Split. Several hundred widgets come into existence: a second transcript
-# column, its scroll view, its own copy of every message row.
+# Split. Several hundred widgets come into existence: a Multiplex
+# with two transcript columns, their scroll views, their own copies
+# of every message row.
 key CMD+BACKSLASH
 wait_frames 30
-assert_ui split_right hidden=false
+assert_ui mini_pane_2 hidden=false
 assert_ui transcript_scroll_2 hidden=false
 expect_text "stale widgets 0"
 

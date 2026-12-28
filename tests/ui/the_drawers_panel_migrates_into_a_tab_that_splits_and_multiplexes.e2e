@@ -20,14 +20,10 @@ assert_ui tab_menu_multiplex hidden=false
 expect_no_ui tab_menu_mute
 click_ui tab_menu_split
 wait_frames 12
-expect_layout "row(tabs(t2),tabs(hanabi:surface/browser?q=notes;l:home))"
-assert_ui web_panel_notes_home_header hidden=false
-
-right_click_ui tab_active
-wait_frames 10
-click_ui tab_menu_multiplex
-wait_frames 12
-expect_layout "row(tabs(t2),tabs(group(tabs(hanabi:surface/browser?q=notes;l:home))))"
+# Splitting the page is the Multiplex, in one move: the conversation
+# beside it keeps the other half and the window keeps its one card.
 # The cell is a drawn pane, so the page still has a host to stand in.
+expect_layout "tabs(group(row(tabs(t2),tabs(hanabi:surface/browser?q=notes;l:home))))"
+assert_ui web_panel_notes_home_header hidden=false
 assert_ui web_panel_notes_home_header hidden=false
 expect_web_mounts 1 hosted=1 within=180

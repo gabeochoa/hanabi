@@ -1,18 +1,33 @@
+# The chords, end to end: Split Panel Right makes the Multiplex, the
+# focus chords move the reader between its cells, Split Panel Down
+# subdivides the cell the keyboard is in, and the toggle gives the
+# tabs back. No chord here cuts the window.
+#
 # settings: {"window_width":1500,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t1","theme":"dark"}
 
 require_thread t1
-expect_groups "t1,t2,t3" 0 "t1"
+expect_layout "tabs(t1,t2,t3)"
 key CMD+ALT+BACKSLASH
 wait_frames 30
-expect_groups "t2,t3|t1" 1 "t2,t1"
-key CMD+CTRL+ALT+LEFT
-wait_frames 30
-expect_groups "t1|t2,t3" 0 "t1,t2"
-key CMD+CTRL+RIGHT
+expect_layout "tabs(group(row(tabs(t2),tabs(t1))),t3)"
+assert_ui pane_focused_2 hidden=false
+
+# The host pane isn't a stop, so one chord left is the other cell.
+key CMD+CTRL+LEFT
 wait_frames 4
+assert_ui pane_focused_1 hidden=false
+key CMD+CTRL+LEFT
+wait_frames 4
+assert_ui pane_focused_1 hidden=false
+
+# Down, inside that cell. The tabs outside the Multiplex don't know.
 key CMD+ALT+SHIFT+BACKSLASH
 wait_frames 30
-expect_groups "t1|t3|t2" 2 "t1,t3,t2"
+expect_layout "tabs(group(row(column(tabs(t2),tabs(empty)),tabs(t1))),t3)"
+assert_ui empty_cell_create hidden=false
+
+# The toggle ungroups what the chords made, and the empty cell isn't
+# left standing as a tab.
 key CMD+BACKSLASH
 wait_frames 30
-expect_groups "t1,t3,t2" 0 "t2"
+expect_layout "tabs(t2,t1,t3)"

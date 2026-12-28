@@ -1,7 +1,8 @@
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t1","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t3","theme":"dark","tab_layout":{"groups":[{"tabs":["t1","t2"],"kept":[],"selected":"t1"},{"tabs":["t3"],"kept":[],"selected":"t3"}],"active":"t3","axis":"horizontal"}}
 
-require_thread t1
-split_tab t3 right
+# The window split is the saved layout's; moving its last tab out is
+# what collapses it.
+require_thread t3
 wait_frames 30
 expect_groups "t1,t2|t3" 1 "t1,t3"
 move_tab t3 0

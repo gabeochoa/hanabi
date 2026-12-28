@@ -1,8 +1,8 @@
-# The tree behind the panes. A split down inside a split right is a column
-# inside a row, not one axis for the whole window, and closing the only tab
-# in a pane banks the pane's place as well as the tab: Cmd+Shift+T rebuilds
-# it beside the pane it sat beside instead of opening the thread in whichever
-# pane happens to be focused.
+# The tree behind the panes. A split down inside a split right is a
+# column inside a row, both of them inside the Multiplex the first
+# split made, and closing the only tab in a cell banks the cell's
+# place as well as the tab: Cmd+Shift+T rebuilds it beside the pane it
+# sat beside instead of opening it in whichever pane has the keyboard.
 #
 # settings: {"window_width":1500,"window_height":760,"open_tabs":["t1","t2","t3","t4"],"active_tab":"t1","theme":"dark"}
 
@@ -10,22 +10,21 @@ require_thread t1
 expect_layout "tabs(t1,t2,t3,t4)" 0
 split_tab t2 right
 wait_frames 30
-expect_layout "row(tabs(t1,t3,t4),tabs(t2))"
-split_tab t3 down
+expect_layout "tabs(group(row(tabs(t1),tabs(t2))),t3,t4)"
+split_tab t1 down
 wait_frames 30
-expect_layout "row(column(tabs(t1,t4),tabs(t3)),tabs(t2))"
-expect_groups "t1,t4|t3|t2" 1 "t1,t3,t2"
+expect_layout "tabs(group(row(column(tabs(t1),tabs(empty)),tabs(t2))),t3,t4)"
 
-# t3 is the only tab in its pane, so the pane goes with it.
+# The empty cell is the only tab in its cell, so the cell goes with it.
 key CMD+W
 wait_frames 30
-expect_layout "row(tabs(t1,t4),tabs(t2))" 1
+expect_layout "tabs(group(row(tabs(t1),tabs(t2))),t3,t4)" 1
 key CMD+SHIFT+T
 wait_frames 40
-expect_layout "row(column(tabs(t1,t4),tabs(t3)),tabs(t2))" 0
-require_thread t3
+expect_layout "tabs(group(row(column(tabs(t1),tabs(empty)),tabs(t2))),t3,t4)" 0
 
-# Merging puts every tab back in one strip, in reading order.
+# The toggle puts every conversation back in one strip, in reading
+# order, and the empty cell doesn't come with them.
 key CMD+BACKSLASH
 wait_frames 30
-expect_layout "tabs(t1,t4,t3,t2)"
+expect_layout "tabs(t1,t2,t3,t4)"

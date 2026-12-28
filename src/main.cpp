@@ -2592,8 +2592,12 @@ static int windowed_e2e_exit_code() { return -1; }
 static bool test_opens_already_restored() {
     const char* oid = std::getenv("HANABI_OPEN");
     const char* sid = std::getenv("HANABI_SPLIT");
-    return oid && sid && Settings::get().get_split_open() &&
-           Settings::get().get_split_pane(0) == oid &&
+    // The split half doesn't need the primary named beside it. A
+    // script that restores a window split and names only the second
+    // thread used to have that thread moved into a Multiplex on the
+    // first pane, which is a different window from the one it declared.
+    return sid && Settings::get().get_split_open() &&
+           (!oid || Settings::get().get_split_pane(0) == oid) &&
            Settings::get().get_split_pane(1) == sid;
 }
 

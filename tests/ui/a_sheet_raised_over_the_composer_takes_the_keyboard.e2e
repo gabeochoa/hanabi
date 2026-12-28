@@ -51,14 +51,11 @@ expect_input_text composer_reply_input "mine again"
 
 # The claim is the composer's own, not the pane's. Split, and the sheet still
 # outranks the focused pane's composer -- and the draft t2 was holding moved
-# with it to the right pane, so nothing was routed to the wrong half.
+# with it to the right half, so nothing was routed to the wrong half.
 key CMD+BACKSLASH
-wait_frames 20
-assert_ui split_right hidden=false
-# December shell: the two groups floor the sidebar at 200, so the workspace
-# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
-# y=20, and the focused one wears the full pane ring, not a hairline edge.
-assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+wait_frames 120
+assert_ui mini_pane_2 hidden=false
+assert_ui pane_focus_ring x=698 y=61 w=390 h=687
 
 click_ui composer_reply_input
 wait_frames 10
@@ -75,5 +72,5 @@ expect_input_text composer_reply_input "mine again"
 key ESCAPE
 wait_frames 16
 expect_no_text "Keyboard Shortcuts"
-assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+assert_ui pane_focus_ring x=698 y=61 w=390 h=687
 expect_input_text composer_reply_input "mine again"

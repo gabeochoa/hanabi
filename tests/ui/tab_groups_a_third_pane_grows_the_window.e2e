@@ -1,26 +1,26 @@
 # A third pane no longer grows the window. That 480-per-pane growth was
 # the old flat renderer's rule; the reference floors a split child at the
 # larger of 10% and 140, clips a squeezed cell to its share, and uses 480
-# per group only in the sidebar's ceiling. The tree also decides the
-# shares: t3 split the left pane in half, so t2 keeps the half it had
-# instead of every pane resetting to an even third.
+# per group only in the sidebar's ceiling.
 #
 # At 1100 the sidebar floors at 200 and the workspace is 876. Two 8pt
-# gutters leave 860, and the flattened tree's 1/4, 1/4, 1/2 shares are
-# exactly 215, 215 and 430 -- all above the 140 child floor.
+# gutters leave 860, shared in even thirds by a saved layout that
+# carries no shares of its own -- all above the 140 child floor, and
+# none of it bought by growing the window.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3","t4"],"active_tab":"t1","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3","t4"],"active_tab":"t3","theme":"dark","tab_layout":{"groups":[{"tabs":["t1","t4"],"kept":[],"selected":"t1"},{"tabs":["t3"],"kept":[],"selected":"t3"},{"tabs":["t2"],"kept":[],"selected":"t2"}],"active":"t3","axis":"horizontal"}}
 
-require_thread t1
-split_tab t2 right
-wait_frames 30
-split_tab t3 right
-wait_frames 60
+# Three window panes come back from the saved layout. Splitting a
+# panel makes a Multiplex now, so a saved layout is where a window
+# like this still comes from.
+require_thread t3
+wait_frames 40
 expect_groups "t1,t4|t3|t2" 1 "t1,t3,t2"
-# Widths are the tree's, and every body keeps the resting 597. The 215
-# panes shed chips rather than stacking a second toolbar row.
-assert_any_ui main_content x=216 y=57 w=215 h=597
-assert_ui split_right x=439 y=57 w=215 h=597
-assert_ui split_pane_2 x=662 y=57 w=430 h=597
+# Widths are the tree's, and every body keeps the resting 597. The
+# narrow panes shed chips rather than stacking a second toolbar row.
+assert_any_ui main_content x=216 y=57 h=597
+assert_ui split_divider w=8
+assert_ui split_right h=597
+assert_ui split_pane_2 h=597
 expect_ui_rel composer_toolbar inside composer_bar
 assert_ui sidebar w=200

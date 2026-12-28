@@ -1,11 +1,10 @@
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t1","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t2","theme":"dark","tab_layout":{"groups":[{"tabs":["t1","t3"],"kept":[],"selected":"t1"},{"tabs":["t2"],"kept":[],"selected":"t2"}],"active":"t2","axis":"horizontal"}}
 
-require_thread t1
-# One group: 8 + 280 + 8 = 296, and 796 remains to the far inset. Two
-# groups floor the sidebar at 200, so a 876 workspace and an 8 gutter
-# give 434 cards at x=216 and x=658, strips 37 tall under the drag band.
-assert_ui tab_strip x=296 y=20 w=796 h=37
-split_tab t2 right
+# A window split comes back from the saved layout, even though no
+# split command makes one any more. Two groups floor the sidebar at
+# 200, so a 876 workspace and an 8 gutter give 434 cards at x=216
+# and x=658, strips 37 tall under the drag band.
+require_thread t2
 wait_frames 30
 expect_groups "t1,t3|t2" 1 "t1,t2"
 assert_ui tab_strip x=216 y=20 w=434 h=37

@@ -58,6 +58,37 @@ static std::string tabs_at(const M::LayoutDocument& doc, std::size_t i) {
 }
 static bool near(double a, double b) { return std::abs(a - b) < 1e-9; }
 
+
+static std::string shape(const M::LayoutNode& node) {
+    const auto joined = [&](const char* name) {
+        std::string out = std::string(name) + "(";
+        for (std::size_t i = 0; i < node.children.size(); ++i)
+            out += (i ? "," : "") + shape(node.children[i]);
+        return out + ")";
+    };
+    switch (node.kind) {
+        case M::LayoutNode::Kind::Panel:
+            return M::is_empty_cell(node.item) ? "empty" : node.item;
+        case M::LayoutNode::Kind::Tabs: return joined("tabs");
+        case M::LayoutNode::Kind::Split:
+            return joined(node.axis == M::LayoutAxis::Row ? "row" : "column");
+        case M::LayoutNode::Kind::Group: return joined("group");
+        case M::LayoutNode::Kind::Unknown: return "unknown";
+    }
+    return "?";
+}
+static std::string shape(const M::LayoutDocument& doc) {
+    return shape(doc.live_window()->root);
+}
+static std::string focused_tab(const M::LayoutDocument& doc) {
+    const M::LayoutNode* node =
+        M::layout_find(doc.live_window()->root, doc.live_window()->info.focused);
+    if (node == nullptr) return {};
+    if (node->kind == M::LayoutNode::Kind::Panel && M::is_empty_cell(node->item))
+        return "empty";
+    return M::layout_tab_id(*node);
+}
+
 static M::LayoutDocument chats(std::vector<std::string> ids) {
     M::LayoutDocument doc = M::empty_layout_document();
     for (const std::string& id : ids) M::layout_open(doc, id);
@@ -664,6 +695,232 @@ static void test_pruning_keeps_pages_and_the_tree_around_them() {
     CHECK(gone.items.empty());
 }
 
+static void test_splitting_a_panel_makes_a_multiplex() {
+    // A lone panel splits at last, and the window doesn't move: the
+    // root stays the strip it was, with a Multiplex standing where the
+    // tab stood.
+    for (const auto [direction, want] :
+         {std::pair{LayoutDirection::Right,
+                    "tabs(group(row(tabs(a),tabs(empty))))"},
+          {LayoutDirection::Down,
+           "tabs(group(column(tabs(a),tabs(empty))))"},
+          {LayoutDirection::Left, "tabs(group(row(tabs(empty),tabs(a))))"},
+          {LayoutDirection::Up, "tabs(group(column(tabs(empty),tabs(a))))"}}) {
+        M::LayoutDocument doc = chats({"a"});
+        std::string group;
+        CHECK(M::layout_split_panel(doc, "a", direction, 0.5, &group));
+        CHECK_EQ(shape(doc), want);
+        CHECK(M::is_group_tab(group));
+        CHECK_EQ(focused_tab(doc), "empty");
+        // The shell keeps the one outer card, at the rect it had, and
+        // the halves and their divider stand inside its mini window.
+        const M::ShellFrame f = M::shell_frame(
+            doc, *doc.live_window(), {296, 20, 796, 732}, 37);
+        CHECK(f.top_count == 1 && f.stages.size() == 1 && f.dividers.size() == 1);
+        CHECK(f.leaves.front().rect == M::LayoutRect({296, 20, 796, 732}));
+        for (const M::ShellLeaf& leaf : f.leaves)
+            if (leaf.mini) {
+                CHECK(leaf.rect.x >= f.stages[0].mini.x);
+                CHECK(leaf.rect.y >= f.stages[0].mini.y);
+                CHECK(leaf.rect.x + leaf.rect.width <=
+                      f.stages[0].mini.x + f.stages[0].mini.width + 1e-9);
+                CHECK(leaf.rect.y + leaf.rect.height <=
+                      f.stages[0].mini.y + f.stages[0].mini.height + 1e-9);
+            }
+    }
+
+    // A strip with another panel in it keeps the old meaning -- the
+    // target moves to the new half, the conversation that was showing
+    // stays beside it -- and the tabs that weren't involved stay tabs.
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    CHECK(M::layout_split_panel(doc, "b", LayoutDirection::Right));
+    CHECK_EQ(shape(doc), "tabs(group(row(tabs(a),tabs(b))),c)");
+    CHECK_EQ(focused_tab(doc), "b");
+    // Splitting the panel on show pairs it with the one the reader
+    // came from, which chats() left as the last tab opened.
+    M::LayoutDocument shown = chats({"a", "b", "c"});
+    CHECK(M::layout_split_panel(shown, "a", LayoutDirection::Down));
+    CHECK_EQ(shape(shown), "tabs(b,group(column(tabs(c),tabs(a))))");
+    CHECK_EQ(focused_tab(shown), "a");
+
+    // One pane of a window that is already split: that pane gets the
+    // Multiplex, and the other pane's tabs, place and share are
+    // exactly what they were.
+    M::LayoutDocument outer = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_split(outer, "b", LayoutDirection::Right));
+    const auto shares = M::layout_leaf_shares(outer.live_window()->root);
+    CHECK(M::layout_split_panel(outer, "a", LayoutDirection::Right));
+    CHECK_EQ(shape(outer), "row(tabs(c,group(row(tabs(d),tabs(a)))),tabs(b))");
+    CHECK(M::layout_leaf_shares(outer.live_window()->root) == shares);
+    CHECK_EQ(focused_tab(outer), "a");
+
+    // A Multiplex in the strip is never pulled inside the new one.
+    M::LayoutDocument beside = chats({"a", "b"});
+    std::string group;
+    CHECK(M::layout_convert_to_group(beside, "b", "", &group));
+    CHECK(M::layout_select(beside, "a"));
+    CHECK(M::layout_split_panel(beside, "a", LayoutDirection::Right));
+    CHECK(M::layout_nodes_of(beside.live_window()->root,
+                             M::LayoutNode::Kind::Group).size() == 2);
+    CHECK(shape(beside).find("group(row(tabs(a),tabs(empty)))") !=
+          std::string::npos);
+}
+
+static void test_splitting_inside_a_multiplex_stays_inside() {
+    M::LayoutDocument doc = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_split_panel(doc, "b", LayoutDirection::Right));
+    // A lone cell subdivides in the other axis, and nothing outside
+    // the group knows it happened.
+    CHECK(M::layout_split_panel(doc, "a", LayoutDirection::Down));
+    CHECK_EQ(shape(doc),
+             "tabs(group(row(column(tabs(a),tabs(empty)),tabs(b))),c,d)");
+    CHECK_EQ(focused_tab(doc), "empty");
+    // A cell with tabs in it moves the target to its new half.
+    CHECK(M::layout_move_to_tabs(
+        doc, "c",
+        M::layout_leaves(M::layout_nodes_of(doc.live_window()->root,
+                                            M::LayoutNode::Kind::Group)
+                             .front()->children.front())
+            .back()->id));
+    CHECK(M::layout_split_panel(doc, "c", LayoutDirection::Down));
+    CHECK(shape(doc).find("column(tabs(b),tabs(c))") != std::string::npos);
+    CHECK_EQ(focused_tab(doc), "c");
+    // The Multiplex itself grows a half inside its own stage, and an
+    // empty cell has nothing to split.
+    const std::string group = M::layout_group_of(doc, "a");
+    CHECK(M::is_group_tab(group));
+    CHECK(M::layout_split_panel(doc, group, LayoutDirection::Down));
+    CHECK_EQ(focused_tab(doc), "empty");
+    std::string empty;
+    for (const M::LayoutNode* node :
+         M::layout_nodes_of(doc.live_window()->root, M::LayoutNode::Kind::Panel))
+        if (M::is_empty_cell(node->item)) empty = node->item;
+    CHECK(!M::layout_split_panel(doc, empty, LayoutDirection::Right));
+}
+
+static void test_every_door_splits_the_panel() {
+    // Open in Split, on a thread with no tab and on one that has.
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    CHECK(M::layout_open_in_split(doc, "z"));
+    CHECK_EQ(shape(doc), "tabs(group(row(tabs(a),tabs(z))),b,c)");
+    CHECK_EQ(focused_tab(doc), "z");
+    // The focused cell is the panel the next one splits.
+    const std::string cell = M::layout_place_of(doc, "z").parent;
+    CHECK(M::layout_open_in_split(doc, "y", cell, LayoutDirection::Down));
+    CHECK(shape(doc).find("column(tabs(z),tabs(y))") != std::string::npos);
+    M::LayoutDocument open = chats({"a", "b", "c"});
+    CHECK(M::layout_split_panel_with(open, "c", "a", LayoutDirection::Right));
+    CHECK_EQ(shape(open), "tabs(group(row(tabs(a),tabs(c))),b)");
+    // Asking a panel to split with itself is splitting it.
+    CHECK(M::layout_split_panel_with(open, "b", "b", LayoutDirection::Right));
+    CHECK(shape(open).find("group(row(tabs(b),tabs(empty)))") !=
+          std::string::npos);
+
+    // The drag onto a panel's side, through the drop the shell lands.
+    M::LayoutDocument drag = chats({"a", "b", "c"});
+    M::LayoutDrop drop;
+    drop.kind = M::LayoutDrop::Kind::Split;
+    drop.tabs = tabs_at(drag, 0);
+    drop.direction = LayoutDirection::Down;
+    CHECK(M::layout_apply_drop(drag, "b", drop));
+    CHECK_EQ(shape(drag), "tabs(group(column(tabs(a),tabs(b))),c)");
+    // The selected tab dragged to its own panel's side splits it too,
+    // where the old drop refused it for being its own target.
+    M::LayoutDocument own = chats({"a", "b"});
+    drop.tabs = tabs_at(own, 0);
+    drop.direction = LayoutDirection::Right;
+    CHECK(M::layout_apply_drop(own, "a", drop));
+    CHECK_EQ(shape(own), "tabs(group(row(tabs(b),tabs(a))))");
+}
+
+static void test_closing_a_multiplex_down_gives_the_tab_back() {
+    // The empty half a lone split made, closed: one plain tab again,
+    // with the keyboard on it.
+    M::LayoutDocument lone = chats({"a", "b", "c"});
+    CHECK(M::layout_split_panel(lone, "b", LayoutDirection::Right));
+    CHECK(M::layout_split_panel(lone, "c", LayoutDirection::Right));
+    std::string empty;
+    for (const M::LayoutNode* node :
+         M::layout_nodes_of(lone.live_window()->root, M::LayoutNode::Kind::Panel))
+        if (M::is_empty_cell(node->item) &&
+            M::layout_group_of(lone, node->item) == M::layout_group_of(lone, "c"))
+            empty = node->item;
+    CHECK(!empty.empty());
+    CHECK(M::layout_close(lone, empty));
+    CHECK_EQ(shape(lone), "tabs(group(row(tabs(a),tabs(b))),c)");
+    CHECK(M::layout_group_of(lone, "c").empty());
+
+    // A conversation closed out of a pair leaves the other one standing
+    // as a tab in the place the Multiplex had, focused.
+    M::LayoutDocument doc = chats({"a", "b", "c"});
+    CHECK(M::layout_split_panel(doc, "b", LayoutDirection::Right));
+    CHECK(M::layout_close(doc, "b"));
+    CHECK_EQ(shape(doc), "tabs(a,c)");
+    CHECK_EQ(focused_tab(doc), "a");
+    // Reopening gives the conversation back rather than losing it to a
+    // group that isn't there any more.
+    CHECK(M::layout_reopen(doc));
+    CHECK(M::layout_place_of(doc, "b").found);
+
+    // Three cells down to two keeps the Multiplex, and the keyboard
+    // lands on the cell that took the closed one's place.
+    M::LayoutDocument three = chats({"a", "b", "c", "d"});
+    CHECK(M::layout_split_panel(three, "b", LayoutDirection::Right));
+    CHECK(M::layout_move_to_tabs(
+        three, "c",
+        M::layout_leaves(M::layout_nodes_of(three.live_window()->root,
+                                            M::LayoutNode::Kind::Group)
+                             .front()->children.front())
+            .back()->id));
+    CHECK(M::layout_split_panel(three, "c", LayoutDirection::Down));
+    CHECK(M::layout_close(three, "c"));
+    CHECK_EQ(shape(three), "tabs(group(row(tabs(a),tabs(b))),d)");
+    CHECK_EQ(focused_tab(three), "b");
+
+    // A deliberate one-cell Multiplex is not unwrapped by somebody
+    // else's close.
+    M::LayoutDocument kept = chats({"a", "b", "c"});
+    std::string group;
+    CHECK(M::layout_convert_to_group(kept, "b", "", &group));
+    CHECK(M::layout_close(kept, "c"));
+    CHECK(M::layout_place_of(kept, group).found);
+}
+
+static void test_a_split_panel_resizes_and_restores() {
+    M::LayoutDocument doc = chats({"a"});
+    CHECK(M::layout_split_panel(doc, "a", LayoutDirection::Right));
+    const auto groups =
+        M::layout_nodes_of(doc.live_window()->root, M::LayoutNode::Kind::Group);
+    const std::string split = groups.front()->children.front().id;
+    CHECK(M::layout_resize_split(doc, split, 0, 0.7));
+    // The divider a reader drags inside the mini window moves the
+    // halves and nothing about the window around them.
+    const M::ShellFrame f =
+        M::shell_frame(doc, *doc.live_window(), {296, 20, 796, 732}, 37);
+    CHECK(f.leaves.front().rect == M::LayoutRect({296, 20, 796, 732}));
+    CHECK(f.leaves[1].rect.width > f.leaves[2].rect.width);
+    CHECK(near(f.dividers[0].gutter.x,
+               f.leaves[1].rect.x + f.leaves[1].rect.width));
+    // Past the floor the divider stops, so neither half can be dragged
+    // out of existence.
+    CHECK(M::layout_resize_split(doc, split, 0, 0.999));
+    CHECK(M::layout_find(doc.live_window()->root, split)->sizes[1] >=
+          doc.settings.minFraction - 1e-9);
+    CHECK(M::layout_resize_split(doc, split, 0, 0.7));
+
+    // Save and restore keep the Multiplex, its empty cell, its shares
+    // and the keyboard exactly.
+    const auto back = M::layout_document_from_json(
+        M::layout_document_json(M::layout_document_for_save(doc)));
+    CHECK(back.has_value());
+    CHECK_EQ(shape(*back), shape(doc));
+    CHECK_EQ(focused_tab(*back), "empty");
+    CHECK(near(M::layout_find(back->live_window()->root, split)->sizes[0], 0.7));
+    CHECK(M::layout_document_json(*back) ==
+          M::layout_document_json(M::layout_document_for_save(doc)));
+}
+
+
 int main() {
     test_one_preview_for_the_whole_document();
     test_a_provider_chat_always_gets_its_own_panel();
@@ -684,6 +941,11 @@ int main() {
     test_split_sessions();
     test_the_shell_frame_is_the_tree_in_points();
     test_pruning_keeps_pages_and_the_tree_around_them();
+    test_splitting_a_panel_makes_a_multiplex();
+    test_splitting_inside_a_multiplex_stays_inside();
+    test_every_door_splits_the_panel();
+    test_closing_a_multiplex_down_gives_the_tab_back();
+    test_a_split_panel_resizes_and_restores();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

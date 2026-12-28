@@ -1,0 +1,55 @@
+# A panel with nothing beside it splits in half, and the window
+# doesn't move.
+#
+# This is the case the split never had: one tab, so there was nothing
+# to leave behind and every chord, menu row and button refused. The
+# header button makes a Multiplex around the panel with an empty half
+# beside it, inside the card the panel already had. Splitting that
+# Multiplex's cell again subdivides the cell, and closing halves back
+# down gives the plain tab back rather than a mini window wrapped
+# around one conversation.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+assert_ui tab_strip x=296 y=20 w=796 h=37
+assert_ui sidebar w=280
+
+# The header button, the way a person finds this.
+click_ui tab_split_panel
+wait_frames 30
+expect_layout "tabs(group(row(tabs(t2),tabs(empty))))"
+assert_ui sidebar w=280
+assert_ui tab_strip x=296 y=20 w=796 h=37
+assert_ui mini_pane_1 x=300 y=97 w=390
+assert_ui empty_cell_2 hidden=false
+assert_ui empty_cell_create hidden=false
+expect_text "Nothing here yet"
+expect_no_ui split_right
+expect_pane_identity
+
+# The empty half takes a new chat, and that chat's composer is the
+# cell's own.
+click_ui empty_cell_create
+wait_frames 40
+expect_text "New Conversation"
+
+# Split the conversation cell down, from its own header. The column
+# lands inside the row, inside the Multiplex.
+click 400 400
+wait_frames 10
+key CMD+ALT+SHIFT+BACKSLASH
+wait_frames 30
+assert_ui multiplex_stage_0 x=296 w=796
+expect_no_ui split_right
+expect_pane_identity
+
+# Close the empty half that just appeared, then the toggle gives the
+# tabs back in one strip.
+key CMD+W
+wait_frames 30
+key CMD+BACKSLASH
+wait_frames 30
+expect_no_ui mini_pane_1
+expect_no_ui split_divider
+assert_ui tab_strip x=296 w=796

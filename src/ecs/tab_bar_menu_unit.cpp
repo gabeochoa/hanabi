@@ -83,7 +83,10 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                 })
                 .with_debug_name("mini_strip_" + std::to_string(leaf.pane)));
         const float toolW = leaf.first_in_group ? mini::kToolWidth : 0.0f;
-        const float right = card.x + card.width - mini::kToolWidth - toolW;
+        // Plus, split, and the grid on the first cell: a cell splits
+        // in half where it sits, and its header is where a reader
+        // would look for that.
+        const float right = card.x + card.width - mini::kToolWidth * 2.0f - toolW;
         // A mini rail scrolls like an outer one. It used to stop
         // drawing at the right edge, so a tab past it wasn't merely
         // off-screen, it didn't exist to click. Same wheel, same
@@ -325,7 +328,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
             }
         }
         if (leaf.first_in_group) {
-            const float gx = card.x + card.width - mini::kToolWidth * 2.0f;
+            const float gx = card.x + card.width - mini::kToolWidth * 3.0f;
             auto grid = button(ctx, mk(uiRoot, 34000 + leaf.pane),
                 ComponentConfig{}
 
@@ -344,6 +347,26 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                 gridMenuGroup_ = gridMenuGroup_ == leaf.group_tab ? std::string() : leaf.group_tab;
                 gridMenuX_ = gx - 120.0f;
                 gridMenuY_ = card.y + mini::kStripHeight + 4.0f;
+            }
+        }
+        if (!model::is_empty_cell(leaf.selected) && !leaf.selected.empty()) {
+            auto split = button(ctx, mk(uiRoot, 34500 + leaf.pane),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(mini::kToolWidth), pixels(mini::kStripHeight)})
+                    .with_absolute_position()
+                    .with_translate(card.x + card.width - mini::kToolWidth * 2.0f, card.y)
+                    .with_transparent_bg()
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_roundness(0.0f).with_render_layer(7)
+                    .with_on_draw_fg([ink = tab_colors::tab_text()](RectangleType box) {
+                        draw_split_glyph(box, ink);
+                    })
+                    .with_debug_name("mini_split_panel_" + std::to_string(leaf.pane)));
+            hanabi::a11y::set_name(split.ent(), "Split panel in half");
+            if (split) {
+                app.focusedPane = leaf.pane;
+                app.paneFocusPending = leaf.pane;
+                app.requestTile = model::TileRequest::SplitRight;
             }
         }
         auto plus = button(ctx, mk(uiRoot, 35000 + leaf.pane),
@@ -502,7 +525,7 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             model::is_group_tab(keepId)) {
             items.push_back(hanabi::surface::MenuItem::divider("tab_menu_divider_layout"));
             actions.push_back(Divider);
-            add("Open in split", "tab_menu_split", Split);
+            add("Split Panel in Half", "tab_menu_split", Split);
             if (model::is_group_tab(keepId))
                 add("Ungroup Multiplex", "tab_menu_ungroup", Ungroup);
             else
@@ -568,7 +591,7 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             actions.push_back(Snooze);
         }
         divider("tab_menu_divider_pin");
-        add("Open in split", "tab_menu_split", Split);
+        add("Split Panel in Half", "tab_menu_split", Split);
         // Hanabi's own row rides with Open in split rather than after it
         // on its own: the reference ends this menu with the archive
         // group, and a row the reference doesn't have is no reason for

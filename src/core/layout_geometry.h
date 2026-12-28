@@ -244,6 +244,18 @@ inline bool layout_apply_drop(LayoutDocument& doc, std::string_view tabId, const
             return layout_move_to_tabs(doc, tabId, drop.tabs, drop.index);
         case LayoutDrop::Kind::Join: return layout_move_to_tabs(doc, tabId, drop.tabs);
         case LayoutDrop::Kind::Split:
+            // A panel dropped on a panel's side splits that panel, and
+            // a Multiplex is made around the pair where there wasn't
+            // one. A Multiplex itself can't go inside another, so
+            // dragging one beside a pane still splits the tree it
+            // lands in -- but only in the window, never in a cell.
+            if (layout_split_pane_with(doc, tabId, drop.tabs, drop.direction))
+                return true;
+            if (!is_group_tab(tabId)) return false;
+            for (LayoutWindow& window : doc.windows)
+                if (layout_find(window.root, drop.tabs) != nullptr &&
+                    !layout_detail::enclosing_group(window, drop.tabs).empty())
+                    return false;
             return layout_split_beside(doc, tabId, drop.tabs, drop.direction);
     }
     return false;

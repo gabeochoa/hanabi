@@ -189,6 +189,25 @@ inline bool command_blocked_by_sheet(const AppComponent& app,
     return false;
 }
 
+// The pane a focus chord lands on, or -1 when there isn't one that
+// way. A Multiplex's host pane isn't a stop -- it draws a stage, not a
+// body, so the keyboard would go nowhere visible -- and its cells are,
+// which they never were while the chords asked whether the window was
+// split before they asked anything else.
+inline int pane_beside(const AppComponent& app, int delta, bool wrap) {
+    const int count = static_cast<int>(app.active_pane_count());
+    if (count <= 1) return -1;
+    const int from = app.clamp_pane(app.focusedPane);
+    for (int step = 1; step < count; ++step) {
+        int to = from + delta * step;
+        if (wrap) to = ((to % count) + count) % count;
+        else if (to < 0 || to >= count) return -1;
+        if (!model::is_group_tab(app.panes[static_cast<std::size_t>(to)].selectedId))
+            return to;
+    }
+    return -1;
+}
+
 inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
                      LayoutComponent* layout) {
     using hanabi::shortcuts::Command;
@@ -220,8 +239,8 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             break;
         case Command::FocusPreviousPane:
         case Command::FocusNextPane: {
-            const int to = app.focusedPane + (command == Command::FocusNextPane ? 1 : -1);
-            if (app.splitOpen && to >= 0 && to < static_cast<int>(app.active_pane_count())) {
+            const int to = pane_beside(app, command == Command::FocusNextPane ? 1 : -1, false);
+            if (to >= 0) {
                 app.focusedPane = to;
                 app.paneFocusPending = to;
             }
@@ -458,11 +477,10 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
         case Command::Forward: walk_journey(app, 1); break;
         case Command::CycleToNextPane:
         case Command::CycleToPreviousPane: {
-            const int count = static_cast<int>(app.active_pane_count());
-            if (count <= 1) break;
-            const int delta = command == Command::CycleToNextPane ? 1 : -1;
-            app.focusedPane = (app.clamp_pane(app.focusedPane) + delta + count) % count;
-            app.paneFocusPending = app.focusedPane;
+            const int to = pane_beside(app, command == Command::CycleToNextPane ? 1 : -1, true);
+            if (to < 0) break;
+            app.focusedPane = to;
+            app.paneFocusPending = to;
             break;
         }
         case Command::SelectPreviousWorkspace:
@@ -559,10 +577,16 @@ struct System : afterhours::System<> {
             static_cast<int>(hanabi::shortcuts::Command::ArchiveCurrentConversation),
             !archivable_on_screen(*app).empty());
         menubar_set_command_enabled(static_cast<int>(hanabi::shortcuts::Command::FocusPreviousPane),
-                                    app->splitOpen && app->focusedPane > 0);
+                                    pane_beside(*app, -1, false) >= 0);
         const auto* tileStrip = find_singleton<TabStripComponent>();
+        // One tab is enough now: a lone panel splits into a Multiplex
+        // with an empty half, so the rows stop asking for a second tab
+        // to leave behind. An empty cell is the one panel with nothing
+        // to split.
         const bool canSplit = app->view == SmartView::Chat && tileStrip != nullptr &&
-                              tileStrip->tabOrder.size() > 1;
+                              !tileStrip->tabOrder.empty() &&
+                              !model::is_empty_cell(app->pane().selectedId) &&
+                              !app->pane().selectedId.empty();
         menubar_set_command_enabled(static_cast<int>(hanabi::shortcuts::Command::SplitRight), canSplit);
         menubar_set_command_enabled(static_cast<int>(hanabi::shortcuts::Command::SplitDown), canSplit);
         menubar_set_command_enabled(static_cast<int>(hanabi::shortcuts::Command::MovePaneLeft),
@@ -570,7 +594,7 @@ struct System : afterhours::System<> {
         menubar_set_command_enabled(static_cast<int>(hanabi::shortcuts::Command::MovePaneRight),
                                     app->groupCount > 1 && app->focusedPane + 1 < app->groupCount);
         menubar_set_command_enabled(static_cast<int>(hanabi::shortcuts::Command::FocusNextPane),
-                                    app->splitOpen && app->focusedPane + 1 < static_cast<int>(app->active_pane_count()));
+                                    pane_beside(*app, 1, false) >= 0);
 
         note_journey(*app);
         {
@@ -594,7 +618,7 @@ struct System : afterhours::System<> {
             enable(C::Back, at > 0);
             enable(C::Forward,
                    at + 1 < static_cast<int>(app->paneJourney[pane].size()));
-            const bool panes = app->active_pane_count() > 1;
+            const bool panes = pane_beside(*app, 1, true) >= 0;
             enable(C::CycleToNextPane, panes);
             enable(C::CycleToPreviousPane, panes);
             for (const C c : {C::ResizePaneLeft, C::ResizePaneRight, C::ResizePaneUp,

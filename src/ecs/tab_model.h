@@ -730,6 +730,14 @@ inline void sync_layout_from_ui(const TabStripComponent& strip, AppComponent& ap
     for (std::size_t i = 0; i < panes.size() && i < app.panes.size(); ++i)
         layout_note_selection(doc, panes[i].tabs, app.panes[i].selectedId,
                               static_cast<int>(i) == app.focusedPane);
+    // The cells too, or a click into a Multiplex never reaches the
+    // document and the next materialisation has to guess whether the
+    // reader is still in there. A strip that went away notes nothing.
+    for (std::size_t i = panes.size(); i < app.panes.size(); ++i)
+        if (!app.panes[i].layoutTabs.empty())
+            layout_note_selection(doc, app.panes[i].layoutTabs,
+                                  app.panes[i].selectedId,
+                                  static_cast<int>(i) == app.focusedPane);
     if (panes.size() > 1) {
         std::vector<double> shares;
         if (panes.size() == 2) {
@@ -854,14 +862,35 @@ inline void materialize_layout(TabStripComponent& strip, AppComponent& app, bool
 
     const int previousFocus = app.focusedPane;
     app.focusedPane = static_cast<int>(layout_focused_pane(*window));
-    // A reader working in a mini cell stays there while the cell does.
-    if (previousFocus >= static_cast<int>(panes.size()) &&
-        previousFocus < app.visiblePaneCount)
-        app.focusedPane = previousFocus;
+    // The document names the focused node, so the pane is the deepest
+    // visible strip on the way to it. Keeping the old index whenever it
+    // stayed in range couldn't do this: a split puts the keyboard in a
+    // cell that didn't exist a frame ago, and a close owes the reader
+    // the cell that took the closed one's place. A focused Multiplex
+    // itself means its first cell, since the host pane draws no body
+    // of its own.
+    {
+        const std::vector<std::string> path =
+            layout_path(window->root, window->info.focused);
+        for (int i = 0; i < app.visiblePaneCount; ++i)
+            if (std::find(path.begin(), path.end(),
+                          app.panes[static_cast<std::size_t>(i)].layoutTabs) !=
+                path.end())
+                app.focusedPane = i;
+        const LayoutNode* focused = layout_find(window->root, window->info.focused);
+        if (focused != nullptr && focused->kind == LayoutNode::Kind::Group)
+            for (int i = static_cast<int>(panes.size()); i < app.visiblePaneCount; ++i) {
+                const std::vector<std::string> cell = layout_path(
+                    window->root, app.panes[static_cast<std::size_t>(i)].layoutTabs);
+                if (std::find(cell.begin(), cell.end(), focused->id) != cell.end()) {
+                    app.focusedPane = i;
+                    break;
+                }
+            }
+    }
     if (app.focusedPane != previousFocus) app.paneFocusPending = app.focusedPane;
     if (auto* old = active_tab_entity()) old->removeComponent<ActiveTab>();
-    const std::string& shown =
-        panes[static_cast<std::size_t>(std::min(app.focusedPane, static_cast<int>(panes.size()) - 1))].selected;
+    const std::string& shown = panes[layout_focused_pane(*window)].selected;
     for (const auto id : strip.tabOrder) {
         auto opt = afterhours::EntityHelper::getEntityForID(id);
         if (opt.valid() && opt->has<Tab>() && opt->get<Tab>().sessionId == shown) {
@@ -947,58 +976,70 @@ inline LayoutDirection direction_for(SplitAxis axis, bool after) {
     return after ? LayoutDirection::Right : LayoutDirection::Left;
 }
 
-// Split a tab off its own strip, to the side `index` names. The index is the
-// flat model's spelling, kept because the menu, the chords and the scripted
-// commands all speak it; what it means now is a side of this pane, and the
-// pane nests where it sits instead of joining one row for the whole window.
+// Split one panel in half, by tab id. This is the one door the chords,
+// the Window menu, the palette, the tab menu, the header buttons and the
+// scripted commands all come through, so none of them can cut the
+// window while another makes a Multiplex.
+inline bool split_panel(TabStripComponent& strip, AppComponent& app,
+                        const std::string& id, LayoutDirection direction) {
+    sync_layout_from_ui(strip, app);
+    if (id.empty() || !layout_split_panel(app.layoutDocument, id, direction))
+        return false;
+    materialize_layout(strip, app);
+    return true;
+}
+
+// Split a tab to the side `index` names. The index is the flat model's
+// spelling, kept because the menu and the scripted commands speak it;
+// what it means now is only a side of the panel itself.
 inline bool split_tab(TabStripComponent& strip, AppComponent& app, afterhours::EntityID tab,
                       int index, SplitAxis axis) {
-    sync_layout_from_ui(strip, app);
     const std::string id = tab_id_of(tab);
     auto opt = afterhours::EntityHelper::getEntityForID(tab);
     if (id.empty() || !opt.valid()) return false;
     const int from = opt->get<Tab>().group;
-    bool done = false;
-    if (index == from || index == from + 1) {
-        done = layout_split(app.layoutDocument, id, direction_for(axis, index > from));
-    } else {
-        const auto panes = layout_panes(*app.layoutDocument.live_window());
-        const int target = std::clamp(index > from ? index - 1 : index, 0,
-                                      static_cast<int>(panes.size()) - 1);
-        done = layout_split_beside(app.layoutDocument, id,
-                                   panes[static_cast<std::size_t>(target)].tabs,
-                                   direction_for(axis, index > from));
-    }
-    if (!done) return false;
-    materialize_layout(strip, app);
-    return true;
+    return split_panel(strip, app, id, direction_for(axis, index > from));
 }
 
-// A tab dropped on a half of a pane: beside that pane, on that side, whether
-// or not it lived there.
+// A tab dropped on a half of a pane: it takes the new half of the panel
+// that pane shows, whether or not it lived there.
 inline bool split_tab_beside(TabStripComponent& strip, AppComponent& app, afterhours::EntityID tab,
                              int pane, bool before) {
     sync_layout_from_ui(strip, app);
     const std::string id = tab_id_of(tab);
-    const auto panes = layout_panes(*app.layoutDocument.live_window());
-    if (id.empty() || pane < 0 || pane >= static_cast<int>(panes.size())) return false;
-    if (!layout_split_beside(app.layoutDocument, id, panes[static_cast<std::size_t>(pane)].tabs,
-                             before ? LayoutDirection::Left : LayoutDirection::Right))
+    if (id.empty() || pane < 0 || pane >= static_cast<int>(app.active_pane_count()) ||
+        app.panes[static_cast<std::size_t>(pane)].layoutTabs.empty())
+        return false;
+    if (!layout_split_pane_with(app.layoutDocument, id,
+                                app.panes[static_cast<std::size_t>(pane)].layoutTabs,
+                                before ? LayoutDirection::Left : LayoutDirection::Right))
         return false;
     materialize_layout(strip, app);
     return true;
 }
 
+// The focused panel, cells included. Clamping the focus to the outer
+// panes split the last of those instead, so a chord pressed inside a
+// Multiplex cut a pane the reader wasn't even looking at.
 inline bool split_focused(TabStripComponent& strip, AppComponent& app, SplitAxis axis) {
+    return split_panel(strip, app, app.pane().selectedId, direction_for(axis, true));
+}
+
+// Cmd+\, which has to undo what it made. Inside a Multiplex it gives
+// the tabs back in reading order; anywhere else it splits the focused
+// panel. It no longer merges the window's panes, because splitting a
+// panel was never what made those.
+inline bool toggle_split(TabStripComponent& strip, AppComponent& app) {
     sync_layout_from_ui(strip, app);
-    const auto panes = layout_panes(*app.layoutDocument.live_window());
-    const std::size_t at = static_cast<std::size_t>(std::clamp(app.focusedPane, 0,
-                                                               static_cast<int>(panes.size()) - 1));
-    if (panes[at].selected.empty() ||
-        !layout_split(app.layoutDocument, panes[at].selected, direction_for(axis, true)))
-        return false;
-    materialize_layout(strip, app);
-    return true;
+    const std::string group = layout_group_of(app.layoutDocument, app.pane().selectedId);
+    if (!group.empty()) {
+        const std::string shown = app.pane().selectedId;
+        if (!layout_ungroup(app.layoutDocument, group)) return false;
+        if (!is_group_tab(shown)) layout_select(app.layoutDocument, shown);
+        materialize_layout(strip, app);
+        return true;
+    }
+    return split_focused(strip, app, SplitAxis::Horizontal);
 }
 
 inline bool move_pane(TabStripComponent& strip, AppComponent& app, int delta) {
@@ -1023,39 +1064,28 @@ inline bool merge_panes(TabStripComponent& strip, AppComponent& app) {
     return true;
 }
 
+// Show a thread in the new half of the focused panel. A thread that
+// already has a tab moves there, exactly as a drag onto the panel's
+// side would move it; returning early for one left every split of an
+// open thread a silent no-op.
 inline bool open_in_split(TabStripComponent& strip, AppComponent& app, const std::string& id,
                           bool keepFocus) {
-    for (const auto tabId : strip.tabOrder) {
-        auto opt = afterhours::EntityHelper::getEntityForID(tabId);
-        if (!opt.valid() || !opt->has<Tab>() || opt->get<Tab>().sessionId != id) continue;
-        // Already a tab: splitting it means moving that tab beside the
-        // focused pane, which is what a drag onto the pane does. Returning
-        // here left every split of an open thread a silent no-op.
-        sync_layout_from_ui(strip, app);
-        const auto panes =
-            layout_panes(*app.layoutDocument.live_window());
-        const std::size_t at = static_cast<std::size_t>(std::clamp(
-            app.focusedPane, 0, static_cast<int>(panes.size()) - 1));
-        if (panes[at].selected == id) return false;
-        const int focusWas = app.focusedPane;
-        if (!layout_split_beside(app.layoutDocument, id, panes[at].tabs,
-                                 LayoutDirection::Right))
-            return false;
-        materialize_layout(strip, app);
-        if (keepFocus) app.focusedPane = focusWas;
-        return true;
-    }
     if (strip.tabOrder.empty()) {
         open_session_in_tab(strip, app, id);
         return false;
     }
     sync_layout_from_ui(strip, app);
-    const auto panes = layout_panes(*app.layoutDocument.live_window());
-    const std::size_t at = static_cast<std::size_t>(std::clamp(app.focusedPane, 0,
-                                                               static_cast<int>(panes.size()) - 1));
-    if (!layout_open_in_split(app.layoutDocument, id, panes[at].tabs, LayoutDirection::Right,
-                              keepFocus))
-        return false;
+    const Pane& focused = app.pane();
+    const std::string target = focused.selectedId;
+    const std::string tabs = focused.layoutTabs;
+    if (target == id) return false;
+    const bool done =
+        layout_place_of(app.layoutDocument, id).found
+            ? layout_split_panel_with(app.layoutDocument, id, target,
+                                      LayoutDirection::Right, 0.5, keepFocus)
+            : layout_open_in_split(app.layoutDocument, id, tabs, LayoutDirection::Right,
+                                   keepFocus);
+    if (!done) return false;
     materialize_layout(strip, app);
     return true;
 }

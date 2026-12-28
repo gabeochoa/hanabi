@@ -1,5 +1,51 @@
 # N-pane tiling
 
+## A split makes a Multiplex (owner, 2026-12-27)
+
+"if you split a panel it should make a multiplex automatically" and "we
+need a way to split a panel in half without splitting the window". So
+no reader-facing split cuts the window any more. `layout_split_panel`
+in `src/core/layout_ops.h` is the one operation, and every door comes
+through it or its siblings: Cmd+\ and Split Panel Right/Down, the
+Window menu and the palette rows those chords name, the tab menu's
+Split Panel in Half, the split button in every pane and cell header,
+Open in Split, and a tab dropped on a panel's side.
+
+- A panel standing in the window gets a Multiplex around it, in its
+  own tab's place. A strip with another panel in it keeps the meaning
+  Split always had -- the target moves to the new half, the
+  conversation showing (or the one the reader came from) stays beside
+  it -- and tabs that weren't involved stay tabs. A lone panel splits
+  too, which it never could: the new half is an empty Multiplex cell
+  with Create new chat in it.
+- A panel already in a Multiplex subdivides where it sits, so the
+  cells around it and everything outside the group keep their rects.
+  A Multiplex itself grows a half inside its own stage.
+- The new half takes the keyboard. Materialising reads the focus from
+  the document rather than keeping whatever index was still in range,
+  and the focus chords walk cells, skipping the host pane that draws
+  a stage instead of a body.
+- Closing or moving a Multiplex down to one pane gives that pane's tab
+  back. A deliberate one-cell Multiplex somebody converted a tab into
+  isn't touched by somebody else's close. Ungrouping splices the
+  chats into the strip and drops empty cells, so Cmd+\ inside a
+  Multiplex undoes what it made instead of cutting the window.
+- Window splits still exist where they came from somewhere else:
+  restored and imported layouts, and a Multiplex dragged beside a
+  pane, since one Multiplex can't go inside another. The tree
+  primitives (`layout_split`, `layout_split_beside`) stay for those
+  and for the model's own tests.
+
+The evidence is `test_splitting_a_panel_makes_a_multiplex` and its
+siblings in `tests/unit/test_layout_document.cpp`, plus the scripted
+scripts that press the real chords and the real header button
+(`pane_split`, `splitting_a_lone_panel_makes_a_multiplex`,
+`closing_a_split_half_gives_the_tab_back`). Scripts about window
+panes themselves now restore one from a saved layout.
+
+Everything below is the October record of how tiling arrived, and its
+split rows describe the window cuts this section replaced.
+
 Reference model: the reference app's `TabModel` — every tab carries a group, groups are
 contiguous and numbered 0..n, each group has its own selection, a split inserts a group
 (`splitOff`, `reserveGroup`), an emptied group collapses (`normalizeGroups`), pane identity is a

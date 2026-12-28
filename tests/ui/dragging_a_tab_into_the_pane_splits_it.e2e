@@ -1,5 +1,6 @@
 # A tab dragged down out of the strip and dropped in a pane's outer quarter
-# moves into a pane of its own beside it. The December resolver is more
+# takes the new half of the panel that pane shows, inside a Multiplex
+# made around the pair. The window keeps its one card. The December resolver is more
 # precise than the old halves: the strip wins first, the panel has a 64pt
 # dead band at the top, side quarters split before top and bottom, and the
 # middle joins. While a tab is held over a quarter, the preview is exactly
@@ -29,11 +30,13 @@ assert_ui tab_split_drop_zone x=694 y=20 w=398 h=732
 mouse_up 950 400
 wait_frames 30
 expect_no_ui tab_split_drop_zone
-expect_groups "t2|t6" 1 "t2,t6"
-assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+expect_layout "tabs(group(row(tabs(t2),tabs(t6))))"
+assert_ui tab_strip x=296 w=796
+assert_ui pane_focus_ring x=698 y=61 w=390 h=687
 
-# Merge the panes (the pane that had the keyboard keeps its tab, t6), then
-# drop in the left quarter: the same tab splits to the left.
+# The toggle gives the tabs back, keeping t6 on show, and then the
+# same tab dropped in the left quarter splits its own panel to the
+# left -- a target the old drop refused for being itself.
 key CMD+BACKSLASH
 wait_frames 30
 expect_groups "t2,t6" 0 "t6"
@@ -47,5 +50,5 @@ wait_frames 4
 assert_ui tab_split_drop_zone x=296 y=20 w=398 h=732
 mouse_up 400 400
 wait_frames 30
-expect_groups "t6|t2" 0 "t6,t2"
-assert_ui pane_focus_ring x=216 y=20 w=434 h=732
+expect_layout "tabs(group(row(tabs(t6),tabs(t2))))"
+assert_ui pane_focus_ring x=300 y=61 w=390 h=687

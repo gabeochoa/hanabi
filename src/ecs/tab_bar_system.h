@@ -85,6 +85,22 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
         bool firstTop = false;
     };
 
+    // The split button's glyph: one panel with a line down its middle.
+    // Drawn rather than taken from the icon atlas, because the atlas
+    // has no split and regenerating it for three rectangles would move
+    // every other icon's cell.
+    static void draw_split_glyph(RectangleType box, theme::Color ink) {
+        const float w = 14.0f, h = 12.0f, t = 1.5f;
+        const float x = box.x + (box.width - w) * 0.5f;
+        const float y = box.y + (box.height - h) * 0.5f;
+        afterhours::draw_rectangle(RectangleType{x, y, w, t}, ink);
+        afterhours::draw_rectangle(RectangleType{x, y + h - t, w, t}, ink);
+        afterhours::draw_rectangle(RectangleType{x, y, t, h}, ink);
+        afterhours::draw_rectangle(RectangleType{x + w - t, y, t, h}, ink);
+        afterhours::draw_rectangle(
+            RectangleType{x + (w - t) * 0.5f, y, t, h}, ink);
+    }
+
     // What a tab title says in type, in one place so the outer strip and a
     // mini one can't drift apart: semibold when the tab is shown or unread,
     // and a preview in the chrome family's real italic where this machine

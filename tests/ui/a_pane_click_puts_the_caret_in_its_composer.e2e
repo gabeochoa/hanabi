@@ -12,18 +12,20 @@ require_thread t2
 wait_frames 20
 
 key CMD+BACKSLASH
-wait_frames 20
-assert_ui split_right hidden=false
-# December shell: the two groups floor the sidebar at 200, so the workspace
-# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
-# y=20, and the focused one wears the full pane ring, not a hairline edge.
-assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+# Long enough for the single-pane composer widgets to retire, or the
+# name the script addresses still matches the box that went away.
+wait_frames 120
+assert_ui mini_pane_2 hidden=false
+# The split made a Multiplex in the one outer card, so the sidebar
+# keeps its 280 and the halves stand inside the mini window at x=300
+# and x=698, 390 each. The focused one wears the full pane ring.
+assert_ui pane_focus_ring x=698 y=61 w=390 h=687
 
-# The tab that was split out has the keyboard; click back into the left pane
+# The panel that was split has the keyboard; click back into the left half
 # and type into ITS composer, so there is a draft to lose.
-click 300 400
+click 400 400
 wait_frames 14
-assert_ui pane_focus_ring x=216 y=20 w=434 h=732
+assert_ui pane_focus_ring x=300 y=61 w=390 h=687
 click_ui composer_reply_input
 wait_frames 8
 type "left pane"
@@ -34,16 +36,16 @@ expect_input_text composer_reply_input "left pane"
 # caret, which is the half that was missing.
 click 900 400
 wait_frames 14
-assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+assert_ui pane_focus_ring x=698 y=61 w=390 h=687
 type "right pane"
 wait_frames 12
 expect_input_text composer_reply_input "right pane"
 
 # Back to the left. Its draft is still there, which is what says the two panes
 # hold their own text rather than sharing one box.
-click 300 400
+click 400 400
 wait_frames 14
-assert_ui pane_focus_ring x=216 y=20 w=434 h=732
+assert_ui pane_focus_ring x=300 y=61 w=390 h=687
 expect_input_text composer_reply_input "left pane"
 
 # And the caret came back with it: more typing extends the left draft rather

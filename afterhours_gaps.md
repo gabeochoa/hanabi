@@ -9857,7 +9857,7 @@ two offsets. That is what makes this survivable.
 - Per-pane NAMES: see #337.
 
 
-**Hanabi reference.** `src/ecs/components.h` (`struct Pane`) — per-pane app state exists. `src/ecs/main_pane_system.h` (`render_split(UIContext<InputAction>& ctx`) — split view renders two pane columns. Tests: `tests/ui/pane_split.e2e` (`Two panes, side by side, and only one of them has the keyboard`) — e2e covers split/focus.
+**Hanabi reference.** `src/ecs/components.h` (`struct Pane`) — per-pane app state exists. `src/ecs/main_pane_system.h` (`render_split(UIContext<InputAction>& ctx`) — split view renders two pane columns. Tests: `tests/ui/pane_split.e2e` (`One panel in half, inside a Multiplex`) — e2e covers split/focus.
 
 
 **Minimal upstream fix.** Not "make the singletons plural" -- that is a rewrite

@@ -2,29 +2,17 @@
 # strip it sits in -- leaving the other pane alone.
 #
 # Each pane has its own strip over its own tabs (the reference's tab groups), and a
-# thread is in one pane at a time: splitting MOVES the focused tab into a new
-# pane to the right. So "which pane did the click change" is a fact about the
+# thread is in one pane at a time. So "which pane did the click change" is a fact about the
 # tab, and expect_groups asserts it directly: the tabs of each pane, which
 # pane has the keyboard, and what each pane shows.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t9","t1"],"active_tab":"t2","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t9","t1"],"active_tab":"t2","theme":"dark","tab_layout":{"groups":[{"tabs":["t9","t1"],"kept":[],"selected":"t9"},{"tabs":["t2"],"kept":[],"selected":"t2"}],"active":"t2","axis":"horizontal"}}
 
 require_thread t2
-
-# One pane on t2, with t9 and t1 beside it in the strip.
-assert_ui transcript_scroll hidden=false
-expect_groups "t2,t9,t1" 0 "t2"
-expect_text "Reconcile this cycle's orchard harvest against the ledger"
-expect_no_text "Recurring: kick the pending queue every ten minutes."
-
-# Split. t2 moves to a pane of its own on the right and takes the keyboard;
-# t9 and t1 stay on the left, where t9 is what the left pane shows.
-key CMD+BACKSLASH
 wait_frames 30
+# The saved layout's window split, which no split command makes any
+# more: t9 and t1 on the left, t2 on the right with the keyboard.
 assert_ui split_right hidden=false
-# December shell: the two groups floor the sidebar at 200, so the workspace
-# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
-# y=20, and the focused one wears the full pane ring, not a hairline edge.
 assert_ui pane_focus_ring x=658 y=20 w=434 h=732
 expect_groups "t9,t1|t2" 1 "t9,t2"
 require_thread t9
@@ -50,10 +38,10 @@ wait_frames 30
 expect_groups "t9,t1|t2" 0 "t9,t2"
 require_thread t9
 
-# Close the split: every tab comes back to one strip and the pane that had the
-# keyboard keeps its tab.
-key CMD+BACKSLASH
+# Moving the right pane's only tab into the left strip collapses the
+# window split the layout came back with.
+move_tab t2 0
 wait_frames 30
-expect_groups "t9,t1,t2" 0 "t9"
+expect_groups "t9,t1,t2" 0 "t2"
 # One group again: sidebar 280, so x=296 and 1100 - 296 - 8 = 796.
 assert_ui transcript_scroll x=296 w=796

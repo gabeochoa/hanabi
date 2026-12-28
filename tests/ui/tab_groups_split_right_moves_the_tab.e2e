@@ -1,16 +1,17 @@
+# Split Panel Right moves the tab into the new half of the panel that
+# was showing, inside a Multiplex standing where that tab stood. The
+# tab that wasn't involved stays a tab, and the window keeps its card.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t1","theme":"dark"}
 
 require_thread t1
-expect_groups "t1,t2,t3" 0 "t1"
+expect_layout "tabs(t1,t2,t3)"
 split_tab t2 right
 wait_frames 30
-expect_groups "t1,t3|t2" 1 "t1,t2"
+expect_layout "tabs(group(row(tabs(t1),tabs(t2))),t3)"
 require_thread t2
-# Pane 0's body keeps the single-pane name; the wrapper shares it, so
-# match the card body's own rect. Pane 1 is split_right.
-assert_any_ui main_content x=216 y=57 w=434 h=597
-assert_ui split_right x=658 y=57 w=434 h=597
-# December shell: the two groups floor the sidebar at 200, so the workspace
-# is x=216 (8 + 200 + 8), 876 wide; its 8pt gutter leaves two 434 cards at
-# y=20, and the focused one wears the full pane ring, not a hairline edge.
-assert_ui pane_focus_ring x=658 y=20 w=434 h=732
+assert_ui sidebar w=280
+assert_ui tab_strip x=296 y=20 w=796 h=37
+assert_ui mini_pane_1 x=300 y=97 w=390 h=559
+assert_ui mini_pane_2 x=698 y=97 w=390 h=559
+assert_ui pane_focus_ring x=698 y=61 w=390 h=687
+expect_pane_identity

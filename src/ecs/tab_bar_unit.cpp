@@ -531,11 +531,13 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             run.firstTop && (!layout.sidebarShown || layout.sidebarCollapsed)
                 ? std::max(model::kTabStripInset, 84.0f - r.x)
                 : model::kTabStripInset;
-        // Room reserved at the right end for the new-tab (+) button, so a full
-        // strip of tabs never runs underneath it.
+        // Room reserved at the right end for the split button and the
+        // new-tab (+) button, so a full strip of tabs never runs
+        // underneath either.
         const float kNewTabW = model::kNewTabColumnW;
+        const float kSplitW = run.selected.empty() ? 0.0f : 28.0f;
         // Right edge the tabs must never cross.
-        const float stripRight = r.x + r.width - kNewTabW;
+        const float stripRight = r.x + r.width - kNewTabW - kSplitW;
         // Left edge of the tab run (the strip's inset).
         const float runLeft = r.x + stripPadL;
         // Chrome-style overflow ladder: tabs shrink to share the strip down to
@@ -552,7 +554,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
         const size_t nTabs = ids.size();
         // The width the tab run may use: the strip less its left inset and the
         // + button's reserved slot.
-        const float runW = std::max(0.0f, r.width - stripPadL - kNewTabW);
+        const float runW = std::max(0.0f, r.width - stripPadL - kNewTabW - kSplitW);
         // A close burst holds the widths where they were until the
         // pointer leaves the strip.
         const bool pointerInStrip = afterhours::ui::is_mouse_inside(
@@ -1567,6 +1569,51 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                                 box, left ? ground : clear, left ? clear : ground);
                         })
                         .with_debug_name(stripName + (left ? "_fade_left" : "_fade_right")));
+            }
+        }
+
+        // ---- Split this panel, beside the + --------------------------------
+        //
+        // The panel the strip shows goes in half inside a Multiplex,
+        // in the rect it already has. It used to take a chord or a
+        // context menu to find that out, and both of those cut the
+        // window instead. The press only asks: TabFlowSystem does the
+        // work before the next frame builds, so this strip never has
+        // to finish drawing a layout that changed under it.
+        if (!run.selected.empty() && !model::is_empty_cell(run.selected)) {
+            const float splitX = r.x + r.width - kNewTabW - kSplitW;
+            const bool splitHovered = afterhours::ui::is_mouse_inside(
+                ctx.mouse.pos, RectangleType{splitX, tabY, kSplitW, tabH});
+            hanabi::control::State splitState;
+            splitState.hovered = splitHovered;
+            auto splitBtn = button(
+                ctx, mk(uiRoot, 967 + idBase),
+                hanabi::design::icon(7, splitState, tab_colors::strip_bg())
+                    .with_size(ComponentSize{pixels(kSplitW), pixels(tabH)})
+                    .with_absolute_position()
+                    .with_translate(splitX, tabY)
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(afterhours::Color{0, 0, 0, 0})
+                    .with_on_draw_bg([splitHovered, plateInk = theme::button_hover_on(tab_colors::strip_bg())](RectangleType box) {
+                        if (!splitHovered) return;
+                        const float plate = hanabi::design::kIconPlate;
+                        afterhours::draw_rectangle_rounded(
+                            RectangleType{box.x + (box.width - plate) * 0.5f,
+                                          box.y + (box.height - plate) * 0.5f, plate, plate},
+                            hanabi::design::kRadius / (plate * 0.5f), 6,
+                            plateInk, std::bitset<4>().set());
+                    })
+                    .with_on_draw_fg([ink = splitHovered ? tab_colors::tab_text_act()
+                                                         : tab_colors::tab_text()](RectangleType box) {
+                        draw_split_glyph(box, ink);
+                    })
+                    .with_debug_name(runIndex == 0 ? std::string("tab_split_panel")
+                                          : "tab_split_panel_" + std::to_string(runIndex + 1)));
+            hanabi::a11y::set_name(splitBtn.ent(), "Split panel in half");
+            if (splitBtn) {
+                app.focusedPane = run.group;
+                app.paneFocusPending = run.group;
+                app.requestTile = model::TileRequest::SplitRight;
             }
         }
 

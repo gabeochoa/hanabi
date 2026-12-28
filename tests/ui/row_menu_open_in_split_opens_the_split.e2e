@@ -1,7 +1,7 @@
 # The row menu's flat "Open in Split" (third selectable row: Open, Open & Pin,
-# then past the divider) opens a closed thread in the split pane; the menu is
-# gone and the divider is drawn: the full 8pt gutter is the hit band,
-# with its grab capsule centred in it (sheet 01, splits).
+# then past the divider) opens a closed thread in the new half of the panel
+# on show, inside a Multiplex made around the pair. The menu is gone and the
+# divider is drawn inside the one outer card, which never moved.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
 # env: HANABI_OPEN=t2
 require_thread t2
@@ -18,4 +18,6 @@ expect_text "Open in Split"
 key ENTER
 wait_frames 30
 expect_no_text "CONVERSATION"
-assert_ui split_divider x=650 y=20 w=8 h=732
+expect_layout "tabs(group(row(tabs(t2),tabs(t9))))"
+assert_ui tab_strip x=296 w=796
+assert_ui split_divider x=690 y=61 w=8 h=687

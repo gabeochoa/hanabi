@@ -215,6 +215,85 @@ inline bool split_pane(LayoutDocument& doc, LayoutWindow& window, const std::str
     return replace_node(window, tabsId, std::move(split));
 }
 
+// The Multiplex a node stands in, empty when it stands in the window
+// itself. This is the one question a panel split asks first: a panel in
+// a Multiplex subdivides where it sits, and a panel in the window has a
+// Multiplex made around it rather than the window cut in two.
+inline std::string enclosing_group(LayoutWindow& window, std::string_view nodeId) {
+    const std::vector<std::string> path = layout_path(window.root, nodeId);
+    for (std::size_t i = path.size(); i-- > 0;) {
+        const LayoutNode* node = layout_find(window.root, path[i]);
+        if (node != nullptr && node->kind == LayoutNode::Kind::Group &&
+            node->id != nodeId)
+            return node->id;
+    }
+    return {};
+}
+
+// The half a lone panel splits into. It is the Multiplex grid's own
+// empty cell, so it draws the dashed card with "Create new chat", takes
+// a dropped tab, and saves exactly as a grid cell already did.
+inline LayoutNode empty_cell_panel(LayoutDocument& doc) {
+    const std::string key = std::string(kEmptyCellPrefix) + doc.mint("cell");
+    doc.items[key] = layout_item_for(key);
+    return layout_panel(doc.mint("panel"), key);
+}
+
+// One split between what was there and the new half, on the side and at
+// the share the direction names.
+inline LayoutNode split_between(LayoutDocument& doc, LayoutNode old,
+                                LayoutNode fresh, LayoutDirection direction,
+                                double fraction) {
+    const double share = std::clamp(fraction, 0.05, 0.95);
+    const bool after = layout_after(direction);
+    return layout_split(
+        doc.mint("split"), layout_axis_of(direction),
+        after ? std::vector<LayoutNode>{std::move(old), std::move(fresh)}
+              : std::vector<LayoutNode>{std::move(fresh), std::move(old)},
+        after ? std::vector<double>{1.0 - share, share}
+              : std::vector<double>{share, 1.0 - share});
+}
+
+// A Multiplex that a close or a move just left with one pane is that
+// pane again. Without this, closing the half a split made leaves a
+// mini window wrapped around one conversation forever, and the reader
+// has to find Ungroup to get their tab back. Only the group the
+// operation touched unwraps: a Multiplex somebody converted a tab
+// into on purpose, one cell and all, is not this function's business.
+inline bool unwrap_group_if_single_pane(LayoutDocument& doc,
+                                        LayoutWindow& window,
+                                        std::string_view groupId) {
+    if (groupId.empty()) return false;
+    LayoutNode* group = layout_find(window.root, groupId);
+    if (group == nullptr || group->kind != LayoutNode::Kind::Group ||
+        group->children.empty() ||
+        layout_leaves(group->children.front()).size() != 1 ||
+        group->children.front().kind != LayoutNode::Kind::Tabs)
+        return false;
+    LayoutNode* parent = layout_parent_of(window.root, groupId);
+    if (parent == nullptr || parent->kind != LayoutNode::Kind::Tabs)
+        return false;
+    std::size_t at = parent->children.size();
+    for (std::size_t i = 0; i < parent->children.size(); ++i)
+        if (parent->children[i].id == groupId) at = i;
+    if (at >= parent->children.size()) return false;
+    const bool wasSelected = parent->selected == groupId;
+    LayoutNode inside = std::move(group->children.front());
+    parent->children.erase(parent->children.begin() +
+                           static_cast<std::ptrdiff_t>(at));
+    std::size_t index = at;
+    for (LayoutNode& child : inside.children)
+        parent->children.insert(parent->children.begin() +
+                                    static_cast<std::ptrdiff_t>(index++),
+                                std::move(child));
+    if (wasSelected && !inside.selected.empty())
+        parent->selected = inside.selected;
+    if (window.info.focused == groupId) window.info.focused = inside.selected;
+    doc.previousSelection.erase(std::string(groupId));
+    doc.previousSelection.erase(inside.id);
+    return true;
+}
+
 inline void clear_preview(LayoutDocument& doc, const LayoutNode& node) {
     if (node.kind == LayoutNode::Kind::Panel)
         if (const auto it = doc.items.find(node.item); it != doc.items.end()) it->second.preview = false;
@@ -440,10 +519,24 @@ inline bool layout_close(LayoutDocument& doc, std::string_view tabId, const std:
         const std::vector<std::string> focusPath = layout_path(window->root, window->info.focused);
         const bool wasFocused =
             std::find(focusPath.begin(), focusPath.end(), found.node->id) != focusPath.end();
+        // The Multiplex this tab stands in, and which of its cells: a
+        // close that empties a cell owes the reader the neighbouring
+        // cell, not whichever outer pane happened to be first.
+        const std::string groupId = enclosing_group(*window, found.node->id);
+        std::size_t oldCell = 0;
+        if (LayoutNode* group = layout_find(window->root, groupId);
+            group != nullptr && !group->children.empty()) {
+            const auto cells = layout_leaves(group->children.front());
+            for (std::size_t i = 0; i < cells.size(); ++i)
+                if (cells[i]->id == tabsId) oldCell = i;
+        }
         std::size_t oldPane = 0;
+        const std::vector<std::string> path =
+            layout_path(window->root, found.node->id);
         const auto leaves = layout_leaves(window->root);
         for (std::size_t i = 0; i < leaves.size(); ++i)
-            if (leaves[i]->id == tabsId) oldPane = i;
+            if (std::find(path.begin(), path.end(), leaves[i]->id) != path.end())
+                oldPane = i;
         ClosedOrigin origin = origin_of(next, found, how);
         auto node = detach(next, found);
         if (!node) return false;
@@ -455,10 +548,34 @@ inline bool layout_close(LayoutDocument& doc, std::string_view tabId, const std:
             entry.origin = std::move(origin);
             next.closed.push_back(std::move(entry));
         }
-        if (wasFocused) {
-            if (LayoutWindow* live = next.window(windowId))
-                focus_after_loss(next, *live, oldPane, tabsId);
+        normalize_document(next);
+        LayoutWindow* live = next.window(windowId);
+        if (live == nullptr) return true;
+        // Down to one pane, the Multiplex gives its tab back.
+        unwrap_group_if_single_pane(next, *live, groupId);
+        if (!wasFocused) return true;
+        // The strip itself while it lives, the cell that took the closed
+        // cell's place while its Multiplex does, and only then the outer
+        // pane the reader was standing in.
+        if (LayoutNode* tabs = layout_find(live->root, tabsId);
+            tabs != nullptr && tabs->kind == LayoutNode::Kind::Tabs &&
+            !tabs->children.empty()) {
+            if (const LayoutNode* shown = layout_selected_child(*tabs))
+                focus_node(next, *live, shown->id);
+            return true;
         }
+        if (LayoutNode* group = layout_find(live->root, groupId);
+            group != nullptr && group->kind == LayoutNode::Kind::Group &&
+            !group->children.empty()) {
+            const auto cells = layout_leaves(group->children.front());
+            if (!cells.empty())
+                if (const LayoutNode* shown = layout_selected_child(
+                        *cells[std::min(oldCell, cells.size() - 1)])) {
+                    focus_node(next, *live, shown->id);
+                    return true;
+                }
+        }
+        focus_after_loss(next, *live, oldPane, tabsId);
         return true;
     });
 }
@@ -569,7 +686,11 @@ inline bool layout_reopen(LayoutDocument& doc, std::string_view entryId = {},
 
 // --- Splitting, moving, merging -------------------------------------------
 
-// Split a tab off its own strip. A lone tab has nowhere to split to.
+// The tree primitive: split a tab off its own strip into a pane of the
+// tree the strip stands in. Restored layouts, the demo shapes and the
+// model's own tests speak this; the reader's split is
+// layout_split_panel below, which is the only one a chord, a menu row,
+// a header button or a drop may reach.
 inline bool layout_split(LayoutDocument& doc, std::string_view tabId, LayoutDirection direction,
                          double fraction = 0.5) {
     return layout_apply(doc, [&](LayoutDocument& next) {
@@ -619,7 +740,245 @@ inline bool layout_split_beside(LayoutDocument& doc, std::string_view tabId,
     });
 }
 
-// Open something that is not open yet, in a pane of its own beside another.
+// --- Splitting a panel -----------------------------------------------------
+//
+// The reader's split, as opposed to the tree primitives above and below
+// it. Splitting a panel never cuts the window: a panel standing in the
+// window gets a Multiplex made around it, in its own tab's place, and a
+// panel already in a Multiplex subdivides inside it. Window splits
+// still exist -- restored and imported layouts carry them, and a
+// Multiplex dragged beside a pane makes one -- but no split chord, menu
+// row, header button, palette command, drop on a panel's side or
+// open-in-split produces one any more.
+
+namespace layout_detail {
+
+// Put `fresh`, already detached or newly made, in the new half of the
+// panel `targetId` names. The panel is a tab, so its Multiplex takes
+// that tab's place in its strip and every sibling tab stays where it
+// was; a cell subdivides as the strip it is, tabs and all; a Multiplex
+// itself grows a half inside its own stage.
+inline bool split_panel_with_node(LayoutDocument& doc, LayoutWindow& window,
+                                  const std::string& targetId, LayoutNode fresh,
+                                  LayoutDirection direction, double fraction) {
+    LayoutNode* target = layout_find(window.root, targetId);
+    if (target == nullptr || fresh.kind == LayoutNode::Kind::Group ||
+        fresh.kind == LayoutNode::Kind::Unknown)
+        return false;
+    if (target->kind == LayoutNode::Kind::Group) {
+        if (target->children.empty()) return false;
+        LayoutNode old = std::move(target->children.front());
+        target->children.front() = split_between(
+            doc, std::move(old), layout_tabs(doc.mint("tabs"), {std::move(fresh)}),
+            direction, fraction);
+        return true;
+    }
+    if (target->kind != LayoutNode::Kind::Panel) return false;
+    LayoutNode* parent = layout_parent_of(window.root, targetId);
+    if (parent == nullptr || parent->kind != LayoutNode::Kind::Tabs) return false;
+    if (!enclosing_group(window, targetId).empty())
+        return split_pane(doc, window, parent->id, std::move(fresh), direction,
+                          fraction);
+    LayoutNode old = *target;
+    LayoutNode group = layout_group(
+        doc.mint("group"), "",
+        split_between(doc, layout_tabs(doc.mint("tabs"), {std::move(old)}),
+                      layout_tabs(doc.mint("tabs"), {std::move(fresh)}), direction,
+                      fraction));
+    return replace_node(window, targetId, std::move(group));
+}
+
+// The panel a split keeps beside its target: the one the strip is
+// showing, or -- when the target is the one showing -- the one the
+// reader came from, else its nearest neighbour. A Multiplex and an
+// empty cell don't count, so a split never nests one Multiplex inside
+// another just because one sat in the strip.
+inline std::string split_companion(LayoutDocument& doc, LayoutNode& tabs,
+                                   const std::string& targetId) {
+    const auto usable = [&](const LayoutNode& node) {
+        return node.id != targetId && node.kind == LayoutNode::Kind::Panel &&
+               !is_empty_cell(node.item);
+    };
+    if (const LayoutNode* shown = layout_selected_child(tabs);
+        shown != nullptr && usable(*shown))
+        return shown->id;
+    if (const auto previous = doc.previousSelection.find(tabs.id);
+        previous != doc.previousSelection.end())
+        for (const LayoutNode& child : tabs.children)
+            if (child.id == previous->second && usable(child)) return child.id;
+    std::size_t at = tabs.children.size();
+    for (std::size_t i = 0; i < tabs.children.size(); ++i)
+        if (tabs.children[i].id == targetId) at = i;
+    for (std::size_t step = 1; step < tabs.children.size(); ++step) {
+        if (at + step < tabs.children.size() && usable(tabs.children[at + step]))
+            return tabs.children[at + step].id;
+        if (step <= at && usable(tabs.children[at - step]))
+            return tabs.children[at - step].id;
+    }
+    return {};
+}
+
+}  // namespace layout_detail
+
+// Split one panel in half.
+//
+// A strip with another panel in it keeps the meaning Split always had --
+// the target moves to the new half and the conversation beside it stays
+// on screen -- with the pair wrapped in a Multiplex instead of the
+// window cut around them. A lone panel splits too, which it never could
+// before: the new half is an empty Multiplex cell. The new half takes
+// the keyboard either way.
+inline bool layout_split_panel(LayoutDocument& doc, std::string_view tabId,
+                               LayoutDirection direction, double fraction = 0.5,
+                               std::string* groupTab = nullptr) {
+    return layout_apply(doc, [&](LayoutDocument& next) {
+        using namespace layout_detail;
+        const Found found = find_tab(next, tabId);
+        if (found.node == nullptr || found.parent == nullptr ||
+            found.node->kind == LayoutNode::Kind::Unknown ||
+            (found.node->kind == LayoutNode::Kind::Panel &&
+             is_empty_cell(found.node->item)))
+            return false;
+        LayoutWindow* window = found.window;
+        const std::string nodeId = found.node->id;
+        if (found.node->kind == LayoutNode::Kind::Group) {
+            LayoutNode fresh = empty_cell_panel(next);
+            const std::string freshId = fresh.id;
+            if (!split_panel_with_node(next, *window, nodeId, std::move(fresh),
+                                       direction, fraction))
+                return false;
+            if (groupTab != nullptr) *groupTab = std::string(kGroupTabPrefix) + nodeId;
+            focus_node(next, *window, freshId);
+            return true;
+        }
+        if (!enclosing_group(*window, nodeId).empty()) {
+            const std::string tabsId = found.parent->id;
+            if (found.parent->children.size() >= 2) {
+                auto node = detach(next, found);
+                if (!node) return false;
+                clear_preview(next, *node);
+                if (!split_pane(next, *window, tabsId, std::move(*node), direction,
+                                fraction))
+                    return false;
+                focus_node(next, *window, nodeId);
+                return true;
+            }
+            LayoutNode fresh = empty_cell_panel(next);
+            const std::string freshId = fresh.id;
+            if (!split_panel_with_node(next, *window, nodeId, std::move(fresh),
+                                       direction, fraction))
+                return false;
+            focus_node(next, *window, freshId);
+            return true;
+        }
+        const std::string companion = split_companion(next, *found.parent, nodeId);
+        if (companion.empty()) {
+            LayoutNode fresh = empty_cell_panel(next);
+            const std::string freshId = fresh.id;
+            if (!split_panel_with_node(next, *window, nodeId, std::move(fresh),
+                                       direction, fraction))
+                return false;
+            if (groupTab != nullptr)
+                for (const LayoutNode* group :
+                     layout_nodes_of(window->root, LayoutNode::Kind::Group))
+                    if (layout_find(*group, freshId) != nullptr)
+                        *groupTab = layout_tab_id(*group);
+            focus_node(next, *window, freshId);
+            return true;
+        }
+        auto node = detach(next, found);
+        if (!node) return false;
+        clear_preview(next, *node);
+        if (!split_panel_with_node(next, *window, companion, std::move(*node),
+                                   direction, fraction))
+            return false;
+        if (groupTab != nullptr)
+            for (const LayoutNode* group :
+                 layout_nodes_of(window->root, LayoutNode::Kind::Group))
+                if (layout_find(*group, nodeId) != nullptr)
+                    *groupTab = layout_tab_id(*group);
+        focus_node(next, *window, nodeId);
+        return true;
+    });
+}
+
+// Split a panel with a tab that is already open: the drag onto a panel's
+// side and Open in Split on a thread that has a tab. The incoming tab
+// moves into the new half, and a Multiplex it left with one pane gives
+// that pane's tab back.
+inline bool layout_split_panel_with(LayoutDocument& doc, std::string_view tabId,
+                                    std::string_view targetTab,
+                                    LayoutDirection direction,
+                                    double fraction = 0.5, bool keepFocus = false) {
+    if (tabId == targetTab) return layout_split_panel(doc, tabId, direction, fraction);
+    return layout_apply(doc, [&](LayoutDocument& next) {
+        using namespace layout_detail;
+        const Found found = find_tab(next, tabId);
+        const Found target = find_tab(next, targetTab);
+        if (found.node == nullptr || found.parent == nullptr || target.node == nullptr ||
+            target.parent == nullptr || found.window != target.window ||
+            found.node->kind == LayoutNode::Kind::Group ||
+            found.node->kind == LayoutNode::Kind::Unknown ||
+            (found.node->kind == LayoutNode::Kind::Panel &&
+             is_empty_cell(found.node->item)) ||
+            layout_find(*found.node, target.node->id) != nullptr ||
+            layout_find(*target.node, found.node->id) != nullptr)
+            return false;
+        LayoutWindow* window = found.window;
+        const std::string windowId = window->id;
+        const std::string nodeId = found.node->id;
+        const std::string targetId = target.node->id;
+        const std::string focused = window->info.focused;
+        const std::string sourceGroup = enclosing_group(*window, nodeId);
+        auto node = detach(next, found);
+        if (!node) return false;
+        clear_preview(next, *node);
+        normalize_document(next);
+        window = next.window(windowId);
+        if (window == nullptr ||
+            !split_panel_with_node(next, *window, targetId, std::move(*node), direction,
+                                   fraction))
+            return false;
+        unwrap_group_if_single_pane(next, *window, sourceGroup);
+        focus_node(next, *window,
+                   keepFocus && layout_find(window->root, focused) != nullptr ? focused
+                                                                               : nodeId);
+        return true;
+    });
+}
+
+// The same split named by the pane under the pointer rather than by the
+// panel it shows, which is what a drop knows.
+inline bool layout_split_pane_with(LayoutDocument& doc, std::string_view tabId,
+                                   std::string_view targetTabs,
+                                   LayoutDirection direction, double fraction = 0.5) {
+    std::string target;
+    for (LayoutWindow& window : doc.windows)
+        if (LayoutNode* tabs = layout_find(window.root, targetTabs);
+            tabs != nullptr && tabs->kind == LayoutNode::Kind::Tabs)
+            if (const LayoutNode* shown = layout_selected_child(*tabs))
+                target = layout_tab_id(*shown);
+    if (target.empty()) return false;
+    return layout_split_panel_with(doc, tabId, target, direction, fraction);
+}
+
+// The Multiplex a tab stands in, as a tab id, or the tab itself when it
+// is one. Empty when the tab stands in the window itself.
+[[nodiscard]] inline std::string layout_group_of(LayoutDocument& doc,
+                                                 std::string_view tabId) {
+    const layout_detail::Found found = layout_detail::find_tab(doc, tabId);
+    if (found.node == nullptr) return {};
+    if (found.node->kind == LayoutNode::Kind::Group)
+        return layout_tab_id(*found.node);
+    const std::string group =
+        layout_detail::enclosing_group(*found.window, found.node->id);
+    return group.empty() ? std::string()
+                         : std::string(kGroupTabPrefix) + group;
+}
+
+// Open something that is not open yet in the new half of the panel the
+// named pane shows. An empty pane simply takes it: there is no panel
+// there to split.
 inline bool layout_open_in_split(LayoutDocument& doc, const std::string& tabId,
                                  std::string_view targetTabs = {},
                                  LayoutDirection direction = LayoutDirection::Right,
@@ -641,10 +1000,15 @@ inline bool layout_open_in_split(LayoutDocument& doc, const std::string& tabId,
             focus_node(next, *window, nodeId);
             return true;
         }
+        const LayoutNode* shown = layout_selected_child(*target);
+        if (shown == nullptr) return false;
+        const std::string targetId = shown->id;
         next.items[tabId] = layout_item_for(tabId);
         LayoutNode panel = layout_panel(next.mint("panel"), tabId);
         const std::string nodeId = panel.id;
-        if (!split_pane(next, *window, target->id, std::move(panel), direction, 0.5)) return false;
+        if (!split_panel_with_node(next, *window, targetId, std::move(panel), direction,
+                                   0.5))
+            return false;
         focus_node(next, *window, keepFocus && !focused.empty() ? focused : nodeId);
         return true;
     });
@@ -676,6 +1040,8 @@ inline bool layout_move_to_tabs(LayoutDocument& doc, std::string_view tabId, std
         const std::string nodeId = found.node->id;
         const std::string targetId = target->id;
         const std::string windowId = window->id;
+        const std::string sourceWindow = found.window->id;
+        const std::string sourceGroup = enclosing_group(*found.window, nodeId);
         auto node = detach(next, found);
         if (!node) return false;
         clear_preview(next, *node);
@@ -684,6 +1050,10 @@ inline bool layout_move_to_tabs(LayoutDocument& doc, std::string_view tabId, std
         target = window == nullptr ? nullptr : layout_find(window->root, targetId);
         if (target == nullptr) return false;
         insert_tab(next, *target, std::move(*node), index);
+        // A chat dragged out of a Multiplex doesn't leave a mini
+        // window wrapped around the one pane that stayed.
+        if (LayoutWindow* source = next.window(sourceWindow))
+            unwrap_group_if_single_pane(next, *source, sourceGroup);
         if (focus) focus_node(next, *window, nodeId);
         return true;
     });
@@ -840,9 +1210,11 @@ inline bool layout_convert_to_group(LayoutDocument& doc, std::string_view tabId,
     });
 }
 
-// A group becomes the panes in it again. Alone in its pane it simply takes
-// the pane's place, split and all; beside other tabs its chats join the strip
-// where the group sat, because a strip cannot hold a split.
+// A group becomes its chats again, in reading order, where the group
+// sat in its strip. Alone in its pane it used to take the pane's place
+// split and all, which meant undoing a split cut the window in two --
+// the thing the split stopped doing. Empty cells don't come along:
+// a hole in a grid isn't a tab somebody chose.
 inline bool layout_ungroup(LayoutDocument& doc, std::string_view groupTab) {
     return layout_apply(doc, [&](LayoutDocument& next) {
         using namespace layout_detail;
@@ -853,16 +1225,23 @@ inline bool layout_ungroup(LayoutDocument& doc, std::string_view groupTab) {
         LayoutWindow* window = found.window;
         const std::string tabsId = found.parent->id;
         const std::size_t at = found.index;
-        const bool alone = found.parent->children.size() == 1;
+        const bool wasSelected = found.parent->selected == found.node->id;
         LayoutNode inside = std::move(found.node->children.front());
-        if (alone) return replace_node(*window, tabsId, std::move(inside));
+        std::vector<LayoutNode> chats;
+        for (const LayoutNode* leaf : layout_leaves(inside))
+            for (const LayoutNode& child : leaf->children)
+                if (!(child.kind == LayoutNode::Kind::Panel && is_empty_cell(child.item)))
+                    chats.push_back(child);
         auto gone = detach(next, found);
         if (!gone) return false;
         LayoutNode* tabs = layout_find(window->root, tabsId);
         if (tabs == nullptr) return false;
         std::size_t index = at;
-        for (const LayoutNode* leaf : layout_leaves(inside))
-            for (const LayoutNode& child : leaf->children) insert_tab(next, *tabs, child, index++);
+        for (LayoutNode& child : chats) insert_tab(next, *tabs, std::move(child), index++);
+        if (wasSelected && !chats.empty()) {
+            // insert_tab moved them; the first one back is at `at`.
+            if (at < tabs->children.size()) tabs->selected = tabs->children[at].id;
+        }
         return true;
     });
 }

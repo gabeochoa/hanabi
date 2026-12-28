@@ -1,22 +1,23 @@
-# settings: {"window_width":1500,"window_height":760,"open_tabs":["t1","t2","t3","t4"],"active_tab":"t1","theme":"dark"}
+# settings: {"window_width":1500,"window_height":760,"open_tabs":["t1","t2","t3","t4"],"active_tab":"t3","theme":"dark","tab_layout":{"groups":[{"tabs":["t1","t4"],"kept":[],"selected":"t1"},{"tabs":["t3"],"kept":[],"selected":"t3"},{"tabs":["t2"],"kept":[],"selected":"t2"}],"active":"t3","axis":"horizontal"}}
 # env: HANABI_WIN_W=1500 HANABI_WIN_H=760
 
-require_thread t1
-split_tab t2 right
-wait_frames 30
-split_tab t3 right
-wait_frames 30
+# Three window panes come back from the saved layout. Splitting a
+# panel makes a Multiplex now, so a saved layout is where a window
+# like this still comes from.
+require_thread t3
+wait_frames 40
 expect_groups "t1,t4|t3|t2" 1 "t1,t3,t2"
 require_thread t3
 require_thread t2
 # Even at 1500, three groups floor the sidebar at 200 (480 each in its
 # ceiling leaves no room for more). The 1276 workspace less two gutters
-# is 1260, split 1/4, 1/4, 1/2 by the tree.
-assert_any_ui main_content x=216 y=57 w=315 h=597
-assert_ui split_right x=539 y=57 w=315 h=597
-assert_ui split_pane_2 x=862 y=57 w=630 h=597
-assert_ui split_divider x=531 y=20 w=8 h=732
-assert_ui split_divider_2 x=854 y=20 w=8 h=732
+# is 1260, and a saved layout with no shares of its own splits it in
+# even thirds.
+assert_any_ui main_content x=216 y=57 w=420 h=597
+assert_ui split_right x=644 y=57 w=420 h=597
+assert_ui split_pane_2 x=1072 y=57 w=420 h=597
+assert_ui split_divider x=636 y=20 w=8 h=732
+assert_ui split_divider_2 x=1064 y=20 w=8 h=732
 move_tab t2 0
 wait_frames 30
 expect_groups "t1,t4,t2|t3" 0 "t2,t3"

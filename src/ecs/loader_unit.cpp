@@ -950,10 +950,8 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
 
     if (app.requestSplitToggle) {
         app.requestSplitToggle = false;
-        if (app.groupCount > 1)
-            app.requestSplitClose = true;
-        else
-            app.requestTile = model::TileRequest::SplitRight;
+        if (auto* groupStrip = find_singleton<TabStripComponent>())
+            model::toggle_split(*groupStrip, app);
     }
     if (app.requestSplitClose) {
         app.requestSplitClose = false;

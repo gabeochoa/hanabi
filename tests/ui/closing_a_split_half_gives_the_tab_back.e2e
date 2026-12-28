@@ -1,0 +1,35 @@
+# Closing down to one pane is a plain tab again.
+#
+# A split that leaves a mini window wrapped around one conversation
+# makes the reader find Ungroup to undo a close they already made. The
+# keyboard lands on the conversation that stayed, in the place the
+# Multiplex had in its strip.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1","t2","t3"],"active_tab":"t1","theme":"dark"}
+
+require_thread t1
+split_tab t2 right
+wait_frames 30
+expect_layout "tabs(group(row(tabs(t1),tabs(t2))),t3)"
+assert_ui pane_focused_2 hidden=false
+
+# Cmd+W in the new half closes that cell's tab, and the Multiplex with
+# one pane left isn't a Multiplex any more.
+key CMD+W
+wait_frames 30
+expect_layout "tabs(t1,t3)" 1
+expect_no_ui mini_pane_1
+assert_ui pane_focused_0 hidden=false
+require_thread t1
+assert_ui transcript_scroll x=296 w=796
+
+# Splitting again and closing the other half works the same way round.
+split_tab t3 down
+wait_frames 30
+expect_layout "tabs(group(column(tabs(t1),tabs(t3))))"
+key CMD+CTRL+LEFT
+wait_frames 4
+key CMD+W
+wait_frames 30
+expect_layout "tabs(t3)"
+require_thread t3

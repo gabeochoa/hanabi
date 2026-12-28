@@ -420,19 +420,20 @@ struct HandleSplitTabCommand
             cmd.fail("split_tab: direction is right, left, down or up");
             return;
         }
-        for (const auto id : strip->tabOrder) {
-            auto opt = afterhours::EntityHelper::getEntityForID(id);
-            if (!opt.valid() || !opt->has<ecs::Tab>() || opt->get<ecs::Tab>().sessionId != cmd.arg(0))
-                continue;
-            const int group = opt->get<ecs::Tab>().group;
-            const bool split = ecs::model::split_tab(
-                *strip, *app, id, after ? group + 1 : group,
-                vertical ? ecs::model::SplitAxis::Vertical : ecs::model::SplitAxis::Horizontal);
-            if (!split) cmd.fail("split_tab: " + cmd.arg(0) + " cannot split that way (alone in its pane?)");
-            else cmd.consume();
+        // By id through the document, because a panel inside a
+        // Multiplex has no tab entity and splitting one of those is
+        // half of what this command is for.
+        namespace M = ecs::model;
+        const M::LayoutDirection direction =
+            vertical ? (after ? M::LayoutDirection::Down : M::LayoutDirection::Up)
+                     : (after ? M::LayoutDirection::Right : M::LayoutDirection::Left);
+        if (!M::layout_place_of(app->layoutDocument, cmd.arg(0)).found) {
+            cmd.fail("split_tab: no open tab for " + cmd.arg(0));
             return;
         }
-        cmd.fail("split_tab: no open tab for " + cmd.arg(0));
+        if (!M::split_panel(*strip, *app, cmd.arg(0), direction))
+            cmd.fail("split_tab: " + cmd.arg(0) + " cannot split that way");
+        else cmd.consume();
     }
 };
 
@@ -537,7 +538,10 @@ struct HandleExpectLayoutCommand
             return out + ")";
         };
         switch (node.kind) {
-            case M::LayoutNode::Kind::Panel: return node.item;
+            case M::LayoutNode::Kind::Panel:
+                // An empty cell's id carries a mint counter, which isn't
+                // the shape a script means to assert.
+                return M::is_empty_cell(node.item) ? std::string("empty") : node.item;
             case M::LayoutNode::Kind::Tabs: return joined("tabs");
             case M::LayoutNode::Kind::Split:
                 return joined(node.axis == M::LayoutAxis::Row ? "row" : "column");

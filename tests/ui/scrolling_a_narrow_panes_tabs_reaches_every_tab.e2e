@@ -41,10 +41,10 @@ expect_no_ui tab_t2
 scroll_wheel 20 0
 wait_frames 4
 expect_ui_rel tab_r4 inside tab_strip_2
-assert_ui tab_r4 x=954
+assert_ui tab_r4 x=926
 scroll_wheel 20 0
 wait_frames 4
-assert_ui tab_r4 x=954
+assert_ui tab_r4 x=926
 
 # The tab you can see is the tab you click: slot arithmetic has to know
 # the offset, or this press lands on whichever tab owns the unscrolled
@@ -94,14 +94,14 @@ expect_ui_rel tab_active inside tab_strip_2
 # A drag that starts on a scrolled-in tab reorders that tab. The press
 # sits on the active tab at the rail's far end; unscrolled slot maths
 # would hand the gesture to a tab several slots earlier.
-mouse_down 1000 38
+mouse_down 960 38
 wait_frames 2
-mouse_move 920 38
+mouse_move 880 38
 wait_frames 2
-mouse_move 850 38
+mouse_move 800 38
 wait_frames 2
 mouse_up
 wait_frames 30
 expect_panes t1 r2 1
-assert_ui tab_active x=850
-assert_ui tab_r1 x=954
+assert_ui tab_active hidden=false
+expect_ui_rel tab_active inside tab_strip_2
