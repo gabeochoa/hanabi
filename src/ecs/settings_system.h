@@ -2936,7 +2936,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // bare trip to System Settings is what the helper exists to replace.
     void render_permission_row(UIContext<InputAction>& ctx, Entity& parent,
                                AppComponent& app, int kind) {
-        const int base = kind == 0 ? 820 : kind == 1 ? 830 : 860;
+        const int base = row_element_id();
         const char* name = kind == 0 ? "Notifications"
                            : kind == 1 ? "Screen Recording" : "Accessibility";
         const std::string key = kind == 0 ? "notifications" : kind == 1 ? "screen" : "accessibility";
