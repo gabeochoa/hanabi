@@ -180,6 +180,59 @@ class EchoServer:
         self.socket.close()
 
 
+class RawServer:
+    """A port that misbehaves on purpose: it hangs, talks garbage, or
+    closes. Diagnosis has to tell these apart, so the tests need the real
+    sockets rather than a dictionary claiming they happened."""
+
+    def __init__(self, mode):
+        self.mode = mode
+        self.socket = socket.socket()
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.socket.bind(("127.0.0.1", 0))
+        self.socket.listen(8)
+        self.socket.settimeout(0.2)
+        self.port = self.socket.getsockname()[1]
+        self._closed = threading.Event()
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    @property
+    def url(self):
+        return "http://127.0.0.1:%d" % self.port
+
+    def _serve(self):
+        while not self._closed.is_set():
+            try:
+                client, _ = self.socket.accept()
+            except (socket.timeout, OSError):
+                continue
+            threading.Thread(target=self._carry, args=(client,), daemon=True).start()
+
+    def _carry(self, client):
+        try:
+            if self.mode == "garbage":
+                client.sendall(b"HELLO THIS IS A PRINTER\r\n\r\n")
+            elif self.mode == "hang":
+                self._closed.wait(timeout=30)
+            # "close" does exactly that
+        except OSError:
+            pass
+        finally:
+            client.close()
+
+    def stop(self):
+        self._closed.set()
+        self.socket.close()
+
+
+def free_port():
+    held = socket.socket()
+    held.bind(("127.0.0.1", 0))
+    port = held.getsockname()[1]
+    held.close()
+    return port
+
+
 def request(url, method, path, body=None, headers=None):
     parts = url.split("://", 1)[1]
     host, _, port = parts.partition(":")
@@ -621,7 +674,7 @@ class Federation(ButterflyTest):
         _, listing = document(held.url, path="/api/butterfly/providers")
         studio = [r for r in listing["providers"] if r["id"] == "studio"][0]
         self.assertFalse(studio["ok"])
-        self.assertIn("didn't answer", studio["detail"])
+        self.assertIn("refused the connection", studio["detail"])
 
 
 class Transports(ButterflyTest):
@@ -790,6 +843,125 @@ class Onboarding(ButterflyTest):
             self.assertTrue(answer["detail"])
 
 
+class Machines(ButterflyTest):
+    def raw(self, mode):
+        held = RawServer(mode)
+        self.closables.append(held)
+        return held
+
+    def remote(self, ident, name, url, **extra):
+        row = {"id": ident, "name": name, "kind": "butterfly_remote", "url": url}
+        row.update(extra)
+        return row
+
+    def test_each_way_a_machine_can_fail_gets_its_own_answer(self):
+        fake = self.fake()
+        studio = self.daemon([self.chat(fake)], name="studio-real")
+        guarded = self.daemon([], name="guarded", token="the-right-token")
+        hang, garbage, closed = self.raw("hang"), self.raw("garbage"), self.raw("close")
+        held = self.daemon([
+            self.remote("studio", "Studio", studio.url),
+            self.remote("guarded", "Guarded", guarded.url),
+            self.remote("off", "Off", "http://127.0.0.1:%d" % free_port()),
+            self.remote("stuck", "Stuck", hang.url),
+            self.remote("printer", "Printer", garbage.url),
+            self.remote("gone", "Gone", closed.url),
+            self.remote("nowhere", "Nowhere", "http://192.0.2.1:18620"),
+            self.remote("typo", "Typo", "http://no-such-machine.invalid:18620"),
+        ])
+        with mock.patch.object(butterfly, "_HEALTH_BUDGET", 0.5), \
+                mock.patch.object(butterfly, "_REMOTE_BUDGET", 2.0):
+            status, answer = document(held.url, "POST", "/api/butterfly/diagnose", body={})
+        self.assertEqual(status, 200)
+        machines = {m["id"] or "this": m for m in answer["machines"]}
+        self.assertTrue(machines["this"]["this_machine"])
+        self.assertEqual(machines["this"]["state"], "ok")
+        self.assertEqual(machines["studio"]["state"], "ok")
+        self.assertEqual(machines["studio"]["version"], butterfly.VERSION)
+        self.assertEqual(machines["studio"]["platform"], sys.platform)
+        self.assertEqual(machines["studio"]["services"], 1)
+        self.assertEqual(machines["guarded"]["state"], "unauthorized")
+        self.assertEqual(machines["off"]["state"], "refused")
+        self.assertEqual(machines["stuck"]["state"], "timed_out")
+        self.assertEqual(machines["stuck"]["phase"], "answer")
+        self.assertEqual(machines["printer"]["state"], "wrong_protocol")
+        self.assertEqual(machines["gone"]["state"], "closed")
+        self.assertIn(machines["nowhere"]["state"], ("timed_out", "unreachable"))
+        self.assertEqual(machines["nowhere"]["phase"], "connect")
+        self.assertEqual(machines["typo"]["state"], "name_not_found")
+        # Every attempt is named, no two share a name, and the details a
+        # reader would paste somewhere hold no address and no token.
+        traces = [m["trace_id"] for m in answer["machines"] if m["trace_id"]]
+        self.assertEqual(len(traces), len(set(traces)))
+        self.assertTrue(all(t.startswith("bf-") for t in traces))
+        text = json.dumps(answer)
+        self.assertNotIn("127.0.0.1", text)
+        self.assertNotIn("192.0.2.1", text)
+        self.assertNotIn("the-right-token", text)
+        self.assertFalse(answer["machines_ok"])
+        # The studio can name the same attempt: that's what a trace id is for.
+        _, there = document(studio.url, path="/api/butterfly/status")
+        self.assertIn(machines["studio"]["trace_id"],
+                      [t["trace_id"] for t in there["traces"]])
+        self.assertTrue(there["process"]["pid"])
+
+    def test_retry_asks_again_rather_than_reading_the_cache(self):
+        port = free_port()
+        held = self.daemon([self.remote("studio", "Studio",
+                                         "http://127.0.0.1:%d" % port)])
+        _, answer = document(held.url, path="/api/butterfly/status")
+        self.assertEqual(answer["machines"][1]["state"], "refused")
+        # Butterfly comes up on the studio, inside the cache's lifetime.
+        self.daemon([], name="studio", listen=("127.0.0.1", port))
+        _, cached = document(held.url, path="/api/butterfly/status")
+        self.assertEqual(cached["machines"][1]["state"], "refused")
+        _, fresh = document(held.url, "POST", "/api/butterfly/diagnose",
+                            body={"id": "studio"})
+        self.assertEqual(fresh["machines"][1]["state"], "ok")
+        self.assertNotEqual(fresh["machines"][1]["trace_id"],
+                            answer["machines"][1]["trace_id"])
+
+    def test_the_catalog_renames_re_icons_and_orders_without_touching_tokens(self):
+        fake = self.fake()
+        studio = self.daemon([self.chat(fake)], name="studio-real")
+        other = self.daemon([], name="other-real")
+        directory = self.directory([
+            self.remote("studio", "Studio", studio.url, token_env="STUDIO_TOKEN"),
+            self.remote("other", "Other", other.url)])
+        before = (directory / "studio.json").read_text()
+        held = self.daemon(directory=directory, name="desk")
+        for row in ({"id": "studio", "name": "The big studio Mac", "icon": "cpu"},
+                    {"this_machine": True, "name": "Desk Mac", "icon": "home"},
+                    {"id": "other", "move": -1}):
+            status, _ = document(held.url, "POST", "/api/butterfly/machines", body=row)
+            self.assertEqual(status, 200, row)
+        _, answer = document(held.url, path="/api/butterfly/status")
+        self.assertEqual([m["name"] for m in answer["machines"]],
+                         ["Desk Mac", "Other", "The big studio Mac"])
+        self.assertEqual(answer["machines"][2]["icon"], "cpu")
+        self.assertEqual(answer["machines"][2]["reported_name"], "studio-real")
+        self.assertEqual(answer["name"], "Desk Mac")
+        # The folded service carries the catalog name into the sidebar.
+        _, settings = document(held.url)
+        self.assertEqual(settings["chat_providers"][0]["name"],
+                         "The big studio Mac · Ollama")
+        self.assertEqual((directory / "studio.json").read_text(), before)
+        catalog = directory / ".machines.json"
+        self.assertEqual(stat.S_IMODE(catalog.stat().st_mode), 0o600)
+        self.assertNotIn("127.0.0.1", catalog.read_text())
+        # A refusal is a refusal, and a bad catalog drops its bad rows alone.
+        status, _ = document(held.url, "POST", "/api/butterfly/machines",
+                             body={"id": "studio", "icon": "banana"})
+        self.assertEqual(status, 400)
+        catalog.write_text(json.dumps({"machines": {
+            "studio": {"name": "Renamed by hand", "icon": "cpu"},
+            "other": {"icon": "banana"}, "ghost": {"name": "Ghost"}}}))
+        _, answer = document(held.url, "POST", "/api/butterfly/diagnose", body={})
+        names = {m["id"]: m["name"] for m in answer["machines"]}
+        self.assertEqual(names["studio"], "Renamed by hand")
+        self.assertEqual(names["other"], "Other")
+
+
 class CommandLine(ButterflyTest):
     def test_the_cli_prints_a_ready_line_and_answers_status(self):
         fake = self.fake()
@@ -812,14 +984,24 @@ class CommandLine(ButterflyTest):
             self.assertTrue(line["ready"])
             self.assertEqual(line["providers"], ["ollama"])
             self.assertEqual(line["socket"], socket_path)
-            for command in ("status", "providers", "reload"):
+            for command in (["status", "--json"], ["providers"], ["reload"]):
                 done = subprocess.run(
-                    [sys.executable, str(ROOT / "scripts" / "butterfly.py"), command,
+                    [sys.executable, str(ROOT / "scripts" / "butterfly.py"), *command,
                      "--socket", socket_path, "--listen", "127.0.0.1:9"],
                     capture_output=True, text=True, env=env, timeout=20)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 answer = json.loads(done.stdout)
                 self.assertTrue(answer["ok"], answer)
+                if command[0] == "status":
+                    self.assertEqual(answer["machines"][0]["state"], "ok")
+                    self.assertTrue(answer["machines"][0]["this_machine"])
+            human = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "butterfly.py"), "status",
+                 "--socket", socket_path, "--listen", "127.0.0.1:9"],
+                capture_output=True, text=True, env=env, timeout=20)
+            self.assertEqual(human.returncode, 0, human.stderr)
+            self.assertIn("desk", human.stdout)
+            self.assertIn("ok", human.stdout)
         finally:
             started.terminate()
             started.wait(timeout=10)
