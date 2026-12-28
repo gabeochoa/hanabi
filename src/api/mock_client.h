@@ -1223,6 +1223,19 @@ class MockClient : public Client {
         seed.text = prompt;
         seed.created_at = mock_now();
         fork.messages.push_back(std::move(seed));
+        // A fork is normally still working when it opens, which leaves
+        // a fixture nothing to bring back from a side chat. This knob
+        // settles it with the mock's ordinary synthetic reply instead.
+        if (std::getenv("HANABI_MOCK_FORK_ANSWER") != nullptr) {
+            Message reply;
+            reply.id = id + "-answer";
+            reply.role = Role::Assistant;
+            reply.text = synth_reply(prompt);
+            reply.created_at = mock_now() + 1;
+            fork.messages.push_back(std::move(reply));
+            fork.summary.state = ThreadState::Parked;
+            fork.summary.status = "idle";
+        }
         begin_forked_journal(fork, id);
         created_.push_back(std::move(fork));
         return Result<std::string>::success(id);

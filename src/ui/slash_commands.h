@@ -45,6 +45,7 @@ inline const std::vector<Command>& all() {
         {"rename", "<new name>", "Rename this session (the name everyone sees)", false, "Checkout retry fix"},
         {"title", "<name>", "Name this chat; your message goes on the next line", false, "Checkout retry fix"},
         {"btw", "<question>", "Ask in a durable fork; parent stays unchanged", false, "why does the retry cap at three?"},
+        {"side", "<question>", "Ask in a side chat beside this one; bring the answer back when it's ready", false, "would a smaller cap break the queue?"},
         {"fork", "<optional first message>", "Fork from here and open it", false, "try the other approach"},
         {"draft", "", "Open the drafts saved to your account"},
         {"issue", "<what needs doing>", "File an issue linked to this thread", false, "the queue card needs a face"},
@@ -114,10 +115,10 @@ inline std::string refusal(std::string_view name, const Context& c) {
         if (!c.owner) return "Only this session's owner can switch it to sensitive mode.";
         return offered("control_mode_switch_v1");
     }
-    if (name == "issue" || name == "btw" || name == "fork") {
+    if (name == "issue" || name == "btw" || name == "side" || name == "fork") {
         if (!c.live) return "Open a session first.";
         if (name == "issue") return "";
-        if (name == "btw") return offered("fork_with_prompt_v1");
+        if (name == "btw" || name == "side") return offered("fork_with_prompt_v1");
         return c.permits("fork_v2") || c.permits("fork_with_prompt_v1")
                    ? ""
                    : "This connection does not offer this command.";
@@ -239,8 +240,8 @@ inline std::string ghost(std::string_view draft, const Context& c) {
     return std::string(cmd->arg);
 }
 
-inline std::string btw_title(std::string_view prompt) {
-    constexpr size_t kMaxSummary = 195;
+inline std::string prompt_title(std::string_view prefix, std::string_view prompt) {
+    const size_t kMaxSummary = 200 - prefix.size();
     std::string summary;
     summary.reserve(std::min(prompt.size(), kMaxSummary));
     size_t codepoints = 0;
@@ -288,7 +289,15 @@ inline std::string btw_title(std::string_view prompt) {
         i += width;
     }
     if (summary.empty()) summary = "Question";
-    return "BTW: " + summary;
+    return std::string(prefix) + summary;
+}
+
+inline std::string btw_title(std::string_view prompt) {
+    return prompt_title("BTW: ", prompt);
+}
+
+inline std::string side_title(std::string_view prompt) {
+    return prompt_title("Side: ", prompt);
 }
 
 }  // namespace hanabi::slash

@@ -1,0 +1,47 @@
+# A side chat is a real fork that never joins the thread list.
+#
+# /side forks the open thread and opens the child beside it. The sidebar
+# has no row for the child even after the catalog refresh the fork asked
+# for, the parent names it on a chip instead, and Add to chat quotes the
+# child's answer into the parent's draft -- after the words already
+# typed there, and without sending anything. Keeping it as a thread is
+# the way back into the list.
+# settings: {"window_width":1500,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_MOCK_FORK_ANSWER=1
+require_thread t2
+wait_frames 12
+click_ui composer_reply_input
+type "/side would a smaller cap break the queue?"
+key ENTER
+wait_frames 60
+require_thread fork1
+expect_layout "tabs(group(row(tabs(t2),tabs(fork1))))"
+expect_pane_identity
+expect_text "Side: would a smaller cap break the queue?"
+expect_text "Side chat"
+# The catalog refreshed behind the fork and still lists no child, while
+# the parent carries the door back to it.
+expect_no_ui chat_row_id_fork1
+assert_ui chat_row_id_t2 hidden=false
+assert_ui side_chat_open_fork1 hidden=false
+assert_ui side_chat_add hidden=false
+
+# Words in the parent first, so the quote has something to preserve.
+click_ui composer_reply_input_other
+wait_frames 10
+type "Ship it with this:"
+wait_frames 10
+click_ui side_chat_add
+wait_frames 16
+expect_layout "tabs(group(row(tabs(t2),tabs(fork1))))"
+expect_draft_contains Ship it with this:
+expect_draft_contains > Side chat
+expect_draft_contains would a smaller cap break the queue?
+expect_draft_contains working on: would a smaller cap break the queue?
+# Quoting isn't sending, and a second press isn't a second quote.
+expect_backend_no_message t2 Side chat
+
+click_ui side_chat_keep
+wait_frames 40
+assert_ui chat_row_id_fork1 hidden=false
+expect_no_ui side_chat_add

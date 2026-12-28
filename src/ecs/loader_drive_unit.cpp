@@ -526,6 +526,11 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
         app.liveListSeen = true;
         return;
     }
+    // A delta is the other catalog door. A side chat that only a whole
+    // list knew to hide would walk back into the sidebar the first time
+    // it said anything, which is exactly when the reader would see it.
+    app.set_aside_side_chats(update.roots);
+    app.set_aside_side_chats(update.children);
     std::vector<api::SessionSummary> alerted;
     const auto alerting = [](const api::SessionSummary& s) {
         return s.tag == api::ThreadTag::Blocked ||
@@ -540,6 +545,7 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
                       [&](const auto& s) { return s.id == id; });
         app.coldSessions.erase(id);
         app.coldChildren.erase(id);
+        app.sideChatRows.erase(id);
     }
     for (api::SessionSummary& child : update.children) {
         const auto it = std::find_if(

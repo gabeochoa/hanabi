@@ -2652,6 +2652,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     void render_pane_header(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, Pane& pane, float paneW);
 
+    // The side-chat bar under the header, and its height. A side chat
+    // says it's hidden and offers its answer back; a parent names the
+    // side chats filed under it, which is what keeps a hidden fork
+    // reachable after its tab closes. Zero where neither applies.
+    static float side_chat_bar(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app, Pane& pane, float paneW);
+
     void render_transcript(UIContext<InputAction>& ctx, Entity& parent,
                            AppComponent& app, Pane& pane, float paneW,
                            float paneH);

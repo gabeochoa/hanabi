@@ -860,7 +860,7 @@ static void test_slash_parsing() {
     CHECK(sl::completion(*sl::find("new")) == "/new ");
     CHECK(sl::completion(*sl::find("btw")) == "/btw ");
 
-    CHECK(sl::all().size() == 19);
+    CHECK(sl::all().size() == 20);
     CHECK(sl::find("clear") != nullptr && sl::find("fast") != nullptr);
     CHECK(sl::btw_title("why?") == "BTW: why?");
     CHECK(sl::btw_title("  why   now?  ") == "BTW: why now?");

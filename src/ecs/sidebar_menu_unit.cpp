@@ -441,6 +441,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                     app.requestForkMessage.reset();
                     app.requestForkTitle.clear();
                     app.requestForkPane = app.focusedPane;
+                    app.requestForkSideChat = false;
                 }
                 break;
             case Action::OpenForkSource: {
