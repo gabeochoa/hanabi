@@ -558,14 +558,16 @@ inline constexpr std::array<Row, 140> kRows{{
      Origin::Device, "Changed files"},
     {"endpoint", Pane::Connection, "Endpoint",
      "endpoint host url backend server address dial mock switch settings.json "
-     "staging production local",
+     "staging production local web open in web capabilities links browser",
      Origin::Device, "Server"},
     {"identity", Pane::Connection, "Auth identity",
      "identity account user who login sign auth server", Origin::FromServer, "Server",
      true},
-    {"services", Pane::Connection, "Connect a service",
+    {"services", Pane::Connection, "Machines and services",
      "connect service services butterfly pelican muse ollama local server "
-     "openai provider remote add reload providers folder",
+     "openai provider remote add reload providers folder machines diagnosis "
+     "unreachable refused timed out trace retry rename icon this machine "
+     "environment environments status",
      Origin::FromServer, "Services"},
     {"default_model", Pane::Model, "Model",
      "model default server opus fable sonnet gpt aurora pick new "
@@ -631,7 +633,8 @@ inline constexpr std::array<Row, 140> kRows{{
      "debug build version fixtures mock profiling backend instruments",
      Origin::Device, "Build", true},
     {"debug_gates", Pane::Debug, "Experiment gates",
-     "debug diagnostics gates experiments stored effective labs switches",
+     "debug diagnostics gates experiments stored effective labs switches "
+     "processes traces butterfly machines pid uptime",
      Origin::Device, "Diagnostics", true},
     {"version", Pane::About, "Version",
      "version build about release number commit copy", Origin::Device, "Hanabi", true},

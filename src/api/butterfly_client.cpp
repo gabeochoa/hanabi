@@ -367,6 +367,40 @@ std::optional<BackendSettings> parse_discovery(const std::string& text,
                 if (!service.id.empty() || !service.name.empty())
                     next.services.push_back(std::move(service));
             }
+        const auto number_of = [](const json& row, const char* key, long long fallback) {
+            return row.contains(key) && row.at(key).is_number_integer()
+                       ? row.at(key).get<long long>() : fallback;
+        };
+        next.version = static_cast<int>(number_of(meta, "version", -1));
+        if (meta.contains("process") && meta.at("process").is_object()) {
+            next.pid = number_of(meta.at("process"), "pid", 0);
+            next.uptime_seconds = number_of(meta.at("process"), "uptime_seconds", 0);
+        }
+        if (meta.contains("machines") && meta.at("machines").is_array())
+            for (const json& row : meta.at("machines")) {
+                if (!row.is_object()) continue;
+                MachineInfo m;
+                m.id = text_of(row, "id"); m.name = text_of(row, "name");
+                m.reported_name = text_of(row, "reported_name");
+                m.icon = text_of(row, "icon"); m.kind = text_of(row, "kind");
+                m.platform = text_of(row, "platform");
+                m.state = text_of(row, "state"); m.phase = text_of(row, "phase");
+                m.detail = text_of(row, "detail"); m.trace_id = text_of(row, "trace_id");
+                m.this_machine = row.value("this_machine", false);
+                m.ok = row.value("ok", false);
+                m.version = static_cast<int>(number_of(row, "version", -1));
+                m.latency_ms = static_cast<int>(number_of(row, "latency_ms", 0));
+                m.services = static_cast<int>(number_of(row, "services", 0));
+                m.checked_at = number_of(row, "checked_at", 0);
+                if (!m.name.empty()) next.machines.push_back(std::move(m));
+            }
+        if (meta.contains("traces") && meta.at("traces").is_array())
+            for (const json& row : meta.at("traces")) {
+                if (!row.is_object()) continue;
+                TraceInfo t{text_of(row, "trace_id"), text_of(row, "method"),
+                            text_of(row, "path"), number_of(row, "at", 0)};
+                if (!t.trace_id.empty()) next.traces.push_back(std::move(t));
+            }
     }
     root.erase("butterfly");
 
@@ -458,7 +492,7 @@ std::optional<BackendSettings> fetch_settings(const std::string& url,
         held() = std::move(next);
         return std::nullopt;
     }
-    const HttpAnswer answer = ask(*clean, "GET", "/api/butterfly/settings?butterfly=1");
+    const HttpAnswer answer = ask(*clean, "GET", "/api/butterfly/settings?butterfly=1", {}, 12);
     if (!answer.ok) {
         State next;
         next.url = *clean;
@@ -530,16 +564,35 @@ bool save_provider(const std::string& provider_json, std::string* error) {
     return true;
 }
 
-bool reload(std::string* error) {
+namespace {
+bool post_plain(const char* path, const std::string& body, std::string* error) {
     const auto url = posted_url(error);
     if (!url) return false;
-    const HttpAnswer answer = ask(*url, "POST", "/api/butterfly/reload", "{}", 20);
+    const HttpAnswer answer = ask(*url, "POST", path, body, 20);
     if (!answer.ok) {
-        say(error, failure(*url, answer));
+        say(error, answer.status == 404
+                       ? "The running Butterfly is older than this window, "
+                         "so it can't do that yet. Restart it and try again."
+                       : failure(*url, answer));
         return false;
     }
     say(error, "");
     return true;
+}
+}  // namespace
+
+bool reload(std::string* error) {
+    return post_plain("/api/butterfly/reload", "{}", error);
+}
+
+bool diagnose(const std::string& id, std::string* error) {
+    json body = json::object();
+    if (!id.empty()) body["id"] = id;
+    return post_plain("/api/butterfly/diagnose", body.dump(), error);
+}
+
+bool save_machine(const std::string& machine_json, std::string* error) {
+    return post_plain("/api/butterfly/machines", machine_json, error);
 }
 
 std::optional<BackendSettings> refetch(std::string* error) {

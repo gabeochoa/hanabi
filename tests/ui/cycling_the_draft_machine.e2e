@@ -1,0 +1,32 @@
+# A draft's machine can be cycled without opening the picker.
+#
+# The command ships unassigned, so the fixture records a chord the way a
+# reader would. Automatic comes back around after the last machine, because
+# a cycle you can't leave isn't one.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","shortcuts":{"composer_cycle_host":"cmd+e"}}
+# env: HANABI_TEST_OVERLAY=composer
+
+# The picker is what asks for the roster; closing it keeps the answer.
+expect_text "Only you"
+click_ui composer_nodes
+wait_until_wall 10 expect_text "shared-mac.local"
+assert_ui node_row_0 hidden=false
+key ESCAPE
+wait_frames 6
+expect_text "Nodes…"
+
+key CMD+E
+wait_frames 12
+expect_text "New threads will run on shared-mac.local"
+expect_text "1 node"
+key CMD+E
+wait_frames 12
+expect_text "New threads will run on linux-box"
+key CMD+E
+wait_frames 12
+expect_text "New threads will run on box-7f3a"
+key CMD+E
+wait_frames 12
+expect_text "New threads will pick a machine automatically"
+expect_text "Nodes…"

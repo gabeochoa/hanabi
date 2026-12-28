@@ -236,6 +236,30 @@ int main() {
         CHECK(holds(butterfly::state().error, "isn't readable JSON"));
     }
     {
+        // Machines and traces ride in Butterfly's metadata, and an older
+        // Butterfly that sends neither still parses above.
+        std::string error;
+        const auto settings = butterfly::parse_discovery(
+            R"({"butterfly":{"name":"Desk","version":1,"providers":[],)"
+            R"("process":{"pid":4242,"uptime_seconds":700},)"
+            R"("machines":[{"this_machine":true,"name":"Desk","icon":"home",)"
+            R"("state":"ok","ok":true,"version":1,"platform":"darwin"},)"
+            R"({"id":"studio","name":"Studio","icon":"cpu","state":"refused",)"
+            R"("phase":"connect","ok":false,"trace_id":"bf-1234abcd",)"
+            R"("detail":"the machine refused the connection"}],)"
+            R"("traces":[{"trace_id":"bf-1234abcd","method":"GET",)"
+            R"("path":"/api/butterfly/health","at":99}]}})",
+            "http://127.0.0.1:18620", &error);
+        CHECK(settings.has_value());
+        const auto& state = butterfly::state();
+        CHECK(state.pid == 4242 && state.uptime_seconds == 700);
+        CHECK(state.machines.size() == 2 && state.machines[0].this_machine);
+        CHECK(state.machines[1].state == "refused" &&
+              state.machines[1].trace_id == "bf-1234abcd" &&
+              state.machines[1].version == -1);
+        CHECK(state.traces.size() == 1 && state.traces[0].at == 99);
+    }
+    {
         std::string error;
         CHECK(!butterfly::parse_discovery("not json", "http://x.example",
                                           &error));

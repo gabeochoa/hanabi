@@ -80,6 +80,7 @@
 #include "../ui/secondary_surface.h"
 #include "../ui/background.h"
 #include "../ui/settings_catalog.h"
+#include "../ui/web_capabilities.h"
 #include "../ui/experiments.h"
 #include "../api/web_experiments.h"
 #include "../build_stamp.h"
@@ -3029,6 +3030,36 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                          ? "Profiling: on for this launch"
                          : "Profiling: off (HANABI_PROF=1 at launch turns it on)",
                      "settings_debug_prof_value", false);
+        // The other process, and the attempts it remembers. A trace id
+        // beside a machine in Connection means little until the machine
+        // that was asked can say the same one back.
+        const auto& butterfly = api::butterfly::state();
+        int id = 874;
+        if (!butterfly.connected) {
+            readout_line(ctx, parent, id++,
+                         butterfly.url.empty()
+                             ? "Butterfly: not in use"
+                             : "Butterfly: not answering",
+                         "settings_debug_butterfly", false);
+        } else {
+            std::string line = "Butterfly";
+            if (butterfly.version >= 0) line += " " + std::to_string(butterfly.version);
+            if (butterfly.pid > 0) line += "  \xc2\xb7  pid " + std::to_string(butterfly.pid);
+            line += "  \xc2\xb7  up " + std::to_string(butterfly.uptime_seconds / 60) + "m";
+            line += "  \xc2\xb7  " + std::to_string(butterfly.machines.size()) + " machine(s)";
+            readout_line(ctx, parent, id++, line, "settings_debug_butterfly", false);
+            const auto& traces = butterfly.traces;
+            for (std::size_t i = traces.size() > 5 ? traces.size() - 5 : 0;
+                 i < traces.size(); ++i)
+                readout_line(ctx, parent, id++,
+                             traces[i].trace_id + "  \xc2\xb7  " + traces[i].method +
+                                 " " + traces[i].path,
+                             "settings_debug_trace_" + std::to_string(i), false);
+            if (traces.empty())
+                readout_line(ctx, parent, id++,
+                             "No traced attempts yet. Check the machines in Connection.",
+                             "settings_debug_trace_none", false);
+        }
     }
 
     // Every gate, kept ones included, with what is stored beside what the
@@ -3131,6 +3162,25 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                       ? "No .settings.json found. Add one beside the app or at the repo root."
                       : "No .settings.json found. Add one beside the app or at the repo root.",
             "settings_endpoint_note");
+        if (action_button(ctx, parent, 174,
+                          showWebCapabilities_ ? "Hide what Open in Web does"
+                                               : "What Open in Web does",
+                          "settings_web_capabilities"))
+            showWebCapabilities_ = !showWebCapabilities_;
+        if (!showWebCapabilities_) return;
+        // Derived from this endpoint's own facts, so the list can't
+        // promise a page the thread menu would then refuse to open.
+        const auto rows = hanabi::web_capabilities::rows(
+            {hanabi::web_capabilities::has_web_address(app.webBaseUrl),
+             app.backendEndpointId == api::kMockEndpointId});
+        int id = 175;
+        for (const auto& row : rows) {
+            const int at = id++;
+            help_line(ctx, parent, at,
+                      std::string(row.what) + "  \xc2\xb7  " + row.where +
+                          ". " + row.detail,
+                      "settings_web_capability_" + std::to_string(at));
+        }
     }
 
     // Widths resolved from this frame's actual panel and active column.
@@ -3154,6 +3204,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     cat::Origin rowOrigin_ = cat::Origin::Device;
 
     bool wasOpen_ = false;
+    bool showWebCapabilities_ = false;
     int searchFocusFrames_ = 0;
     afterhours::EntityID focusAnchor_ = 0;
     // The row the anchor last focused, so a keyboard move to the next row

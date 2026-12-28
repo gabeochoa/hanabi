@@ -527,6 +527,29 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
                                             model::web_entrance_tab_id(panels.front()));
             break;
         }
+        case Command::CycleHost: {
+            if (app.nodeRoster.empty()) break;
+            // One machine at a time is what cycling means, so a draft with
+            // several staged nodes lands on the one after its first. The
+            // picker is still where several are chosen.
+            int at = -1;
+            for (int i = 0; i < static_cast<int>(app.nodeRoster.size()); ++i)
+                if (app.nodeRoster[static_cast<std::size_t>(i)].id == app.pendingNodeId)
+                    at = i;
+            const int next = at + 1;
+            if (next >= static_cast<int>(app.nodeRoster.size())) {
+                app.pendingNodeId.clear();
+                app.pendingNodeIds.clear();
+                app.raise_toast("New threads will pick a machine automatically", "",
+                                AppComponent::ToastUndo::None);
+            } else {
+                app.pendingNodeId = app.nodeRoster[static_cast<std::size_t>(next)].id;
+                app.pendingNodeIds = {app.pendingNodeId};
+                app.raise_toast("New threads will run on " + app.pendingNodeId, "",
+                                AppComponent::ToastUndo::None);
+            }
+            break;
+        }
         case Command::Count:
             break;
         default: {
@@ -610,6 +633,7 @@ struct System : afterhours::System<> {
             enable(C::NextDay, conversation);
             enable(C::ToggleCompanion, conversation);
             enable(C::ToggleWebPanel, !app->backendSettings.web_panels.empty());
+            enable(C::CycleHost, !app->nodeRoster.empty());
             const std::string id = conversation_on_screen(*app);
             const auto* record = id.empty() ? nullptr : companion_open::record(*app, id);
             enable(C::DockCompanion, record != nullptr && record->open);

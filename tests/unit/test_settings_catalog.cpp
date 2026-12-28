@@ -8,6 +8,7 @@
 #include "../../src/api/web_experiments.h"
 #include "../../src/ui/experiments.h"
 #include "../../src/ui/settings_catalog.h"
+#include "../../src/ui/web_capabilities.h"
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -470,8 +471,28 @@ static void test_labs_hides_what_does_not_exist() {
     CHECK(!web.is_on("briefing"));  // not offered, whatever was stored
 }
 
+static void test_open_in_web_says_only_what_this_endpoint_can_do() {
+    namespace web = hanabi::web_capabilities;
+    const auto live = web::rows({true, false});
+    const auto local = web::rows({false, false});
+    const auto mock = web::rows({true, true});
+    CHECK(live[0].where == "Hanabi and web");
+    CHECK(local[0].where == "Hanabi only");
+    // A configured address doesn't put sample threads on a server.
+    CHECK(mock[0].where == "Hanabi only");
+    CHECK(mock[0].detail.find("don't exist") != std::string::npos);
+    // Local things stay local whatever the address says.
+    for (const auto& rows : {live, local, mock})
+        for (std::size_t i = 3; i < rows.size(); ++i)
+            CHECK(rows[i].where == "Hanabi only");
+    CHECK(web::has_web_address("https://example.com/app"));
+    CHECK(!web::has_web_address(""));
+    CHECK(!web::has_web_address("https://"));
+}
+
 int main() {
     std::printf("== settings catalogue ==\n");
+    test_open_in_web_says_only_what_this_endpoint_can_do();
     test_every_row_lands_in_a_pane_that_exists();
     test_row_ids_are_unique();
     test_pane_slugs_are_unique_and_resolvable();

@@ -247,13 +247,55 @@ window's **Reload services** force the same re-read and rebuild the sidebar
 from it.
 
 The HTTP surface is small enough to name. `GET /api/butterfly/health`,
-`/settings` and `/providers` report; `POST /test`, `/providers` and `/reload`
-are what the sheet calls; `/p/<id>/v1/models` and `/p/<id>/v1/chat/completions`
+`/settings` and `/providers` report; `POST /test`, `/providers`, `/reload`, `/diagnose` and `/machines`
+are what the sheet and the machine list call, and `GET /status` is the
+diagnosis without the services; `/p/<id>/v1/models` and `/p/<id>/v1/chat/completions`
 carry a chat service, with the reply streamed chunk by chunk and the server's
 status and error sentence preserved, minus any key it echoed. The discovery
 document at `/settings` has exactly the shape the client's settings parser
 already accepts, with every chat address pointing back at Butterfly and no key
 in it anywhere.
+
+## Machines, and why one isn't answering
+
+Settings > Connection lists every machine Butterfly knows, this one first,
+with a dot, what it's running, and -- when it didn't answer -- the specific
+reason. The reasons stay apart because they ask different things of you. A
+refused connection means the machine is up and Butterfly isn't running
+there. A timeout means the machine is off, asleep, wedged, or on a network
+this one can't reach, and the diagnosis says whether anything accepted the
+connection before the silence. An answer that isn't a Butterfly means
+another program holds that port. A name that didn't resolve, a TLS failure,
+a refused token and a connection that closed early each say so too. Nothing
+in a diagnosis repeats the saved address or a token, because a diagnosis is
+exactly the text somebody pastes into a bug report.
+
+Each attempt carries a trace id. The machine on the other end remembers the
+last few traces it was asked with, so `butterfly.py status` there can confirm
+an attempt really arrived, and Settings > Debug shows the process and its
+recent traces here. Retry asks again past the brief discovery cache, one
+machine or all of them: you've usually just started the machine you're
+asking about, and a cached answer would make the button theatre.
+
+Names, icons and order live in `.machines.json` beside the providers. This
+machine gets a row there too, which no provider file could give it. Renaming
+a machine in Settings rewrites only that catalog; the provider file with the
+address and the token in it isn't opened for writing at all. The catalog
+name is also the name the sidebar section carries, while the machine's own
+name for itself stays visible beside it.
+
+From a terminal, `butterfly.py status` asks every machine again and prints a
+line each. `status --json` gives scripts the same answer as JSON, and the
+exit code tells degraded from gone: 1 when Butterfly is up with a machine
+that isn't, 2 when nothing answered at all. A Butterfly started before this
+command knew about machines still answers health, so status says that much
+and names the ceiling instead of failing on a route it never had.
+
+Connection also says what Open in Web does for the endpoint you're on.
+Hanabi has no web client, and a configured web address doesn't start one:
+it buys links to the backend's own pages, while local chats, machines, keys
+and the window itself stay here. The list derives from this endpoint's own
+facts, so it can't promise a page the thread menu would then refuse to open.
 
 ## The honest ceiling
 
@@ -280,7 +322,10 @@ One streamed provider reply runs in the client at a time, wherever the service
 lives, and [CHAT_PROVIDERS.md](CHAT_PROVIDERS.md) covers what queues behind it.
 Butterfly doesn't change that, and it doesn't poll your model servers: a server
 is asked when you send, when you open its model picker, or when the sheet tests
-it.
+it. Machines aren't polled in the background either. A machine is asked when
+discovery runs, when you press Retry or Check machines, and when you run
+`status`, so a dot in Settings is as old as the last of those -- the trace
+and the latency beside it are that attempt's, not a live feed.
 
 `scripts/butterfly_proof.py` runs the whole arrangement in real windows, with
 two Butterfly subprocesses, a studio service in a split beside a local one,

@@ -1427,6 +1427,9 @@ class Butterfly:
                 return cached[1]
         row = provider.row
         trace = "bf-" + secrets.token_hex(4)
+        # Both ends remember the attempt. This end made it, the studio
+        # received it, and either status can name it afterwards.
+        self.note_trace(trace, "GET", "/api/butterfly/health")
         started = time.monotonic()
         result = {"ok": False, "detail": "", "chat": [], "endpoints": [],
                   "problems": [], "name": row["name"], "trace_id": trace,
