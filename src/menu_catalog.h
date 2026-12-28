@@ -95,7 +95,8 @@ inline const std::vector<Menu>& menus() {
                         sys("Select All", "selectAll:", {key::A, CommandModifier}), sep(),
                         cmd(Command::FindInThread), cmd(Command::FindNext),
                         cmd(Command::FindPrevious), sep(), cmd(Command::PreviousDay),
-                        cmd(Command::NextDay), sep(), cmd(Command::ChooseModel)}});
+                        cmd(Command::NextDay), cmd(Command::PreviousTurn),
+                        cmd(Command::NextTurn), sep(), cmd(Command::ChooseModel)}});
         Menu view{"View",
                   {cmd(Command::OpenPalette), cmd(Command::CatchUp),
                    cmd(Command::LiveAgents), cmd(Command::SearchSessions),
@@ -219,6 +220,8 @@ inline std::string_view purpose_of(Command c) {
         case C::FindPrevious:
         case C::PreviousDay:
         case C::NextDay:
+        case C::PreviousTurn:
+        case C::NextTurn:
         case C::ChooseModel:
         case C::PreviousConversation:
         case C::NextConversation:

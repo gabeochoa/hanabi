@@ -5419,6 +5419,9 @@ class MockClient : public Client {
                 call("dm6", "read", "src/export/album_queue.cpp",
                      "void AlbumQueue::close_album()", "completed",
                      hrs_ago(2) + 300, 900),
+                {"dm6a", Role::Assistant,
+                 "The close path confirms it: no first photo, no close.",
+                 hrs_ago(2) + 360, ""},
                 wake,
                 {"dm8", Role::Assistant,
                  "The probe agrees, so I'll close empty albums at once "

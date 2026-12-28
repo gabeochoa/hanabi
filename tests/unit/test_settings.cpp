@@ -1092,6 +1092,28 @@ static void test_appearance_context_and_chip_defaults_round_trip() {
     s.set_tool_fold("t-chose", 0);
     CHECK(s.has_tool_fold("t-chose"));
     CHECK(s.get_tool_fold("t-chose") == 0);
+    // The display modes default to what Hanabi has always drawn, round-trip,
+    // and refuse a mode this build doesn't have.
+    CHECK(s.get_tool_calls_in_chat() == "show_all");
+    CHECK(s.get_response_streaming() == "live");
+    CHECK(!s.get_fold_background_updates());
+    CHECK(s.get_render_math());
+    CHECK(!s.get_open_at_last_message());
+    s.set_tool_calls_in_chat("zen");
+    s.set_response_streaming("paragraph");
+    s.set_fold_background_updates(true);
+    s.set_render_math(false);
+    s.set_open_at_last_message(true);
+    s.load_save_file();
+    CHECK(s.get_tool_calls_in_chat() == "zen");
+    CHECK(s.get_response_streaming() == "paragraph");
+    CHECK(s.get_fold_background_updates());
+    CHECK(!s.get_render_math());
+    CHECK(s.get_open_at_last_message());
+    s.set_tool_calls_in_chat("whisper");
+    s.set_response_streaming("sentence");
+    CHECK(s.get_tool_calls_in_chat() == "show_all");
+    CHECK(s.get_response_streaming() == "live");
 }
 
 // The settings file applies once per value. This is the whole precedence

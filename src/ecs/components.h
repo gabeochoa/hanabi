@@ -1576,6 +1576,7 @@ struct AppComponent : public afterhours::BaseComponent {
     std::map<int, std::vector<std::string>> paneJourney;
     std::map<int, int> paneJourneyAt;
     int requestDayStep = 0;
+    int requestTurnStep = 0;
 
     // The command palette (Cmd+K): a query and a cursor over the rows it
     // ranks. Its state lives here rather than in the system's own locals

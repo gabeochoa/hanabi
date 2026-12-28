@@ -3,6 +3,7 @@
 #include "ui/inbox_triage.h"
 #include "ui/settings_transfer.h"
 #include "ui/font_plan.h"
+#include "ui/transcript_display.h"
 #include "text_zoom.h"
 #include "line_spacing.h"
 #include "util/acknowledged.h"
@@ -428,6 +429,17 @@ bool Settings::load_save_file_from_disk() {
         fold_long_messages_ =
             j.value("fold_long_messages", fold_long_messages_);
         compress_runs_ = j.value("compress_runs", compress_runs_);
+        tool_calls_in_chat_ = std::string(hanabi::transcript_display::tools_id(
+            hanabi::transcript_display::tools_from(
+                j.value("tool_calls_in_chat", tool_calls_in_chat_))));
+        response_streaming_ = std::string(hanabi::transcript_display::streaming_id(
+            hanabi::transcript_display::streaming_from(
+                j.value("response_streaming", response_streaming_))));
+        fold_background_updates_ =
+            j.value("fold_background_updates", fold_background_updates_);
+        render_math_ = j.value("render_math", render_math_);
+        open_at_last_message_ =
+            j.value("open_at_last_message", open_at_last_message_);
         quiet_start_minutes_ =
             j.value("quiet_start_minutes", quiet_start_minutes_);
         quiet_end_minutes_ = j.value("quiet_end_minutes", quiet_end_minutes_);
@@ -825,6 +837,11 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["show_reasoning"] = show_reasoning_;
     j["fold_long_messages"] = fold_long_messages_;
     j["compress_runs"] = compress_runs_;
+    j["tool_calls_in_chat"] = tool_calls_in_chat_;
+    j["response_streaming"] = response_streaming_;
+    j["fold_background_updates"] = fold_background_updates_;
+    j["render_math"] = render_math_;
+    j["open_at_last_message"] = open_at_last_message_;
     j["quiet_start_minutes"] = quiet_start_minutes_;
     j["quiet_end_minutes"] = quiet_end_minutes_;
     j["memory_backend"] = memory_backend_;
@@ -2501,6 +2518,48 @@ bool Settings::get_compress_runs() const { return compress_runs_; }
 void Settings::set_compress_runs(bool on) {
     if (on == compress_runs_) return;
     compress_runs_ = on;
+    request_save();
+}
+const std::string& Settings::get_tool_calls_in_chat() const {
+    return tool_calls_in_chat_;
+}
+void Settings::set_tool_calls_in_chat(const std::string& mode) {
+    const std::string next(hanabi::transcript_display::tools_id(
+        hanabi::transcript_display::tools_from(mode)));
+    if (next == tool_calls_in_chat_) return;
+    tool_calls_in_chat_ = next;
+    request_save();
+}
+const std::string& Settings::get_response_streaming() const {
+    return response_streaming_;
+}
+void Settings::set_response_streaming(const std::string& mode) {
+    const std::string next(hanabi::transcript_display::streaming_id(
+        hanabi::transcript_display::streaming_from(mode)));
+    if (next == response_streaming_) return;
+    response_streaming_ = next;
+    request_save();
+}
+bool Settings::get_fold_background_updates() const {
+    return fold_background_updates_;
+}
+void Settings::set_fold_background_updates(bool on) {
+    if (on == fold_background_updates_) return;
+    fold_background_updates_ = on;
+    request_save();
+}
+bool Settings::get_render_math() const { return render_math_; }
+void Settings::set_render_math(bool on) {
+    if (on == render_math_) return;
+    render_math_ = on;
+    request_save();
+}
+bool Settings::get_open_at_last_message() const {
+    return open_at_last_message_;
+}
+void Settings::set_open_at_last_message(bool on) {
+    if (on == open_at_last_message_) return;
+    open_at_last_message_ = on;
     request_save();
 }
 bool Settings::get_fold_long_messages() const { return fold_long_messages_; }

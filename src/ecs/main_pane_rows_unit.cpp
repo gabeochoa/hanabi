@@ -417,7 +417,20 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     lf.show_reasoning = show_reasoning();
     lf.fold_long_messages = fold_long_messages();
     lf.tool_fold_mode = hanabi::fold::to_int(fold_mode());
-    lf.compress_runs = Settings::get().get_compress_runs();
+    const hanabi::transcript_display::Tools toolMode =
+        hanabi::transcript_display::tools_from(
+            Settings::get().get_tool_calls_in_chat());
+    lf.tool_calls = static_cast<int>(toolMode);
+    lf.fold_background_updates = Settings::get().get_fold_background_updates();
+    lf.response_streaming = static_cast<int>(
+        hanabi::transcript_display::streaming_from(
+            Settings::get().get_response_streaming()));
+    lf.render_math = Settings::get().get_render_math();
+    // A quieter mode has already decided which rows stand, so folding the
+    // survivors into a stretch as well could put a running call -- or the
+    // header it earned -- behind a second disclosure nobody asked for.
+    lf.compress_runs = Settings::get().get_compress_runs() &&
+                       toolMode == hanabi::transcript_display::Tools::ShowAll;
     lf.thinking_open_by_default =
         Settings::get().get_thinking_open_by_default();
     lf.deliveries_open_by_default =
@@ -475,8 +488,58 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     // sequential build consumed spawn, delivery, compaction and one-line
     // events BEFORE testing the role, so a run never starts on one of
     // those, but a run already open swallows a following delivery.
+    // What a row is to the display mode (ui/transcript_display.h). Safety
+    // gathers every row no mode may hide into one answer here, because a
+    // failed call beside successful ones and an alert nobody classified
+    // are how a quiet mode quietly loses the thing that mattered.
+    const auto display_row = [&](const api::Message& m) {
+        namespace td = hanabi::transcript_display;
+        if (m.kind == api::EventKind::Ask) return td::Row::Safety;
+        if (m.role == api::Role::Tool && tool_failed(m)) return td::Row::Safety;
+        if (m.kind == api::EventKind::Notice &&
+            api::notice_kinds::severity(
+                api::notice_kinds::from_wire(m.subtitle)) ==
+                api::notice_kinds::Severity::Alert)
+            return td::Row::Safety;
+        if (m.kind == api::EventKind::RunOutcome)
+            return m.run_outcome == "completed" || m.run_outcome.empty()
+                       ? td::Row::Quiet
+                       : td::Row::Safety;
+        if (is_delivery(m))
+            return m.tool_status == "failed" || m.tool_status == "error"
+                       ? td::Row::Safety
+                       : td::Row::Delivery;
+        if (is_artifact(m) || is_element(m)) return td::Row::Content;
+        if (is_spawn_tool(m) || m.role == api::Role::Tool) return td::Row::Tool;
+        if (is_thinking(m)) return td::Row::Thinking;
+        if (is_one_line_event(m) || is_compaction(m)) return td::Row::Quiet;
+        return td::Row::Speech;
+    };
+    const auto display_hides = [&](int k) {
+        namespace td = hanabi::transcript_display;
+        const auto& m = msgs[k];
+        const td::Row row = display_row(m);
+        if (td::hides(toolMode, row, m.tool_status == "completed")) return true;
+        if (row != td::Row::Delivery || !lf.fold_background_updates) return false;
+        // Replaced means a newer assistant reply in this same turn. The
+        // walk stops at the reader's next message, so it costs a turn at
+        // most, and only for a delivery row being classified.
+        bool replaced = false;
+        for (int j = k + 1; j < n; ++j) {
+            if (msgs[j].role == api::Role::User) break;
+            if (msgs[j].role == api::Role::Assistant &&
+                msgs[j].kind == api::EventKind::Text && !msgs[j].text.empty()) {
+                replaced = true;
+                break;
+            }
+        }
+        return td::folds_background(true, m.text.size(), replaced);
+    };
     const auto pile_member = [&](int k) {
-        return msgs[k].role == api::Role::Tool && !is_spawn_tool(msgs[k]);
+        // A failed call never joins a pile, in any mode: collapsed behind
+        // a "3 steps" header is hidden, whatever the mode calls itself.
+        return msgs[k].role == api::Role::Tool && !is_spawn_tool(msgs[k]) &&
+               !tool_failed(msgs[k]) && !display_hides(k);
     };
     const auto pile_starter = [&](int k) {
         const auto& m = msgs[k];
@@ -508,6 +571,10 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     const auto stretch_kind = [&](int k) -> hanabi::stretch::Kind {
         using K = hanabi::stretch::Kind;
         const auto& m = msgs[k];
+        // The same line the pile draws: an error stands alone, a hidden
+        // row ends the block rather than being spanned by it, and a safety
+        // row was already a boundary below.
+        if (tool_failed(m) || display_hides(k)) return K::Boundary;
         if (is_spawn_tool(m) || is_artifact(m) || is_element(m)) return K::Boundary;
         if (is_delivery(m)) return K::Wake;
         if (is_compaction(m)) return K::Compaction;
@@ -548,6 +615,16 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
         if (lf.show_date_dividers && i > 0 && starts_new_day(msgs[i - 1], m))
             c.before += kDateDividerH;
         if (i == firstUnread) c.before += kNewDividerH;
+        if (display_hides(i)) {
+            c.kind = is_thinking(m) ? model::RowGeom::Thinking
+                     : is_delivery(m) ? model::RowGeom::Delivery
+                     : m.role == api::Role::Tool || is_spawn_tool(m)
+                         ? model::RowGeom::ToolBlock
+                         : model::RowGeom::Event;
+            c.hidden = true;
+            c.before = 0.0f;
+            return c;
+        }
         int lo = 0, hi = 0;
         if (stretch_bounds(i, lo, hi)) {
             c.kind = model::RowGeom::Stretch;
@@ -605,7 +682,14 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
         c.showAuthor = (i == 0) ||
                        (msgs[i - 1].role != api::Role::Assistant &&
                         msgs[i - 1].role != api::Role::Tool);
-        if (draws_outcome(m, i == n - 1))
+        // An outcome riding under a bubble follows the same mode as one
+        // standing as its own row: Zen drops a completed run's divider
+        // and keeps a run that ended badly.
+        if (draws_outcome(m, i == n - 1) &&
+            !hanabi::transcript_display::hides(
+                toolMode, m.run_outcome == "completed" || m.run_outcome.empty()
+                              ? hanabi::transcript_display::Row::Quiet
+                              : hanabi::transcript_display::Row::Safety))
             c.after = kRunOutcomeH + kRunOutcomeGapTop + kRunOutcomeGapBot;
         return c;
     };
@@ -901,6 +985,49 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
             anchor.bottom = false;
             s_scrollOverride = true;
             s_follow = false;
+        }
+    }
+
+    // Previous Turn and Next Turn, over the reader's own prompts in the
+    // focused pane. The prompt list is built on the press, not kept: a
+    // chord is rare, and a memo would have to answer for every mutation.
+    if (app.requestTurnStep != 0 && pane_index(app, pane) == app.focusedPane && n > 0) {
+        const int delta = app.requestTurnStep;
+        app.requestTurnStep = 0;
+        std::vector<std::size_t> prompts;
+        for (int i = 0; i < n; ++i)
+            if (msgs[i].role == api::Role::User &&
+                msgs[i].kind == api::EventKind::Text)
+                prompts.push_back(static_cast<std::size_t>(i));
+        const auto here = led.anchor_at(curOffset - ledgerOriginY);
+        if (const auto target = hanabi::transcript_display::turn_target(
+                prompts, here.row, here.offset, delta)) {
+            anchor.id = id_of(*target);
+            anchor.row = *target;
+            anchor.offset = 0.0f;
+            anchor.bottom = false;
+            s_scrollOverride = true;
+            s_follow = false;
+        }
+    }
+
+    // Opening at your last message. The first-open request is the same one
+    // that pins the bottom; this answers it with the reader's newest
+    // prompt instead, when the thread has one. A tab switch doesn't set
+    // the request, so a parked place still wins there.
+    if (wantOpenBottom && Settings::get().get_open_at_last_message() &&
+        !s_scrollOverride && n > 0) {
+        for (int i = n - 1; i >= 0; --i) {
+            if (msgs[i].role != api::Role::User ||
+                msgs[i].kind != api::EventKind::Text)
+                continue;
+            anchor.id = id_of(static_cast<std::size_t>(i));
+            anchor.row = static_cast<std::size_t>(i);
+            anchor.offset = 0.0f;
+            anchor.bottom = false;
+            s_scrollOverride = true;
+            s_follow = false;
+            break;
         }
     }
 

@@ -441,7 +441,7 @@ float MainPaneSystem::natural_advance_rich(const std::string& body) {
             continue;
         }
         if (!is_code_fence(line)) {
-            if (const auto math = hanabi::display_math::block_at(body, start)) {
+            if (const auto math = display_math_at(body, start)) {
                 for (const std::string& drawn : display_math_drawn(math->source))
                     widest = std::max(widest, line_advance(drawn, theme::type::BODY));
                 start = math->after;
@@ -549,7 +549,7 @@ float MainPaneSystem::rich_body_h(const std::string& bodyIn, float textW,
         }
         // ---- Display math: ONE atomic segment (mirror render) ---------
         if (!is_code_fence(line)) {
-            if (const auto math = hanabi::display_math::block_at(body, start)) {
+            if (const auto math = display_math_at(body, start)) {
                 h += display_math_h(static_cast<int>(display_math_drawn(math->source).size()));
                 prevSeg = Seg::Other;
                 start = math->after;
@@ -674,6 +674,14 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
         return refs.labels.empty() && refs.text.empty() ? display_source(m) : refs.text;
     };
     const bool raw = !isLive && raw_message(m, index);
+    // What a live reply may show: the device's streaming mode first, then
+    // the live markdown rules over whatever it let through. One function,
+    // because the audit below re-measures the same body the cache holds.
+    const auto live_shown = [](const std::string& body) {
+        return hanabi::md_live::live_body(hanabi::transcript_display::streamed(
+            body, hanabi::transcript_display::streaming_from(
+                      Settings::get().get_response_streaming())));
+    };
     if (raw) rich = false;
     // The live row caches like any other, under its own key. It used to
     // bypass the cache on the theory that its body changes every frame;
@@ -690,7 +698,9 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
     const std::string key =
         (m.id.empty() ? ("i" + std::to_string(index)) : m.id) +
         (raw ? "|raw" : rich ? "|r" : "|f") +
-        (isLive ? (live_activity(m).empty() ? "|live" : "|live+tool") : "") +
+        (isLive ? (live_activity(m).empty() ? "|live" : "|live+tool") +
+                      Settings::get().get_response_streaming()
+                : "") +
         zoom_key() +
         (refs.signature.empty() ? std::string() : "|t" + refs.signature);
     const std::size_t staleWas =
@@ -723,7 +733,7 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
                 std::string body = strip_inline_md(drawn_source());
                 const std::string source = body;
                 if (!rich && !raw) body = strip_inline_markers(body);
-                if (isLive && rich) body = hanabi::md_live::live_body(body);
+                if (isLive && rich) body = live_shown(body);
                 int lines = count_lines(body, textW);
                 float h =
                     rich ? rich_body_h(body, textW, isLive)
@@ -770,7 +780,7 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
     // lines and table rows, and the code block's Copy carried it to the
     // clipboard. The row and the caret are drawn as shapes instead.
     (void)phase;
-    if (isLive && rich) r.body = hanabi::md_live::live_body(r.body);
+    if (isLive && rich) r.body = live_shown(r.body);
     // Every width-dependent term of the count and the height below goes
     // through count_lines (tables, code blocks and blank lines are flat
     // in the width; see rich_body_h), so the widths this entry holds at
@@ -2762,7 +2772,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
 
         // ---- Display math: ONE atomic segment (centred block) ---------
         if (!is_code_fence(line)) {
-            if (const auto math = hanabi::display_math::block_at(shown, start)) {
+            if (const auto math = display_math_at(shown, start)) {
                 bool typeset = false;
                 const std::vector<std::string> drawn = display_math_drawn(math->source, &typeset);
                 const float blockH = display_math_h(static_cast<int>(drawn.size()));

@@ -61,6 +61,7 @@
 #include "../ui/tool_clock.h"
 #include "../ui/transcript_chrome.h"
 #include "../ui/transcript_metrics.h"
+#include "../ui/transcript_display.h"
 #include "../api/ask_history.h"
 #include "element_card.h"
 #include "../api/element_ladder.h"
@@ -1160,7 +1161,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::tick("text.md_spans");
         hanabi::prof::tick("text.md_bytes", line.size());
         const hanabi::md::Palette palette{ink, ink, ink, theme::message_link()};
-        if (line.find('$') != std::string_view::npos)
+        if (Settings::get().get_render_math() &&
+            line.find('$') != std::string_view::npos)
             return hanabi::md::inline_spans(hanabi::inline_math::rewrite_line(line, prose_glyph_check()),
                                             palette);
         return hanabi::md::inline_spans(line, palette);
@@ -1925,6 +1927,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         static unsigned epoch = hanabi::text::font_epoch();
         if (epoch != hanabi::text::font_epoch()) {
             epoch = hanabi::text::font_epoch();
+            c.clear();
+        }
+        // Math on or off changes what a body says and how tall it stands,
+        // and no cache key carries it. The ledger re-measures on the fact;
+        // this keeps that re-measure from being served the old answer.
+        static bool math = Settings::get().get_render_math();
+        if (math != Settings::get().get_render_math()) {
+            math = Settings::get().get_render_math();
             c.clear();
         }
         return c;
@@ -4723,6 +4733,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (nLines < 1) nLines = 1;
         return kMathPadTop + prose_h(nLines) + kMathPadBot;
     }
+    // The one door to a display block, so measure, draw, find and the hug
+    // can't disagree about whether math is being rendered at all.
+    static std::optional<hanabi::display_math::Found> display_math_at(
+        std::string_view body, std::size_t start) {
+        if (!Settings::get().get_render_math()) return std::nullopt;
+        return hanabi::display_math::block_at(body, start);
+    }
     static std::vector<std::string> display_math_drawn(const std::string& source,
                                                        bool* typeset = nullptr) {
         return hanabi::display_math::rendered_lines(source, prose_glyph_check(), typeset);
@@ -5466,7 +5483,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const std::string_view line = std::string_view(body).substr(start, end - start);
             if (is_code_fence(line) || is_table_start(body, start) ||
                 hanabi::md_image::parse_line(line) ||
-                hanabi::display_math::block_at(body, start))
+                display_math_at(body, start))
                 return laneTextW;
             if (!line.empty()) {
                 if (const int level = md_heading_level(line); level > 0) {

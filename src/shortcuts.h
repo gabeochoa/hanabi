@@ -121,6 +121,12 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
+    // Edit > Previous Turn / Next Turn: step between the reader's own
+    // prompts in a long thread. Unassigned, the way the commands this
+    // answers ship elsewhere -- day jumping already holds the obvious
+    // chords, and a reader who steps turns can record their own.
+    PreviousTurn,
+    NextTurn,
     Count,
 };
 
@@ -633,6 +639,16 @@ inline constexpr std::array<Definition,
          "Open Web Panel",
          "View",
          {},},
+        {Command::PreviousTurn,
+         "previous_turn",
+         "Previous Turn",
+         "Edit",
+         {},},
+        {Command::NextTurn,
+         "next_turn",
+         "Next Turn",
+         "Edit",
+         {},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty
@@ -643,7 +659,8 @@ inline constexpr bool unassigned_by_default(Command command) {
            command == Command::About || command == Command::ToggleCompanion ||
            command == Command::DockCompanion || command == Command::CatchUp ||
            command == Command::LiveAgents || command == Command::OpenWelcome ||
-           command == Command::ToggleWebPanel;
+           command == Command::ToggleWebPanel ||
+           command == Command::PreviousTurn || command == Command::NextTurn;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;
