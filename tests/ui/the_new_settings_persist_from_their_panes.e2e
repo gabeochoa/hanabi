@@ -15,7 +15,7 @@ reload_settings
 click_ui settings_nav_sidebar
 wait_frames 8
 hover_ui settings_pane_scroll
-scroll_wheel 0 -8
+scroll_wheel 0 -16
 wait_frames 8
 click_ui settings_mark_pin
 wait_frames 6

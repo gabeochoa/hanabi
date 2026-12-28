@@ -32,12 +32,29 @@
 
 namespace ecs {
 
+// A tab can stand pinned while its thread carries no star -- a restored
+// layout spells the two separately -- and Unpin still has something to
+// do there. The sidebar's star alone would call that act a no-op and
+// leave the tab kept.
+inline bool lifecycle_pinned(const api::SessionSummary& s) {
+    if (s.starred) return true;
+    const auto* strip = find_singleton<TabStripComponent>();
+    if (strip == nullptr) return false;
+    for (auto tabId : strip->tabOrder) {
+        auto tab = afterhours::EntityHelper::getEntityForID(tabId);
+        if (tab.valid() && tab->has<Tab>() &&
+            tab->get<Tab>().sessionId == s.id)
+            return tab->get<Tab>().pinned;
+    }
+    return false;
+}
+
 inline hanabi::lifecycle::Facts lifecycle_facts(
     const AppComponent& app, const api::SessionSummary& s,
     const std::set<std::string>& snoozed) {
     hanabi::lifecycle::Facts f;
     f.known = true;
-    f.pinned = s.starred;
+    f.pinned = lifecycle_pinned(s);
     f.snoozed = snoozed.count(s.id) > 0;
     f.archived = model::is_archived(s);
     f.settled = model::settlement_of(s, f.snoozed, settlement_inputs()).settled;
@@ -50,7 +67,7 @@ inline hanabi::lifecycle::Snapshot lifecycle_snapshot(
     const std::set<std::string>& snoozed) {
     hanabi::lifecycle::Snapshot out;
     out.id = s.id;
-    out.pinned = s.starred;
+    out.pinned = lifecycle_pinned(s);
     out.settlement = Settings::get().settlement_record(s.id);
     out.archived = model::is_archived(s);
     if (snoozed.count(s.id) > 0)
@@ -279,7 +296,7 @@ inline void lifecycle_undo(AppComponent& app) {
         if (s == nullptr) continue;
         lifecycle_set_archived(app, snap.id, snap.archived);
         Settings::get().set_settlement_record(snap.id, snap.settlement);
-        if (s->starred != snap.pinned)
+        if (lifecycle_pinned(*s) != snap.pinned)
             model::set_thread_pinned(app, find_singleton<TabStripComponent>(),
                                      snap.id, snap.pinned,
                                      undo.before.size() == 1);
