@@ -2541,11 +2541,21 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     [](bool v) { Settings::get().set_notify_subagents(v); });
     }
 
-    void render_notify_kind_row(UIContext<InputAction>& ctx, Entity& parent, int slot,
+    // Element ids for the row being drawn, from its place in the
+    // catalog. Hand-picked slots collide the moment two changes add a
+    // switch to the same card -- both take the next free number they can
+    // see -- and the second row then reuses the first row's elements.
+    // A catalog place can't be claimed twice. The range sits clear of
+    // the ids the older rows still spell out.
+    int row_element_id(int at = 0) const {
+        return 100000 + rowCatalogAt_ * 8 + at;
+    }
+
+    void render_notify_kind_row(UIContext<InputAction>& ctx, Entity& parent,
                                 const char* title, const char* dbg, bool on,
                                 void (*set)(bool)) {
-        row_name(ctx, parent, 260 + slot * 2, title, dbg);
-        real_switch(ctx, parent, 261 + slot * 2, on, dbg, set);
+        row_name(ctx, parent, row_element_id(), title, dbg);
+        real_switch(ctx, parent, row_element_id(1), on, dbg, set);
     }
 
     void render_usage_data_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -3182,6 +3192,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     std::string openPicker_;
     std::string editingTemplate_;
     int cardRowAt_ = 0;
+    int rowCatalogAt_ = 0;
     bool rowFocused_ = false;
     bool rowActivate_ = false;
     bool revealRow_ = false;

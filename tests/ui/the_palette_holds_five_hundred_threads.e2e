@@ -4,11 +4,11 @@
 # env: HANABI_STRESS_SESSIONS=500 HANABI_TEST_OVERLAY=palette
 
 wait_frames 30
-# 756 with the catalog's listed rows and the menu's commands as they stand: the palette takes every listed
-# Settings row straight from that catalog, so a new row joins here in
-# the same edit that adds it to its pane. Commands likewise come from
-# the menu itself. Nine visible is sheet 06's cap.
-expect_text "9 of 756"
+# The palette takes every listed Settings row straight from the catalog
+# and its commands from the menu itself, so the tally is counted from
+# those sources at run time: a number spelled out here goes stale the
+# day a row lands, and did. Nine visible is sheet 06's cap.
+expect_palette_tally 9
 expect_text "New conversation"
 assert_ui palette_row_8 hidden=false
 expect_no_ui palette_row_9
