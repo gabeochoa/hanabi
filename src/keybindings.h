@@ -170,9 +170,12 @@ struct CommandInfo {
 // putting the caret back in the composer, and opening the row menu
 // from the keyboard are all things the app already does for a mouse or
 // an Escape press; before this registry there was no command to bind
-// them to, because the bindable set was the menu. Only the row menu
-// ships with a chord, and only while a list cursor exists to open it
-// for -- the rest are there to be bound, not to claim keys.
+// them to, because the bindable set was the menu. The appearance verbs
+// joined them when the palette learned submenus: picking a theme and
+// editing its colours are pages of the palette rather than menu rows,
+// and cycling the appearance has no row anywhere. The row menu and the
+// appearance verbs ship with chords (default_extra_rules below); the
+// rest are there to be bound, not to claim keys.
 inline const std::vector<CommandInfo>& extra_commands() {
     static const std::vector<CommandInfo> all{
         {"close_panel", "Close Panel", "Keyboard", std::nullopt},
@@ -181,6 +184,9 @@ inline const std::vector<CommandInfo>& extra_commands() {
         {"show_row_menu", "Menu for the Focused Row", "Keyboard", std::nullopt},
         {"star_current_conversation", "Star or Unstar Current Conversation", "Keyboard",
          std::nullopt},
+        {"select_theme", "Change Theme", "Appearance", std::nullopt},
+        {"cycle_appearance", "Change Appearance", "Appearance", std::nullopt},
+        {"toggle_theme_editor", "Theme Editor", "Appearance", std::nullopt},
     };
     return all;
 }
@@ -328,10 +334,36 @@ struct Registry {
     }
 };
 
+// The commands with no menu row that still ship bound. Shift+F10 only
+// while a list cursor exists to open a menu for; the appearance chords
+// unconditionally, because a theme is there to change whatever has the
+// caret. The native chord monitor reads this list too: a Cmd chord no
+// menu row names never reaches the polling path on a Mac, so a default
+// the monitor didn't claim would be a chord that works in tests only.
+inline std::vector<Rule> default_extra_rules() {
+    using namespace shortcuts;
+    return {
+        {{afterhours::keys::F10, ShiftModifier},
+         "show_row_menu", *parse_when("listCursor"), false},
+        {{afterhours::keys::A,
+          static_cast<std::uint8_t>(CommandModifier | OptionModifier)},
+         "select_theme", When{}, false},
+        {{afterhours::keys::A,
+          static_cast<std::uint8_t>(CommandModifier | OptionModifier |
+                                    ShiftModifier)},
+         "cycle_appearance", When{}, false},
+        {{afterhours::keys::T,
+          static_cast<std::uint8_t>(CommandModifier | OptionModifier |
+                                    ShiftModifier)},
+         "toggle_theme_editor", When{}, false},
+    };
+}
+
 // The registry in force: the menu bindings the reader recorded, as
-// unconditional rules in menu order; the one keyboard command that
-// ships bound, conditioned on there being a row to open; then the
-// reader's rules, which is why theirs win.
+// unconditional rules in menu order; the keyboard commands that ship
+// bound, minus any whose chord a recorded binding already names, so a
+// new default can't take a chord the reader gave a menu command; then
+// the reader's rules, which is why theirs win.
 inline Registry build(const shortcuts::Bindings& bindings,
                       const std::vector<Rule>& reader) {
     Registry out;
@@ -343,8 +375,11 @@ inline Registry build(const shortcuts::Bindings& bindings,
         if (const auto alias = shortcuts::shifted_alias(def.command, chord))
             out.rules.push_back({*alias, std::string(def.key), When{}, false});
     }
-    out.rules.push_back({{afterhours::keys::F10, shortcuts::ShiftModifier},
-                         "show_row_menu", *parse_when("listCursor"), false});
+    for (Rule& rule : default_extra_rules()) {
+        bool named = false;
+        for (const auto& menu : out.rules) named = named || menu.chord == rule.chord;
+        if (!named) out.rules.push_back(std::move(rule));
+    }
     for (const auto& rule : reader) out.rules.push_back(rule);
     return out;
 }

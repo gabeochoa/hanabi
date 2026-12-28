@@ -410,6 +410,56 @@ int main() {
         CHECK(builds == 4);
     }
 
+    // Pages and the > habit. An empty query lists one page, a typed
+    // query searches the subtree under it, and > keeps actions while
+    // dropping threads, settings and the synthetic row -- uncapped,
+    // unlike the scoped prefixes.
+    {
+        std::vector<Row> paged = rows;
+        Row parent = row(Kind::Command, "thread", "Current thread", 20);
+        parent.opens = "thread";
+        paged.push_back(parent);
+        Row copy = row(Kind::Command, "thread:copy", "Copy", 21,
+                       "Current thread");
+        copy.page = "thread";
+        copy.opens = "thread/copy";
+        paged.push_back(copy);
+        Row leaf = row(Kind::Command, "thread:copy_id", "Copy Session ID",
+                       22, "Current thread");
+        leaf.page = "thread/copy";
+        paged.push_back(leaf);
+        for (int i = 0; i < 90; ++i)
+            paged.push_back(row(Kind::Command, "act" + std::to_string(i),
+                                "Harbor action " + std::to_string(i),
+                                200 + i));
+        // Empty at the top: the parent, never its children.
+        const auto top = rank(paged, "", start);
+        CHECK(has(top, "thread") && !has(top, "thread:copy") &&
+              !has(top, "thread:copy_id"));
+        // Typed at the top, the leaf two pages deep answers to its name.
+        CHECK(has(rank(paged, "copy session", go), "thread:copy_id"));
+        // Inside a page an empty query is that page, and typing stays
+        // in its subtree rather than leaking back to the catalog.
+        const auto inside = rank(paged, "", start, std::nullopt, "thread");
+        CHECK(inside.size() == 1 && inside[0].id == "thread:copy");
+        const auto searched =
+            rank(paged, "copy", go, std::nullopt, "thread");
+        CHECK(has(searched, "thread:copy_id") && !has(searched, "start") &&
+              !has(searched, "t1"));
+        // > alone lists the top's actions, >harbor ranks every match.
+        const auto bare = rank(paged, ">", go);
+        CHECK(!bare.empty());
+        for (const Row& r : bare) CHECK(r.kind == Kind::Command);
+        CHECK(!has(bare, "thread:copy_id"));
+        const auto many_actions = rank(paged, "> harbor", go);
+        CHECK(many_actions.size() >= 90);
+        for (const Row& r : many_actions) CHECK(r.kind == Kind::Command);
+        CHECK(has(rank(paged, " >copy session", go), "thread:copy_id"));
+        // A > that isn't leading stays ordinary typed text.
+        CHECK(!scoped_query("a > b").actions_only);
+        CHECK(scoped_query("> x").actions_only);
+    }
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

@@ -50,6 +50,7 @@
 #include "numeric_text.h"
 #include "plain_preview.h"
 #include "sidebar_buckets.h"
+#include "thread_actions.h"
 #include "../core/surface_tabs.h"
 #include "../ui/edged_field.h"
 #include "../util/prof.h"
@@ -118,14 +119,38 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                 cacheKey_.reset();
                 corpus_.clear();
             }
+            context_ = {};
+            contextCaptured_ = false;
             return;
         }
         if (justOpened) {
             focusFrames_ = 3;
             centerPending_ = true;
         }
+        if (!contextCaptured_) {
+            // The context the palette opened over, for the chord beside
+            // each command. Frozen at the open on purpose: the palette
+            // is modal, so the context can't honestly move under it,
+            // and asking a frame would rebuild a map of names to learn
+            // the same answer. paletteOpen reads false because the chord
+            // worth printing is the one that reaches the command in the
+            // app the palette is covering, not inside the palette.
+            context_ = ecs::commands::keybinding_context(*app, layout);
+            context_.set("paletteOpen", false);
+            contextCaptured_ = true;
+        }
         if (app->escape == EscapeIntent::ClosePalette) {
-            close(*app);
+            // Escape backs out of a submenu before it closes the panel.
+            if (app->palettePages.empty()) {
+                close(*app);
+            } else {
+                app->palettePages.pop_back();
+                app->paletteQuery.clear();
+                app->paletteIndex = 0;
+                app->paletteCursorId.clear();
+                centerPending_ = true;
+                focusFrames_ = 3;
+            }
             return;
         }
 
@@ -143,7 +168,10 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         app->paletteIndex = index;
         if (app->activate == ActivateIntent::Palette && !rows.empty()) {
             const auto row = *rows[static_cast<std::size_t>(index)].row;
-            run(row, *app, layout);
+            if (run(row, *app, layout)) {
+                centerPending_ = true;
+                focusFrames_ = 3;
+            }
             return;
         }
 
@@ -157,7 +185,9 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                                        ? 342.0f
                                        : static_cast<float>(visible) * kRowH + 8.0f);
         const float noticeH = app->paletteNotice.empty() ? 0.0f : 34.0f;
-        const float panelH = noticeH + 52.0f + 1.0f + listH + 1.0f + 38.0f;
+        const float pageH = app->palettePages.empty() ? 0.0f : 30.0f;
+        const float panelH =
+            noticeH + pageH + 52.0f + 1.0f + listH + 1.0f + 38.0f;
         // Centered on the WINDOW, like the reference's floating panel.
         // Centering on the content pane put it ~145pt right of the
         // reference at 1100 wide, which read as a different surface.
@@ -213,6 +243,27 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_render_layer(11)
                     .with_debug_name("palette_notice"));
 
+        if (!app->palettePages.empty()) {
+            // Where in the submenus the reader stands, in the parents'
+            // own names. The footer says Escape goes back; this says
+            // what back would mean.
+            std::string trail;
+            for (const auto& page : app->palettePages) {
+                if (!trail.empty()) trail += "  \xe2\x80\xba  ";
+                trail += page.title;
+            }
+            div(ctx, mk(panel.ent(), slot++),
+                ComponentConfig{}
+                    .with_label(trail)
+                    .with_size(ComponentSize{pixels(rect.width - 28.0f), pixels(30)})
+                    .with_margin(Margin{.left = pixels(14)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::CAPTION)
+                    .with_alignment(TextAlignment::Left)
+                    .with_render_layer(11)
+                    .with_debug_name("palette_breadcrumb"));
+        }
         auto head = div(ctx, mk(panel.ent(), slot++),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(rect.width), pixels(52)})
@@ -243,7 +294,10 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                 .with_roundness(0.0f)
                 .with_render_layer(11),
             "palette_input", theme::type::LG,
-            "Search Hanabi or start a session", false);
+            app->palettePages.empty()
+                ? std::string("Search Hanabi or start a session")
+                : "Search " + app->palettePages.back().title,
+            false);
         if (focusFrames_ > 0) {
             --focusFrames_;
             ctx.set_focus(focusable_field(input.ent()));
@@ -403,7 +457,9 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_label(r.title)
                     .with_size(ComponentSize{percent(1.0f), pixels(18)})
                     .with_transparent_bg()
-                    .with_custom_text_color(theme::text_primary())
+                    .with_custom_text_color(r.destructive
+                                                ? theme::destructive()
+                                                : theme::text_primary())
                     .with_font_size(theme::type::CHROME_BODY)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
@@ -443,7 +499,9 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                                    true, 11, theme::header());
             } else {
                 div(ctx, mk(row.ent(), 3),
-                    ComponentConfig(hanabi::palette::kind_caption(r.kind))
+                    ComponentConfig(r.opens.empty()
+                                        ? hanabi::palette::kind_caption(r.kind)
+                                        : std::string_view("\xe2\x80\xba"))
                         .with_size(ComponentSize{pixels(rightW), pixels(16)})
                         .with_transparent_bg()
                         .with_custom_text_color(theme::text_faint())
@@ -454,7 +512,10 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             }
             if (row.ent().get<afterhours::ui::HasClickListener>().down) {
                 const auto picked = r;
-                run(picked, *app, layout);
+                if (run(picked, *app, layout)) {
+                    centerPending_ = true;
+                    focusFrames_ = 3;
+                }
                 return;
             }
         }
@@ -480,13 +541,16 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                                       ? std::to_string(rows.size())
                                       : std::string();
         const std::string prefixes =
-            app->paletteQuery.empty() ? "term:  chat:  file:  site:" : "";
+            app->paletteQuery.empty() && app->palettePages.empty()
+                ? "> actions  term:  chat:  file:  site:"
+                : "";
         const std::string reading =
             shown + (total.empty() ? "" : " of " + total) +
             (prefixes.empty() ? "" : "   " + prefixes);
+        const char* escLabel = app->palettePages.empty() ? "close" : "back";
         const float hintsW = hint_width("Up Down", "move") + 10.0f +
                              hint_width("Return", "run") + 10.0f +
-                             hint_width("Esc", "close");
+                             hint_width("Esc", escLabel);
         const float countW =
             std::max(40.0f, rect.width - 28.0f - hintsW - 8.0f);
         auto count = div(ctx, mk(footer.ent(), 1),
@@ -562,7 +626,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("palette_hints"));
         render_hint(ctx, hints.ent(), 1, "Up Down", "move", "palette_hint_move", 0.0f);
         render_hint(ctx, hints.ent(), 2, "Return", "run", "palette_hint_run", 10.0f);
-        render_hint(ctx, hints.ent(), 3, "Esc", "close", "palette_hint_close", 10.0f);
+        render_hint(ctx, hints.ent(), 3, "Esc", escLabel, "palette_hint_close", 10.0f);
     }
 
    private:
@@ -596,6 +660,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         app.paletteQuery.clear();
         app.paletteIndex = 0;
         app.paletteCursorId.clear();
+        app.palettePages.clear();
     }
 
     // Everything a corpus row read, and nothing the query decides. The
@@ -616,6 +681,16 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         bool spacesHold = false;
         std::string hidePattern;
         std::vector<hanabi::shortcuts::Command> commands;
+        // The actions' own inputs, kept to what a frame can afford:
+        // which commands with no menu row can act, the current thread
+        // and one number for everything its menu read, and the
+        // appearance the theme pages mark as current. Building the
+        // verbs themselves here would put a menu build in every frame
+        // the palette stands open.
+        std::uint64_t extraCommands = 0;  // a bit an extra_commands() row
+        std::string currentThread;
+        std::uint64_t threadSignature = 0;
+        std::string themeChoice, nextAppearance, accent, highlight;
         std::vector<std::string> openTabs;
         std::vector<std::array<std::string, 3>> shelves;  // id, name, query
         bool operator==(const CorpusKey&) const = default;
@@ -636,6 +711,19 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         key.commands = hanabi::menu_catalog::palette_commands([](auto c) {
             return menubar_command_enabled(static_cast<int>(c));
         });
+        for (std::size_t i = 0;
+             i < hanabi::keybindings::extra_commands().size(); ++i)
+            if (ecs::commands::extra_available(
+                    hanabi::keybindings::extra_commands()[i].id, app))
+                key.extraCommands |= 1ULL << i;
+        key.currentThread = ecs::commands::conversation_on_screen(app);
+        if (!key.currentThread.empty())
+            key.threadSignature = thread_actions::signature(
+                app, key.currentThread, app.selectedRowGroupKey);
+        key.themeChoice = app.themeChoice;
+        key.nextAppearance = theme_apply::next_appearance(app.themeChoice);
+        key.accent = theme::accent_choice();
+        key.highlight = theme::highlight_choice();
         for (const auto& ref : hanabi::entities_with<Tab>())
             key.openTabs.push_back(ref->get<Tab>().sessionId);
         std::sort(key.openTabs.begin(), key.openTabs.end());
@@ -652,6 +740,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
     struct ResultKey {
         std::size_t corpusRebuilds = 0;
         std::string query;
+        std::string page;
         std::string trackerBaseUrl;
         bool operator==(const ResultKey&) const = default;
     };
@@ -659,9 +748,12 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         const CorpusKey key = corpus_key(app);
         const auto& candidates = corpus_.get(key, [&] {
             hanabi::prof::Scope _corpus("palette.corpus");
-            return build_corpus(app, key);
+            return build_corpus(app, key, context_);
         });
         const ResultKey result{corpus_.rebuilds(), app.paletteQuery,
+                               app.palettePages.empty()
+                                   ? std::string()
+                                   : app.palettePages.back().id,
                                app.trackerBaseUrl};
         if (cacheKey_ && *cacheKey_ == result) return cache_;
         cacheKey_ = result;
@@ -706,9 +798,11 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             r.source = -2;
             link_ = r;
         }
-        return rank_prepared_refs(candidates, app.paletteQuery,
-                                  start_ ? &*start_ : nullptr,
-                                  link_ ? &*link_ : nullptr);
+        return rank_prepared_refs(
+            candidates, app.paletteQuery, start_ ? &*start_ : nullptr,
+            link_ ? &*link_ : nullptr,
+            app.palettePages.empty() ? std::string_view()
+                                     : std::string_view(app.palettePages.back().id));
     }
 
     template <typename Row>
@@ -722,8 +816,245 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         return plain_preview(s.preview);
     }
 
+    // Every action, from the three lists that already own them. The
+    // keybinding registry is the command list -- menu commands in menu
+    // order, then the ones with no menu row -- and its chord_for says
+    // which chord reaches each command in the context the palette
+    // opened over, so a reader's rule is what the row prints. The
+    // current thread's verbs are the row menu's own items, children
+    // and all, and the theme pages read the preset and swatch tables.
+    // Nothing here is a second list of anything.
+    static std::vector<std::pair<hanabi::palette::Row, bool>> action_rows(
+        AppComponent& app, const CorpusKey& key,
+        const hanabi::keybindings::Context& context) {
+        using namespace hanabi::palette;
+        namespace kb = hanabi::keybindings;
+        const std::string arrow = " \xe2\x80\xba ";
+        std::vector<std::pair<Row, bool>> out;
+        const auto add = [&](Row&& row, bool typedOnly = false) {
+            out.emplace_back(std::move(row), typedOnly);
+        };
+        const auto base = [](std::string id, std::string title,
+                             std::string detail, std::string page = "") {
+            Row r;
+            r.kind = Kind::Command;
+            r.id = std::move(id);
+            r.title = std::move(title);
+            r.detail = std::move(detail);
+            r.page = std::move(page);
+            return r;
+        };
+
+        // The current thread first: it's the one contextual thing in
+        // the list, and burying it under sixty app commands would make
+        // the reader type for the verb they opened the palette for.
+        // Disabled rows and hairlines drop, the palette's standing rule
+        // that a command with no current target is absent.
+        if (!key.currentThread.empty()) {
+            const auto items = thread_actions::items_for(
+                app, key.currentThread, app.selectedRowGroupKey);
+            const auto* summary = app.find_summary(key.currentThread);
+            const std::string name =
+                summary != nullptr
+                    ? std::string(model::display_title_without_hide_prefix(
+                          summary->title))
+                    : std::string();
+            bool any = false;
+            for (const auto& item : items)
+                any = any || (!item.separator && !item.disabled);
+            if (any) {
+                Row root = base("page:current-thread", "Current Thread", name);
+                root.opens = ecs::commands::kCurrentThreadPage;
+                root.trail = {{ecs::commands::kCurrentThreadPage,
+                               "Current Thread"}};
+                root.keywords = "current thread conversation actions " + name;
+                add(std::move(root));
+                for (const auto& item : items) {
+                    if (item.separator || item.disabled) continue;
+                    std::vector<const hanabi::surface::MenuLeaf*> leaves;
+                    for (const auto& leaf : item.children)
+                        if (!leaf.separator && !leaf.disabled)
+                            leaves.push_back(&leaf);
+                    if (!item.children.empty() && leaves.empty()) continue;
+                    if (leaves.empty()) {
+                        Row r = base("thread-action:" + item.action_id,
+                                     item.label, "Current Thread",
+                                     ecs::commands::kCurrentThreadPage);
+                        r.keywords = "current thread " + item.label + " " + name;
+                        r.destructive = item.destructive;
+                        add(std::move(r));
+                        continue;
+                    }
+                    const std::string page =
+                        std::string(ecs::commands::kCurrentThreadPage) + "/" +
+                        item.action_id;
+                    Row parent = base("page:" + page, item.label,
+                                      "Current Thread",
+                                      ecs::commands::kCurrentThreadPage);
+                    parent.opens = page;
+                    parent.trail = {{ecs::commands::kCurrentThreadPage,
+                                     "Current Thread"},
+                                    {page, item.label}};
+                    parent.keywords = "current thread " + item.label + " " + name;
+                    add(std::move(parent));
+                    for (const auto* leaf : leaves) {
+                        Row r = base("thread-action:" + leaf->action_id,
+                                     leaf->label,
+                                     "Current Thread" + arrow + item.label,
+                                     page);
+                        r.keywords = "current thread " + item.label + " " +
+                                     leaf->label + " " + name;
+                        r.destructive = leaf->destructive;
+                        add(std::move(r));
+                    }
+                }
+            }
+        }
+
+        const kb::Registry registry =
+            kb::build(Settings::get().get_shortcuts(),
+                      Settings::get().keybinding_rules());
+        const auto chordText = [&](const kb::CommandInfo& info) {
+            if (info.menu &&
+                !Settings::get().get_shortcut_enabled(*info.menu))
+                return std::string();
+            const auto chord = registry.chord_for(info.id, context);
+            return chord ? hanabi::shortcuts::display(*chord) : std::string();
+        };
+        // Menu commands in menu order, enabled ones only, as before --
+        // but named and chorded by the registry now, so a rule that
+        // moved a chord is what the row says.
+        for (const auto command : key.commands) {
+            const auto& item = hanabi::shortcuts::definition(command);
+            const auto* info = kb::find_command(registry.commands, item.key);
+            if (info == nullptr) continue;
+            Row r = base("cmd:" + info->id, info->title,
+                         hanabi::menu_catalog::path_of(command));
+            r.keywords = info->title + " " + info->id + " " + info->section;
+            r.chord = chordText(*info);
+            add(std::move(r),
+                command == hanabi::shortcuts::Command::NewTask);
+        }
+        for (std::size_t at = 0; at < kb::extra_commands().size(); ++at) {
+            if ((key.extraCommands & (1ULL << at)) == 0) continue;
+            const auto* found =
+                kb::find_command(registry.commands, kb::extra_commands()[at].id);
+            if (found == nullptr) continue;
+            const auto& info = *found;
+            std::string detail = info.section;
+            if (info.id == "cycle_appearance") {
+                const auto label = [](const std::string& choice) {
+                    const auto* preset =
+                        hanabi::theme_presets::find(choice);
+                    return preset != nullptr ? std::string(preset->label)
+                                             : std::string("System");
+                };
+                detail = "Appearance" + arrow + label(key.themeChoice) +
+                         " to " + label(key.nextAppearance);
+            }
+            Row r = base("cmd:" + info.id, info.title, detail);
+            r.keywords = info.title + " " + info.id + " " + info.section +
+                         " keybinding command shortcut";
+            r.chord = chordText(info);
+            if (info.id == "select_theme") {
+                r.opens = ecs::commands::kThemePage;
+                r.trail = {{ecs::commands::kThemePage, "Change Theme"}};
+            }
+            if (info.id == "toggle_theme_editor") {
+                r.opens = ecs::commands::kThemeEditorPage;
+                r.trail = {{ecs::commands::kThemeEditorPage, "Theme Editor"}};
+            }
+            add(std::move(r));
+        }
+
+        // Change Theme, with its light and dark halves. The current
+        // choice stays listed and says so: searching for the theme
+        // you're already wearing and finding nothing would read as the
+        // palette not having it.
+        {
+            const std::string page = ecs::commands::kThemePage;
+            Row system = base("theme:system", "System",
+                              std::string("Change Theme") +
+                                  (key.themeChoice == "system"
+                                       ? " \xc2\xb7 current" : ""),
+                              page);
+            system.keywords = "theme appearance system follow os";
+            add(std::move(system));
+            for (const bool dark : {false, true}) {
+                const std::string half = dark ? "Dark" : "Light";
+                const std::string halfPage = page + (dark ? "/dark" : "/light");
+                Row parent = base("page:" + halfPage, half + " Themes",
+                                  "Change Theme", page);
+                parent.opens = halfPage;
+                parent.trail = {{page, "Change Theme"},
+                                {halfPage, half + " Themes"}};
+                parent.keywords = "theme appearance " + half;
+                add(std::move(parent));
+                for (const auto& preset : hanabi::theme_presets::kPresets) {
+                    if (theme::preset_is_dark(preset.key) != dark) continue;
+                    Row r = base(
+                        std::string("theme:") + preset.key, preset.label,
+                        "Change Theme" + arrow + half +
+                            (key.themeChoice == preset.key
+                                 ? " \xc2\xb7 current" : ""),
+                        halfPage);
+                    r.keywords = std::string("theme appearance ") + half +
+                                 " " + preset.label + " " + preset.key;
+                    add(std::move(r));
+                }
+            }
+        }
+        // The theme editor: the two editable colours Settings offers,
+        // as pages of named swatches. Same tables, same setters.
+        {
+            const std::string page = ecs::commands::kThemeEditorPage;
+            struct Token {
+                const char* slug;
+                const char* title;
+                const theme::Swatch* swatches;
+                std::size_t count;
+                const std::string* current;
+            };
+            for (const Token token :
+                 {Token{"accent", "Accent", theme::kAccentSwatches,
+                        std::size(theme::kAccentSwatches), &key.accent},
+                  Token{"highlight", "Find Highlight",
+                        theme::kHighlightSwatches,
+                        std::size(theme::kHighlightSwatches), &key.highlight}}) {
+                const std::string tokenPage = page + "/" + token.slug;
+                Row parent = base("page:" + tokenPage, token.title,
+                                  "Theme Editor", page);
+                parent.opens = tokenPage;
+                parent.trail = {{page, "Theme Editor"},
+                                {tokenPage, token.title}};
+                parent.keywords =
+                    std::string("theme editor colour color ") + token.title;
+                add(std::move(parent));
+                std::vector<std::pair<std::string, std::string>> choices{
+                    {theme::kDefaultChoice, "Default"}};
+                for (std::size_t i = 0; i < token.count; ++i)
+                    choices.emplace_back(token.swatches[i].key,
+                                         token.swatches[i].label);
+                for (const auto& [choice, label] : choices) {
+                    Row r = base(
+                        std::string("theme-") + token.slug + ":" + choice,
+                        label,
+                        "Theme Editor" + arrow + token.title +
+                            (*token.current == choice
+                                 ? " \xc2\xb7 current" : ""),
+                        tokenPage);
+                    r.keywords = std::string("theme editor colour color ") +
+                                 token.title + " " + label;
+                    add(std::move(r));
+                }
+            }
+        }
+        return out;
+    }
+
     static std::vector<hanabi::palette::Candidate> build_corpus(
-        AppComponent& app, const CorpusKey& key) {
+        AppComponent& app, const CorpusKey& key,
+        const hanabi::keybindings::Context& context) {
         using namespace hanabi::palette;
         std::vector<Candidate> rows;
         rows.reserve(app.catalog_size() + 512);
@@ -731,26 +1062,9 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         const auto add = [&](Row&& row, bool typed_only = false) {
             rows.push_back(prepare(std::move(row), typed_only));
         };
-        // Commands read off the menu itself (menu_catalog.h, the table the
-        // native menu is built from), enabled ones only. A command with no
-        // current target is absent rather than greyed, the detail says
-        // which menu it lives in, and the chord is the reader's own.
-        for (const auto command : key.commands) {
-            const auto& item = hanabi::shortcuts::definition(command);
-            Row r;
-            r.kind = Kind::Command;
-            r.id = "cmd:" + std::to_string(static_cast<int>(command));
-            r.title = std::string(item.title);
-            r.detail = hanabi::menu_catalog::path_of(command);
-            r.keywords = std::string(item.title) + " " + std::string(item.key);
-            const auto bound = Settings::get().get_shortcut(command);
-            if (!bound.empty() && Settings::get().get_shortcut_enabled(command))
-                r.chord = hanabi::shortcuts::display(bound);
-            r.source = source++;
-            // The empty palette's New conversation row already says this
-            // one, so ranking holds it back until something is typed.
-            add(std::move(r),
-                command == hanabi::shortcuts::Command::NewTask);
+        for (auto& [row, typedOnly] : action_rows(app, key, context)) {
+            row.source = source++;
+            add(std::move(row), typedOnly);
         }
         // The key already sorted and deduped them.
         const auto is_tab = [&](std::string_view id) {
@@ -911,10 +1225,24 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         return rows;
     }
 
-    static void run(const hanabi::palette::Row& row, AppComponent& app,
+    // True when the pick walked into a submenu and the panel stays up.
+    static bool run(const hanabi::palette::Row& row, AppComponent& app,
                     LayoutComponent* layout) {
+        if (!row.opens.empty()) {
+            app.palettePages.clear();
+            for (const auto& [id, title] : row.trail)
+                app.palettePages.push_back({id, title});
+            if (app.palettePages.empty())
+                app.palettePages.push_back({row.opens, row.title});
+            app.paletteQuery.clear();
+            app.paletteIndex = 0;
+            app.paletteCursorId.clear();
+            return true;
+        }
         const std::string id = row.id;
         const std::string query = app.paletteQuery;
+        const std::string currentThread =
+            ecs::commands::conversation_on_screen(app);
         close(app);  // the panel closes before the action runs
         const auto after = [&](const char* prefix) -> std::string {
             return id.rfind(prefix, 0) == 0 ? id.substr(std::string(prefix).size()) : "";
@@ -930,8 +1258,18 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
             app.welcomeSeed = query;  // the durable draft, if create fails
             app.request_kickoff(std::move(message), false);
         } else if (const auto v = after("cmd:"); !v.empty()) {
-            ecs::commands::dispatch(
-                static_cast<hanabi::shortcuts::Command>(std::stoi(v)), app, layout);
+            if (const auto* info = hanabi::keybindings::find_command(
+                    hanabi::keybindings::all_commands(), v))
+                (void)ecs::commands::run_registered(*info, app, layout);
+        } else if (const auto v = after("thread-action:"); !v.empty()) {
+            (void)thread_actions::run(app, currentThread,
+                                      app.selectedRowGroupKey, v);
+        } else if (const auto v = after("theme-accent:"); !v.empty()) {
+            theme_apply::accent(v);
+        } else if (const auto v = after("theme-highlight:"); !v.empty()) {
+            theme_apply::highlight(v);
+        } else if (const auto v = after("theme:"); !v.empty()) {
+            theme_apply::theme(app, v);
         } else if (const auto v = after("settings-pane:"); !v.empty()) {
             app.settingsPane = v;
             Settings::get().set_settings_pane(v);
@@ -957,7 +1295,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     Settings::get().set_selected_view(saved.id);
                     app.searchQuery.clear();
                     if (layout != nullptr) layout->sidebarCollapsed = false;
-                    return;
+                    return false;
                 }
             app.sidebarPanel = "home";
             app.savedViewId.clear();
@@ -977,8 +1315,11 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     break;
                 }
         }
+        return false;
     }
 
+    hanabi::keybindings::Context context_;
+    bool contextCaptured_ = false;
     bool wasOpen_ = false;
     bool centerPending_ = false;
     int focusFrames_ = 0;

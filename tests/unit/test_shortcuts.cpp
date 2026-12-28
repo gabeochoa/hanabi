@@ -438,6 +438,23 @@ static void test_last_matching_rule_wins_and_defaults_carry_over() {
     for (const auto& def : kDefinitions)
         if (!def.shortcut.empty())
             CHECK(bare.resolve(def.shortcut, plain)->id == def.key);
+    // The appearance verbs ship bound, and the registry can name the
+    // chord that reaches each one for the palette to print.
+    for (const char* id : {"select_theme", "cycle_appearance",
+                           "toggle_theme_editor"}) {
+        const auto chord = bare.chord_for(id, plain);
+        CHECK(chord.has_value());
+        CHECK(bare.resolve(*chord, plain)->id == id);
+    }
+    // A new default can't take a chord the reader already gave a menu
+    // command: recording New Task onto the theme chord drops the
+    // default, not the reader's binding.
+    auto recorded = defaults();
+    recorded[index(Command::NewTask)] = *bare.chord_for("select_theme", plain);
+    const auto kept = kb::build(recorded, {});
+    CHECK(kept.resolve(recorded[index(Command::NewTask)], plain)->id ==
+          "new_task");
+    CHECK(!kept.chord_for("select_theme", plain));
 }
 
 static void test_bad_rules_drop_on_their_own() {

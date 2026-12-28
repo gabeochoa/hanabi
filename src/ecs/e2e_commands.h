@@ -123,6 +123,8 @@
 #include "../a11y_bridge.h"
 #include "components.h"
 #include "sidebar_buckets.h"
+#include "command_system.h"
+#include "thread_actions.h"
 #include "../menu_catalog.h"
 #include "../menubar.h"
 #include "../ui/settings_catalog.h"
@@ -204,10 +206,13 @@ struct HandleRequireThreadCommand
 // the script. A script that says "9 of 750" is wrong the day a Settings
 // row or a menu command lands, and it stayed wrong on main once already
 // while every change around it was blamed for the failure. This counts
-// the same admission rules the corpus uses -- enabled menu commands,
-// visible threads, tabs, listed panes and rows, views and Spaces --
-// so a row the corpus drops still fails here, and a row somebody adds
-// doesn't.
+// the same admission rules the corpus uses -- the registry's commands
+// that can act, the current thread's page when there is one, visible
+// threads, tabs, listed panes and rows, views and Spaces -- so a row
+// the corpus drops still fails here, and a row somebody adds doesn't.
+// The empty palette lists the top page only, which is why the submenu
+// leaves aren't in the count: a tally that counted them would be a
+// number no empty query paints.
 struct HandleExpectPaletteTallyCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     static std::size_t empty_palette_rows(ecs::AppComponent& app) {
@@ -217,6 +222,19 @@ struct HandleExpectPaletteTallyCommand
             // The empty palette holds New Conversation back as a command,
             // because its own first row already says it.
             if (command != hanabi::shortcuts::Command::NewTask) ++rows;
+        for (const auto& command : hanabi::keybindings::extra_commands())
+            if (ecs::commands::extra_available(command.id, app)) ++rows;
+        if (const std::string current =
+                ecs::commands::conversation_on_screen(app);
+            !current.empty()) {
+            const auto items = ecs::thread_actions::items_for(
+                app, current, app.selectedRowGroupKey);
+            for (const auto& item : items)
+                if (!item.separator && !item.disabled) {
+                    ++rows;  // the Current Thread page itself
+                    break;
+                }
+        }
         std::vector<std::string> openTabs;
         for (const auto& ref : hanabi::entities_with<ecs::Tab>())
             openTabs.push_back(ref->get<ecs::Tab>().sessionId);
