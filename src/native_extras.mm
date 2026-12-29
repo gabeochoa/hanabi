@@ -24,6 +24,9 @@
 #import <UserNotifications/UserNotifications.h>
 #import <Intents/Intents.h>
 #import <ServiceManagement/ServiceManagement.h>
+#import <ImageIO/ImageIO.h>
+#import <IOKit/IOKitLib.h>
+#import <SystemConfiguration/SystemConfiguration.h>
 #include <branding.h>
 #include <algorithm>
 #include <cmath>
@@ -44,6 +47,7 @@
 #include <utility>
 
 #include "api/attachments.h"
+#include "api/node_locality.h"
 #include "ui/image_markup.h"
 #include "native_e2e_guard.h"
 #include "native_extras.h"
@@ -1997,8 +2001,13 @@ static std::string hanabi_image_file_from_pasteboard(NSPasteboard* board) {
                                      : std::max(1, static_cast<int>([[board pasteboardItems] count]));
     // Unknown until perform reads it, and unknown isn't unsupported.
     hover.supported = image || [urls count] == 0;
-    for (NSURL* u in urls)
-        if (hanabi_is_attachment_path([u path])) hover.supported = true;
+    for (NSURL* u in urls) {
+        BOOL isDir = NO;
+        const bool exists = [[NSFileManager defaultManager]
+            fileExistsAtPath:[u path] isDirectory:&isDir];
+        if ((exists && isDir) || hanabi_is_attachment_path([u path]))
+            hover.supported = true;
+    }
     set_drop_hover(hover);
     return NSDragOperationCopy;
 }
@@ -2177,6 +2186,128 @@ void native_simulate_file_drop_hover(float x, float y, bool active) {
     set_drop_hover(hover);
 }
 
+// ---- this Mac, and smaller pictures ---------------------------------------
+//
+// The names macOS knows this machine by, gathered once. The computer
+// name is what a person typed ("Orchard Mac"), the local host name
+// is its Bonjour spelling, and the hostname may be a third thing a
+// network handed it; a node id could honestly carry any of them.
+static api::node_locality::ThisMac this_mac_identity(void) {
+    api::node_locality::ThisMac mac;
+    @autoreleasepool {
+        CFStringRef computer = SCDynamicStoreCopyComputerName(nullptr, nullptr);
+        if (computer != nullptr) {
+            mac.names.emplace_back(
+                [(__bridge NSString*)computer UTF8String]);
+            CFRelease(computer);
+        }
+        CFStringRef local = SCDynamicStoreCopyLocalHostName(nullptr);
+        if (local != nullptr) {
+            mac.names.emplace_back(
+                [(__bridge NSString*)local UTF8String]);
+            CFRelease(local);
+        }
+        char host[256] = {};
+        if (gethostname(host, sizeof(host) - 1) == 0 && host[0] != '\0')
+            mac.names.emplace_back(host);
+        const io_service_t platform = IOServiceGetMatchingService(
+            kIOMainPortDefault, IOServiceMatching("IOPlatformExpertDevice"));
+        if (platform != IO_OBJECT_NULL) {
+            CFTypeRef serial = IORegistryEntryCreateCFProperty(
+                platform, CFSTR(kIOPlatformSerialNumberKey), kCFAllocatorDefault, 0);
+            if (serial != nullptr) {
+                if (CFGetTypeID(serial) == CFStringGetTypeID())
+                    mac.serial = [(__bridge NSString*)serial UTF8String];
+                CFRelease(serial);
+            }
+            IOObjectRelease(platform);
+        }
+    }
+    std::erase_if(mac.names, [](const std::string& n) { return n.empty(); });
+    return mac;
+}
+
+static std::string g_simulated_this_mac;  // guarded by g_drop_mu
+
+bool native_node_is_this_mac(const char* node_id) {
+    if (node_id == nullptr || node_id[0] == '\0') return false;
+    {
+        std::lock_guard<std::mutex> lk(g_drop_mu);
+        if (!g_simulated_this_mac.empty())
+            return api::node_locality::lowered(node_id) ==
+                   api::node_locality::lowered(g_simulated_this_mac);
+    }
+    static const api::node_locality::ThisMac mac = this_mac_identity();
+    return api::node_locality::is_this_mac(node_id, mac);
+}
+
+void native_simulate_this_mac_node(const char* node_id) {
+    std::lock_guard<std::mutex> lk(g_drop_mu);
+    g_simulated_this_mac = node_id != nullptr ? node_id : "";
+}
+
+bool native_downscale_image(const char* src, int max_edge, const char* out) {
+    if (src == nullptr || out == nullptr || max_edge <= 0) return false;
+    @autoreleasepool {
+        NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:src]];
+        CGImageSourceRef source = CGImageSourceCreateWithURL(
+            (__bridge CFURLRef)url,
+            (__bridge CFDictionaryRef)@{(__bridge NSString*)kCGImageSourceShouldCache : @NO});
+        if (source == nullptr || CGImageSourceGetCount(source) == 0) {
+            if (source != nullptr) CFRelease(source);
+            return false;
+        }
+        // PNG or JPEG only. A GIF or WebP may be a sequence, and
+        // flattening somebody's animation to its first frame is a
+        // worse surprise than a large file.
+        CFStringRef type = CGImageSourceGetType(source);
+        const bool png = type != nullptr &&
+                         CFStringCompare(type, CFSTR("public.png"), 0) == kCFCompareEqualTo;
+        const bool jpeg = type != nullptr &&
+                          CFStringCompare(type, CFSTR("public.jpeg"), 0) == kCFCompareEqualTo;
+        NSDictionary* props = [(NSDictionary*)CGImageSourceCopyPropertiesAtIndex(
+            source, 0, nullptr) autorelease];
+        const int w = [props[(__bridge NSString*)kCGImagePropertyPixelWidth] intValue];
+        const int h = [props[(__bridge NSString*)kCGImagePropertyPixelHeight] intValue];
+        // A bomb guard beside the caller's byte cap: dimensions this
+        // size aren't a picture somebody meant to send.
+        if ((!png && !jpeg) || w <= 0 || h <= 0 ||
+            static_cast<long long>(w) * h > 200LL * 1000 * 1000 ||
+            std::max(w, h) <= max_edge) {
+            CFRelease(source);
+            return false;
+        }
+        // The thumbnail path, not a redraw: ImageIO decodes at the
+        // size asked for and applies the orientation on the way.
+        NSDictionary* options = @{
+            (__bridge NSString*)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+            (__bridge NSString*)kCGImageSourceCreateThumbnailWithTransform : @YES,
+            (__bridge NSString*)kCGImageSourceThumbnailMaxPixelSize : @(max_edge),
+            (__bridge NSString*)kCGImageSourceShouldCacheImmediately : @YES,
+        };
+        CGImageRef small = CGImageSourceCreateThumbnailAtIndex(
+            source, 0, (__bridge CFDictionaryRef)options);
+        CFRelease(source);
+        if (small == nullptr) return false;
+        NSURL* dest = [NSURL fileURLWithPath:[NSString stringWithUTF8String:out]];
+        CGImageDestinationRef writer = CGImageDestinationCreateWithURL(
+            (__bridge CFURLRef)dest, png ? CFSTR("public.png") : CFSTR("public.jpeg"), 1, nullptr);
+        if (writer == nullptr) {
+            CGImageRelease(small);
+            return false;
+        }
+        // No properties dictionary from the source: the copy carries
+        // pixels, not where and when they were taken.
+        NSDictionary* write = jpeg ? @{(__bridge NSString*)kCGImageDestinationLossyCompressionQuality : @0.85}
+                                   : @{};
+        CGImageDestinationAddImage(writer, small, (__bridge CFDictionaryRef)write);
+        const bool ok = CGImageDestinationFinalize(writer);
+        CFRelease(writer);
+        CGImageRelease(small);
+        return ok;
+    }
+}
+
 int native_pick_attachments(void) {
     if (const char* test = std::getenv("HANABI_PICK_FILE_TEST");
         test != nullptr && test[0] != '\0') {
@@ -2199,7 +2330,10 @@ int native_pick_attachments(void) {
     }
     @autoreleasepool {
         NSOpenPanel* panel = [NSOpenPanel openPanel];
-        panel.canChooseDirectories = NO;
+        // A folder rides the same queue a drop does: intake stages
+        // its path when the thread runs on this Mac and says why not
+        // when it doesn't.
+        panel.canChooseDirectories = YES;
         panel.canChooseFiles = YES;
         panel.allowsMultipleSelection = YES;
         panel.prompt = @"Attach";

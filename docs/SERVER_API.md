@@ -1387,6 +1387,16 @@ Attaching a node that's already attached succeeds from the snapshot without
 sending anything, and either `node_attached` or `node_reserved` for that id
 settles the command.
 
+Nothing on the wire says which node is the machine the window runs
+on, and the client needs that fact before it lets a folder from
+this disk go into a message as a path. It recognises its own Mac
+from the names macOS knows and its serial, compared locally and
+sent nowhere, and it fails closed: an id it can't recognise is
+another machine, so the folder is refused rather than uploaded.
+A server could retire the guesswork by marking the caller's own
+machine on the roster — one boolean on a node row, or the node's
+host name among its attributes.
+
 ### 11.4 Fork
 
 ```json

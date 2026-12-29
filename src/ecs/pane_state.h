@@ -190,14 +190,29 @@ inline api::OutgoingMessage snapshot_outgoing(
     PaneState& state, std::string text, api::OutgoingTarget target,
     bool supportsAttachments) {
     std::vector<api::Attachment> files;
-    if (supportsAttachments) {
-        files = state.attachments;
-    } else if (!state.attachments.empty()) {
+    std::vector<std::string> folders;
+    bool heldFiles = false;
+    for (const api::Attachment& a : state.attachments) {
+        if (a.folder_path) {
+            // A path is words, so it goes even where files can't.
+            if (!text.empty()) text += "\n\n";
+            // One blank line before the group, one line each.
+            if (!folders.empty()) text.pop_back();
+            text += api::attachments::folder_path_line(a);
+            folders.push_back(a.path);
+        } else if (supportsAttachments) {
+            files.push_back(a);
+        } else {
+            heldFiles = true;
+        }
+    }
+    if (heldFiles) {
         state.attachmentNotice =
             "Text sent; files stayed here because this backend cannot upload them.";
     }
     api::OutgoingMessage message = api::attachments::outgoing(
         std::move(text), std::move(files), std::move(target));
+    message.folder_paths = std::move(folders);
     if (!message.attachments.empty()) message.auto_retry = false;
     return message;
 }

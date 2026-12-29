@@ -530,7 +530,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         else if (state.replyDraft.find(message.text) == std::string::npos)
             state.replyDraft = message.text + "\n\n" + state.replyDraft;
         for (const auto& attachment : message.attachments) {
-            if (state.attachments.size() >= api::attachments::kMaxCount) break;
+            if (api::attachments::file_count(state.attachments) >= api::attachments::kMaxCount) break;
             if (std::find(state.attachments.begin(), state.attachments.end(),
                           attachment) == state.attachments.end())
                 state.attachments.push_back(attachment);

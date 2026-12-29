@@ -1459,12 +1459,15 @@ static void test_row_defaults_keep_the_readers_own_answers() {
     load(R"({})");
     CHECK(!s.get_thinking_open_by_default());
     CHECK(!s.get_deliveries_open_by_default());
+    CHECK(!s.get_resize_image_attachments());
     load(R"({"thinking_open_by_default":true})");
     CHECK(s.get_thinking_open_by_default());
     CHECK(!s.get_deliveries_open_by_default());
     s.set_thinking_open_by_default(false);
     s.set_deliveries_open_by_default(true);
+    s.set_resize_image_attachments(true);
     CHECK(s.load_save_file());
+    CHECK(s.get_resize_image_attachments());
     CHECK(!s.get_thinking_open_by_default());
     CHECK(s.get_deliveries_open_by_default());
 

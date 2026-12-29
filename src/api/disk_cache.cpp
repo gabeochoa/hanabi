@@ -250,7 +250,9 @@ json to_json(const Attachment& attachment) {
                 {"media_type", attachment.media_type},
                 {"file_id", attachment.file_id},
                 {"size_bytes", attachment.size_bytes},
-                {"capture_text", attachment.capture_text}};
+                {"capture_text", attachment.capture_text},
+                {"folder_path", attachment.folder_path},
+                {"folder_node", attachment.folder_node}};
 }
 
 Attachment attachment_from_json(const json& value) {
@@ -262,6 +264,8 @@ Attachment attachment_from_json(const json& value) {
     attachment.file_id = value.value("file_id", "");
     attachment.size_bytes = value.value("size_bytes", std::uint64_t{0});
     attachment.capture_text = value.value("capture_text", "");
+    attachment.folder_path = value.value("folder_path", false);
+    attachment.folder_node = value.value("folder_node", "");
     return attachment;
 }
 

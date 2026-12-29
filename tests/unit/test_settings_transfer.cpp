@@ -31,7 +31,7 @@ int main() {
     CHECK(st::is_allowed("pin_prompt_at_top"));
     for (const char* chip : {"chip_subagents", "chip_nodes", "chip_model", "chip_context", "chip_skills",
                              "chip_changes", "chip_plan", "thinking_open_by_default",
-                             "deliveries_open_by_default", "transcript_cache_threads",
+                             "deliveries_open_by_default", "resize_image_attachments", "transcript_cache_threads",
                              "transcript_cache_messages"})
         CHECK(st::is_allowed(chip));
     for (const char* state : {"open_tabs", "active_tab", "last_session", "last_read", "read_seq", "archived", "muted",

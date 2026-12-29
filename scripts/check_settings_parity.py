@@ -88,6 +88,7 @@ CLASS = {
     "chip_plan": ("settings", "chip_plan"),
     "thinking_open_by_default": ("settings", "thinking_open_by_default"),
     "deliveries_open_by_default": ("settings", "deliveries_open_by_default"),
+    "resize_image_attachments": ("settings", "resize_image_attachments"),
     "theme_rotate_secs": ("settings", "theme_rotate"),
     "restore_tabs": ("settings", "restore_tabs"),
     "preview_tabs": ("settings", "preview_tabs"),

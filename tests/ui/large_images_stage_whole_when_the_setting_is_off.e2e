@@ -1,0 +1,10 @@
+# The resize setting starts off, and off means untouched: the same
+# 2400-pixel picture stages at every pixel it arrived with.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 16
+drop_files_at 700 400 tests/fixtures/attachments/orchard-wide.png
+wait_frames 16
+expect_text "orchard-wide.png"
+expect_staged_image_edge t2 orchard-wide.png 2400

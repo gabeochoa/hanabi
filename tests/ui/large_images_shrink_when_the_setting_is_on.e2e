@@ -1,0 +1,16 @@
+# Settings > Composer > Resize image attachments, on: a 2400-pixel
+# picture stages at the setting's 1568-pixel edge, under its own
+# name, and the copy that sends is the smaller one.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","resize_image_attachments":true}
+
+require_thread t2
+wait_frames 16
+drop_files_at 700 400 tests/fixtures/attachments/orchard-wide.png
+wait_frames 16
+expect_text "orchard-wide.png"
+expect_staged_image_edge t2 orchard-wide.png 1568
+click_ui composer_reply_input
+type "the wide shot, smaller"
+key ENTER
+wait_frames 55
+expect_backend_attachment t2 orchard-wide.png

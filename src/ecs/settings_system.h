@@ -1048,6 +1048,22 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                   "settings_disclosure_chips_help");
     }
 
+    void render_resize_images_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Resize image attachments",
+                 "settings_resize_image_attachments_label");
+        const bool on = Settings::get().get_resize_image_attachments();
+        real_switch(ctx, parent, row_element_id(1), on,
+                    "settings_resize_image_attachments",
+                    [](bool v) { Settings::get().set_resize_image_attachments(v); });
+        help_line(ctx, parent, row_element_id(2),
+                  "A large PNG or JPEG shrinks to 1568 pixels on its "
+                  "longest edge when you attach it. The original file "
+                  "doesn't change.",
+                  "settings_resize_image_attachments_help");
+    }
+
     void render_theme_rotate_row(UIContext<InputAction>& ctx, Entity& parent,
                                  AppComponent& app) {
         (void)app;

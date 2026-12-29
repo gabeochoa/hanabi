@@ -146,6 +146,7 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "chip_plan",
     "thinking_open_by_default",
     "deliveries_open_by_default",
+    "resize_image_attachments",
     "transcript_cache_threads",
     "transcript_cache_messages",
     "message_index_bytes",

@@ -19,6 +19,23 @@ namespace api::attachments {
 inline constexpr std::size_t kMaxCount = 5;
 inline constexpr std::uint64_t kMaxFileBytes = 7ULL * 1024ULL * 1024ULL;
 inline constexpr std::uint64_t kMaxRequestBytes = 10ULL * 1024ULL * 1024ULL;
+// "Resize image attachments" (Settings > Composer) downscales a
+// PNG or JPEG whose longest edge passes this, at staging time, so
+// the chip, the draft and the send all carry the smaller copy. The
+// source may be larger than the send cap -- that rescue is half the
+// point -- but not without bound: a decoder shouldn't be handed a
+// file nobody meant as a picture.
+inline constexpr int kResizeLongestEdge = 1568;
+inline constexpr std::uint64_t kMaxResizeSourceBytes = 64ULL * 1024ULL * 1024ULL;
+
+// How many staged chips are files an upload would carry. Folder
+// paths aren't files, so they don't spend the file cap.
+inline std::size_t file_count(const std::vector<Attachment>& staged) {
+    std::size_t n = 0;
+    for (const Attachment& a : staged)
+        if (!a.folder_path) ++n;
+    return n;
+}
 
 inline std::string lower_extension(const std::string& path) {
     std::string ext = std::filesystem::path(path).extension().string();
@@ -60,6 +77,39 @@ inline Result<Attachment> stage(const std::string& input_path) {
     out.media_type = media_type;
     out.size_bytes = size;
     return Result<Attachment>::success(std::move(out));
+}
+
+// A folder as a path chip. The caller has already proved the thread
+// runs on this Mac (api/node_locality.h) and names the node that
+// proved it; this only checks the folder is really there. Nothing
+// is copied and nothing is read inside it.
+inline Result<Attachment> stage_folder(const std::string& input_path,
+                                       const std::string& node) {
+    std::error_code ec;
+    std::filesystem::path path = std::filesystem::absolute(input_path, ec);
+    if (ec || !std::filesystem::is_directory(path, ec) || ec)
+        return Result<Attachment>::failure("That folder is no longer available.");
+    path = path.lexically_normal();
+    while (path.has_filename() == false && path.has_parent_path() &&
+           path.parent_path() != path)
+        path = path.parent_path();
+    Attachment out;
+    out.path = path.string();
+    out.name = path.filename().string();
+    if (out.name.empty()) out.name = out.path;
+    out.folder_path = true;
+    out.folder_node = node;
+    return Result<Attachment>::success(std::move(out));
+}
+
+// The words a folder chip sends as. The node is named because a
+// thread may hold several machines and the path is only true on
+// one of them; the uploading sentence isn't needed, since a path
+// in a message never claimed to carry bytes.
+inline std::string folder_path_line(const Attachment& a) {
+    return "Folder on " + (a.folder_node.empty() ? std::string("this Mac")
+                                                 : a.folder_node) +
+           ": " + a.path;
 }
 
 inline std::string make_local_id() {
@@ -124,6 +174,10 @@ inline Result<bool> validate_message(const OutgoingMessage& message) {
         return Result<bool>::failure("A message can carry at most five files.");
     std::uint64_t encoded = message.text.size() + 256;
     for (const Attachment& attachment : message.attachments) {
+        // A folder chip becomes message text at the snapshot; one
+        // reaching a transport would be read as a file it isn't.
+        if (attachment.folder_path)
+            return Result<bool>::failure("A folder path isn't a file to upload.");
         if (attachment.media_type.empty() || attachment.name.empty())
             return Result<bool>::failure("An attachment is missing its file metadata.");
         if (attachment.size_bytes == 0)

@@ -694,6 +694,21 @@ struct AppComponent : public afterhours::BaseComponent {
     // AppKit's hover each frame; the main pane draws the highlight).
     int fileDropHoverPane = -1;
     bool fileDropHoverSupported = true;
+    // The sidebar thread rows the last frame drew, in layout points,
+    // so a file let go over one can belong to that thread. The
+    // sidebar clears and refills this every frame it builds (a
+    // hidden column leaves it empty, never stale), and intake reads
+    // last frame's rects for the same reason a row's own hover does:
+    // they're the rects the person was aiming at.
+    struct RowDropTarget {
+        std::string id;
+        float x = 0, y = 0, width = 0, height = 0;
+    };
+    std::vector<RowDropTarget> rowDropTargets;
+    // The row a drag is over, "" for none. The row lights itself and
+    // the pane wash stands down, so the highlight promises the one
+    // place the drop will land.
+    std::string fileDropHoverRowId;
 
     // One-shot: open this thread in a new pane beside the focused one (an open
     // thread is just shown). Empty = nothing asked.

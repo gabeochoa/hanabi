@@ -1024,6 +1024,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
         render_notify_kind_row(ctx, parent, "deliveries_open_by_default",
                                "settings_deliveries_open_by_default", Settings::get().get_deliveries_open_by_default(),
                                [](bool v) { Settings::get().set_deliveries_open_by_default(v); });
+    else if (id == "resize_image_attachments")
+        render_resize_images_row(ctx, parent, app);
     else if (id == "load_earlier_automatically")
         render_notify_kind_row(ctx, parent, "load_earlier_automatically",
                                "settings_load_earlier_automatically", Settings::get().get_load_earlier_automatically(),

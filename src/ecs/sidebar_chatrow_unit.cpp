@@ -102,6 +102,36 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         }
     }
 
+    // A file drag over this row lights the row itself, in the pane
+    // drop preview's accent, and records where the row stood so
+    // intake can route the let-go here. Last frame's rect, the one
+    // the person is aiming at; a row the scroll window didn't draw
+    // records nothing.
+    if (app.fileDropHoverRowId == s.id && !s.id.empty()) {
+        if (row.ent().has<afterhours::HasColor>()) {
+            theme::Color tint = theme::accent();
+            tint.a = app.fileDropHoverSupported ? 72 : 36;
+            row.ent().get<afterhours::HasColor>().set(tint);
+        }
+        div(ctx, mk(row.ent(), 98),
+            ComponentConfig{}
+                .with_absolute_position()
+                .with_translate(2.0f, 2.0f)
+                .with_size(ComponentSize{pixels(2), pixels(2)})
+                .with_ignore_pointer_events()
+                .with_transparent_bg()
+                .with_debug_name("file_drop_row_" + s.id));
+    }
+    if (row.ent().has<afterhours::ui::UIComponent>()) {
+        const RectangleType r = afterhours::ui::detail::apply_ancestor_transform(
+            row.ent(), row.ent().get<afterhours::ui::UIComponent>().rect());
+        if (r.width > 0 && r.height > 0) {
+            const float k = hanabi::viewport::scale();
+            app.rowDropTargets.push_back(
+                {s.id, r.x / k, r.y / k, r.width / k, r.height / k});
+        }
+    }
+
     row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
         [](Entity&) {});
     // Defer the open-thread decision: a click on the STAR (a child button)

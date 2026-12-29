@@ -63,3 +63,24 @@ pdf.extend(
 # scripted test. Deliberately tiny: what is being exercised is the extension,
 # not the bytes.
 (HERE / "sample.zip").write_bytes(b"PK\x03\x04not really a zip, and that is the point\n")
+
+# A wide picture for the resize setting: 2400x1600, comfortably past
+# the 1568-pixel edge the setting shrinks to, and a smooth gradient
+# so the fixture itself stays small.
+WIDE_W, WIDE_H = 2400, 1600
+rows = []
+for y in range(WIDE_H):
+    row = bytearray([0])
+    for x in range(WIDE_W):
+        r = 36 + (x * 90 // (WIDE_W - 1))
+        g = 72 + (y * 110 // (WIDE_H - 1))
+        b = 120 + ((x + y) * 60 // (WIDE_W + WIDE_H - 2))
+        if (x - 1750) ** 2 + (y - 420) ** 2 < 42000:
+            r, g, b = 247, 181, 70
+        row.extend((r, g, b, 255))
+    rows.append(bytes(row))
+png = b"\x89PNG\r\n\x1a\n"
+png += chunk(b"IHDR", struct.pack(">IIBBBBB", WIDE_W, WIDE_H, 8, 6, 0, 0, 0))
+png += chunk(b"IDAT", zlib.compress(b"".join(rows), 9))
+png += chunk(b"IEND", b"")
+(HERE / "orchard-wide.png").write_bytes(png)

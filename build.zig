@@ -89,6 +89,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_face_marks", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_face_marks.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_status_glyph", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_status_glyph.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_attachment_chip", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_attachment_chip.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_node_locality", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_node_locality.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_space_manage", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_space_manage.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_face_menubar", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_face_menubar.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_caret_clock", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_caret_clock.cpp" }, .frameworks = &.{  } },
@@ -119,7 +120,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_design_tokens", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_design_tokens.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_font_weights", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_font_weights.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_code_font", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_code_font.cpp" }, .frameworks = &.{  } },
-    .{ .name = "test_script_fallback_fonts", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_script_fallback_fonts.cpp", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents", "ServiceManagement" } },
+    .{ .name = "test_script_fallback_fonts", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_script_fallback_fonts.cpp", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents", "ServiceManagement", "ImageIO", "IOKit", "SystemConfiguration" } },
     .{ .name = "test_native_menu", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_native_menu.cpp", "src/native_menu.mm" }, .frameworks = &.{ "AppKit", "CoreGraphics" } },
     .{ .name = "test_native_menu_snapshot", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_menu_snapshot.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_halt_state", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_halt_state.cpp" }, .frameworks = &.{  } },
@@ -256,7 +257,7 @@ const tests = [_]TestSpec{
     .{ .name = "bench_catalog", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_catalog.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "bench_chat_providers", .kind = .perf, .arc = true, .srcs = &.{ "tools/bench_chat_providers.cpp", "src/api/chat_providers.cpp", "src/api/backend_endpoints.cpp", "src/api/http_client.cpp", "src/api/journal_auth.cpp" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_journal_local", .kind = .unit, .arc = true, .srcs = &.{ "tests/e2e/test_journal_local.cpp", "src/api/backend_endpoints.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
-    .{ .name = "test_native_extras", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_extras.mm", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents", "ServiceManagement" } },
+    .{ .name = "test_native_extras", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_native_extras.mm", "src/native_extras.mm" }, .frameworks = &.{ "AppKit", "AVFoundation", "ScreenCaptureKit", "Carbon", "CoreSpotlight", "CoreText", "MetalKit", "UniformTypeIdentifiers", "UserNotifications", "Intents", "ServiceManagement", "ImageIO", "IOKit", "SystemConfiguration" } },
     .{ .name = "test_file_drop_bridge", .kind = .app, .arc = false, .srcs = &.{ "tests/unit/test_file_drop_bridge.mm", "src/native_extras.mm", "src/sokol_impl.mm" }, .frameworks = &.{  } },
     .{ .name = "test_session_privacy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_session_privacy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_spotlight_catalog", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_spotlight_catalog.cpp" }, .frameworks = &.{  } },
@@ -329,6 +330,7 @@ const run_by_default = [_][]const u8{
     "test_face_marks",
     "test_status_glyph",
     "test_attachment_chip",
+    "test_node_locality",
     "test_space_manage",
     "test_face_menubar",
     "test_caret_clock",
@@ -623,6 +625,7 @@ const frameworks = [_][]const u8{
     "CoreFoundation", "CoreServices", "CoreText",           "Metal",        "MetalKit",
     "Cocoa",          "QuartzCore",   "Carbon",             "CoreSpotlight", "UniformTypeIdentifiers",
     "UserNotifications", "AVFoundation", "ScreenCaptureKit", "Intents", "ServiceManagement", "WebKit",
+    "ImageIO", "IOKit", "SystemConfiguration",
 };
 
 const cxx_std = "-std=c++23";

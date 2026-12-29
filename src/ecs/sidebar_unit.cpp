@@ -139,6 +139,11 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     auto* layout = find_singleton<LayoutComponent>();
     auto* app = find_singleton<AppComponent>();
     if (!layout || !app) return;
+    // Row drop targets belong to the frame that drew them. Clearing
+    // before every early return below is what keeps a folded rail or
+    // an open Settings column from taking drops at rects nobody can
+    // see any more.
+    app->rowDropTargets.clear();
     // The rail's hover clock: frame time, or a fixed 1/60 s a frame under
     // the scripted harness (the tooltip's own rule), so a 0.2 s rest is a
     // number of frames a script can wait for.

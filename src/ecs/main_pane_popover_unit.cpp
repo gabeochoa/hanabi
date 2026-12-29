@@ -1608,6 +1608,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
         // still says which file this is.
         const std::string path = att.path;
         const bool image = att.is_image();
+        const bool folder = att.folder_path;
         auto thumb = button(ctx, mk(chip.ent(), 1),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(22), pixels(22)})
@@ -1616,13 +1617,24 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
                 .with_margin(Margin{.right = pixels(6)})
                 .with_transparent_bg()
                 .with_roundness(0.0f)
-                .with_on_draw_bg([path, image, chipInk](RectangleType r) {
+                .with_on_draw_bg([path, image, folder, chipInk](RectangleType r) {
                     if (image) {
                         hanabi::inline_image::draw(path, r.x, r.y, r.width,
                                                    r.height);
                         return;
                     }
                     const theme::Color ink = chipInk;
+                    if (folder) {
+                        // A folder, tab and all: the one chip here
+                        // that isn't a file shouldn't wear a file.
+                        const auto line = [&](float x1, float y1, float x2, float y2) {
+                            afterhours::draw_line_ex({r.x + x1, r.y + y1},
+                                                     {r.x + x2, r.y + y2}, 1.0f, ink);
+                        };
+                        line(2, 6, 8, 6); line(8, 6, 10, 8); line(10, 8, 20, 8);
+                        line(20, 8, 20, 18); line(20, 18, 2, 18); line(2, 18, 2, 6);
+                        return;
+                    }
                     afterhours::draw_line_ex(
                         {r.x + 4.0f, r.y + 2.0f},
                         {r.x + 18.0f, r.y + 2.0f}, 1.0f, ink);
@@ -1649,7 +1661,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
 
         div(ctx, mk(chip.ent(), 2),
             ComponentConfig{}
-                .with_label(att.name)
+                .with_label(folder ? att.path : att.name)
                 // Thumb, its gap, the remove control, and the chip's
                 // own padding come off first; the old 56 forgot the
                 // padding and overflowed every chip by 8.
@@ -1661,7 +1673,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name("attach_name_" + idx));
+                .with_debug_name((folder ? "folder_path_" : "attach_name_") + idx));
 
         auto x = button(ctx, mk(chip.ent(), 3),
             ComponentConfig{}
@@ -1764,9 +1776,16 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
     const bool canAttach = attachOwner && attachOwner->supports_attachments();
     // A refusal is the shelf sentence above; saying it again under
     // the chips was two notices for one file.
-    const std::string note = (canAttach
-                                        ? "Ready to send · 5 files max"
-                                        : "Text will send; files stay in the composer on this backend");
+    const std::size_t folders =
+        attachments.size() - api::attachments::file_count(attachments);
+    const std::string note =
+        folders == attachments.size()
+            ? "Path only \xc2\xb7 nothing uploads"
+            : !canAttach
+                  ? "Text will send; files stay in the composer on this backend"
+                  : folders > 0
+                        ? "Ready to send \xc2\xb7 folder paths don't upload"
+                        : "Ready to send \xc2\xb7 5 files max";
     div(ctx, mk(strip.ent(), 2),
         ComponentConfig{}
             .with_label(note)

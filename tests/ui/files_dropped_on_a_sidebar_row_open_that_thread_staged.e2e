@@ -1,0 +1,39 @@
+# Files let go over a sidebar row belong to that thread: the row
+# lights while the drag hovers, the thread opens with the files
+# already in its composer, and the thread that was open before
+# keeps none of them.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_DROP_DEMO=1
+
+require_thread t2
+this_mac_node shared-mac
+wait_frames 16
+expect_no_ui composer_attachments
+
+drop_hover_on_ui chat_row_id_t4
+wait_frames 8
+assert_ui file_drop_row_t4 hidden=false
+expect_no_ui file_drop_hover
+drop_hover_clear
+wait_frames 6
+expect_no_ui file_drop_row_t4
+
+drop_files_on_ui chat_row_id_t4 tests/fixtures/attachments/sample.png tests/fixtures/attachments/sample.txt
+wait_frames 20
+expect_text "Implemented the move"
+expect_text "sample.png"
+expect_text "sample.txt"
+assert_ui composer_attachments hidden=false
+assert_ui attach_chip_0 hidden=false
+assert_ui attach_chip_1 hidden=false
+expect_no_staged t2 sample.png
+expect_no_staged t2 sample.txt
+
+click_ui composer_reply_input
+type "these are yours"
+key ENTER
+wait_frames 55
+expect_backend_message t4 "these are yours"
+expect_backend_attachment t4 sample.png
+expect_backend_attachment t4 sample.txt
+expect_backend_no_message t2 "these are yours"
