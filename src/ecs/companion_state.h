@@ -11,6 +11,7 @@
 
 #include "../api/client.h"
 #include "../api/companion_wire.h"
+#include "../ui/raw_patch.h"
 
 namespace ecs {
 
@@ -25,6 +26,14 @@ struct CompanionState {
     int selectedFile = -1;
     std::optional<std::vector<api::companion::Hunk>> hunks;
     std::string fileError;
+    // The raw patch fallback for the selected file (ui/raw_patch.h).
+    // The prepared patch belongs to the hunks beside it and resets with
+    // them, so it can't outlive the file it was built from.
+    bool showRaw = false;
+    bool rawDecided = false;  // the size check ran for these hunks
+    bool rawTooBig = false;
+    std::size_t rawOffset = 0;
+    std::optional<hanabi::raw_patch::Patch> rawPatch;
 
     // A task.
     std::optional<api::companion::Task> task;
@@ -62,6 +71,11 @@ struct CompanionState {
         selectedFile = -1;
         hunks.reset();
         fileError.clear();
+        showRaw = false;
+        rawDecided = false;
+        rawTooBig = false;
+        rawOffset = 0;
+        rawPatch.reset();
         task.reset();
         project.reset();
         page = 0;

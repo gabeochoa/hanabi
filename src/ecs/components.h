@@ -48,6 +48,7 @@
 #include "../ui/bulk_select.h"
 #include "../ui/composer_queue.h"
 #include "../ui/fold_menu.h"
+#include "../ui/raw_patch.h"
 #include "../ui/send_chords.h"
 #include "../ui/menu_keys.h"
 #include "ask_card.h"
@@ -1172,6 +1173,11 @@ struct AppComponent : public afterhours::BaseComponent {
     // keyed by session and message. A reading choice for this showing,
     // never a setting.
     std::set<std::string> rawMsgs;
+    // Where each raw patch card in the transcript stands
+    // (ui/raw_patch.h), keyed by the patch's fingerprint: the same patch
+    // in two panes pages together, and a different patch can't inherit
+    // the offset.
+    std::map<std::string, std::size_t> rawPatchOffsets;
     // Notices and ask records the reader opened.
     std::set<std::string> expandedNotices;
     // Transcript: which compaction dividers the reader has opened to read the
@@ -2055,6 +2061,14 @@ struct AppComponent : public afterhours::BaseComponent {
     bool changesPopoverOpen = false;
     std::string changesFileKey;
     bool changesShowWhole = false;
+    // The raw patch fallback for the file above: showing or not, where
+    // its window stands, and the prepared patch itself. Preparing is
+    // linear and the draw asks every frame, so the patch is kept under a
+    // signature of the file's edits, the way the fold itself is.
+    bool changesShowRaw = false;
+    std::size_t changesRawOffset = 0;
+    std::string changesRawSignature;
+    std::shared_ptr<const hanabi::raw_patch::Patch> changesRawPatch;
     // A press INSIDE the panel (a file, Back, Whole file) is a step within
     // it, not a dismissal: imm::popover dismisses on the frame after any press
     // because the press leaves focus at ROOT (afterhours_gaps #599), so the

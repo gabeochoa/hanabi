@@ -34,6 +34,9 @@
 #include "companion_open.h"
 #include "components.h"
 #include "ui_imports.h"
+#include "../test_hooks.h"
+#include "../util/clipboard.h"
+#include "raw_patch_pager.h"
 
 namespace ecs {
 
@@ -146,6 +149,11 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             c.requestFile = -1;
             c.hunks.reset();
             c.fileError.clear();
+            c.showRaw = false;
+            c.rawDecided = false;
+            c.rawTooBig = false;
+            c.rawOffset = 0;
+            c.rawPatch.reset();
             c.fileGen = c.generation;
             const std::string body = api::companion::file_body(
                 c.diff->versionId, c.diff->files[static_cast<std::size_t>(c.selectedFile)].path);
@@ -476,6 +484,99 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                      theme::type::SM, "companion_file_loading");
                 return;
             }
+            // The raw patch fallback (ui/raw_patch.h), decided once for
+            // these hunks rather than scanned per frame. The drawn diff
+            // below re-diffs every hunk each frame and caps what's drawn,
+            // so a generated file both stalls the panel and ends at
+            // "open it in your browser". Past the native budget the
+            // patch itself pages here instead; a smaller file the cap
+            // still clips offers it beside the diff.
+            if (!c.rawDecided) {
+                c.rawDecided = true;
+                std::size_t bytes = 0;
+                for (const auto& h : *c.hunks) bytes += h.oldText.size() + h.newText.size();
+                if (bytes > hanabi::raw_patch::kNativeBytes) {
+                    c.rawTooBig = true;
+                } else {
+                    hanabi::raw_patch::Shape shape;
+                    for (const auto& h : *c.hunks) {
+                        hanabi::raw_patch::add_shape(shape, h.oldText);
+                        hanabi::raw_patch::add_shape(shape, h.newText);
+                    }
+                    c.rawTooBig = shape.too_big();
+                }
+                c.showRaw = c.rawTooBig;
+            }
+            const float raw_code_px =
+                theme::type::code_chrome_points(theme::type::CODE_PT);
+            if (c.showRaw) {
+                if (!c.rawPatch) {
+                    std::vector<hanabi::raw_patch::Section> sections;
+                    for (const auto& h : *c.hunks)
+                        sections.push_back(
+                            {"@@ lines " + std::to_string(h.newOffset) + "\xe2\x80\x93" +
+                                 std::to_string(h.newOffset + std::max(0, h.newLength - 1)) +
+                                 " @@",
+                             h.oldText, h.newText});
+                    c.rawPatch = hanabi::raw_patch::prepare(hanabi::raw_patch::build(
+                        d.files[static_cast<std::size_t>(c.selectedFile)].path, sections));
+                }
+                auto head = row(20, "companion_raw_head", 30.0f);
+                line(head.ent(), 1,
+                     c.rawTooBig ? "Too large for the diff view, so this is the patch itself."
+                                 : "The whole patch, a window at a time.",
+                     20.0f, theme::text_secondary(), theme::type::SM, "companion_raw_reason",
+                     c.rawTooBig ? w : std::max(80.0f, w - 76.0f));
+                if (!c.rawTooBig &&
+                    chip(head.ent(), 2, "Diff", false, 68, "companion_raw_toggle")) {
+                    c.showRaw = false;
+                    c.rawOffset = 0;
+                }
+                const auto win = hanabi::raw_patch::window(
+                    c.rawPatch->lines(), c.rawOffset,
+                    static_cast<std::size_t>(kMaxLines));
+                const bool blueOrange =
+                    Settings::get().get_diff_colors() == "blue_orange";
+                int id = 100;
+                for (std::size_t i = win.first; i < win.past; ++i) {
+                    const std::string text =
+                        hanabi::raw_patch::display_line(c.rawPatch->line(i));
+                    const bool header = text.rfind("@@", 0) == 0 ||
+                                        text.rfind("--- ", 0) == 0 ||
+                                        text.rfind("+++ ", 0) == 0;
+                    line(panel.ent(), id++, text, 17.0f,
+                         header ? theme::text_faint()
+                         : !text.empty() && text[0] == '+' ? theme::diff_added(blueOrange)
+                         : !text.empty() && text[0] == '-' ? theme::diff_removed(blueOrange)
+                                                            : theme::text_primary(),
+                         raw_code_px,
+                         "companion_raw_line_" + std::to_string(i - win.first), -1.0f,
+                         !header, true);
+                }
+                raw_patch_ui::pager(
+                    ctx, panel.ent(), 500, w, win, "companion_raw", 13,
+                    [app](std::size_t to) { app->companion.rawOffset = to; },
+                    [app] {
+                        if (!app->companion.rawPatch) return;
+                        hanabi::clipboard::set_text(app->companion.rawPatch->text);
+                        hanabi::test_hooks::record_clipboard_text(
+                            app->companion.rawPatch->text);
+                    });
+                return;
+            }
+            // A clipped diff offers its patch where it used to send the
+            // reader to a browser for lines this panel already holds.
+            const auto raw_offer = [&](int id, std::size_t more, const char* noun) {
+                auto foot = row(id, "companion_more_row", 30.0f);
+                line(foot.ent(), 1,
+                     hanabi::raw_patch::grouped(more) + " more " + noun, 18.0f,
+                     theme::text_faint(), theme::type::SM, "companion_more_lines",
+                     std::max(80.0f, w - 104.0f));
+                if (chip(foot.ent(), 2, "Raw patch", false, 96, "companion_raw_toggle")) {
+                    c.showRaw = true;
+                    c.rawOffset = 0;
+                }
+            };
             // EVERY hunk, in the layout the reader picked for diffs: a
             // range header per hunk, then context, removals and additions
             // interleaved, or the old side beside the new one. The model
@@ -530,11 +631,8 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                     ++drawn;
                 }
                 if (static_cast<int>(shown.lines.size()) > drawn)
-                    line(panel.ent(), id++,
-                         std::to_string(shown.lines.size() - static_cast<std::size_t>(drawn)) +
-                             " more lines \xe2\x80\x94 open it in your browser",
-                         18.0f, theme::text_faint(), theme::type::SM,
-                         "companion_more_lines");
+                    raw_offer(id++, shown.lines.size() - static_cast<std::size_t>(drawn),
+                              "lines");
                 return;
             }
             const float charW = std::max(1.0f, theme::text_px_mono("0", code_px));
@@ -599,10 +697,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                          "companion_split_right_" + std::to_string(i));
             }
             if (static_cast<int>(rows.size()) > drawn)
-                line(panel.ent(), id++,
-                     std::to_string(rows.size() - static_cast<std::size_t>(drawn)) +
-                         " more rows \xe2\x80\x94 open it in your browser",
-                     18.0f, theme::text_faint(), theme::type::SM, "companion_more_lines");
+                raw_offer(id++, rows.size() - static_cast<std::size_t>(drawn), "rows");
             return;
         }
 

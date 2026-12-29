@@ -143,6 +143,7 @@
 #include "../ui/changed_files.h"
 #include "../ui/unified_diff.h"
 #include "../ui/diff_view.h"
+#include "raw_patch_pager.h"
 #include "../ui/md_table_ops.h"
 #include "../ui/read_cursor.h"
 #include "../ui/slash_extras.h"
@@ -5774,21 +5775,61 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         std::vector<hanabi::diff_view::VisualRow> rows;
         std::vector<std::string> source;
         std::string title;
+        // Set instead of rows when the drawn diff can't carry the patch
+        // (ui/raw_patch.h): too large to build a row per line, or a
+        // patch the parser couldn't read. The window the reader is on
+        // lives in the app, not here, so paging doesn't re-prepare it.
+        std::optional<hanabi::raw_patch::Patch> raw;
+        std::string rawKey;
+        std::string rawReason;
     };
+    static constexpr std::size_t kRawPage = 24;
+    static constexpr float kRawReasonH = 20.0f;
+    static hanabi::raw_patch::Window diff_raw_window(const DiffDraw& d) {
+        AppComponent* app = app_singleton();
+        std::size_t offset = 0;
+        if (app != nullptr) {
+            const auto it = app->rawPatchOffsets.find(d.rawKey);
+            if (it != app->rawPatchOffsets.end()) offset = it->second;
+        }
+        return hanabi::raw_patch::window(d.raw ? d.raw->lines() : 0, offset,
+                                         kRawPage);
+    }
+    // The rows a card draws and the height they stand at, for measure
+    // and draw alike. A raw card adds its reason and its pager; its
+    // window is the same size on every page but the last, and the pager
+    // re-measures when it moves.
+    static int diff_card_rows(const DiffDraw& d) {
+        return d.raw ? static_cast<int>(diff_raw_window(d).count())
+                     : static_cast<int>(d.rows.size());
+    }
+    static float diff_card_h(const DiffDraw& d, float textW) {
+        return code_block_h(diff_card_rows(d), true) +
+               (d.raw ? kRawReasonH +
+                            raw_patch_ui::pager_h(std::max(40.0f, textW - kCodeChrome))
+                      : 0.0f);
+    }
     static bool diff_blue_orange() {
         return Settings::get().get_diff_colors() == "blue_orange";
     }
     static std::shared_ptr<const DiffDraw> diff_card_draw(
         const std::string& lang, const std::string& body, std::size_t from,
         float textW, std::size_t* afterOut = nullptr) {
-        if (!Settings::get().get_diff_cards()) return nullptr;
         std::string src;
         std::size_t after = 0;
         if (!chart_fence_body(body, from, src, after)) return nullptr;
-        const bool applies = hanabi::unified_diff::is_lang(lang)
-                                 ? hanabi::unified_diff::looks_like(src)
-                                 : lang.empty() && hanabi::unified_diff::looks_like(src);
-        if (!applies) return nullptr;
+        const bool labelled = hanabi::unified_diff::is_lang(lang);
+        const bool looks = hanabi::unified_diff::looks_like(src);
+        if (!labelled && !(lang.empty() && looks)) return nullptr;
+        // A patch past the native budget shows as itself, paged, even
+        // with diff cards off: cards off asks for plain code, and a
+        // plain block of twelve thousand rows is the hang the fallback
+        // exists to prevent. A small patch the parser can't read only
+        // falls back where a card was promised; with cards off it's
+        // already the plain block the reader asked for.
+        const bool tooBig = hanabi::raw_patch::shape_of(src).too_big();
+        const bool raw = tooBig || !looks;
+        if (!tooBig && !Settings::get().get_diff_cards()) return nullptr;
         const bool split = Settings::get().get_diff_layout() == "split";
         const bool hide = Settings::get().get_diff_hide_whitespace();
         const bool wrap = !(app_singleton() && !app_singleton()->wrapCodeLines);
@@ -5796,15 +5837,48 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         // Pairing a run is real work and the draw asks every frame. The
         // source plus everything that can move a row is the whole key, so
         // an entry can't go stale when a setting flips.
-        const std::string key = std::to_string(static_cast<int>(inner)) + "/" +
-                                std::to_string(static_cast<int>(mono_char_w() * 100.0f)) +
-                                (split ? "/split" : "/stacked") + (hide ? "/hide" : "") +
-                                (wrap ? "/wrap\n" : "\n") + src;
+        // A raw patch doesn't wrap or pair, so width and the diff
+        // settings can't move its lines; its key is the patch alone,
+        // fingerprinted rather than copied whole every frame.
+        const std::string key =
+            raw ? "raw/" + hanabi::raw_patch::fingerprint(src)
+                : std::to_string(static_cast<int>(inner)) + "/" +
+                      std::to_string(static_cast<int>(mono_char_w() * 100.0f)) +
+                      (split ? "/split" : "/stacked") + (hide ? "/hide" : "") +
+                      (wrap ? "/wrap\n" : "\n") + src;
         static std::unordered_map<std::string, std::shared_ptr<const DiffDraw>> memo;
         static std::deque<std::string> order;
         if (afterOut) *afterOut = after;
         if (const auto it = memo.find(key); it != memo.end()) return it->second;
         auto draw = std::make_shared<DiffDraw>();
+        if (raw) {
+            draw->raw = hanabi::raw_patch::prepare(src);
+            draw->rawKey = key;
+            draw->rawReason =
+                tooBig ? "Too large for the diff view, so this is the patch itself."
+                       : "The diff view couldn't read this patch, so this is the patch itself.";
+            // The file it names, from its first lines alone: reading
+            // the whole patch for a title is the work this avoids.
+            std::string path;
+            for (std::size_t i = 0; i < draw->raw->lines() && i < 8 && path.empty(); ++i) {
+                const std::string_view l = draw->raw->line(i);
+                if (l.rfind("+++ ", 0) == 0) {
+                    const std::string p =
+                        hanabi::unified_diff::strip_path_prefix(l.substr(4));
+                    if (!p.empty() && p != "/dev/null") path = p;
+                }
+            }
+            draw->title = (path.empty() ? std::string("Raw patch") : path + "  \xc2\xb7  Raw patch") +
+                          "  \xc2\xb7  " +
+                          hanabi::raw_patch::line_count_label(draw->raw->lines());
+            memo.emplace(key, draw);
+            order.push_back(key);
+            if (order.size() > 16) {
+                memo.erase(order.front());
+                order.pop_front();
+            }
+            return draw;
+        }
         draw->split = split;
         // Tabs become two spaces before anything reads the patch, the way
         // the code block has always drawn and copied them.

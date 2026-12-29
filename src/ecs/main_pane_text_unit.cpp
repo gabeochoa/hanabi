@@ -593,7 +593,7 @@ float MainPaneSystem::rich_body_h(const std::string& bodyIn, float textW,
                         sink->merge(hanabi::text::FitInterval{
                             w, std::nextafter(w, std::numeric_limits<float>::infinity())});
                     }
-                    h += code_block_h(static_cast<int>(card->rows.size()), true);
+                    h += diff_card_h(*card, textW);
                     prevSeg = Seg::Code;
                     start = after;
                     continue;
@@ -2216,6 +2216,48 @@ void MainPaneSystem::render_diff_rows(UIContext<InputAction>& ctx, Entity& body,
                                 gutter + theme::text_px_mono(cell.text, code_font_px()) + 2.0f,
                                 1.0f, std::max(10.0f, code_line_pitch() - 2.0f));
     };
+    if (diff.raw) {
+        // The patch itself, one window at a time. A line's sign still
+        // colours it -- that much costs nothing per line drawn -- but
+        // nothing pairs, folds, wraps, or builds a row the reader
+        // isn't looking at.
+        div(ctx, mk(body, 900001),
+            ComponentConfig{}
+                .with_label(diff.rawReason)
+                .with_size(ComponentSize{pixels(innerW), pixels(kRawReasonH)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(caption_px(12.0f))
+                .with_text_inset(0.0f, 0.0f)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("diff_raw_reason"));
+        const auto w = diff_raw_window(diff);
+        for (std::size_t i = w.first; i < w.past; ++i) {
+            const std::string text =
+                hanabi::raw_patch::display_line(diff.raw->line(i));
+            const Kind kind =
+                text.rfind("@@", 0) == 0        ? Kind::Hunk
+                : text.rfind("--- ", 0) == 0 || text.rfind("+++ ", 0) == 0
+                                                 ? Kind::Header
+                : !text.empty() && text[0] == '+' ? Kind::Added
+                : !text.empty() && text[0] == '-' ? Kind::Removed
+                                                  : Kind::Context;
+            cell_div(body, 1 + static_cast<int>(i - w.first),
+                     hanabi::diff_view::Cell{true, kind, text, 0, true},
+                     innerW, 0.0f,
+                     "diff_raw_line_" + std::to_string(i - w.first));
+        }
+        AppComponent* app = app_singleton();
+        raw_patch_ui::pager(ctx, body, 900002, innerW, w, "diff_raw", 0,
+                            [app, key = diff.rawKey](std::size_t to) {
+                                if (app == nullptr) return;
+                                app->rawPatchOffsets[key] = to;
+                                invalidate_body_geometry();
+                            });
+        return;
+    }
     const float sideW = std::floor((innerW - 1.0f) / 2.0f);
     for (std::size_t i = 0; i < diff.rows.size(); ++i) {
         const auto& row = diff.rows[i];
@@ -2259,15 +2301,16 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
                        const std::vector<unsigned char>* starts,
                        const DiffDraw* diff,
                        bool streamCaret) {
-    const int n = diff ? std::max(1, static_cast<int>(diff->rows.size()))
-                       : lines.empty() ? 1 : static_cast<int>(lines.size());
+    const float blockH =
+        diff ? diff_card_h(*diff, blockW > 0.0f ? blockW : 698.0f)
+             : code_block_h(lines.empty() ? 1 : static_cast<int>(lines.size()),
+                            !lang.empty());
     const bool diffCard = diff != nullptr;
     auto block = div(ctx, mk(parent, id),
         ComponentConfig{}
             .with_size(ComponentSize{
                 pixels(std::max(40.0f, (blockW > 0.0f ? blockW : 698.0f) - 10.0f)),
-                pixels(code_block_h(n, !lang.empty()) - kCodeVMarginTop -
-                       kCodeVMarginBot)})
+                pixels(blockH - kCodeVMarginTop - kCodeVMarginBot)})
             .with_flex_direction(FlexDirection::Column)
             .with_flex_wrap(FlexWrap::NoWrap)
             .with_margin(Margin{.top = pixels(kCodeVMarginTop), .left = pixels(5),
@@ -2384,9 +2427,14 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
         hanabi::a11y::set_name(copy.ent(), "Copy this code block");
         if (copy) {
             std::string joined;
+            // A raw card copies the patch whole and exactly as written,
+            // tabs and overlong lines included; the window is a way to
+            // read it, not a smaller patch.
+            const bool haveRaw = diff != nullptr && diff->raw.has_value();
+            if (haveRaw) joined = diff->raw->text;
             // Wrapped rows rejoin without a newline: what is copied is
             // the code as written, not as wrapped.
-            for (size_t k = 0; k < lines.size(); ++k) {
+            for (size_t k = 0; !haveRaw && k < lines.size(); ++k) {
                 joined += lines[k];
                 const bool nextStarts =
                     starts == nullptr || k + 1 >= starts->size() || (*starts)[k + 1] != 0;
@@ -3009,9 +3057,10 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
             }
             const float reasonH =
                 chartReason.empty() ? 0.0f : chart_reason_h(chartReason, textW);
-            const float blockH = reasonH + code_block_h(
-                static_cast<int>(card ? card->rows.size() : codeLines.size()),
-                card != nullptr || !lang.empty());
+            const float blockH =
+                reasonH + (card ? diff_card_h(*card, textW)
+                                : code_block_h(static_cast<int>(codeLines.size()),
+                                               !lang.empty()));
             const float segTop = y;
             const float segBot = y + blockH;
             y = segBot;

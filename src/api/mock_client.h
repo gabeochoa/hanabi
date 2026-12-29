@@ -91,6 +91,30 @@ inline int64_t mock_now() {
     return pinned != 0 ? pinned : static_cast<int64_t>(std::time(nullptr));
 }
 
+// A generated variety catalog, for the raw patch fixtures: `count` lines
+// that all differ between the two sides, the shape a code generator
+// leaves behind when a season turns. Invented rows, deterministic.
+inline std::string generated_catalog(int count, bool renewed) {
+    static const char* kNames[] = {"Gravenstein", "Ashmead",  "Calville", "Reinette",
+                                   "Court Pendu", "Keswick",  "Belle de Boskoop",
+                                   "Zabergau",    "Jacob Lebel", "Ontario"};
+    static const char* kSeasons[] = {"early", "mid", "late"};
+    std::string out;
+    out.reserve(static_cast<std::size_t>(count) * 72);
+    for (int i = 1; i <= count; ++i) {
+        char id[16];
+        std::snprintf(id, sizeof(id), "variety-%05d", i);
+        out += "  {\"";
+        out += id;
+        out += "\", \"";
+        out += kNames[i % 10];
+        out += "\", " + std::to_string(140 + (i * 37) % 90 + (renewed ? 4 : 0)) +
+               ", \"" + kSeasons[i % 3] + "\", " +
+               std::to_string(2 + i % 5) + "},\n";
+    }
+    return out;
+}
+
 class MockClient : public Client {
   public:
     std::string backend_label() const override { return "mock"; }
@@ -2277,6 +2301,24 @@ class MockClient : public Client {
                 {{"viewer", {{"sensitive_mode", json{{"allowed", admitted}}}}}});
         }
         if (has("query HanabiCompanionDiffFile(")) {
+            const char* dd = std::getenv("HANABI_DIFF_DEMO");
+            if (dd != nullptr && *dd == '3') {
+                const std::string path =
+                    vars.contains("paths") ? vars["paths"][0].get<std::string>() : "";
+                // The generated catalog, and a schedule the panel clips.
+                const int count = path == "generated/catalog.cpp" ? 6000 : 60;
+                json hunks = json::array(
+                    {{{"old_contents", generated_catalog(count, false)},
+                      {"new_contents", generated_catalog(count, true)},
+                      {"new_offset", 1}, {"new_length", count}}});
+                return Result<json>::success(
+                    {{"diff_version",
+                      {{"id", vars.value("version", std::string())},
+                       {"version_files",
+                        {{"nodes", json::array({{{"filename", path},
+                                                 {"change_type", "TYPE_CHANGE"},
+                                                 {"comparison_hunks", hunks}}})}}}}}});
+            }
             json hunks = json::array(
                 {{{"old_contents", "int total() {\n  return 1;\n}\n"},
                   {"new_contents", "int total() {\n  return 2;\n}\n"},
@@ -2296,7 +2338,27 @@ class MockClient : public Client {
         if (has("query HanabiCompanionDiff(")) {
             const std::int64_t n = vars["queryParams"][0]["numbers"][0].get<std::int64_t>();
             json nodes = json::array();
-            if (n != 404)
+            const char* ddemo = std::getenv("HANABI_DIFF_DEMO");
+            if (n != 404 && ddemo != nullptr && *ddemo == '3')
+                nodes.push_back(
+                    {{"number", n},
+                     {"diff_title", "Regenerate the variety catalog for the new season"},
+                     {"commit_message", "Summary: every row moved by four days."},
+                     {"file_count", 2},
+                     {"repository", {{"name", "orchard"}}},
+                     {"status_badge", {{"label", "Needs Review"}}},
+                     {"latest_visible_version",
+                      {{"id", "ver-" + std::to_string(n)},
+                       {"number", "7"},
+                       {"ordinal_label", {{"abbreviated", "V3"}}},
+                       {"version_files",
+                        {{"nodes", json::array({{{"filename", "generated/catalog.cpp"},
+                                                 {"change_type", "TYPE_CHANGE"},
+                                                 {"add_lines", 6000}, {"delete_lines", 6000}},
+                                                {{"filename", "src/orchard/replanting.cpp"},
+                                                 {"change_type", "TYPE_CHANGE"},
+                                                 {"add_lines", 60}, {"delete_lines", 60}}})}}}}}});
+            else if (n != 404)
                 nodes.push_back(
                     {{"number", n},
                      {"diff_title", "Reconcile harvest with one retry"},
@@ -4343,6 +4405,24 @@ class MockClient : public Client {
                      {"old_string", "a"},
                      {"new_string", "b"}},
                     "failed"));
+                if (std::string(std::getenv("HANABI_CHANGES_DEMO")) == "2") {
+                    // The raw patch fixtures: a replanting schedule the
+                    // panel has to clip, and the generated catalog it
+                    // can't draw as a diff at all -- six thousand lines
+                    // changed on each side.
+                    s.messages.push_back(call(
+                        "c5", "edit",
+                        {{"file_path", "src/orchard/replanting.cpp"},
+                         {"old_string", generated_catalog(60, false)},
+                         {"new_string", generated_catalog(60, true)}},
+                        "completed"));
+                    s.messages.push_back(call(
+                        "c6", "edit",
+                        {{"file_path", "generated/catalog.cpp"},
+                         {"old_string", generated_catalog(6000, false)},
+                         {"new_string", generated_catalog(6000, true)}},
+                        "completed"));
+                }
             }
             if (std::getenv("HANABI_COMPACT_DEMO") != nullptr) {
                 Message c;
@@ -5872,6 +5952,49 @@ class MockClient : public Client {
                  hrs_ago(1), ""},
             };
             v.push_back(std::move(s));
+        }
+        if (const char* dd = std::getenv("HANABI_DIFF_DEMO"); dd && *dd == '3') {
+            // The patch the diff view can't carry, twice over: one it
+            // can't read, and the generated catalog with six thousand
+            // lines changed on each side.
+            Session s;
+            s.summary = calm("rrawpatch", "the generated catalog", hrs_ago(1), "active",
+                             ThreadState::Unknown, "raw patch fixture");
+            std::string patch =
+                "```diff\n--- a/generated/catalog.cpp\n+++ b/generated/catalog.cpp\n"
+                "@@ -1,6000 +1,6000 @@\n";
+            const auto side = [&](char sign, bool renewed) {
+                const std::string text = generated_catalog(6000, renewed);
+                std::size_t at = 0;
+                while (at < text.size()) {
+                    const std::size_t nl = text.find('\n', at);
+                    patch.push_back(sign);
+                    patch.append(text, at, nl - at + 1);
+                    at = nl + 1;
+                }
+            };
+            side('-', false);
+            side('+', true);
+            patch += "```";
+            s.messages = {
+                {"rp1", Role::User, "what did the generator change?", hrs_ago(2), ""},
+                {"rp3", Role::Assistant,
+                 "Every row moved by four days.\n\n" + patch,
+                 mins_ago(30), ""},
+            };
+            v.push_back(std::move(s));
+            Session lost;
+            lost.summary = calm("rlosthunks", "the pasted patch", hrs_ago(1), "active",
+                                ThreadState::Unknown, "raw patch fixture");
+            lost.messages = {
+                {"lh1", Role::User, "can you read this patch?", hrs_ago(2), ""},
+                {"lh2", Role::Assistant,
+                 "It lost its hunks on the way here, so I'm showing it as it arrived.\n\n```diff\n"
+                 "generated/catalog.cpp, probably\n- the old season\n+ the new one\n"
+                 "(the rest was trimmed by whoever pasted this)\n```",
+                 hrs_ago(1), ""},
+            };
+            v.push_back(std::move(lost));
         }
         if (const char* mi = std::getenv("HANABI_MD_IMAGE_DEMO"); mi && *mi == '1') {
             std::error_code ec;

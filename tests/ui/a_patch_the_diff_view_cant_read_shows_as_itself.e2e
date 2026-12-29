@@ -1,0 +1,13 @@
+# A fence labelled as a patch that lost its hunks on the way here. The
+# card doesn't pretend, and it doesn't drop the text either: it says
+# the diff view couldn't read it and shows the patch itself.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rlosthunks"],"active_tab":"rlosthunks","theme":"dark"}
+# env: HANABI_DIFF_DEMO=3 HANABI_OPEN=rlosthunks
+require_thread rlosthunks
+wait_frames 16
+assert_ui diff_card_title text="Raw patch  ·  4 lines"
+expect_text "The diff view couldn't read this patch, so this is the patch itself."
+expect_text "generated/catalog.cpp, probably"
+expect_text "- the old season"
+assert_ui diff_raw_window text="Lines 1–4 of 4"

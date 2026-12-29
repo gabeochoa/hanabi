@@ -145,6 +145,11 @@ inline void clear_backend_state(AppComponent& app) {
     app.thinkingRows.clear();
     app.deliveryRows.clear();
     app.rawMsgs.clear();
+    app.rawPatchOffsets.clear();
+    app.changesShowRaw = false;
+    app.changesRawOffset = 0;
+    app.changesRawSignature.clear();
+    app.changesRawPatch.reset();
     app.expandedNotices.clear();
     app.expandedCompaction.clear();
     app.expandedTables.clear();

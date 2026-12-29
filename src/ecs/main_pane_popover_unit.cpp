@@ -2170,6 +2170,8 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
         changesPopoverWasOpen_ = false;
         app.changesFileKey.clear();
         app.changesShowWhole = false;
+        app.changesShowRaw = false;
+        app.changesRawOffset = 0;
         app.changesStayOpen = false;
         return;
     }
@@ -2190,11 +2192,73 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
         api::changes::Side side;
         std::string text;
         bool header = false;
+        bool raw = false;  // the patch line whole, sign included
     };
     std::vector<Shown> shown;
-    std::string whole;
-    const bool wholeKnown = file != nullptr && api::changes::whole_text(*file, &whole);
+    // The raw patch fallback (ui/raw_patch.h). This panel used to
+    // re-diff and re-fold the whole file on every frame to draw two
+    // dozen lines, then count the rest as "more lines" nobody could
+    // reach. Past the native budget it skips the diff entirely and
+    // pages the patch itself; a smaller file the panel still has to
+    // clip offers the same patch beside the diff.
+    bool rawTooBig = false;
     if (file != nullptr) {
+        std::size_t bytes = 0;
+        for (const auto& e : file->edits) bytes += e.oldText.size() + e.newText.size();
+        if (bytes > hanabi::raw_patch::kNativeBytes) {
+            rawTooBig = true;  // no scan needed to know this one
+        } else {
+            hanabi::raw_patch::Shape shape;
+            for (const auto& e : file->edits) {
+                hanabi::raw_patch::add_shape(shape, e.oldText);
+                hanabi::raw_patch::add_shape(shape, e.newText);
+            }
+            rawTooBig = shape.too_big();
+        }
+    }
+    const bool rawShowing = file != nullptr && (rawTooBig || app.changesShowRaw);
+    std::shared_ptr<const hanabi::raw_patch::Patch> rawPatch;
+    hanabi::raw_patch::Window rawWindow;
+    constexpr std::size_t kRawPage = 20;
+    if (rawShowing) {
+        std::string sig = file->key;
+        for (const auto& e : file->edits)
+            sig += "/" + std::to_string(e.oldText.size()) + ":" +
+                   std::to_string(e.newText.size()) + ":" +
+                   std::to_string(e.additions) + ":" + std::to_string(e.deletions) +
+                   (e.writesWhole ? "w" : "");
+        if (app.changesRawSignature != sig || !app.changesRawPatch) {
+            std::vector<hanabi::raw_patch::Section> sections;
+            for (std::size_t k = 0; k < file->edits.size(); ++k)
+                sections.push_back(
+                    {file->edits.size() > 1
+                         ? "@@ edit " + std::to_string(k + 1) + " of " +
+                               std::to_string(file->edits.size()) + " @@"
+                         : "@@ the change the transcript recorded @@",
+                     file->edits[k].oldText, file->edits[k].newText});
+            app.changesRawPatch = std::make_shared<const hanabi::raw_patch::Patch>(
+                hanabi::raw_patch::prepare(hanabi::raw_patch::build(file->path, sections)));
+            app.changesRawSignature = sig;
+        }
+        rawPatch = app.changesRawPatch;
+        rawWindow = hanabi::raw_patch::window(rawPatch->lines(), app.changesRawOffset,
+                                              kRawPage);
+        for (std::size_t i = rawWindow.first; i < rawWindow.past; ++i) {
+            std::string text = hanabi::raw_patch::display_line(rawPatch->line(i));
+            const bool header = text.rfind("@@", 0) == 0 ||
+                                text.rfind("--- ", 0) == 0 || text.rfind("+++ ", 0) == 0;
+            shown.push_back({!header && !text.empty() && text[0] == '+'
+                                 ? api::changes::Side::Added
+                             : !header && !text.empty() && text[0] == '-'
+                                 ? api::changes::Side::Removed
+                                 : api::changes::Side::Context,
+                             std::move(text), header, true});
+        }
+    }
+    std::string whole;
+    const bool wholeKnown =
+        file != nullptr && !rawShowing && api::changes::whole_text(*file, &whole);
+    if (file != nullptr && !rawShowing) {
         if (app.changesShowWhole && wholeKnown) {
             for (auto& l : api::changes::split_lines(whole))
                 shown.push_back({api::changes::Side::Context, std::move(l)});
@@ -2233,8 +2297,10 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             }
         }
     }
-    const int drawnLines = std::min<int>(kMaxLines, static_cast<int>(shown.size()));
-    const bool clipped = static_cast<int>(shown.size()) > drawnLines;
+    const int drawnLines = rawShowing
+                               ? static_cast<int>(shown.size())
+                               : std::min<int>(kMaxLines, static_cast<int>(shown.size()));
+    const bool clipped = !rawShowing && static_cast<int>(shown.size()) > drawnLines;
     float popH = 16.0f + 28.0f;
     if (file == nullptr) {
         popH += kRowH * static_cast<float>(files.size());
@@ -2246,7 +2312,9 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             }
         }
     } else
-        popH += 26.0f + kLineH * static_cast<float>(drawnLines) + (clipped ? 18.0f : 0.0f);
+        popH += 26.0f + kLineH * static_cast<float>(drawnLines) +
+                (clipped ? 18.0f : 0.0f) +
+                (rawShowing ? 20.0f + raw_patch_ui::pager_h(kPopW - 20.0f) : 0.0f);
 
     const auto previousSurface = ctx.theme.surface;
     ctx.theme.surface = theme::panel_bg_2();
@@ -2330,6 +2398,8 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             hanabi::ui::act_on_press(markTile, [&app, key = f.key] {
                 app.changesFileKey = key;
                 app.changesShowWhole = false;
+                app.changesShowRaw = false;
+                app.changesRawOffset = 0;
                 app.changesStayOpen = true;
             });
             div(ctx, mk(row.ent(), 2),
@@ -2358,6 +2428,8 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             hanabi::ui::act_on_press(row, [&app, key = f.key] {
                 app.changesFileKey = key;
                 app.changesShowWhole = false;
+                app.changesShowRaw = false;
+                app.changesRawOffset = 0;
                 app.changesStayOpen = true;
             });
         }
@@ -2387,6 +2459,8 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             hanabi::ui::act_on_press(row, [&app, key = f.key] {
                 app.changesFileKey = key;
                 app.changesShowWhole = false;
+                app.changesShowRaw = false;
+                app.changesRawOffset = 0;
                 app.changesStayOpen = true;
             });
         }
@@ -2414,13 +2488,16 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
     hanabi::ui::act_on_press(back, [&app] {
         app.changesFileKey.clear();
         app.changesShowWhole = false;
+        app.changesShowRaw = false;
+        app.changesRawOffset = 0;
         app.changesStayOpen = true;
     });
     div(ctx, mk(bar.ent(), 2),
         ComponentConfig{}
             .with_label(file->path + "   " +
                         api::changes::counts(file->additions(), file->deletions()))
-            .with_size(ComponentSize{pixels(kPopW - 20.0f - 70.0f - (wholeKnown ? 110.0f : 0.0f)),
+            .with_size(ComponentSize{pixels(kPopW - 20.0f - 70.0f - (wholeKnown ? 110.0f : 0.0f) -
+                                            ((clipped || app.changesShowRaw) && !rawTooBig ? 98.0f : 0.0f)),
                                      pixels(24)})
             .with_margin(Margin{.left = pixels(8)})
             .with_transparent_bg()
@@ -2446,9 +2523,42 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             app.changesStayOpen = true;
         });
     }
+    // A clipped diff offers its patch; the patch offers the diff back.
+    // A file past the native budget gets no diff button, because there
+    // isn't a diff view of it to go back to.
+    if ((clipped || app.changesShowRaw) && !rawTooBig) {
+        auto toggle = button(ctx, mk(bar.ent(), 4),
+            ComponentConfig{}
+                .with_label(app.changesShowRaw ? "Diff" : "Raw patch")
+                .with_size(ComponentSize{pixels(90), pixels(24)})
+                .with_margin(Margin{.left = pixels(8)})
+                .with_transparent_bg()
+                .with_border(theme::border_raised(), pixels(1.0f))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("changes_raw_toggle"));
+        hanabi::a11y::describe(toggle.ent(),
+                               {.value = app.changesShowRaw ? "Show the diff"
+                                                            : "Show the raw patch",
+                                .role = hanabi::a11y::Role::Button});
+        hanabi::ui::act_on_press(toggle, [&app] {
+            app.changesShowRaw = !app.changesShowRaw;
+            app.changesRawOffset = 0;
+            app.changesShowWhole = false;
+            app.changesStayOpen = true;
+        });
+    }
+    if (rawShowing)
+        text_row(98,
+                 rawTooBig ? "Too large for the diff view, so this is the patch itself."
+                           : "The whole patch, a window at a time.",
+                 20.0f, theme::text_secondary(), "changes_raw_reason",
+                 theme::type::CAPTION_PT);
     for (int i = 0; i < drawnLines; ++i) {
         const Shown& l = shown[static_cast<std::size_t>(i)];
-        const char* sign = l.header ? "" :
+        const char* sign = l.header || l.raw ? "" :
             (l.side == api::changes::Side::Added ? "+ " :
              (l.side == api::changes::Side::Removed ? "\xe2\x88\x92 " : "  "));
         const theme::Color ink =
@@ -2496,6 +2606,18 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
         text_row(99, std::to_string(shown.size() - static_cast<std::size_t>(drawnLines)) +
                          " more lines",
                  18.0f, theme::text_secondary(), "changes_more");
+    if (rawShowing)
+        raw_patch_ui::pager(
+            ctx, pop.ent(), 500, kPopW - 20.0f, rawWindow, "changes_raw", 8,
+            [&app](std::size_t to) {
+                app.changesRawOffset = to;
+                app.changesStayOpen = true;
+            },
+            [&app, rawPatch] {
+                app.changesStayOpen = true;
+                hanabi::clipboard::set_text(rawPatch->text);
+                hanabi::test_hooks::record_clipboard_text(rawPatch->text);
+            });
 }
 
 void MainPaneSystem::render_drafts_menu(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app,
