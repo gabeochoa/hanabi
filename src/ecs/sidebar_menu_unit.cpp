@@ -709,10 +709,12 @@ std::uint64_t signature(AppComponent& app, const std::string& sessionId,
     num(owner != nullptr && owner->supports_inbox_state());
     num(owner != nullptr && owner->supports_refile());
     num(app.client && app.client->supports_web_routes());
-    num(Settings::get().get_sound_override(target->id));
+    // The deliberate per-thread choices this Mac holds, as one
+    // revision. A verb that starts reading another such store counts
+    // that store into the revision in the same edit, and this
+    // signature doesn't have to learn the store's name.
+    num(static_cast<std::int64_t>(Settings::get().thread_state_revision()));
     num(Settings::get().get_notification_sound());
-    num(Settings::get().finish_watch(target->id));
-    mix(Settings::get().get_session_theme(target->id));
     for (const auto& sp : app.spaces) { mix(sp.id); mix(sp.name); }
     for (const auto& f : app.webFolders.folders) { mix(f.id); mix(f.name); }
     return h;
