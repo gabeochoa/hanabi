@@ -1,0 +1,18 @@
+# The update arrives as a card with the sidebar strip's own Restart, and
+# dismissing the card doesn't spend the strip: the offer stays where it
+# always lived, for the reader who wasn't ready when the card was up.
+# HANABI_TEST_UPDATE_READY stands in for a replaced binary; a scripted
+# restart is recorded, never acted on.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","in_app_notifications":true,"notify_updates":true,"notifications_enabled":false}
+# env: HANABI_TEST_UPDATE_READY=1
+
+wait_frames 30
+expect_text "An update is ready"
+expect_text "Restart to use the new build."
+assert_ui event_toast_restart_0 hidden=false
+click_ui event_toast_close_0
+wait_frames 8
+expect_event_toasts 0/0
+expect_text "Update ready"
+assert_ui sb_update_restart hidden=false

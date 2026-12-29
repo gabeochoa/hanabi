@@ -9,6 +9,7 @@
 
 #include "../../src/util/notification_prefs.h"
 #include "../../src/util/notify_events.h"
+#include "../../src/util/toast_stack.h"
 
 static int g_failures = 0;
 #define CHECK(cond)                                                    \
@@ -448,6 +449,83 @@ static void test_quiet_undoes_the_exact_set() {
 }
 
 
+static void test_the_stack_merges_queues_and_keeps_names_private() {
+    std::printf("test_the_stack_merges_queues_and_keeps_names_private\n");
+    namespace ts = hanabi::toast_stack;
+    using Kind = Event::Kind;
+    ts::Stack stack;
+    // A fleet in one refresh is one card with a count, and the Sensitive
+    // thread inside it contributes the number and never its name.
+    stack.raise_threads({{Kind::Finished, "a", "Pricing rollout", false, false, false},
+                         {Kind::Finished, "b", "Churn query", false, false, false},
+                         {Kind::Finished, "c", "Secret plans", false, true, false},
+                         {Kind::Blocked, "d", "Nightwatch", false, false, false}});
+    CHECK(stack.visible.size() == 2);
+    CHECK(stack.visible[0].detail == "3 chats: Pricing rollout, Churn query, +1");
+    CHECK(stack.visible[0].detail.find("Secret") == std::string::npos);
+    CHECK(!stack.visible[0].mutable_thread());
+    CHECK(stack.visible[1].mutable_thread());
+    // The next refresh trickling in merges into the standing card, a
+    // thread that moved twice still counts once, and the clock starts
+    // again for the count that just changed.
+    stack.tick(6.0f);
+    stack.raise_threads({{Kind::Finished, "e", "Ledger sweep", false, false, false},
+                         {Kind::Finished, "a", "Pricing rollout", false, false, false}});
+    CHECK(stack.visible.size() == 2);
+    CHECK(stack.visible[0].events.size() == 4);
+    CHECK(stack.visible[0].seconds_left == ts::kThreadSeconds);
+    CHECK(stack.visible[0].detail == "4 chats: Pricing rollout, Churn query, +2");
+    // A watched finish stands alone, and an app card refreshed by a newer
+    // build takes the new words instead of stacking a duplicate.
+    stack.raise_threads({{Kind::Finished, "w", "The one I asked about", false, false, true}});
+    stack.raise(ts::app_notice("app:update", "An update is ready", "Restart to use it",
+                               ts::Action::RestartUpdate));
+    stack.raise(ts::app_notice("app:update", "An update is ready", "A newer build landed",
+                               ts::Action::RestartUpdate));
+    CHECK(stack.visible.size() == 4);
+    CHECK(stack.visible[3].detail == "A newer build landed");
+    // Past the ceiling, cards queue with their clocks unstarted. A pointer
+    // resting on the stack holds every clock; dismissing promotes the
+    // next card with its whole life in front of it.
+    stack.raise(ts::app_notice("app:keys", "A shortcut didn't apply", "Cmd+K is taken"));
+    CHECK(stack.queued.size() == 1);
+    stack.tick(60.0f, /*held=*/true);
+    CHECK(stack.visible.size() == 4 && stack.queued.size() == 1);
+    stack.dismiss("app:update");
+    CHECK(stack.visible.size() == 4 && stack.queued.empty());
+    CHECK(stack.visible[3].key == "app:keys");
+    CHECK(stack.visible[3].seconds_left == ts::kAppSeconds);
+    stack.tick(60.0f);
+    CHECK(stack.empty());
+    // One Sensitive thread on its own still says something true.
+    stack.raise_threads({{Kind::Waiting, "c", "Secret plans", false, true, false}});
+    CHECK(stack.visible.size() == 1 && stack.visible[0].detail == "A Sensitive thread");
+}
+
+static void test_sounds_coalesce_per_channel() {
+    std::printf("test_sounds_coalesce_per_channel\n");
+    namespace ts = hanabi::toast_stack;
+    ts::SoundGate gate;
+    // A fleet finishing over four refreshes is one chime, and the gate can
+    // say how many it swallowed. A blocked run in the same window is a
+    // different channel, so good news never silences a request -- but its
+    // friends blocking with it don't get a second sound either.
+    CHECK(gate.admit(ts::SoundChannel::Completion, 100.0));
+    CHECK(!gate.admit(ts::SoundChannel::Completion, 101.0));
+    CHECK(!gate.admit(ts::SoundChannel::Completion, 104.9));
+    CHECK(gate.swallowed(ts::SoundChannel::Completion) == 2);
+    CHECK(gate.admit(ts::SoundChannel::InputNeeded, 102.0));
+    CHECK(!gate.admit(ts::SoundChannel::InputNeeded, 103.0));
+    // The window really ends: news a minute later deserves its own sound.
+    CHECK(gate.admit(ts::SoundChannel::Completion, 105.0));
+    CHECK(gate.admit(ts::SoundChannel::InputNeeded, 160.0));
+    CHECK(ts::channel_of(Event::Kind::Finished) == ts::SoundChannel::Completion);
+    CHECK(ts::channel_of(Event::Kind::Approval) == ts::SoundChannel::InputNeeded);
+    CHECK(ts::channel_of(Event::Kind::Waiting) == ts::SoundChannel::InputNeeded);
+    CHECK(ts::channel_of(Event::Kind::Blocked) == ts::SoundChannel::InputNeeded);
+}
+
+
 int main() {
     test_each_kind_has_its_own_switch();
     test_an_automation_finishing_is_quiet_but_blocking_is_not();
@@ -472,6 +550,8 @@ int main() {
     test_a_finish_watch_fires_once();
     test_speech_and_the_badge();
     test_quiet_undoes_the_exact_set();
+    test_the_stack_merges_queues_and_keeps_names_private();
+    test_sounds_coalesce_per_channel();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

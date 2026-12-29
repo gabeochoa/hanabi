@@ -88,6 +88,7 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "notify_waiting",
     "notify_subagents",
     "notify_updates",
+    "in_app_notifications",
     "run_chime",
     "quiet_start_minutes",
     "quiet_end_minutes",

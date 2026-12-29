@@ -46,6 +46,15 @@ int main() {
         for (std::size_t i = 0; i < seq.count; ++i) CHECK(seq.notes[i].seconds > 0.05 && seq.notes[i].seconds < 0.5);
     }
 
+    // Completion rises in every tone a reader can pick; a request falls,
+    // so the two can't be mistaken for each other from another room.
+    for (ss::Tone t : ss::kAudible) {
+        const auto seq = ss::notes(t);
+        CHECK(seq.notes[seq.count - 1].hz > seq.notes[0].hz);
+    }
+    const auto needed = ss::input_needed_notes();
+    CHECK(needed.count == 2 && needed.notes[1].hz < needed.notes[0].hz);
+
     {
         const auto v = ss::resolve(ss::Tone::Inherit, true, true);
         CHECK(v.chime == ss::kDefaultChime && v.banner_sound);

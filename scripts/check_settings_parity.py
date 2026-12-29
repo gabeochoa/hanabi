@@ -135,6 +135,7 @@ CLASS = {
     "notify_blocked": ("settings", "notify_blocked"),
     "notify_waiting": ("settings", "notify_waiting"),
     "notify_updates": ("settings", "notify_updates"),
+    "in_app_notifications": ("settings", "in_app_notifications"),
     "notify_subagents": ("settings", "notify_subagents"),
     "notification_sound": ("settings", "notify_sound"),
     "run_chime": ("settings", "run_chime"),

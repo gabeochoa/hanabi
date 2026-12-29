@@ -27,6 +27,7 @@
 #include <afterhours/src/core/base_component.h>
 #include "../util/text_hash.h"
 #include "../util/update_ready.h"
+#include "../util/toast_stack.h"
 #include "../ui/image_markup.h"
 #include "tab_find_state.h"
 #include "../api/auth.h"
@@ -2907,6 +2908,26 @@ struct AppComponent : public afterhours::BaseComponent {
         toastUndoSessionId.clear();
         toastUndoKind = ToastUndo::None;
         toastSecondsLeft = 0.0f;
+    }
+
+    // Notices the reader didn't cause (util/toast_stack.h): thread events,
+    // an update on disk, a dropped keybinding, a launch warning. They
+    // stack above the receipt bar above and never displace it, because
+    // the bar holds the one Undo for the act the reader just took and
+    // news shouldn't be able to spend it. Never persisted either.
+    hanabi::toast_stack::Stack eventToasts;
+    // Threads a card's Open asked for, one a frame: requestOpenTab holds
+    // one id, and a batch card opens its first thread in front with up to
+    // three behind it -- the same route a system banner's tap takes.
+    std::deque<std::string> toastOpenQueue;
+    // The event sounds this launch actually played, newest last and
+    // bounded. A script can't listen, so the coordinator leaves the same
+    // fact a reader's ears got, where a test can read it.
+    std::vector<std::string> eventSoundsPlayed;
+    void note_event_sound(const std::string& name) {
+        eventSoundsPlayed.push_back(name);
+        if (eventSoundsPlayed.size() > 32)
+            eventSoundsPlayed.erase(eventSoundsPlayed.begin());
     }
 
     bool renameOpen = false;

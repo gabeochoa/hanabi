@@ -5357,10 +5357,39 @@ struct HandleExpectToastCommand
         const bool any = cmd.is("expect_toast");
         const bool raise = cmd.is("raise_toast");
         const bool clear = cmd.is("expect_toast_clear");
-        if (cmd.is_consumed() || (!holds && !none && !any && !raise && !clear)) return;
+        const bool events = cmd.is("expect_event_toasts");
+        const bool sounds = cmd.is("expect_event_sounds");
+        if (cmd.is_consumed() || (!holds && !none && !any && !raise && !clear && !events && !sounds)) return;
         ecs::AppComponent* app = app_component();
         if (app == nullptr) {
             cmd.fail("toast assertion: no app");
+            return;
+        }
+        if (events || sounds) {
+            // The stack and the sounds a script can't see whole or hear at
+            // all: how many cards stand and queue, and the exact sounds
+            // this launch played, in order. Cards' words stay the visible
+            // text's job, so a stack that counts right and says nothing
+            // still fails the script that reads it.
+            std::string got;
+            if (events)
+                got = std::to_string(app->eventToasts.visible.size()) + "/" +
+                      std::to_string(app->eventToasts.queued.size());
+            else {
+                for (const auto& name : app->eventSoundsPlayed)
+                    got += (got.empty() ? "" : ",") + name;
+                if (got.empty()) got = "none";
+            }
+            const std::string want = cmd.has_args(1) ? cmd.arg(0) : "";
+            if (got == want) {
+                cmd.consume();
+                return;
+            }
+            if (cmd.frames_alive < kGiveUpFrame) {
+                cmd.retry();
+                return;
+            }
+            cmd.fail(std::format("{}: got {}, wanted {}", cmd.name, got, want));
             return;
         }
         if (raise) {
@@ -6165,7 +6194,7 @@ struct HandleFacesMovingCommand : afterhours::System<afterhours::testing::Pendin
     }
 };
 
-// set_session_state <sid> <running|idle|review|asking|waiting|blocked|paused|frozen> [quiet_seconds]
+// set_session_state <sid> <running|idle|review|asking|waiting|blocked|done|failed|paused|frozen> [quiet_seconds]
 //   The catalog row says so now (and its last event was quiet_seconds ago,
 //   default 0) -- what the next list landing would bring.
 // expect_row_faces / expect_header_faces <sid> <animation|still> <face>
@@ -6195,6 +6224,8 @@ struct HandleRowFacesCommands : afterhours::System<afterhours::testing::PendingE
                 else if (want == "asking") s.asking = true;
                 else if (want == "waiting") s.tag = api::ThreadTag::Waiting;
                 else if (want == "blocked") s.tag = api::ThreadTag::Blocked;
+                else if (want == "done") s.tag = api::ThreadTag::Done;
+                else if (want == "failed") s.tag = api::ThreadTag::Failed;
                 else if (want == "paused") s.replies_paused = true;
                 else if (want == "frozen") s.frozen = true;
                 else if (want != "idle") return cmd.fail("set_session_state: unknown state " + want);
@@ -6523,7 +6554,8 @@ struct HandleExpectNotifyKindCommand
             {"spoken_waiting", s.get_spoken_waiting()},
             {"spoken_finished", s.get_spoken_finished()},
             {"run_music", s.get_run_music()}, {"dock_badge", s.get_dock_badge()},
-            {"menu_bar", s.get_menu_bar_counts()}};
+            {"menu_bar", s.get_menu_bar_counts()},
+            {"in_app", s.get_in_app_notifications()}};
         const bool on = values.count(kind) ? values.at(kind) : false;
         if (!values.count(kind)) {
             cmd.fail(std::format("expect_notify_kind: unknown kind '{}'", kind));

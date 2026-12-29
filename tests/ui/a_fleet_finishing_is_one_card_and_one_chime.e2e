@@ -1,0 +1,45 @@
+# Four runs finish in four separate refreshes, one blocks and one waits.
+# The stack holds three cards -- the fleet merged into one card with a
+# count -- and the sounds coalesce per channel: one rising chime for the
+# finishes, one falling sound for the two requests. Muting from a card
+# hands the act to the receipt bar below, whose Undo takes it back, and
+# Open on the batch lands on its first thread.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","in_app_notifications":true,"notifications_enabled":true,"notification_sound":true,"run_chime":true,"notify_finished":true,"notify_blocked":true,"notify_waiting":true,"notify_subagents":false}
+
+wait_frames 30
+expect_event_toasts 0/0
+set_session_state t7 done
+wait_frames 4
+set_session_state t8 done
+wait_frames 4
+set_session_state t6 done
+wait_frames 4
+set_session_state t5 done
+wait_frames 4
+set_session_state t10 blocked
+wait_frames 4
+set_session_state t4 waiting
+wait_frames 8
+expect_event_toasts 3/0
+expect_text "A run finished"
+expect_text "4 chats: coordinating 3 shard workers, triaging row 212, +2"
+expect_text "A run is blocked"
+expect_text "A run is waiting on you"
+expect_event_sounds two-tone,input-needed
+assert_ui event_toast_open_0 hidden=false
+
+# Mute is the reader's act, so the bar below holds its Undo.
+click_ui event_toast_mute_1
+wait_frames 8
+expect_text "Session muted"
+expect_event_toasts 2/0
+click_ui toast_undo
+wait_frames 8
+expect_text "Session unmuted"
+
+# Open on the batch: the rest behind, the first in front.
+click_ui event_toast_open_0
+wait_frames 30
+expect_open t7
+expect_event_toasts 1/0

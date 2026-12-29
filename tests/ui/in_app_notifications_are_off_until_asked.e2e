@@ -1,0 +1,23 @@
+# A fresh choice, not a migration: with the switch off a finished run
+# raises no card, and turning it on in Settings > Notifications makes
+# the next one arrive -- and the choice survives a settings reload.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"notifications","notify_finished":true,"notify_blocked":true,"notify_waiting":true}
+# env: HANABI_TEST_OVERLAY=settings
+
+wait_frames 30
+expect_notify_kind in_app off
+set_session_state t7 done
+wait_frames 8
+expect_event_toasts 0/0
+expect_text "In-app notifications"
+click_ui settings_in_app_notifications
+wait_frames 8
+expect_notify_kind in_app on
+reload_settings
+wait_frames 8
+expect_notify_kind in_app on
+set_session_state t8 done
+wait_frames 8
+expect_event_toasts 1/0
+expect_text "A run finished"

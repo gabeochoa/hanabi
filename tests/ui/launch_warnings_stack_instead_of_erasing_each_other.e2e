@@ -1,0 +1,15 @@
+# A dropped keybinding and an update on disk arrive in the same launch.
+# They used to take the one receipt bar in turn, so the reader kept
+# whichever the launch reached last; now both stand, and the keybinding
+# card's Settings button lands on the pane that holds the full list.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","in_app_notifications":true,"notify_updates":true,"notifications_enabled":false,"keybindings":[{"key":"cmd+w","command":"close_the_moon"}]}
+# env: HANABI_TEST_UPDATE_READY=1
+
+wait_frames 30
+expect_event_toasts 2/0
+expect_text "A shortcut didn't apply"
+expect_text "An update is ready"
+click_ui event_toast_settings_0
+wait_frames 20
+expect_event_toasts 1/0

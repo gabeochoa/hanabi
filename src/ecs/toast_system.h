@@ -1,6 +1,8 @@
 #pragma once
 
-// The toast: one transient bar at the bottom of the window carrying a message
+// Toasts, in two halves that never take each other's room.
+//
+// The bar at the bottom is a receipt: one transient bar carrying a message
 // and, optionally, a single action.
 //
 // Star, mute and a bulk archive are what raise it with an Undo today.
@@ -11,6 +13,13 @@
 // back without going to find it. The bar counts itself down
 // and disappears; Undo re-runs the toggle named by the toast's undo kind, which
 // is why undoing an undo is simply doing the thing again.
+//
+// Above it stands the event stack (util/toast_stack.h, fed by
+// ecs/notification_coordinator.h): thread events with Open on each card,
+// an update with Restart, a dropped keybinding with the settings pane
+// that fixes it. A card's Mute is where the halves meet -- muting is the
+// reader's act, so its Undo arrives in the receipt bar below, in the one
+// notice shape every undo in this app already uses.
 
 #include <cmath>
 #include <string>
@@ -20,22 +29,42 @@
 #include "../settings.h"
 #include "../ui/secondary_surface.h"
 #include "../ui/icons.h"
+#include "../core/surface_tabs.h"
+#include "notification_coordinator.h"
 #include "toast_geometry.h"
 #include "ui_imports.h"
 
 namespace ecs {
 
 struct ToastSystem : afterhours::System<UIContext<InputAction>> {
+    NotificationCoordinator coordinator;
+
     void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override {
         auto* app = find_singleton<AppComponent>();
-        if (app != nullptr) app->toastRect = {};
-        if (!app || app->toastMessage.empty()) return;
+        if (!app) return;
+        app->toastRect = {};
+        coordinator.run(*app);
+        // One tab a frame from a card's Open, behind threads first, so the
+        // reader lands where the card pointed.
+        if (app->requestOpenTab.empty() && !app->toastOpenQueue.empty()) {
+            app->requestOpenTab = app->toastOpenQueue.front();
+            app->toastOpenQueue.pop_front();
+            app->requestOpenTabKeep = true;
+        }
+        const auto receipt = render_receipt(ctx, *app, dt);
+        render_events(ctx, *app, dt, receipt ? &*receipt : nullptr);
+    }
+
+    std::optional<hanabi::surface::Rect> render_receipt(UIContext<InputAction>& ctx,
+                                                        AppComponent& appRef, float dt) {
+        AppComponent* app = &appRef;
+        if (app->toastMessage.empty()) return std::nullopt;
 
         if (!app->toastHolds) {
             app->toastSecondsLeft -= dt;
             if (app->toastSecondsLeft <= 0.0f) {
                 app->dismiss_toast();
-                return;
+                return std::nullopt;
             }
         }
 
@@ -165,7 +194,7 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
                 // The toggle raises its own toast next frame, saying what the
                 // undo did; leaving this one up would stack two.
                 app->dismiss_toast();
-                return;
+                return std::nullopt;
             }
         }
 
@@ -197,6 +226,153 @@ struct ToastSystem : afterhours::System<UIContext<InputAction>> {
             } else {
                 app->dismiss_toast();
             }
+        }
+        if (app->toastMessage.empty()) return std::nullopt;
+        return rect;
+    }
+
+    void render_events(UIContext<InputAction>& ctx, AppComponent& app, float dt,
+                       const hanabi::surface::Rect* receipt) {
+        namespace ts = hanabi::toast_stack;
+        if (app.eventToasts.visible.empty()) return;
+        const auto* layout = find_singleton<LayoutComponent>();
+        auto block = event_toast_geometry(app, layout, native_view_rects(app), receipt);
+        const float mx = ctx.mouse.pos.x, my = ctx.mouse.pos.y;
+        const bool held = mx >= block.rect.x && mx < block.rect.x + block.rect.width &&
+                          my >= block.rect.y && my < block.rect.y + block.rect.height;
+        app.eventToasts.tick(dt, held);
+        if (app.eventToasts.visible.empty()) return;
+        block = event_toast_geometry(app, layout, native_view_rects(app), receipt);
+
+        Entity& uiRoot = ui_imm::getUIRootEntity();
+        std::optional<ts::Notice> acted;
+        std::string verb;
+        for (std::size_t i = 0; i < app.eventToasts.visible.size(); ++i) {
+            const ts::Notice& n = app.eventToasts.visible[i];
+            const float y = block.rect.y +
+                            static_cast<float>(i) * (kEventToastH + kEventToastGap);
+            const std::string at = std::to_string(i);
+            auto cardConfig = hanabi::surface::menu(block.rect.width, kEventToastH, 20);
+            cardConfig.with_absolute_position()
+                .with_translate(block.rect.x, y)
+                .with_flex_direction(FlexDirection::Row)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.top = pixels(8), .left = pixels(14),
+                                      .bottom = pixels(8), .right = pixels(8)})
+                .with_debug_name("event_toast_" + at);
+            auto card = div(ctx, mk(uiRoot, 8360 + static_cast<int>(i) * 10), cardConfig);
+
+            const float actionW = n.action == ts::Action::None      ? 0.0f
+                                  : n.action == ts::Action::RestartUpdate ? 76.0f
+                                  : n.action == ts::Action::OpenSettings  ? 84.0f
+                                                                          : 64.0f;
+            const float muteW = n.mutable_thread() ? 64.0f : 0.0f;
+            const float buttonsW = actionW + muteW + (actionW > 0.0f ? 8.0f : 0.0f) +
+                                   (muteW > 0.0f ? 8.0f : 0.0f) + 32.0f;
+            const float textW = std::max(120.0f, block.rect.width - buttonsW - 22.0f);
+            auto text = div(ctx, mk(card.ent(), 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(textW), pixels(kEventToastH - 16.0f)})
+                    .with_flex_direction(FlexDirection::Column)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name("event_toast_text_" + at));
+            div(ctx, mk(text.ent(), 1),
+                ComponentConfig{}
+                    .with_label(n.title)
+                    .with_size(ComponentSize{pixels(textW), pixels(22)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::ROW)
+                    .with_font_weight(afterhours::colors::FontWeight::Medium)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name("event_toast_title_" + at));
+            div(ctx, mk(text.ent(), 2),
+                ComponentConfig{}
+                    .with_label(n.detail)
+                    .with_size(ComponentSize{pixels(textW), pixels(36)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Wrap)
+                    .with_roundness(0.0f)
+                    .with_debug_name("event_toast_detail_" + at));
+
+            const auto press = [&](int id, const char* label, float w, bool primary,
+                                   const std::string& dbg) {
+                return static_cast<bool>(button(ctx, mk(card.ent(), id),
+                    hanabi::surface::action_button(w, primary, 21)
+                        .with_label(label)
+                        .with_margin(Margin{.left = pixels(8)})
+                        .with_font_size(theme::type::ROW)
+                        .with_justify_content(JustifyContent::Center)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_debug_name(dbg)));
+            };
+            if (n.mutable_thread() &&
+                press(2, "Mute", muteW, false, "event_toast_mute_" + at)) {
+                acted = n;
+                verb = "mute";
+            }
+            if (n.action == ts::Action::OpenThreads &&
+                press(3, "Open", actionW, false, "event_toast_open_" + at)) {
+                acted = n;
+                verb = "open";
+            } else if (n.action == ts::Action::RestartUpdate &&
+                       press(3, "Restart", actionW, true, "event_toast_restart_" + at)) {
+                acted = n;
+                verb = "restart";
+            } else if (n.action == ts::Action::OpenSettings &&
+                       press(3, "Settings", actionW, false, "event_toast_settings_" + at)) {
+                acted = n;
+                verb = "settings";
+            }
+            auto close = button(ctx, mk(card.ent(), 4),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(28), pixels(34)})
+                    .with_margin(Margin{.left = pixels(4)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(hanabi::surface::kControlCorner)
+                    .with_render_layer(21)
+                    .with_on_draw_fg(hanabi::icons::draw_fg(
+                        "close", "\xc3\x97", theme::text_faint(), 12.0f))
+                    .with_debug_name("event_toast_close_" + at));
+            if (close) {
+                acted = n;
+                verb = "close";
+            }
+        }
+        if (!acted) return;
+        app.eventToasts.dismiss(acted->key);
+        if (verb == "open") {
+            const auto route = hanabi::notify::route_tap(acted->ids());
+            for (const auto& id : route.behind) app.toastOpenQueue.push_back(id);
+            if (!route.focus.empty()) app.toastOpenQueue.push_back(route.focus);
+        } else if (verb == "mute" && !acted->events.empty()) {
+            // The sidebar's single writer does the muting and raises the
+            // receipt bar's Undo, exactly as the row menu's Mute does.
+            app.requestToggleMute = acted->events.front().id;
+        } else if (verb == "settings") {
+            app.settingsPane = acted->settings_pane;
+            Settings::get().set_settings_pane(acted->settings_pane);
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
+            app.requestOpenTabKeep = true;
+        } else if (verb == "restart") {
+            app.updateRestartRequested = true;
+#if !defined(AFTER_HOURS_ENABLE_E2E_TESTING)
+            if (hanabi::update_ready::relaunch_after_exit(app.updateWatch.path))
+                afterhours::graphics::request_quit();
+            else
+                app.raise_toast("Could not restart Hanabi; quit and open it again.",
+                                std::string(), AppComponent::ToastUndo::None);
+#endif
         }
     }
 };

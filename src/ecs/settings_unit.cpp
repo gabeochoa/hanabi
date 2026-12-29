@@ -890,6 +890,11 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "minimap") render_minimap_row(ctx, parent, app);
     else if (id == "quiet_preset") render_quiet_preset_row(ctx, parent, app);
     else if (id == "notify_show") render_notify_show_row(ctx, parent, app);
+    else if (id == "in_app_notifications")
+        render_notify_kind_row(ctx, parent, "In-app notifications",
+                               "settings_in_app_notifications",
+                               Settings::get().get_in_app_notifications(),
+                               [](bool v) { Settings::get().set_in_app_notifications(v); });
     else if (id == "spoken_alerts")
         render_notify_kind_row(ctx, parent, "Speak notifications aloud",
                                "settings_spoken_alerts", Settings::get().get_spoken_alerts(),
@@ -1108,6 +1113,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                    : "Read from macOS, not from a stored switch.";
     else if (id == "restore_tabs") help = "Unsent drafts come back too.";
     else if (id == "confirm_quit") help = "Quit from a menu never asks.";
+    else if (id == "in_app_notifications")
+        help = "Thread and update cards inside the window, with Open on each.";
     else if (id == "notify_sound")
         help = "Right-click a chat to set its own sound.";
     else if (id == "spoken_alerts")
