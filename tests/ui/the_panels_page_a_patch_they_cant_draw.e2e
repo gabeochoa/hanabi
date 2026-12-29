@@ -1,0 +1,63 @@
+# The two panels that cap their rows. The changes panel and the
+# Companion both used to re-diff a generated file on every frame to
+# draw two dozen lines, then count the rest as lines nobody could reach
+# here. The catalog now pages as the patch itself in both, and a
+# schedule small enough to diff but too tall for the cap offers its
+# patch beside the diff, with the diff one press away again.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_CHANGES_DEMO=2 HANABI_DIFF_DEMO=3 HANABI_OPEN=t1
+require_thread t1
+wait_frames 10
+click_ui composer_changes
+wait_frames 10
+expect_text "generated/catalog.cpp"
+click_ui changes_file_0
+wait_frames 10
+expect_text "Too large for the diff view, so this is the patch itself."
+assert_ui changes_raw_window text="Lines 1–20 of 12,003"
+expect_no_ui changes_raw_toggle
+click_ui changes_raw_last
+wait_frames 8
+assert_ui changes_raw_window text="Lines 12,001–12,003 of 12,003"
+expect_text "variety-06000"
+click_ui changes_raw_copy
+wait_frames 6
+expect_clipboard_contains "variety-06000"
+assert_ui changes_popover hidden=false
+
+click_ui changes_back
+wait_frames 8
+click_ui changes_file_1
+wait_frames 10
+expect_text "96 more lines"
+click_ui changes_raw_toggle
+wait_frames 8
+expect_text "The whole patch, a window at a time."
+assert_ui changes_raw_window text="Lines 1–20 of 123"
+click_ui changes_raw_toggle
+wait_frames 8
+expect_text "96 more lines"
+key ESCAPE
+wait_frames 10
+expect_no_ui changes_popover
+
+open_companion D1234
+wait_frames 20
+expect_text "Regenerate the variety catalog"
+click_ui companion_file_0
+wait_frames 20
+expect_text "Too large for the diff view, so this is the patch itself."
+assert_ui companion_raw_window text="Lines 1–22 of 12,003"
+click_ui companion_raw_last
+wait_frames 8
+expect_text "variety-06000"
+click_ui companion_file_1
+wait_frames 20
+expect_text "more lines"
+click_ui companion_raw_toggle
+wait_frames 8
+assert_ui companion_raw_window text="Lines 1–22 of 123"
+click_ui companion_raw_toggle
+wait_frames 8
+expect_text "more lines"

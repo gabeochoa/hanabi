@@ -85,6 +85,10 @@ inline bool looks_like(std::string_view body) {
         if (line.rfind("--- ", 0) == 0) sawOld = true;
         else if (line.rfind("+++ ", 0) == 0) sawNew = true;
         else if (line.rfind("@@", 0) == 0) sawHunk = true;
+        // The answer can't change once the markers are in, and a
+        // generated patch shouldn't be scanned whole to learn it again
+        // on every frame that draws its window.
+        if (sawHunk && (sawOld || sawNew)) return true;
         if (nl == std::string_view::npos) break;
         at = nl + 1;
     }

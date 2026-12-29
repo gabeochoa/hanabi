@@ -1,0 +1,51 @@
+# The generated catalog in a reply: six thousand lines changed on each
+# side, which the drawn diff used to build as twelve thousand rows in
+# one message. The card now says why it's showing the patch itself,
+# draws one window of it, and every line stays reachable -- the last
+# page included, which is where a cap would have given up. Copy takes
+# the whole patch, not the window.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rrawpatch"],"active_tab":"rrawpatch","theme":"dark","transcript_width_choice":"full"}
+# env: HANABI_DIFF_DEMO=3 HANABI_OPEN=rrawpatch
+require_thread rrawpatch
+wait_frames 16
+key HOME
+wait_frames 10
+assert_ui diff_card_title text="generated/catalog.cpp  ·  Raw patch  ·  12,003 lines"
+expect_text "Too large for the diff view, so this is the patch itself."
+expect_text "--- a/generated/catalog.cpp"
+expect_text "variety-00001"
+expect_no_text "variety-06000"
+
+key END
+wait_frames 10
+assert_ui diff_raw_window text="Lines 1–24 of 12,003"
+click_ui diff_raw_later
+wait_frames 8
+key END
+wait_frames 8
+assert_ui diff_raw_window text="Lines 25–48 of 12,003"
+
+click_ui diff_raw_last
+wait_frames 8
+key END
+wait_frames 8
+assert_ui diff_raw_window text="Lines 12,001–12,003 of 12,003"
+expect_text "variety-06000"
+click_ui diff_raw_earlier
+wait_frames 8
+key END
+wait_frames 8
+assert_ui diff_raw_window text="Lines 11,977–12,000 of 12,003"
+click_ui diff_raw_first
+wait_frames 8
+key END
+wait_frames 8
+assert_ui diff_raw_window text="Lines 1–24 of 12,003"
+
+key HOME
+wait_frames 8
+click_ui code_block_copy
+wait_frames 6
+expect_clipboard_contains "variety-06000"
+expect_clipboard_contains "@@ -1,6000 +1,6000 @@"

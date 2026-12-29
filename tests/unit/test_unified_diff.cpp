@@ -2,9 +2,11 @@
 #include <string>
 
 #include "../../src/ui/diff_view.h"
+#include "../../src/ui/raw_patch.h"
 
 namespace ud = hanabi::unified_diff;
 namespace dv = hanabi::diff_view;
+namespace rp = hanabi::raw_patch;
 
 static int failures = 0;
 #define CHECK(cond)                                                    \
@@ -164,6 +166,81 @@ int main() {
     const auto same = dv::filter(ud::parse(
         "--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-  a = 1;\n+    a=1;\n").lines, true);
     CHECK(same.hidden == 1 && same.additions == 0 && same.deletions == 0);
+
+    // The raw patch fallback: where the drawn diff hands over, and the
+    // window that keeps every line reachable anyway.
+    CHECK(!rp::shape_of("one\ntwo\n").too_big());
+    CHECK(rp::shape_of("one\ntwo\n").lines == 2);
+    CHECK(rp::shape_of("").lines == 0 && rp::shape_of("x").lines == 1);
+    {
+        std::string many;
+        for (int i = 0; i < 1001; ++i) many += "x\n";
+        CHECK(rp::shape_of(many).too_big());
+        // Few enormous lines, and one minified row, hand over too.
+        CHECK(rp::shape_of(std::string(4097, 'x')).too_big());
+        hanabi::raw_patch::Shape pieces;
+        rp::add_shape(pieces, "a\nb\n");
+        rp::add_shape(pieces, "cdef\n");
+        CHECK(pieces.lines == 3 && pieces.longest == 4 && pieces.bytes == 9);
+    }
+    {
+        // Twelve thousand lines prepare as one string and an index,
+        // and a window only ever holds its page.
+        std::string text;
+        for (int i = 1; i <= 12000; ++i) text += "+ row " + std::to_string(i) + "\n";
+        const auto patch = rp::prepare(text);
+        CHECK(patch.lines() == 12000);
+        CHECK(patch.line(0) == "+ row 1" && patch.line(11999) == "+ row 12000");
+        CHECK(patch.text == text);
+        const auto first = rp::window(12000, 0, 40);
+        CHECK(first.count() == 40 && first.at_start() && !first.at_end());
+        CHECK(rp::window_label(first) == "Lines 1\xe2\x80\x93" "40 of 12,000");
+        const auto last = rp::window(12000, first.last(), 40);
+        CHECK(last.first == 11960 && last.past == 12000 && last.at_end());
+        CHECK(last.later() == last.first);
+        CHECK(rp::window(12000, last.earlier(), 40).first == 11920);
+        // A stale or unaligned offset lands on a real page, and the
+        // short last page keeps its own size.
+        CHECK(rp::window(12000, 999999, 40).first == 11960);
+        CHECK(rp::window(12000, 41, 40).first == 40);
+        CHECK(rp::window(12003, 12000, 40).count() == 3);
+        CHECK(rp::window(0, 10, 40).count() == 0);
+        CHECK(rp::window_label(rp::window(1, 0, 40)) == "Line 1 of 1");
+        CHECK(rp::line_count_label(12003) == "12,003 lines");
+    }
+    {
+        // A built patch says only what the sides say, in order, with a
+        // new file named as one and a missing newline said out loud.
+        const std::string built = rp::build(
+            "generated/catalog.cpp",
+            {{"@@ edit 1 of 2 @@", "old one\nold two\n", "new one\n"},
+             {"@@ edit 2 of 2 @@", "", "tail without newline"}});
+        CHECK(built ==
+              "--- a/generated/catalog.cpp\n+++ b/generated/catalog.cpp\n"
+              "@@ edit 1 of 2 @@\n-old one\n-old two\n+new one\n"
+              "@@ edit 2 of 2 @@\n+tail without newline\n"
+              "\\ No newline at end of file\n");
+        CHECK(rp::build("new.txt", {{"@@ x @@", "", "one\n"}})
+                  .rfind("--- /dev/null\n+++ b/new.txt\n", 0) == 0);
+        // CRLF doesn't leave a carriage return on the drawn line.
+        CHECK(rp::prepare("+ a\r\n+ b\r\n").line(0) == "+ a");
+    }
+    {
+        // Display clips the minified row and counts the rest; tabs and
+        // control bytes don't reach the measurer as themselves.
+        const std::string shown = rp::display_line("+" + std::string(2000, 'x'));
+        CHECK(shown.size() < 600);
+        CHECK(shown.find("1,489 more bytes on this line") != std::string::npos);
+        CHECK(rp::display_line("+\ta\x01" "b") == "+  a\xef\xbf\xbd" "b");
+        // A clip never splits a UTF-8 sequence.
+        std::string wide(511, 'x');
+        wide += "\xc3\xa9";  // the bound falls between its bytes
+        wide += std::string(100, 'y');
+        const std::string cut = rp::display_line(wide);
+        CHECK(cut.find("\xc3") == std::string::npos);
+        CHECK(rp::fingerprint("abc") != rp::fingerprint("abd"));
+        CHECK(rp::fingerprint("abc") == rp::fingerprint("abc"));
+    }
 
     if (failures == 0) {
         std::printf("OK\n");
