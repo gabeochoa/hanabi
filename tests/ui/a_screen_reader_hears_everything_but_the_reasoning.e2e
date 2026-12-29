@@ -27,6 +27,7 @@ type "show the rich stream"
 key ENTER
 wait_frames 20
 assert_ui thinking_row hidden=false
+expect_text "Running bash"
 expect_announcement "A run is working in Daily notes post generator."
 expect_announcement "Running bash."
 expect_window_title "Working — Daily notes post generator — Hanabi"

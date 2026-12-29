@@ -16,6 +16,7 @@
 // because the scripted UI tests don't run that work, and an announcement
 // path no test can reach is a claim, not a feature.
 
+#include <algorithm>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -286,12 +287,15 @@ struct ScreenReaderSystem : afterhours::System<AppComponent> {
     void step_transcripts(AppComponent& app, Level level) {
         // Status runs this too. The baselines have to move, or raising
         // the level mid-thread announces everything that landed under it.
-        std::set<std::string> open;
+        open_.clear();
         for (std::size_t i = 0; i < app.active_pane_count(); ++i) {
             const Pane& pane = app.panes[i];
             if (!pane.openSession) continue;
             const std::string& id = pane.openSession->summary.id;
-            if (id.empty() || !open.insert(id).second) continue;
+            if (id.empty() ||
+                std::find(open_.begin(), open_.end(), id) != open_.end())
+                continue;
+            open_.push_back(id);
             if (tracker_versions_[id] == pane.transcriptVersion &&
                 trackers_.count(id) != 0)
                 continue;
@@ -312,7 +316,7 @@ struct ScreenReaderSystem : afterhours::System<AppComponent> {
                 announce(said);
         }
         for (auto it = trackers_.begin(); it != trackers_.end();)
-            if (open.count(it->first) == 0) {
+            if (std::find(open_.begin(), open_.end(), it->first) == open_.end()) {
                 tracker_versions_.erase(it->first);
                 it = trackers_.erase(it);
             } else
@@ -321,7 +325,7 @@ struct ScreenReaderSystem : afterhours::System<AppComponent> {
 
     void step_window_title(AppComponent& app) {
         const bool wanted = Settings::get().get_screen_reader_window_title();
-        std::string id, title;
+        std::string_view id, title;
         Status status = Status::Idle;
         bool sensitive = false;
         bool thread = false;
@@ -334,7 +338,8 @@ struct ScreenReaderSystem : afterhours::System<AppComponent> {
             id = row.id;
             title = row.title;
             status = status_of(app, row);
-            sensitive = api::session_is_sensitive(row) || sensitive_.count(id) != 0;
+            sensitive = api::session_is_sensitive(row) ||
+                        sensitive_.count(row.id) != 0;
         }
         if (wanted == title_wanted_ && thread == title_thread_ && id == title_id_ &&
             title == title_text_ && status == title_status_ &&
@@ -342,8 +347,8 @@ struct ScreenReaderSystem : afterhours::System<AppComponent> {
             return;
         title_wanted_ = wanted;
         title_thread_ = thread;
-        title_id_ = id;
-        title_text_ = title;
+        title_id_.assign(id);
+        title_text_.assign(title);
         title_status_ = status;
         title_sensitive_ = sensitive;
         if (!thread) {
@@ -373,6 +378,7 @@ struct ScreenReaderSystem : afterhours::System<AppComponent> {
         trackers_;
     std::unordered_map<std::string, std::uint64_t> tracker_versions_;
     std::vector<hanabi::screen_reader::Row> rows_;
+    std::vector<std::string> open_;
     std::string stream_thread_, settling_, stream_activity_;
     std::uint64_t settling_revision_ = 0;
     float settling_seconds_ = 0.0f;
