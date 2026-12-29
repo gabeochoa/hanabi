@@ -1,0 +1,63 @@
+# The transcript could draw a picture, a PDF and a link, and the reader
+# couldn't keep any of them. A right-click binds what the press was on, so
+# the fetched picture copies as pixels and downloads under its own name,
+# the PDF downloads whole through the checked attachment route, and the
+# link offers its file beside the ordinary copy. Nothing claims the cache
+# is filing, which is why no row says Reveal in Finder here.
+#
+# settings: {"window_width":1100,"window_height":1050,"open_tabs":["rmedia"],"active_tab":"rmedia","theme":"dark"}
+# env: HANABI_MEDIA_DEMO=1 HANABI_WIN_W=1100 HANABI_WIN_H=1050 HANABI_OPEN=rmedia HANABI_WEB_BASE_URL=https://web.example.test HANABI_DOWNLOADS_TEST=/tmp/hanabi-media-e2e HANABI_SAVE_FILE_TEST=/tmp/hanabi-media-saved.png
+require_thread rmedia
+clean_test_path /tmp/hanabi-media-e2e
+clean_test_path /tmp/hanabi-media-saved.png
+wait_frames 30
+assert_ui message_attachment_picture_0 hidden=false
+right_click_ui message_attachment_picture_0
+wait_frames 8
+expect_text "Copy Image"
+expect_text "Copy File"
+expect_text "Download Image"
+expect_text "Copy Image URL"
+expect_no_text "Reveal in Finder"
+expect_text "Copy Message"
+click_ui message_menu_media_download
+wait_frames 20
+expect_text "Downloaded north-field.png"
+right_click_ui message_attachment_picture_0
+wait_frames 8
+click_ui message_menu_media_copy_image
+wait_frames 8
+expect_pasteboard_file north-field.png image
+right_click_ui message_attachment_chip_1
+wait_frames 8
+expect_text "Download File"
+expect_no_ui message_menu_media_copy_file
+click_ui message_menu_media_download
+wait_frames 20
+expect_text "Downloaded harvest-notes.pdf"
+expect_same_file /tmp/hanabi-media-e2e/harvest-notes.pdf tests/fixtures/attachments/sample.pdf
+right_click_link https://files.example.test/reports/harvest-report.txt
+wait_frames 8
+expect_text "Open Link"
+expect_text "Download Linked File"
+reset_clipboard_probe
+click_ui message_menu_copy_link
+wait_frames 8
+expect_clipboard "https://files.example.test/reports/harvest-report.txt"
+mouse_move 700 400
+wait_frames 5
+scroll_wheel 0 -40
+wait_frames 10
+right_click_ui md_image_chip
+wait_frames 8
+expect_text "Download Image"
+expect_text "Copy Image URL"
+expect_no_ui message_menu_media_copy_image
+key ESCAPE
+wait_frames 6
+right_click_ui md_image
+wait_frames 8
+click_ui message_menu_media_save
+wait_frames 20
+expect_text "Saved hanabi-media-saved.png"
+expect_same_file /tmp/hanabi-media-saved.png /tmp/hanabi-media-e2e/north-field.png

@@ -1,0 +1,27 @@
+# A picture dragged out of the real window, with the cursor itself, into
+# another process that knows nothing about Hanabi beyond the file URL
+# AppKit hands it. The bridge the drop-in smoke uses can't say this half:
+# here the press has to survive becoming a drag without opening the
+# viewer, AppKit has to resolve a destination in a different process, and
+# the bytes that land have to be the picture's own.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rmdimage"],"active_tab":"rmdimage","theme":"dark"}
+# timeout: 90s
+# env: HANABI_E2E_WINDOWED=1 HANABI_E2E_REAL_CADENCE=1 HANABI_DRAG_LOG=1 HANABI_MD_IMAGE_DEMO=1 HANABI_OPEN=rmdimage HANABI_WEB_BASE_URL=https://web.example.test HANABI_CODE_BASE_URL=https://code.example.test/repo
+require_thread rmdimage
+clean_test_path /tmp/hanabi-drag-out-e2e
+wait_wall 1
+native_mode on
+native_raise_window
+assert_ui md_image hidden=false
+native_drop_destination 950 620 /tmp/hanabi-drag-out-e2e
+native_cg_press_ui md_image
+native_cg_drag_to 950 620 24
+wait_wall 0.4
+native_cg_release
+wait_wall 1
+expect_drag_operation 1
+expect_same_file /tmp/hanabi-drag-out-e2e/sample.png tests/fixtures/attachments/sample.png
+expect_no_ui artifact_viewer_image
+native_drop_destination_stop
+native_cg_restore_cursor

@@ -6243,6 +6243,35 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_message_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app);
 
+    // One picture or file in the transcript, offered its exits: a
+    // right-click binds it to the message menu the row just opened, and a
+    // press that moves past the drag threshold becomes a real dragging
+    // session carrying the file. The element has to be hit-testable and
+    // its click has to land on release, or the viewer would open before
+    // a drag could ever start.
+    static void offer_media_exits(UIContext<InputAction>& ctx, Entity& ent,
+                                  const hanabi::media_exit::Target& target,
+                                  bool drag = true);
+
+    // Opening or revealing a file is the system's job, except in a script,
+    // where launching Finder under nobody would also take the screen away
+    // from whatever lane holds it. The script reads the same record a link
+    // leaves. This is also the fix for a local attachment's click doing
+    // nothing: it used to hand a file:// address to the link opener, which
+    // rightly refuses anything that isn't http(s).
+    static bool hand_media_path(const std::string& path, bool reveal) {
+        if (path.empty()) return false;
+        hanabi::links::last_opened() = path;
+#ifdef AFTER_HOURS_ENABLE_E2E_TESTING
+        (void)reveal;
+        return true;
+#else
+        if (hanabi::links::headless()) return true;
+        return reveal ? native_reveal_path(path.c_str())
+                      : native_open_path(path.c_str());
+#endif
+    }
+
     void render_bubble(UIContext<InputAction>& ctx, Entity& parent, int index,
                        const api::Message& m, float paneWidth,
                        bool isLive = false,

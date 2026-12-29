@@ -174,7 +174,165 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
     }
 }
 
+
+namespace {
+
+// One transcript download at a time, off the frame, the way the artifact
+// viewer runs its exits. The destination is remembered for the toast and
+// never logged.
+struct MediaExitJob {
+    std::future<api::Result<std::uint64_t>> future;
+    std::string dest;
+    std::string verb;
+};
+std::optional<MediaExitJob>& media_exit_job() {
+    static std::optional<MediaExitJob> job;
+    return job;
+}
+
+std::string media_downloads_dir() {
+    // HANABI_DOWNLOADS_TEST: a script must not write into the reader's own
+    // Downloads to prove a download works (the viewer's rule too).
+    if (const char* test = std::getenv("HANABI_DOWNLOADS_TEST"); test && *test)
+        return test;
+    const char* home = std::getenv("HOME");
+    return std::string(home != nullptr ? home : ".") + "/Downloads";
+}
+
+api::Result<std::uint64_t> copy_media_file(const std::string& from,
+                                           const std::string& to) {
+    std::ifstream in(from, std::ios::binary);
+    std::ofstream out(to, std::ios::binary | std::ios::trunc);
+    if (!in || !out)
+        return api::Result<std::uint64_t>::failure("That folder couldn't be written to.");
+    char buf[32768];
+    std::uint64_t written = 0;
+    while (in) {
+        in.read(buf, sizeof buf);
+        const std::streamsize n = in.gcount();
+        if (n <= 0) break;
+        out.write(buf, n);
+        written += static_cast<std::uint64_t>(n);
+        if (!out) {
+            out.close();
+            std::error_code ec;
+            std::filesystem::remove(to, ec);
+            return api::Result<std::uint64_t>::failure(
+                "The write stopped before it finished.");
+        }
+    }
+    return api::Result<std::uint64_t>::success(written);
+}
+
+void service_media_exit(AppComponent& app) {
+    auto& job = media_exit_job();
+    if (!job || !job->future.valid() ||
+        job->future.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    const auto result = job->future.get();
+    const std::string name = std::filesystem::path(job->dest).filename().string();
+    app.raise_toast(result.ok ? job->verb + " " + name
+                              : (result.error.empty() ? "That didn't finish."
+                                                      : result.error),
+                    std::string(), AppComponent::ToastUndo::None);
+    job.reset();
+}
+
+// Where the bytes come from, in order of how whole they are: an artifact
+// streams from the backend even when a preview is sitting here (the
+// preview may be a prefix), bytes already complete on this Mac are a
+// copy, a first-party attachment goes through the backend's credential,
+// and only a public address is fetched without one.
+bool start_media_exit(AppComponent& app, const hanabi::media_exit::Target& target,
+                      const std::string& dest, const std::string& verb) {
+    auto& job = media_exit_job();
+    if (job) {
+        app.raise_toast("A download is already running.", std::string(),
+                        AppComponent::ToastUndo::None);
+        return false;
+    }
+    const std::shared_ptr<api::Client> client = app.client;
+    MediaExitJob next;
+    next.dest = dest;
+    next.verb = verb;
+    next.future = std::async(std::launch::async, [client, target, dest] {
+        if (client && !target.artifact.empty() && !target.session.empty() &&
+            client->client_for(target.session)->supports_artifacts())
+            return client->download_artifact(target.session, target.artifact, dest);
+        if (!target.bytes_path.empty()) return copy_media_file(target.bytes_path, dest);
+        if (client && !target.web_path.empty())
+            return client->download_attachment(target.web_path, dest);
+        char err[256] = {};
+        const long long written =
+            native_download_url(target.url.c_str(), dest.c_str(), err, sizeof err);
+        return written >= 0
+                   ? api::Result<std::uint64_t>::success(
+                         static_cast<std::uint64_t>(written))
+                   : api::Result<std::uint64_t>::failure(err);
+    });
+    job = std::move(next);
+    return true;
+}
+
+void download_media(AppComponent& app, const hanabi::media_exit::Target& target,
+                    bool ask) {
+    const std::string name = hanabi::media_exit::file_name(target);
+    std::string dest;
+    if (!ask) {
+        const std::string dir = media_downloads_dir();
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        dest = hanabi::artifact_exits::unique_in(dir, name);
+    } else if (const char* test = std::getenv("HANABI_SAVE_FILE_TEST");
+               test && *test) {
+        // The viewer's seam: a script that clicked Save for real would stop
+        // against a panel nothing can dismiss.
+        dest = test;
+    } else if (!hanabi::links::headless()) {
+        char chosen[4096] = {};
+        if (!native_save_file(name.c_str(), chosen, sizeof chosen)) return;
+        dest = chosen;
+    }
+    if (!dest.empty())
+        (void)start_media_exit(app, target, dest, ask ? "Saved" : "Downloaded");
+}
+
+bool copy_media_to_pasteboard(const hanabi::media_exit::Target& target, bool image) {
+    const std::string staged = hanabi::media_exit::staged_path(target);
+    return image ? native_copy_image(staged.c_str())
+                 : native_copy_file(staged.c_str());
+}
+
+}  // namespace
+
+void MainPaneSystem::offer_media_exits(UIContext<InputAction>& ctx, Entity& ent,
+                                       const hanabi::media_exit::Target& target, bool drag) {
+    if (!target.present()) return;
+    AppComponent* app = app_singleton();
+    if (app != nullptr && app->messageMenuOpen && ctx.is_right_click(ent.id))
+        app->menuMedia = target;
+    // The drag out. afterhours has already decided this press moved far
+    // enough to stop being a click, and it withholds the release click on
+    // the same test, so a picture dragged to Finder never also opens in
+    // the viewer. One session per press: once AppKit owns the gesture the
+    // frame loop shouldn't keep asking.
+    static bool started = false;
+    if (!ctx.mouse.left_down) {
+        started = false;
+        return;
+    }
+    if (!drag || started || target.bytes_path.empty() || !ctx.mouse.press_moved ||
+        !ctx.is_active(ent.id) || !ent.has<afterhours::ui::UIComponent>())
+        return;
+    started = true;
+    const RectangleType r = painted_rect(ent);
+    const std::string staged = hanabi::media_exit::staged_path(target);
+    (void)native_begin_file_drag(staged.c_str(), target.image, r.x, r.y, r.width,
+                                 r.height);
+}
+
 void MainPaneSystem::render_message_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+    service_media_exit(app);
     if (!app.messageMenuOpen) return;
     const std::string scope =
         "message:" + app.messageMenuSessionId + "/" + app.messageMenuMessageId;
@@ -197,15 +355,23 @@ void MainPaneSystem::render_message_menu(UIContext<InputAction>& ctx, Entity& ui
     const api::Message& target = session->messages[static_cast<std::size_t>(at)];
 
     std::vector<hanabi::surface::MenuItem> items;
-    if (!app.messageMenuLinkUrl.empty()) {
-        hanabi::surface::MenuItem openLink{"Open Link", "message_menu_open_link", false, false};
-        openLink.action_id = "open_link";
-        items.push_back(std::move(openLink));
-        hanabi::surface::MenuItem copyLink{"Copy Link", "message_menu_copy_link", false, false};
-        copyLink.action_id = "copy_link";
-        items.push_back(std::move(copyLink));
-        items.push_back(hanabi::surface::MenuItem::divider("message_menu_divider_link"));
-    }
+    const auto add_rows = [&](const std::vector<hanabi::media_exit::Row>& rows,
+                              const char* divider) {
+        if (rows.empty()) return;
+        for (const auto& row : rows) {
+            hanabi::surface::MenuItem item{row.label, row.debug_name, false, false};
+            item.action_id = row.action;
+            items.push_back(std::move(item));
+        }
+        items.push_back(hanabi::surface::MenuItem::divider(divider));
+    };
+    // What the press was on comes first: the picture or file itself, or
+    // the link's own rows, before the message around it.
+    add_rows(hanabi::media_exit::rows(app.menuMedia), "message_menu_divider_media");
+    if (!app.menuMedia.present())
+        add_rows(hanabi::media_exit::link_rows(app.messageMenuLinkId,
+                                               app.messageMenuLinkUrl),
+                 "message_menu_divider_link");
     if (hanabi::transcript_copy::offers_copy_message(target)) {
         hanabi::surface::MenuItem copyMessage{"Copy Message", "message_menu_copy", false, false};
         copyMessage.action_id = "copy_message";
@@ -264,10 +430,55 @@ void MainPaneSystem::render_message_menu(UIContext<InputAction>& ctx, Entity& ui
     }
     if (!pickedAction.empty()) {
         std::string payload;
+        const hanabi::media_exit::Target media = app.menuMedia;
         if (pickedAction == "open_link") {
             if (!app.messageMenuLinkUrl.empty()) hanabi::links::open(app.messageMenuLinkUrl);
         } else if (pickedAction == "copy_link") {
             payload = app.messageMenuLinkUrl;
+        } else if (pickedAction == "download_link" || pickedAction == "save_link") {
+            hanabi::media_exit::Target linked;
+            linked.url = app.messageMenuLinkUrl;
+            linked.name = hanabi::media_exit::url_file_name(linked.url);
+            download_media(app, linked, pickedAction == "save_link");
+        } else if (pickedAction == "media_open") {
+            using Open = hanabi::media_exit::Open;
+            if (media.open == Open::Viewer && !media.bytes_path.empty()) {
+                app.viewerImagePath = media.bytes_path;
+                app.viewerImageName = media.name;
+                app.viewerPreviewKind = "document";
+                app.viewerPreviewBytes = 0;
+                app.viewerArtifact = api::ArtifactRef{};
+                app.viewerSessionId.clear();
+                app.viewerWebUrl.clear();
+                app.viewerTruncated = false;
+                app.viewerFindOpen = false;
+            } else if (media.open == Open::Artifact) {
+                app.artifactWanted.insert(hanabi::artifact_policy::key_of(media.artifact));
+                companion_open::open(
+                    app, media.session,
+                    companion_container::artifact_payload(media.artifact, media.name),
+                    companion_container::Posture::Overlay,
+                    companion_container::kDockedWidth);
+            } else if (media.open == Open::Path) {
+                (void)hand_media_path(media.reveal_path, false);
+            } else if (media.open == Open::Url) {
+                hanabi::links::open(media.url);
+            }
+        } else if (pickedAction == "media_copy_image" ||
+                   pickedAction == "media_copy_file") {
+            const bool copied =
+                copy_media_to_pasteboard(media, pickedAction == "media_copy_image");
+            app.raise_toast(copied ? "Copied " + hanabi::media_exit::file_name(media)
+                                   : "That file couldn't be copied.",
+                            std::string(), AppComponent::ToastUndo::None);
+        } else if (pickedAction == "media_download" || pickedAction == "media_save") {
+            download_media(app, media, pickedAction == "media_save");
+        } else if (pickedAction == "media_copy_path") {
+            payload = media.reveal_path;
+        } else if (pickedAction == "media_copy_url") {
+            payload = media.url;
+        } else if (pickedAction == "media_reveal") {
+            (void)hand_media_path(media.reveal_path, true);
         } else if (pickedAction == "copy_message")
             payload = hanabi::transcript_copy::copy_message_payload(session->messages,
                                                                     app.messageMenuMessageId);

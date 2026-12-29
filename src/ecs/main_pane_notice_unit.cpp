@@ -309,6 +309,12 @@ void MainPaneSystem::render_artifact_row(UIContext<InputAction>& ctx, Entity& pa
             .with_transparent_bg()
             .with_roundness(0.0f)
             .with_debug_name("artifact_block"));
+    wrap.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+        [](Entity&) {});
+    wrap.ent().addComponentIfMissing<afterhours::ui::SkipWhenTabbing>();
+    if (wrap.ent().has<afterhours::HasColor>())
+        wrap.ent().get<afterhours::HasColor>().skip_hover_override = true;
+    offer_message_menu(ctx, wrap.ent(), m);
 
     std::string detail = m.text;
     if (detail.empty() && !m.artifact().media_type.empty()) detail = m.artifact().media_type;
@@ -334,6 +340,29 @@ void MainPaneSystem::render_artifact_row(UIContext<InputAction>& ctx, Entity& pa
                 !hanabi::inline_image::available(m.image_path))
                 append("unavailable: the image could not be decoded");
             break;
+    }
+    // The artifact as something the reader can keep. Bytes are only
+    // claimed when a complete read is here: a truncated preview can be
+    // downloaded whole from the backend, but it can't be copied or
+    // dragged as though it were the file.
+    hanabi::media_exit::Target media;
+    if (!m.artifact().hidden) {
+        Pane* owner = painting_pane();
+        media.image = m.artifact().is_image();
+        media.name = m.artifact().file.empty() ? name : m.artifact().file;
+        media.media_type = m.artifact().media_type;
+        std::error_code mediaEc;
+        const std::string held =
+            !m.image_path.empty() ? m.image_path : m.artifact().local_path;
+        if (!m.artifact().truncated && !held.empty() &&
+            std::filesystem::is_regular_file(held, mediaEc))
+            media.bytes_path = held;
+        media.session =
+            owner != nullptr && owner->openSession ? owner->openSession->summary.id : "";
+        media.artifact = m.artifact();
+        media.url = model::artifact_web_url_for(app.webBaseUrl, media.session,
+                                                m.artifact().id, m.artifact().version);
+        media.open = hanabi::media_exit::Open::Artifact;
     }
     auto head = div(ctx, mk(wrap.ent(), 1),
         ComponentConfig{}
@@ -388,6 +417,7 @@ void MainPaneSystem::render_artifact_row(UIContext<InputAction>& ctx, Entity& pa
                 companion_container::kDockedWidth);
         };
         headEnt.addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
+        offer_media_exits(ctx, headEnt, media, false);
         if (headEnt.has<afterhours::ui::HasCursor>())
             headEnt.get<afterhours::ui::HasCursor>().cursor =
                 afterhours::ui::CursorType::Pointer;
@@ -501,12 +531,14 @@ void MainPaneSystem::render_artifact_row(UIContext<InputAction>& ctx, Entity& pa
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Release)
                 .with_on_draw_fg([ip, imgW, imgH](RectangleType r) {
                     hanabi::inline_image::draw(ip, r.x, r.y, imgW, imgH);
                 })
                 .with_debug_name("artifact_image"));
         img.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
+        offer_media_exits(ctx, img.ent(), media);
         static const bool kOpenDemo = [] {
             const char* v = std::getenv("HANABI_ARTIFACT_DEMO");
             return v != nullptr && std::string_view(v) == "open";

@@ -4818,6 +4818,8 @@ int main(int argc, char* argv[]) {
     // no store, and the launch policy below is about this app, not it.
     if (argc > 1 && std::string(argv[1]) == "--hanabi-drag-source")
         return hanabi_native_drag_source_main(argc, argv);
+    if (argc > 1 && std::string(argv[1]) == "--hanabi-drag-destination")
+        return hanabi_native_drag_destination_main(argc, argv);
 #endif
     argh::parser cmdl;
     // --screenshot takes a path value. It MUST be pre-registered as a param;

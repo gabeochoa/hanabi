@@ -178,6 +178,16 @@ writes are atomic. Native image, audio, JSON, Markdown, and document parsers are
 still attack surface. Caps and format checks reduce the blast radius, but Hanabi
 doesn't claim that a hostile file can't exploit a decoder bug.
 
+Downloads are explicit too, and each source keeps its own door. An artifact
+or a first-party attachment streams through the backend's checked routes with
+the backend's credential, while a public address a message named is fetched
+only when the reader asks for that file by name, in an ephemeral session with
+no cookies or credentials at all. A tracker id isn't a file, so it doesn't
+offer a download. Names go through the same one-component rule artifact exits
+already used, downloads never overwrite, and a failure leaves no partial file.
+Copying and dragging only hand over bytes the app already holds complete, so a
+truncated preview can't leave under the file's real name.
+
 Attachments and file drops are explicit local actions. A backend receives files
 only through its configured upload contract, and a transport that can't carry
 attachments refuses them rather than dropping them quietly. Retained attachment
