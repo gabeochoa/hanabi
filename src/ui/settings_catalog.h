@@ -77,7 +77,9 @@ struct PaneInfo {
     bool listed = true;
 };
 
-inline constexpr std::array<PaneInfo, 29> kPanes{{
+// The tables carry no hand-counted size: std::to_array reads the
+// length off the initializer, so adding a row is adding the row.
+inline constexpr auto kPanes = std::to_array<PaneInfo>({
     {Pane::General, Group::App, "General", "general",
      "Unattended work, and what comes back on restart", "gear"},
     {Pane::Appearance, Group::App, "Appearance", "appearance",
@@ -136,7 +138,7 @@ inline constexpr std::array<PaneInfo, 29> kPanes{{
      "What changed in each version", "list_plus", false},
     {Pane::Sync, Group::Hanabi, "Sync Import/Export", "sync",
      "Your settings as a file, and bringing one back", "drive"},
-}};
+});
 
 inline constexpr size_t kPaneCount = kPanes.size();
 
@@ -155,7 +157,7 @@ struct Alias {
     const char* slug;
     Pane pane;
 };
-inline constexpr std::array<Alias, 19> kAliases{{
+inline constexpr auto kAliases = std::to_array<Alias>({
     {"chat-behavior", Pane::Chat},
     {"ai-chats", Pane::Chat},
     {"storage-memory", Pane::Storage},
@@ -175,7 +177,7 @@ inline constexpr std::array<Alias, 19> kAliases{{
     {"data", Pane::Storage},
     {"account", Pane::Connection},
     {"backend", Pane::Connection},
-}};
+});
 
 inline constexpr const char* group_heading(Group g) {
     switch (g) {
@@ -281,7 +283,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 140> kRows{{
+inline constexpr auto kRows = std::to_array<Row>({
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -405,6 +407,9 @@ inline constexpr std::array<Row, 140> kRows{{
      "fold collapse truncate show more long wall", Origin::Device, "Reading"},
     {"pin_prompt_at_top", Pane::Chat, "Pin prompt at top",
      "pin prompt sticky top header turn question scroll long reply",
+     Origin::Device, "Reading"},
+    {"broadcast_mode", Pane::Chat, "Broadcast mode",
+     "broadcast screen share sharing stream present mask hide email address ip privacy demo",
      Origin::Device, "Reading"},
     {"date_dividers", Pane::Chat, "Date dividers",
      "date divider day separator calendar", Origin::Device, "Reading"},
@@ -640,7 +645,7 @@ inline constexpr std::array<Row, 140> kRows{{
     {"import_prefs", Pane::Sync, "Import settings",
      "import settings restore transfer json file another mac merge undo preview",
      Origin::Device, "Move to another Mac"},
-}};
+});
 
 // A setting Hanabi does not have, admitted outside the form. The badge says
 // which kind of missing it is, because "not built" and "the server cannot
@@ -669,7 +674,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 28> kGaps{{
+inline constexpr auto kGaps = std::to_array<Gap>({
     {"gap_smart_log", Pane::General, "Smart log", "", "smart log nodes", Badge::NotBuilt},
     {"gap_windows", Pane::General, "Many open conversations",
      "Hanabi has one window.",
@@ -742,7 +747,7 @@ inline constexpr std::array<Gap, 28> kGaps{{
     {"gap_cross_mac_sync", Pane::Sync, "Keep settings in sync across Macs",
      "Account choices follow you; move the rest as a file.",
      "sync across macs folder tabs bundle conflict", Badge::NotBuilt},
-}};
+});
 
 inline const Row* find_row(std::string_view id) {
     for (const Row& r : kRows)

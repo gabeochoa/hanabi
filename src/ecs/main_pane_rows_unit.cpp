@@ -416,6 +416,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     lf.show_date_dividers = show_date_dividers();
     lf.show_reasoning = show_reasoning();
     lf.fold_long_messages = fold_long_messages();
+    lf.broadcast_mode = hanabi::redact::broadcast_mode();
     lf.tool_fold_mode = hanabi::fold::to_int(fold_mode());
     lf.compress_runs = Settings::get().get_compress_runs();
     lf.thinking_open_by_default =

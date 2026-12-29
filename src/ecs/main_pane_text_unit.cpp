@@ -687,12 +687,15 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
     // half-written tables and fences and the settled row must never be
     // served that answer, and it says whether a tool row stands under
     // the words, because that row is in the height.
-    const std::string key =
+    std::string key =
         (m.id.empty() ? ("i" + std::to_string(index)) : m.id) +
         (raw ? "|raw" : rich ? "|r" : "|f") +
         (isLive ? (live_activity(m).empty() ? "|live" : "|live+tool") : "") +
         zoom_key() +
         (refs.signature.empty() ? std::string() : "|t" + refs.signature);
+    // A masked body measures differently from the same body in the
+    // clear, so the two can't share a cache entry.
+    if (hanabi::redact::broadcast_mode()) key += "|bc";
     const std::size_t staleWas =
         hanabi::prof::enabled() ? render_cache().stale() : 0;
     {
@@ -1539,7 +1542,8 @@ MainPaneSystem::UserBox MainPaneSystem::user_box(const api::Message& m, float pa
     // thread. Live messages skip the memo: their text changes per frame,
     // which is the one case where recomputing is the correct answer.
     const std::string hugKey =
-        (m.id.empty() ? ("i" + std::to_string(index)) : m.id) + "|hug" + zoom_key();
+        (m.id.empty() ? ("i" + std::to_string(index)) : m.id) + "|hug" +
+        (hanabi::redact::broadcast_mode() ? "|bc" : "") + zoom_key();
     if (!isLive) {
         if (const auto w = render_cache().hug(hugKey, maxTextW,
                                               text_wrap_width(maxTextW),

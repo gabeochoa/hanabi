@@ -500,6 +500,26 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
     // back rather than swallowed, and the reason is said out loud.
     const bool createInFlight =
         target.session_id.empty() && app.kickoffPending;
+    // The router is where Return, the send chords and the early-send
+    // path meet, so the secret guard stands here as well as on the
+    // button. A submission can carry a key the composer hasn't drawn
+    // yet -- Return on the frame a paste landed -- and a chip already
+    // standing blocks the rest until the reader removes it. Either
+    // way nothing is sent, queued or run as a command, and the cleaned
+    // words go back in the box.
+    {
+        auto& state = staged_state(target);
+        auto held = hanabi::redact::quarantine_secrets(submitted.message.text);
+        if (!held.labels.empty() || !state.heldSecrets.empty()) {
+            state.heldSecrets.insert(
+                state.heldSecrets.end(),
+                std::make_move_iterator(held.labels.begin()),
+                std::make_move_iterator(held.labels.end()));
+            state.replyDraft = held.text;
+            out.field = {{target, held.text}};
+            return out;
+        }
+    }
     if (createInFlight) {
         staged_state(target).replyDraft = submitted.message.text;
         app.composerRestore.target = target;

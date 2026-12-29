@@ -111,6 +111,7 @@ CLASS = {
     "jump_to_latest": ("settings", "jump_latest"),
     "load_earlier_automatically": ("settings", "load_earlier_automatically"),
     "pin_prompt_at_top": ("settings", "pin_prompt_at_top"),
+    "broadcast_mode": ("settings", "broadcast_mode"),
     "show_minimap": ("settings", "minimap"),
     "minimap_hidden_marks": ("settings", "minimap_marks"),
     "show_reasoning": ("settings", "reasoning"),
