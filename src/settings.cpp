@@ -1886,6 +1886,7 @@ void Settings::set_settlement_record(const std::string& id,
         thread_settlement_[id] = record;
     }
     ++settlement_revision_;
+    ++thread_state_revision_;
     request_save();
 }
 bool Settings::get_auto_settle_idle() const { return auto_settle_idle_; }
@@ -1893,6 +1894,7 @@ void Settings::set_auto_settle_idle(bool on) {
     if (on == auto_settle_idle_) return;
     auto_settle_idle_ = on;
     ++settlement_revision_;
+    ++thread_state_revision_;
     request_save();
 }
 int Settings::get_auto_settle_days() const { return auto_settle_days_; }
@@ -1901,6 +1903,7 @@ void Settings::set_auto_settle_days(int days) {
     if (days == auto_settle_days_) return;
     auto_settle_days_ = days;
     ++settlement_revision_;
+    ++thread_state_revision_;
     request_save();
 }
 
