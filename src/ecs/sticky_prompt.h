@@ -111,7 +111,8 @@ class StickyPromptMemo {
     void sync(const std::string& thread,
               const std::vector<api::Message>& messages,
               const TranscriptMutationLog& log) {
-        if (!ready_ || thread != thread_) {
+        if (!ready_ || thread != thread_ ||
+            broadcast_ != hanabi::redact::broadcast_mode()) {
             rebuild(thread, messages, log);
             return;
         }
@@ -193,6 +194,7 @@ class StickyPromptMemo {
                  const std::vector<api::Message>& messages,
                  const TranscriptMutationLog& log) {
         thread_ = thread;
+        broadcast_ = hanabi::redact::broadcast_mode();
         ready_ = true;
         prompts_.clear();
         for (std::size_t i = 0; i < messages.size(); ++i) {
@@ -270,6 +272,7 @@ class StickyPromptMemo {
 
     std::string thread_;
     bool ready_ = false;
+    bool broadcast_ = false;
     std::uint64_t revision_ = 0;
     std::size_t messageCount_ = 0;
     std::vector<StickyPrompt> prompts_;

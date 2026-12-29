@@ -1,0 +1,20 @@
+# NATIVE ARM, real input: Shift+F10 opens the menu for the row the
+# keyboard cursor is on, as the same native menu a right-click gets,
+# and Escape closes it with nothing picked.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_E2E_WINDOWED=1 HANABI_NATIVE_MENU_LOG=1
+wait_frames 16
+native_mode on
+wait_frames 4
+expect_text "Home"
+native_key 125
+wait_frames 8
+native_key 125
+wait_frames 8
+native_key 109 - shift
+wait_frames 12
+native_menu_expect open session:t2
+wait_frames 12
+native_key 53
+wait_frames 12
+native_menu_expect closed

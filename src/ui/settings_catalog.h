@@ -77,7 +77,9 @@ struct PaneInfo {
     bool listed = true;
 };
 
-inline constexpr std::array<PaneInfo, 29> kPanes{{
+// The tables carry no hand-counted size: std::to_array reads the
+// length off the initializer, so adding a row is adding the row.
+inline constexpr auto kPanes = std::to_array<PaneInfo>({
     {Pane::General, Group::App, "General", "general",
      "Unattended work, and what comes back on restart", "gear"},
     {Pane::Appearance, Group::App, "Appearance", "appearance",
@@ -136,7 +138,7 @@ inline constexpr std::array<PaneInfo, 29> kPanes{{
      "What changed in each version", "list_plus", false},
     {Pane::Sync, Group::Hanabi, "Sync Import/Export", "sync",
      "Your settings as a file, and bringing one back", "drive"},
-}};
+});
 
 inline constexpr size_t kPaneCount = kPanes.size();
 
@@ -155,7 +157,7 @@ struct Alias {
     const char* slug;
     Pane pane;
 };
-inline constexpr std::array<Alias, 19> kAliases{{
+inline constexpr auto kAliases = std::to_array<Alias>({
     {"chat-behavior", Pane::Chat},
     {"ai-chats", Pane::Chat},
     {"storage-memory", Pane::Storage},
@@ -175,7 +177,7 @@ inline constexpr std::array<Alias, 19> kAliases{{
     {"data", Pane::Storage},
     {"account", Pane::Connection},
     {"backend", Pane::Connection},
-}};
+});
 
 inline constexpr const char* group_heading(Group g) {
     switch (g) {
@@ -281,7 +283,7 @@ struct Row {
     bool readout = false;
 };
 
-inline constexpr std::array<Row, 140> kRows{{
+inline constexpr auto kRows = std::to_array<Row>({
     {"compress_runs", Pane::General, "Fold unattended work",
      "fold stretch silent unattended autonomous runs tool steps compress worked for",
      Origin::Device, "Autonomous work"},
@@ -290,8 +292,8 @@ inline constexpr std::array<Row, 140> kRows{{
     {"restore_tabs", Pane::General, "Restore tabs on restart",
      "restore reopen relaunch startup launch windows tabs session drafts",
      Origin::Device, "Windows"},
-    {"confirm_quit", Pane::General, "Confirm Cmd+Q",
-     "quit confirm ask exit close command q prompt accidental",
+    {"confirm_quit", Pane::General, "Quit with Cmd+Q",
+     "quit confirm ask exit close command q prompt accidental hold direct twice",
      Origin::Device, "Windows"},
     {"preview_tabs", Pane::General, "Use preview tabs",
      "preview tabs kept open conversation", Origin::Device, "Tabs"},
@@ -397,14 +399,41 @@ inline constexpr std::array<Row, 140> kRows{{
      "load earlier messages automatically history prefetch", Origin::Device, "navigation"},
     {"jump_latest", Pane::Chat, "Return to latest message",
      "jump latest bottom scroll follow return newest tail", Origin::Device, "navigation"},
+    {"open_at_last_message", Pane::Chat, "Open threads at your last message",
+     "open threads landing position last message prompt mine scroll start return",
+     Origin::Device, "navigation"},
     {"diff_cards", Pane::Chat, "Draw diffs as cards",
      "diff patch unified card code block red green hunks", Origin::Device, "Diffs"},
+    {"diff_layout", Pane::Chat, "Diff layout",
+     "diff layout stacked split side by side unified columns refactor",
+     Origin::Device, "Diffs"},
+    {"diff_hide_whitespace", Pane::Chat, "Hide whitespace changes",
+     "diff whitespace hide reformat formatter indentation spaces noise",
+     Origin::Device, "Diffs"},
+    {"diff_colors", Pane::Chat, "Diff colors",
+     "diff colors colours red green blue orange colorblind colourblind palette accessible",
+     Origin::Device, "Diffs"},
     {"reasoning", Pane::Chat, "Reasoning",
      "reasoning thinking thought chain hide show", Origin::Device, "Reading"},
+    {"tool_calls_in_chat", Pane::Chat, "Tool calls in chat",
+     "tool calls chat show all hide successful hide all zen quiet transcript errors approvals",
+     Origin::Device, "Reading"},
+    {"response_streaming", Pane::Chat, "Response streaming",
+     "response streaming reply paragraph turn whole live tokens arriving",
+     Origin::Device, "Reading"},
+    {"fold_background_updates", Pane::Chat, "Fold background updates",
+     "fold background updates sub-agent delivery short replaced reply quiet",
+     Origin::Device, "Reading"},
+    {"render_math", Pane::Chat, "Render math",
+     "render math latex equation formula typeset dollar unicode",
+     Origin::Device, "Reading"},
     {"fold_long", Pane::Chat, "Fold long messages",
      "fold collapse truncate show more long wall", Origin::Device, "Reading"},
     {"pin_prompt_at_top", Pane::Chat, "Pin prompt at top",
      "pin prompt sticky top header turn question scroll long reply",
+     Origin::Device, "Reading"},
+    {"broadcast_mode", Pane::Chat, "Broadcast mode",
+     "broadcast screen share sharing stream present mask hide email address ip privacy demo",
      Origin::Device, "Reading"},
     {"date_dividers", Pane::Chat, "Date dividers",
      "date divider day separator calendar", Origin::Device, "Reading"},
@@ -431,6 +460,12 @@ inline constexpr std::array<Row, 140> kRows{{
      Origin::Device, "Thread list"},
     {"auto_archive", Pane::Sidebar, "Auto-archive",
      "archive age days old automatic tidy", Origin::Device, "Thread list"},
+    {"auto_settle_idle", Pane::Sidebar, "Auto-settle inactive threads",
+     "settle settled inactive idle quiet automatic finished tidy section",
+     Origin::Device, "Thread list"},
+    {"auto_settle_days", Pane::Sidebar, "Days before auto-settle",
+     "settle days idle inactive week seven automatic",
+     Origin::Device, "Thread list"},
     {"thread_colours", Pane::Sidebar, "Thread colours",
      "thread colour color sidebar mark accent per-thread theme row",
      Origin::Device, "Colours"},
@@ -544,6 +579,9 @@ inline constexpr std::array<Row, 140> kRows{{
     {"screen_recording", Pane::Permissions, "Screen Recording",
      "screen recording screenshot capture permission allowed grant macos tcc",
      Origin::Device, "Permissions", true},
+    {"accessibility_permission", Pane::Permissions, "Accessibility",
+     "accessibility app text screenshot capture controls permission allowed grant macos tcc",
+     Origin::Device, "Permissions", true},
     {"report_bug", Pane::BugReporting, "Report a bug",
      "bug report capture issues screenshot feedback shake",
      Origin::Device, "Bug reporting"},
@@ -643,7 +681,7 @@ inline constexpr std::array<Row, 140> kRows{{
     {"import_prefs", Pane::Sync, "Import settings",
      "import settings restore transfer json file another mac merge undo preview",
      Origin::Device, "Move to another Mac"},
-}};
+});
 
 // A setting Hanabi does not have, admitted outside the form. The badge says
 // which kind of missing it is, because "not built" and "the server cannot
@@ -672,7 +710,7 @@ struct Gap {
 // Kept to the gaps a reader would look for on each pane. A gap row is a
 // sentence, not a switch: nothing here can be pressed, and that is the
 // point of drawing it outside the cards.
-inline constexpr std::array<Gap, 28> kGaps{{
+inline constexpr auto kGaps = std::to_array<Gap>({
     {"gap_smart_log", Pane::General, "Smart log", "", "smart log nodes", Badge::NotBuilt},
     {"gap_windows", Pane::General, "Many open conversations",
      "Hanabi has one window.",
@@ -704,6 +742,10 @@ inline constexpr std::array<Gap, 28> kGaps{{
     {"gap_speech", Pane::Chat, "Speech",
      "Spoken alerts work; dictation and reading aloud don't exist.",
      "speech voice dictation microphone read aloud push to talk", Badge::NotBuilt},
+    {"gap_auto_settle_merged", Pane::Sidebar, "Auto-settle merged threads",
+     "No backend reports a thread's linked change.",
+     "settle merged closed linked change pull request keep threads with a pr",
+     Badge::NeedsApi},
     {"gap_row_marks", Pane::Sidebar, "Machines, tasks and tag dots", "",
      "row marks machines tasks harness badge tag dots two-line separate chats",
      Badge::NotBuilt},
@@ -745,7 +787,7 @@ inline constexpr std::array<Gap, 28> kGaps{{
     {"gap_cross_mac_sync", Pane::Sync, "Keep settings in sync across Macs",
      "Account choices follow you; move the rest as a file.",
      "sync across macs folder tabs bundle conflict", Badge::NotBuilt},
-}};
+});
 
 inline const Row* find_row(std::string_view id) {
     for (const Row& r : kRows)

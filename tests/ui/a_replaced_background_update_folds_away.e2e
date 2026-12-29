@@ -1,0 +1,16 @@
+# A short sub-agent update folds once a newer reply replaces it. The reply
+# that replaced it is the record the reader needs; the approval and the
+# timed-out call after it are untouched.
+# settings: {"window_width":1100,"window_height":1400,"open_tabs":[],"active_tab":"","theme":"dark","background":"off","fold_background_updates":true}
+# env: HANABI_DISPLAY_DEMO=1 HANABI_OPEN=rdisplay
+require_thread rdisplay
+wait_frames 12
+key HOME
+wait_frames 10
+expect_text "wait_for_first_photo"
+key END
+wait_frames 10
+expect_no_ui delivery_head
+expect_text "The probe agrees"
+expect_text "Approved"
+expect_text "zig build test -- export-full"

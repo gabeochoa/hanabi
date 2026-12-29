@@ -4,8 +4,8 @@
 // carries): a tracker diff or a task, read in-app from a D/T link.
 //
 //   A diff: its title, status, repo and version, its files with their line
-//   counts; a file opens to EVERY comparison hunk drawn as one unified diff --
-//   context, removals and additions interleaved (the reference's 0.8.9).
+//   counts; a file opens to EVERY comparison hunk in the reader's diff
+//   layout -- interleaved, or the old side beside the new one.
 //   A task: Overview (status, priority, owner, tags, description) and
 //   Comments (the newest ten, author, when, text -- the reference's 0.8.9),
 //   the comments in their own read so a miss fails that page, not the card;
@@ -25,6 +25,7 @@
 #include "../api/companion_wire.h"
 #include "../api/session_changes.h"
 #include "../ui/link_detect.h"
+#include "../ui/diff_view.h"
 #include "../ui/text_select.h"
 #include "line_draw_state.h"
 #include "../ui/overlay_lifecycle.h"
@@ -475,44 +476,132 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                      theme::type::SM, "companion_file_loading");
                 return;
             }
-            // EVERY hunk, one unified diff: a range header, then context,
-            // removals and additions interleaved. Code at 12 in the code
+            // EVERY hunk, in the layout the reader picked for diffs: a
+            // range header per hunk, then context, removals and additions
+            // interleaved, or the old side beside the new one. The model
+            // in ui/diff_view.h does the pairing and the whitespace
+            // folding here exactly as it does for a card, so the two
+            // viewers can't disagree about a patch. Code at 12 in the code
             // face's own metrics -- this drew proportionally, so columns
             // didn't line up down a hunk -- and chrome, because the
             // Companion sits outside the transcript column. The 17 pitch
-            // still holds the code face's 16 line.
+            // still holds the code face's 16 line. The hunks name only the
+            // new side's offsets, so split rows here carry no line numbers
+            // rather than inventing the old ones.
             const float code_px =
                 theme::type::code_chrome_points(theme::type::CODE_PT);
-            int drawn = 0, id = 100, total = 0;
+            using Kind = hanabi::unified_diff::Kind;
+            std::vector<hanabi::unified_diff::Line> all;
             for (const auto& h : *c.hunks) {
-                const auto lines = api::changes::diff_lines(h.oldText, h.newText);
-                total += 1 + static_cast<int>(lines.size());
-                if (drawn >= kMaxLines) continue;
-                const int hunkId = id++;
-                line(panel.ent(), hunkId,
-                     "@@ lines " + std::to_string(h.newOffset) + "\xe2\x80\x93" +
-                         std::to_string(h.newOffset + std::max(0, h.newLength - 1)) + " @@",
-                     17.0f, theme::text_faint(), code_px,
-                     "companion_hunk_" + std::to_string(hunkId), -1.0f, false, true);
-                ++drawn;
-                for (const auto& l : lines) {
+                all.push_back({Kind::Hunk,
+                               "@@ lines " + std::to_string(h.newOffset) + "\xe2\x80\x93" +
+                                   std::to_string(h.newOffset + std::max(0, h.newLength - 1)) +
+                                   " @@"});
+                for (const auto& l : api::changes::diff_lines(h.oldText, h.newText))
+                    all.push_back(l.side == api::changes::Side::Added
+                                      ? hanabi::unified_diff::Line{Kind::Added, "+ " + l.text}
+                                  : l.side == api::changes::Side::Removed
+                                      ? hanabi::unified_diff::Line{Kind::Removed, "- " + l.text}
+                                      : hanabi::unified_diff::Line{Kind::Context, "  " + l.text});
+            }
+            const auto shown = hanabi::diff_view::filter(
+                all, Settings::get().get_diff_hide_whitespace());
+            const bool blueOrange = Settings::get().get_diff_colors() == "blue_orange";
+            const auto ink = [&](Kind kind) {
+                return kind == Kind::Added    ? theme::diff_added(blueOrange)
+                       : kind == Kind::Removed ? theme::diff_removed(blueOrange)
+                       : kind == Kind::Hunk    ? theme::text_faint()
+                                               : theme::text_primary();
+            };
+            const auto spelled = [](std::string text) {
+                if (!text.empty() && text[0] == '-')
+                    text.replace(0, 1, "\xe2\x88\x92");
+                return text;
+            };
+            int drawn = 0, id = 100;
+            if (Settings::get().get_diff_layout() != "split") {
+                for (const auto& l : shown.lines) {
                     if (drawn >= kMaxLines) break;
-                    const char* sign = l.side == api::changes::Side::Added
-                                           ? "+ "
-                                           : (l.side == api::changes::Side::Removed ? "\xe2\x88\x92 " : "  ");
-                    const theme::Color ink = l.side == api::changes::Side::Added
-                                                 ? theme::status_review()
-                                                 : (l.side == api::changes::Side::Removed
-                                                        ? theme::status_blocked()
-                                                        : theme::text_primary());
-                    line(panel.ent(), id++, sign + l.text, 17.0f, ink, code_px,
-                         "companion_line_" + std::to_string(drawn), -1.0f, true, true);
+                    line(panel.ent(), id++, spelled(l.text), 17.0f, ink(l.kind), code_px,
+                         l.kind == Kind::Hunk
+                             ? "companion_hunk_" + std::to_string(drawn)
+                             : "companion_line_" + std::to_string(drawn),
+                         -1.0f, l.kind != Kind::Hunk, true);
                     ++drawn;
                 }
+                if (static_cast<int>(shown.lines.size()) > drawn)
+                    line(panel.ent(), id++,
+                         std::to_string(shown.lines.size() - static_cast<std::size_t>(drawn)) +
+                             " more lines \xe2\x80\x94 open it in your browser",
+                         18.0f, theme::text_faint(), theme::type::SM,
+                         "companion_more_lines");
+                return;
             }
-            if (total > drawn)
-                line(panel.ent(), id++, std::to_string(total - drawn) +
-                                            " more lines \xe2\x80\x94 open it in your browser",
+            const float charW = std::max(1.0f, theme::text_px_mono("0", code_px));
+            const float sideW = std::floor((w - 1.0f) / 2.0f);
+            const auto cols = [&](float width) {
+                return static_cast<std::size_t>(
+                    std::max(8.0f, std::floor(width / charW)));
+            };
+            const auto rows = hanabi::diff_view::visual_split(shown.lines, cols(sideW),
+                                                              cols(w), true);
+            const auto band = [&](const hanabi::diff_view::Cell& cell) {
+                if (!cell.present)
+                    return theme::over_opacity(theme::text_secondary(), theme::panel_bg(), 0.05);
+                if (cell.kind == Kind::Added || cell.kind == Kind::Removed) {
+                    const theme::Color c = ink(cell.kind);
+                    return theme::over(theme::Color{c.r, c.g, c.b, 34}, theme::panel_bg());
+                }
+                return theme::panel_bg();
+            };
+            const auto cell_div = [&](Entity& parent, int cellId,
+                                      const hanabi::diff_view::Cell& cell, float width,
+                                      const std::string& dbg) {
+                auto box = div(ctx, mk(parent, cellId),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(width), pixels(17.0f)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_custom_background(band(cell))
+                        .with_roundness(0.0f)
+                        .with_render_layer(13)
+                        .with_debug_name(dbg + "_cell"));
+                if (cell.present)
+                    line(box.ent(), 1, spelled(cell.text), 17.0f, ink(cell.kind), code_px,
+                         dbg, width, cell.kind != Kind::Hunk, true);
+            };
+            for (std::size_t i = 0; i < rows.size() && drawn < kMaxLines; ++i, ++drawn) {
+                const auto& row = rows[i];
+                if (row.full) {
+                    cell_div(panel.ent(), id++, row.left, w,
+                             "companion_split_full_" + std::to_string(i));
+                    continue;
+                }
+                auto lineRow = div(ctx, mk(panel.ent(), id++),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(w), pixels(17.0f)})
+                        .with_flex_direction(FlexDirection::Row)
+                        .with_flex_wrap(FlexWrap::NoWrap)
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_render_layer(13)
+                        .with_debug_name("companion_split_row_" + std::to_string(i)));
+                cell_div(lineRow.ent(), 1, row.left, sideW,
+                         "companion_split_left_" + std::to_string(i));
+                div(ctx, mk(lineRow.ent(), 2),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(1.0f), pixels(17.0f)})
+                        .with_custom_background(theme::border())
+                        .with_roundness(0.0f)
+                        .with_render_layer(13)
+                        .with_debug_name("companion_split_divider"));
+                cell_div(lineRow.ent(), 3, row.right, w - sideW - 1.0f,
+                         "companion_split_right_" + std::to_string(i));
+            }
+            if (static_cast<int>(rows.size()) > drawn)
+                line(panel.ent(), id++,
+                     std::to_string(rows.size() - static_cast<std::size_t>(drawn)) +
+                         " more rows \xe2\x80\x94 open it in your browser",
                      18.0f, theme::text_faint(), theme::type::SM, "companion_more_lines");
             return;
         }

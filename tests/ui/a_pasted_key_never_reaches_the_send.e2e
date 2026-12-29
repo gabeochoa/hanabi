@@ -1,0 +1,49 @@
+# A recognised key in the composer leaves the draft and blocks the
+# send, so the rest of a message can't go out before the reader knows
+# a key was in it. The fake key is typed in two pieces, because no
+# line of this file should carry a whole key shape; it lands the way
+# a paste does, all at once in the field.
+#
+# Return is the door that matters here. Greying the button alone
+# would leave Enter, the send chords and slash commands open, and
+# they all meet in the router this script drives.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+click_ui composer_reply_input
+wait_frames 4
+type "Deploy the staging build with "
+wait_frames 4
+type "sk-proj-FAKE"
+wait_frames 4
+type "FAKE00001111"
+wait_frames 8
+type "please"
+wait_frames 8
+
+# The value is gone from the field; its label stands on the chip.
+expect_input_text composer_reply_input "Deploy the staging build with please"
+expect_text "API key kept out of this message"
+expect_text "Send is blocked. Remove the chip to send the rest."
+assert_ui composer_secret_chip hidden=false
+# Nor the draft file: the persisted copy is the cleaned text.
+expect_reply_draft t2 0 Deploy the staging build with please
+
+# Return sends nothing while the chip stands.
+key ENTER
+wait_frames 20
+expect_text "API key kept out of this message"
+expect_input_text composer_reply_input "Deploy the staging build with please"
+expect_no_text "working on: Deploy"
+
+# Removing the chip is the acknowledgement. The cleaned message
+# then sends exactly as written.
+click_ui composer_secret_remove
+wait_frames 8
+expect_no_ui composer_secret_chip
+click_ui composer_reply_input
+key ENTER
+wait_frames 60
+expect_text "working on: Deploy the staging build with please"
+expect_input_text composer_reply_input ""

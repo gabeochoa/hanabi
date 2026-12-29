@@ -251,8 +251,16 @@ struct LedgerFacts {
     bool show_date_dividers = false;
     bool show_reasoning = false;
     bool fold_long_messages = false;
+    bool broadcast_mode = false;  // masked text wraps differently
     int tool_fold_mode = 0;
     bool compress_runs = false;
+    // Which rows the display mode hides, whether short background updates
+    // fold, and how a live reply and its math draw (ui/transcript_display.h).
+    // The first two classify rows; the last two only move heights.
+    int tool_calls = 0;
+    bool fold_background_updates = false;
+    int response_streaming = 0;
+    bool render_math = true;
     bool thinking_open_by_default = false;
     bool deliveries_open_by_default = false;
     bool element_table_tools = false;
@@ -1103,10 +1111,13 @@ class TranscriptLedger {
             f.font_epoch != facts_.font_epoch || f.titles_epoch != facts_.titles_epoch ||
             f.text_factor != facts_.text_factor ||
             f.fold_long_messages != facts_.fold_long_messages ||
+            f.broadcast_mode != facts_.broadcast_mode ||
             f.tool_fold_mode != facts_.tool_fold_mode ||
             f.thinking_open_by_default != facts_.thinking_open_by_default ||
             f.deliveries_open_by_default != facts_.deliveries_open_by_default ||
             f.element_table_tools != facts_.element_table_tools ||
+            f.response_streaming != facts_.response_streaming ||
+            f.render_math != facts_.render_math ||
             f.find_open != facts_.find_open || f.find_query != facts_.find_query;
         if (epochChange) ++epoch_;
         // Reasoning and date dividers are CLASSIFICATION facts (a thinking
@@ -1116,6 +1127,8 @@ class TranscriptLedger {
         if (f.show_reasoning != facts_.show_reasoning ||
             f.show_date_dividers != facts_.show_date_dividers ||
             f.compress_runs != facts_.compress_runs ||
+            f.tool_calls != facts_.tool_calls ||
+            f.fold_background_updates != facts_.fold_background_updates ||
             f.stretch_epoch != facts_.stretch_epoch) {
             facts_ = f;  // classify reads the new facts through the caller
             reclassify_all(classify);
