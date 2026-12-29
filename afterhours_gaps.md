@@ -15699,3 +15699,19 @@ CLASS: TEXT / WRONG
 **Cost of the workaround.** The app reads Sokol's private pools and replaces its uniform rings, so a pin that moves a field breaks this file at compile time. That's the right way for it to break, and it's still a consumer maintaining a piece of the backend. The live resize also needs the third drawable back for its length -- with two throughout, the resize gate painted 182 of 362 applied sizes and lagged the window by 5 points -- so the app raises and lowers the count around a drag, which is a policy the backend could state once.
 
 CLASS: GRAPHICS / PERF
+
+<a id="gap-675"></a>
+
+### #675 — `with_max_lines` limits the text, not the box, and a paste past it loses its newlines silently
+
+**Class:** TEXT / FOOTGUN (cc889090. `plugins/ui/text_input/utils.h:357` `insert_newline` refuses once `line_count()` reaches `area_config.max_lines`, while `text_area.h:179` uses the same number to cap auto-grow. One field is both the height a caller can afford and the lines a person may write, and the paste path doesn't report the refusals it collects.)
+
+**What happens.** Hanabi's composer draws six rows and scrolls the rest, so it passed six. A 32 KiB paste of about six hundred lines arrived with its first five newlines and none of the others: every line after that ran into the next, the caret sat 591 bytes short, and nothing anywhere said a character had been dropped. Shift+Return in a draft already past six lines did the same thing one line at a time. A restored draft keeps its lines, because an outside write doesn't go through `insert_newline`, so the field could hold text it wouldn't let anyone type.
+
+**What was wanted.** Two numbers with two names: visible rows for auto-grow, and a content limit that defaults to none and says so when it bites. A paste that drops anything should hand the caller a count, since silently joining lines changes what a person is about to send.
+
+**Hanabi reference.** The composer doesn't pass `with_max_lines` any more; `composer_box_h` clamps the drawn rows, and `tests/ui/shift_paste_keeps_the_words_inline.e2e` holds the whole paste, newlines included.
+
+**Cost of the workaround.** Any consumer that wanted auto-grow's cap has to price the height itself, which Hanabi already did and a simpler app wouldn't.
+
+CLASS: TEXT / FOOTGUN

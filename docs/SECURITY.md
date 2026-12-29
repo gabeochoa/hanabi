@@ -135,9 +135,12 @@ draft file. Only a label stands on a chip, and the send, the queue and slash
 commands all hold until the reader removes that chip. That's the whole claim.
 Hanabi doesn't store the key, send it anywhere safer, or put it where an agent
 could use it; a private server file for that is server work this client
-doesn't fake. Short labelled values (`password=hunter2` in a bug report),
-readable passphrases, secrets inside attachments, and shapes the scanner
-doesn't know all pass, and a key that reached a server before this guard did
+doesn't fake. The same guard reads a stashed draft on its way back into the
+box and a large paste before it becomes a text file, because a row an older
+build wrote and a key buried in a build log are the two places one hides
+best. Short labelled values (`password=hunter2` in a bug report),
+readable passphrases, secrets inside files the reader picks or drops, and
+shapes the scanner doesn't know all pass, and a key that reached a server before this guard did
 is still in that history, masked on screen and nowhere else.
 
 ## Content from a server

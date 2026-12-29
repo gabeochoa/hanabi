@@ -695,7 +695,28 @@ struct HandleSetClipboardCommand
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
         const bool escaped = cmd.is("set_clipboard_escaped");
-        if (cmd.is_consumed() || (!cmd.is("set_clipboard") && !escaped)) return;
+        const bool sized = cmd.is("set_clipboard_size");
+        if (cmd.is_consumed() || (!cmd.is("set_clipboard") && !escaped && !sized))
+            return;
+        if (sized) {
+            // set_clipboard_size <bytes> <first line...>: a paste too
+            // large to spell in a script, at an exact size, with the
+            // first line the script names and ordinary lines after it.
+            if (!cmd.has_args(2)) {
+                cmd.fail("set_clipboard_size requires bytes and a first line");
+                return;
+            }
+            const std::size_t want =
+                static_cast<std::size_t>(std::stoll(cmd.arg(0)));
+            std::string text = joined_args(cmd, 1) + "\n";
+            const std::string line =
+                "the staging build finished this step without a warning\n";
+            while (text.size() + line.size() <= want) text += line;
+            if (text.size() < want) text.append(want - text.size(), 'x');
+            hanabi::clipboard::set_text(text);
+            cmd.consume();
+            return;
+        }
         std::string text = cmd.has_args(1) ? joined_args(cmd, 0) : std::string();
         if (escaped) {
             std::string unescaped;
@@ -859,6 +880,34 @@ struct HandleSeedReplyDraftCommand
         const int pane = std::stoi(cmd.arg(1));
         const std::string key = ecs::model::persisted_reply_key(pane, cmd.arg(0));
         api::disk_cache::save_draft(key, joined_args(cmd, 2));
+        ecs::model::pane_states().forget(ecs::model::pane_key(pane, cmd.arg(0)));
+        cmd.consume();
+    }
+};
+
+struct HandleSeedPromptStashKeyCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        // A stash as an older build -- or a hand-edited file -- could
+        // have left it: a recognised key inside a row. The key is
+        // spelled in pieces here the way the secret script types it,
+        // because no line of the tree should carry a whole key shape.
+        if (cmd.is_consumed() || !cmd.is("seed_prompt_stash_with_fake_key"))
+            return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("seed_prompt_stash_with_fake_key requires session id and pane");
+            return;
+        }
+        const int pane = std::stoi(cmd.arg(1));
+        const std::string key = ecs::model::persisted_reply_key(pane, cmd.arg(0));
+        api::disk_cache::StashedDraft row;
+        row.id = "seeded-stash";
+        row.saved_at = 1;
+        row.text = "Deploy the staging build with " + std::string("sk-proj-FAKE") +
+                   "FAKE00001111 please";
+        api::disk_cache::save_draft_and_stash(key, api::disk_cache::Draft{}, {row});
         ecs::model::pane_states().forget(ecs::model::pane_key(pane, cmd.arg(0)));
         cmd.consume();
     }
@@ -7911,6 +7960,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleDetachThreadCommand>());
     sm.register_update_system(std::make_unique<HandleExpectTextDrawnCommand>());
     sm.register_update_system(std::make_unique<HandleSeedReplyDraftCommand>());
+    sm.register_update_system(std::make_unique<HandleSeedPromptStashKeyCommand>());
     sm.register_update_system(std::make_unique<HandleExpectReplyDraftCommand>());
     sm.register_update_system(std::make_unique<HandleSubmitThenFocusCommand>());
     sm.register_update_system(std::make_unique<HandleSubmitThenRetargetCommand>());

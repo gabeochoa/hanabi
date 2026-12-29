@@ -1764,9 +1764,15 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
     const bool canAttach = attachOwner && attachOwner->supports_attachments();
     // A refusal is the shelf sentence above; saying it again under
     // the chips was two notices for one file.
-    const std::string note = (canAttach
-                                        ? "Ready to send · 5 files max"
-                                        : "Text will send; files stay in the composer on this backend");
+    const bool pasted = std::any_of(
+        attachments.begin(), attachments.end(),
+        [](const api::Attachment& a) { return a.pasted_text; });
+    const std::string note =
+        !canAttach
+            ? "Text will send; files stay in the composer on this backend"
+        : pasted
+            ? "Large paste kept as a file · Cmd+Shift+V pastes the words instead"
+            : "Ready to send · 5 files max";
     div(ctx, mk(strip.ent(), 2),
         ComponentConfig{}
             .with_label(note)
@@ -3407,6 +3413,250 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
         if (small(card.ent(), 3, "Cancel", 52, "clear_armed_no"))
             app.clearArmed.erase(id);
     }
+}
+
+bool MainPaneSystem::render_prompt_stash(UIContext<InputAction>& ctx, Entity& parent,
+                         AppComponent& app, float paneW,
+                         const api::OutgoingTarget& target,
+                         const std::string& persistedKey, bool active) {
+    auto& state = staged_state(target);
+    if (state.promptStash.empty()) return false;
+    const auto cname = [active](const char* base) {
+        return active ? std::string(base) : std::string(base) + "_other";
+    };
+    const float contentW = std::max(0.0f, paneW - 28.0f);
+    const theme::Color ink = theme::color::to_color(theme::roles().toolbar);
+    const auto small = [&](Entity& card, int cid, const std::string& label,
+                           float w, const std::string& dbg, bool accent = false) {
+        return button(ctx, mk(card, cid),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{pixels(w), pixels(24)})
+                .with_margin(Margin{.left = pixels(4)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(theme::canvas()))
+                .with_custom_text_color(accent ? theme::accent() : theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Center)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_debug_name(dbg));
+    };
+
+    auto header = div(ctx, mk(parent, 1),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(contentW), pixels(kStashHeaderH)})
+            .with_margin(Margin{.top = pixels(4), .left = pixels(14)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name(cname("composer_stash_header")));
+    const std::string title = "Stashed drafts \xc2\xb7 " +
+                              std::to_string(state.promptStash.size());
+    const float titleW =
+        std::ceil(theme::text_px(title, theme::type::SM)) + 8.0f;
+    div(ctx, mk(header.ent(), 1),
+        ComponentConfig{}
+            .with_label(title)
+            .with_size(ComponentSize{pixels(titleW), pixels(20)})
+            .with_transparent_bg()
+            .with_custom_text_color(ink)
+            .with_font_size(theme::type::SM)
+            .with_font_weight(theme::type::EMPHASIS)
+            .with_alignment(TextAlignment::Left)
+            .with_roundness(0.0f)
+            .with_debug_name(cname("composer_stash_title")));
+    const float hintW = std::max(0.0f, contentW - titleW - 70.0f);
+    if (hintW > 180.0f)
+        div(ctx, mk(header.ent(), 2),
+            ComponentConfig{}
+                .with_label(state.promptStashOpen
+                                ? "Restoring stashes what's in the box now"
+                                : "Cmd+S stashes the current draft")
+                .with_size(ComponentSize{pixels(hintW), pixels(20)})
+                .with_margin(Margin{.left = pixels(8)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::MICRO)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(cname("composer_stash_hint")));
+    else
+        div(ctx, mk(header.ent(), 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(hintW), pixels(20)})
+                .with_margin(Margin{.left = pixels(8)})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name(cname("composer_stash_hint")));
+    if (small(header.ent(), 3, state.promptStashOpen ? "Hide" : "Show", 54,
+              cname("composer_stash_toggle")))
+        state.promptStashOpen = !state.promptStashOpen;
+    if (!state.promptStashOpen) return false;
+
+    state.promptStashPage = hanabi::prompt_stash::clamp_page(
+        state.promptStashPage, state.promptStash.size());
+    const std::size_t first =
+        state.promptStashPage * hanabi::prompt_stash::kRowsPerPage;
+    const std::size_t last =
+        std::min(state.promptStash.size(),
+                 first + hanabi::prompt_stash::kRowsPerPage);
+    const std::int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
+                                 std::chrono::system_clock::now().time_since_epoch())
+                                 .count();
+    int restoreAt = -1;
+    int deleteAt = -1;
+    for (std::size_t i = first; i < last; ++i) {
+        const auto& row = state.promptStash[i];
+        const std::string idx = std::to_string(i);
+        const theme::Color fill = theme::over_opacity(
+            theme::roles().tab_ink, theme::canvas(), 0.045);
+        auto card = div(ctx, mk(parent, 10 + static_cast<int>(i - first)),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(contentW), pixels(kStashRowH)})
+                .with_margin(Margin{.top = pixels(5), .left = pixels(14)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.top = pixels(5), .right = pixels(8),
+                                      .bottom = pixels(5), .left = pixels(10)})
+                .with_custom_background(fill)
+                .with_border(theme::hairline_on(fill), pixels(1.0f))
+                .with_corner_radius(9.0f)
+                .with_debug_name(cname("composer_stash_row") + "_" + idx));
+        const float wordsW = std::max(40.0f, contentW - 18.0f - 96.0f);
+        auto words = div(ctx, mk(card.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(wordsW), pixels(34)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name(cname("composer_stash_words") + "_" + idx));
+        div(ctx, mk(words.ent(), 1),
+            ComponentConfig{}
+                .with_label(hanabi::prompt_stash::preview(row))
+                .with_size(ComponentSize{pixels(wordsW), pixels(19)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(cname("composer_stash_preview") + "_" + idx));
+        div(ctx, mk(words.ent(), 2),
+            ComponentConfig{}
+                .with_label(hanabi::prompt_stash::meta(row, now))
+                .with_size(ComponentSize{pixels(wordsW), pixels(15)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::MICRO)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(cname("composer_stash_meta") + "_" + idx));
+        if (small(card.ent(), 2, "Restore", 62,
+                  cname("composer_stash_restore") + "_" + idx, true))
+            restoreAt = static_cast<int>(i);
+        auto x = small(card.ent(), 3, "\xc3\x97", 24,
+                       cname("composer_stash_delete") + "_" + idx);
+        hanabi::a11y::set_name(x.ent(), "Delete this stashed draft");
+        if (x) deleteAt = static_cast<int>(i);
+    }
+    if (hanabi::prompt_stash::pages(state.promptStash.size()) > 1) {
+        auto pager = div(ctx, mk(parent, 30),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(contentW), pixels(24)})
+                .with_margin(Margin{.left = pixels(14)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name(cname("composer_stash_pager")));
+        div(ctx, mk(pager.ent(), 1),
+            ComponentConfig{}
+                .with_label(std::to_string(first + 1) + "\xe2\x80\x93" +
+                            std::to_string(last) + " of " +
+                            std::to_string(state.promptStash.size()))
+                .with_size(ComponentSize{pixels(90), pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::MICRO)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name(cname("composer_stash_range")));
+        if (state.promptStashPage > 0 &&
+            small(pager.ent(), 2, "Newer", 56, cname("composer_stash_newer")))
+            --state.promptStashPage;
+        if (last < state.promptStash.size() &&
+            small(pager.ent(), 3, "Older", 56, cname("composer_stash_older")))
+            ++state.promptStashPage;
+    }
+
+    // One action a frame, after the rows are drawn, so a click never
+    // moves the list out from under the loop that read it.
+    const bool locked = target.session_id.empty() && app.kickoffPending;
+    if (restoreAt >= 0 && !locked) {
+        if (state.editingQueued != 0) {
+            state.attachmentNotice =
+                "Finish editing the queued message before restoring a stashed draft.";
+            return false;
+        }
+        if (!state.heldSecrets.empty()) {
+            state.attachmentNotice =
+                "Remove the secret chip before restoring a stashed draft.";
+            return false;
+        }
+        auto restored = hanabi::prompt_stash::take(
+            state.promptStash, static_cast<std::size_t>(restoreAt),
+            api::disk_cache::Draft{state.replyDraft, state.attachments}, now,
+            api::attachments::make_local_id());
+        if (!restored) return false;
+        state.replyDraft = restored->draft.text;
+        state.attachments = std::move(restored->draft.attachments);
+        state.secretScanDone = false;
+        state.heldSecrets.insert(state.heldSecrets.end(),
+                                 restored->labels.begin(),
+                                 restored->labels.end());
+        state.slashArmed = false;
+        state.walkIndex = 0;
+        state.attachmentNotice.clear();
+        api::disk_cache::save_draft_and_stash_async(
+            persistedKey,
+            api::disk_cache::Draft{state.replyDraft, state.attachments},
+            state.promptStash);
+        state.persistedReplyDraft = state.replyDraft;
+        state.persistedAttachments = state.attachments;
+        return true;
+    }
+    if (deleteAt >= 0 && !locked) {
+        const auto row = state.promptStash[static_cast<std::size_t>(deleteAt)];
+        state.promptStash.erase(state.promptStash.begin() + deleteAt);
+        // A retained file goes with its row, unless the box or another
+        // row still names it.
+        for (const auto& file : row.attachments) {
+            bool named = std::any_of(
+                state.attachments.begin(), state.attachments.end(),
+                [&](const api::Attachment& a) { return a.path == file.path; });
+            for (const auto& kept : state.promptStash)
+                named = named ||
+                        std::any_of(kept.attachments.begin(),
+                                    kept.attachments.end(),
+                                    [&](const api::Attachment& a) {
+                                        return a.path == file.path;
+                                    });
+            if (!named) api::disk_cache::remove_retained_attachment(file);
+        }
+        api::disk_cache::save_draft_and_stash_async(
+            persistedKey,
+            api::disk_cache::Draft{state.replyDraft, state.attachments},
+            state.promptStash);
+        state.persistedReplyDraft = state.replyDraft;
+        state.persistedAttachments = state.attachments;
+    }
+    return false;
 }
 
 }  // namespace ecs

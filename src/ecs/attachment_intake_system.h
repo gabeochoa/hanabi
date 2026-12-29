@@ -31,6 +31,7 @@
 #include "../native_extras.h"
 #include "components.h"
 #include "keyboard_focus.h"
+#include "large_paste.h"
 #include "pane_state.h"
 #include "shell_layout.h"
 #include "tab_model.h"  // model::effective_pane_zoom, which this file calls
@@ -180,6 +181,7 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
                 api::disk_cache::load_draft_state(persistedKey);
             state.replyDraft = saved.text;
             state.attachments = saved.attachments;
+            state.promptStash = api::disk_cache::load_prompt_stash(persistedKey);
             state.persistedReplyDraft = saved.text;
             state.persistedAttachments = saved.attachments;
             state.replyDraftLoaded = true;
@@ -217,6 +219,66 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
             api::disk_cache::Draft{state.replyDraft, state.attachments});
         state.persistedAttachments = state.attachments;
         return std::string();
+    }
+
+    // A large text paste, as a named file in the focused composer.
+    // True when the paste was the composer's to answer at all -- a
+    // refusal (five files already, a backend without uploads) still
+    // answers it, with a notice naming the chord that pastes the
+    // words instead, because quietly dropping 40 KiB into the field
+    // after all would teach the reader the rule is a coin flip.
+    static bool add_large_paste(AppComponent& app, const std::string& text) {
+        auto prepared = hanabi::large_paste::prepare(text);
+        if (!prepared) return false;
+        const api::OutgoingTarget target = app.current_composer_target();
+        auto& state = model::pane_states().touch(
+            model::pane_key(target.pane_index, target.draft_key));
+        const std::string persistedKey = model::persisted_reply_key(
+            target.pane_index, target.draft_key);
+        if (!state.replyDraftLoaded) {
+            const api::disk_cache::Draft saved =
+                api::disk_cache::load_draft_state(persistedKey);
+            state.replyDraft = saved.text;
+            state.attachments = saved.attachments;
+            state.promptStash = api::disk_cache::load_prompt_stash(persistedKey);
+            state.persistedReplyDraft = saved.text;
+            state.persistedAttachments = saved.attachments;
+            state.replyDraftLoaded = true;
+        }
+        const api::Client* owner = target.session_id.empty()
+                                       ? app.client.get()
+                                       : app.client_for(target.session_id);
+        if (owner && !owner->supports_attachments() && !target.session_id.empty()) {
+            state.attachmentNotice =
+                "That paste is too large for the box, and this chat can't take "
+                "files yet. Cmd+Shift+V pastes the words anyway.";
+            return true;
+        }
+        if (state.attachments.size() >= api::attachments::kMaxCount) {
+            state.attachmentNotice =
+                "A message can carry at most five files. Cmd+Shift+V pastes "
+                "those words into the box instead.";
+            return true;
+        }
+        auto retained =
+            api::disk_cache::retain_pasted_text(prepared->name, prepared->text);
+        if (!retained.ok) {
+            state.attachmentNotice = retained.error +
+                                     " Cmd+Shift+V pastes the words instead.";
+            return true;
+        }
+        state.attachments.push_back(std::move(retained.value));
+        // The guard read the paste before the file was written; its
+        // labels raise the same chip a key in the draft does.
+        state.heldSecrets.insert(state.heldSecrets.end(),
+                                 prepared->labels.begin(),
+                                 prepared->labels.end());
+        state.attachmentNotice.clear();
+        api::disk_cache::save_draft_state_async(
+            persistedKey,
+            api::disk_cache::Draft{state.replyDraft, state.attachments});
+        state.persistedAttachments = state.attachments;
+        return true;
     }
 
   private:

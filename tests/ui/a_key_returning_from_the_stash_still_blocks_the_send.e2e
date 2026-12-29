@@ -1,0 +1,34 @@
+# A stash written before the guard existed can carry a key the live
+# draft never could. The row's preview masks it, restoring cleans it
+# out, and the chip holds the send until the reader removes it --
+# exactly what a pasted key gets.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 16
+seed_prompt_stash_with_fake_key t2 0
+wait_frames 10
+expect_text "Stashed drafts · 1"
+click_ui composer_stash_toggle
+wait_frames 10
+expect_no_text "FAKE00001111"
+click_ui composer_stash_restore_0
+wait_frames 14
+expect_input_text composer_reply_input "Deploy the staging build with please"
+expect_text "API key kept out of this message"
+expect_text "Send is blocked. Remove the chip to send the rest."
+expect_reply_draft t2 0 Deploy the staging build with please
+
+click_ui composer_reply_input
+key ENTER
+wait_frames 20
+expect_no_text "working on: Deploy"
+expect_input_text composer_reply_input "Deploy the staging build with please"
+
+click_ui composer_secret_remove
+wait_frames 8
+click_ui composer_reply_input
+key ENTER
+wait_frames 60
+expect_text "working on: Deploy the staging build with please"

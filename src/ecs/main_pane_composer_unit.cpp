@@ -82,6 +82,8 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         if (replyDraft.empty()) replyDraft = saved.text;
         if (composerState.attachments.empty())
             composerState.attachments = saved.attachments;
+        composerState.promptStash =
+            api::disk_cache::load_prompt_stash(persistedDraftKey);
         composerState.persistedReplyDraft = replyDraft;
         composerState.persistedAttachments = composerState.attachments;
         composerState.replyDraftLoaded = true;
@@ -183,6 +185,57 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         return true;
     };
     quarantine_reply();
+
+    // Edit > Stash Draft, for the pane it was given to. An empty box
+    // opens the list instead: Cmd+S with nothing to save is a reader
+    // looking for what they put away, and a refusal would leave them
+    // hunting for the count line. A queued edit and an unacknowledged
+    // secret chip both refuse by name, because stashing either one
+    // would file away a state the box is in the middle of.
+    if (app.requestStashDraft && activeComposer) {
+        app.requestStashDraft = false;
+        if (replyDraft.empty() && composerState.attachments.empty()) {
+            if (!composerState.promptStash.empty())
+                composerState.promptStashOpen = true;
+        } else if (targetKickoff && app.kickoffPending) {
+            // The create owns this draft until it answers.
+        } else if (history.editingQueued != 0) {
+            composerState.attachmentNotice =
+                "Finish editing the queued message before stashing a draft.";
+        } else if (!composerState.heldSecrets.empty()) {
+            composerState.attachmentNotice =
+                "Remove the secret chip before stashing this draft.";
+        } else {
+            const std::int64_t now =
+                std::chrono::duration_cast<std::chrono::seconds>(
+                    std::chrono::system_clock::now().time_since_epoch())
+                    .count();
+            if (hanabi::prompt_stash::add(
+                    composerState.promptStash,
+                    api::disk_cache::Draft{replyDraft, composerState.attachments},
+                    now, api::attachments::make_local_id())) {
+                replyDraft.clear();
+                composerState.attachments.clear();
+                composerState.promptStashOpen = true;
+                composerState.promptStashPage = 0;
+                composerState.slashArmed = false;
+                composerState.walkIndex = 0;
+                composerState.secretScanDone = false;
+                composerState.attachmentNotice.clear();
+                api::disk_cache::save_draft_and_stash_async(
+                    persistedDraftKey, api::disk_cache::Draft{},
+                    composerState.promptStash);
+                composerState.persistedReplyDraft.clear();
+                composerState.persistedAttachments.clear();
+                app.refocusComposer = true;
+            } else {
+                composerState.attachmentNotice =
+                    "The stash holds a hundred drafts already. Delete one "
+                    "before putting this away.";
+                composerState.promptStashOpen = true;
+            }
+        }
+    }
 
     // Screenshot affordance: HANABI_SEND_DEMO=<text> fires an actual reply
     // ONCE (sets the one-shot requestSendPrompt) so a headless capture over
@@ -388,6 +441,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             ? 0.0f
             : static_cast<float>(shelfLines.size()) * 16.0f + 8.0f;
     const float secretH = composerState.heldSecrets.empty() ? 0.0f : 40.0f;
+    const float stashH = prompt_stash_h(composerState);
 
     // The dock is flush with its pane and takes the pane width; its
     // shelf, toolbar and ask card all stand at the same 14 inset. It
@@ -408,7 +462,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     }
     const AskPaneScope askScope(
         ownPane, paneW, askContentH,
-        composer_base_h() + shelfCaptionH + secretH +
+        composer_base_h() + shelfCaptionH + secretH + stashH +
             attachH + composer_extra_h(composerRows_[static_cast<std::size_t>(paneIndex)]) +
             queueH,
         paneIndex == focused);
@@ -422,7 +476,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // and the toolbar all stood below the pane. Growing the bar
     // upward keeps its bottom where the pane's bottom is.
     {
-        const float bandsH = queueH + askH + shelfCaptionH + secretH + attachH + fieldH +
+        const float bandsH = queueH + askH + shelfCaptionH + secretH + stashH + attachH + fieldH +
                              (capsule ? 0.0f : 1.0f) +
                              (capsule ? 46.0f : 38.0f);
         if (bandsH > composerH) {
@@ -526,7 +580,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
         : theme::color::to_color(theme::roles().field);
     const theme::Color clear{0, 0, 0, 0};
-    auto shelfBand = band(11, askH + shelfCaptionH + secretH + attachH,
+    auto shelfBand = band(11, askH + shelfCaptionH + secretH + stashH + attachH,
                           capsule ? clear : dockGround, "composer_shelf");
     // No askH gate: render_ask_card is the only writer of askOnScreen
     // and askFocused, so skipping the call once a card leaves left the
@@ -554,6 +608,13 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             .with_align_items(AlignItems::Center)
             .with_transparent_bg().with_roundness(0.0f)
             .with_debug_name(cname("composer_secret_band")));
+    auto stashBand = div(ctx, mk(shelfBand.ent(), 92),
+        ComponentConfig{}
+            .with_size(ComponentSize{percent(1.0f), pixels(stashH)})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_transparent_bg().with_roundness(0.0f)
+            .with_debug_name(cname("composer_stash")));
     auto attachBand = div(ctx, mk(shelfBand.ent(), 90),
         ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(attachH)})
@@ -897,7 +958,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         capsule ? std::max(0.0f, paneW - 4.0f) : paneW, tbChips, tbActions,
         toolbarRung_[static_cast<std::size_t>(paneIndex)]);
     toolbarRung_[static_cast<std::size_t>(paneIndex)] = stripPlan.rung;
-    dockExtra_[static_cast<std::size_t>(paneIndex)] = shelfCaptionH + secretH;
+    dockExtra_[static_cast<std::size_t>(paneIndex)] = shelfCaptionH + secretH + stashH;
     auto toolbarBand = band(13, capsule ? 46.0f : 38.0f,
                             capsule ? clear : dockGround, "composer_toolbar");
 
@@ -1666,6 +1727,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                     .with_debug_name(cname("composer_secret_note")));
     }
 
+    if (render_prompt_stash(ctx, stashBand.ent(), app, paneW, composerTarget,
+                            persistedDraftKey, activeComposer))
+        app.refocusComposer = true;
+
     const auto& attachmentState = staged_state(composerTarget);
     if (attachmentState.attachments.empty() ||
         composerH + 0.5f >=
@@ -2016,7 +2081,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         ctx, composerEp, replyDraft,
         ComponentConfig{}
             .with_line_height(pixels(composer_line_h()))
-            .with_max_lines(composer_max_rows())
+            // No with_max_lines: the library reads it as a limit on
+            // the draft itself, not on the box, and quietly drops
+            // every pasted newline past it (afterhours_gaps.md #675).
+            // Hanabi clamps the rows it draws in composer_box_h, and
+            // the field scrolls what doesn't fit.
             // Enter stays ARMED while a create runs, deliberately. The
             // router refuses it and SAYS SO (the reference's own sentence
             // for this state), which is better than a key that silently does

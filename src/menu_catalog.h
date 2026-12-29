@@ -97,7 +97,8 @@ inline const std::vector<Menu>& menus() {
                         cmd(Command::FindInThread), cmd(Command::FindNext),
                         cmd(Command::FindPrevious), sep(), cmd(Command::PreviousDay),
                         cmd(Command::NextDay), cmd(Command::PreviousTurn),
-                        cmd(Command::NextTurn), sep(), cmd(Command::ChooseModel)}});
+                        cmd(Command::NextTurn), sep(), cmd(Command::ChooseModel),
+                        cmd(Command::StashDraft)}});
         Menu view{"View",
                   {cmd(Command::OpenPalette), cmd(Command::CatchUp),
                    cmd(Command::LiveAgents), cmd(Command::SearchSessions),
@@ -225,6 +226,7 @@ inline std::string_view purpose_of(Command c) {
         case C::PreviousTurn:
         case C::NextTurn:
         case C::ChooseModel:
+        case C::StashDraft:
         case C::PreviousConversation:
         case C::NextConversation:
         case C::PreviousUnread:
