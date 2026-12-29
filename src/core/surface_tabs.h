@@ -27,6 +27,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ecs::model {
 
@@ -346,6 +347,106 @@ struct PanelPlaceholder {
     return std::nullopt;
 }
 
+// --- Panel-tab verbs ------------------------------------------------------
+//
+// A panel copy is another id, never a second node for one id. Search already
+// keeps its query and filters by tab id, and a web page already carries an
+// instance in its payload, so those are the kinds a copy can be independent
+// for. A conversation is not here: its id is the thread, and the document and
+// its bridges deliberately hold one node for it. Singleton boards are not
+// here either, because their query or scroll state is the board's, not a
+// tab's; opening one again should focus it rather than grow a mirror.
+//
+// Search spells a copy after the payload (`&copy=2`). The payload reader has
+// always stopped at `&`, so an older build reads the same search and a layout
+// that comes back through one doesn't turn the copy number into query text.
+
+[[nodiscard]] inline bool can_duplicate_panel_tab(std::string_view id) {
+    const auto surface = surface_of(id);
+    return surface == Surface::Search || surface == Surface::Browser;
+}
+
+// Names go further than copies. A board or a Space may need a name the reader
+// chose even when there's only one of it, and terminal kinds an imported
+// layout carries keep a name here even though this build hasn't got an
+// emulator to draw behind one. Settings and Welcome stay themselves.
+[[nodiscard]] inline bool can_rename_panel_tab(std::string_view id) {
+    if (is_group_tab(id)) return true;
+    const auto surface = surface_of(id);
+    if (!surface) return false;
+    switch (*surface) {
+        case Surface::Search:
+        case Surface::Browser:
+        case Surface::Space:
+        case Surface::Spaces:
+        case Surface::Nodes:
+        case Surface::Artifacts:
+        case Surface::Subagents:
+        case Surface::Terminal:
+        case Surface::LocalTerminal: return true;
+        default: return false;
+    }
+}
+
+inline constexpr std::size_t kMaxTabNameCharacters = 60;
+
+// A tab name somebody typed, trimmed, or nothing when it can't be one. The
+// cap counts characters rather than bytes, for the payload cap's reason.
+[[nodiscard]] inline std::optional<std::string> clean_tab_name(std::string_view name) {
+    while (!name.empty() && (name.front() == ' ' || name.front() == '\t')) name.remove_prefix(1);
+    while (!name.empty() && (name.back() == ' ' || name.back() == '\t')) name.remove_suffix(1);
+    if (name.empty()) return std::nullopt;
+    std::size_t characters = 0;
+    for (const unsigned char c : name) {
+        if (c < 0x20 || c == 0x7f) return std::nullopt;
+        if ((c & 0xC0) != 0x80) ++characters;
+    }
+    if (characters > kMaxTabNameCharacters) return std::nullopt;
+    return std::string(name);
+}
+
+// The copy number a panel id carries: 1 for the original spelling, two or
+// more for a copy. A malformed or hand-edited suffix is not a copy number.
+[[nodiscard]] inline int panel_copy_number(std::string_view id) {
+    const std::size_t at = id.rfind("&copy=");
+    if (at == std::string_view::npos) return 1;
+    const std::string_view digits = id.substr(at + 6);
+    if (digits.empty() || digits.size() > 4) return 1;
+    int number = 0;
+    for (const char c : digits) {
+        if (c < '0' || c > '9') return 1;
+        number = number * 10 + (c - '0');
+    }
+    return number >= 2 ? number : 1;
+}
+
+[[nodiscard]] inline std::string panel_tab_without_copy(std::string_view id) {
+    if (panel_copy_number(id) == 1) return std::string(id);
+    return std::string(id.substr(0, id.rfind("&copy=")));
+}
+
+[[nodiscard]] inline std::string panel_copy_id(std::string_view id, int number) {
+    std::string out = panel_tab_without_copy(id);
+    if (number < 2) return out;
+    if (out.find('?') == std::string::npos) out += "?q=";
+    out += "&copy=" + std::to_string(number);
+    return out;
+}
+
+// The next copy nobody is holding. Callers pass every item the document knows,
+// closed tabs included: reopening a closed Search shouldn't meet a live copy
+// that took its id while it was away.
+[[nodiscard]] inline std::string fresh_panel_copy_id(
+    std::string_view id, const std::vector<std::string>& taken) {
+    for (int number = 2; number < 10000; ++number) {
+        const std::string candidate = panel_copy_id(id, number);
+        bool held = false;
+        for (const std::string& other : taken) held = held || other == candidate;
+        if (!held) return candidate;
+    }
+    return {};
+}
+
 // The reserved id the rename prompt carries when it is asking for a SAVED
 // VIEW's name rather than a conversation's new title. A scheme, not a
 // session, in the same family as the surface ids.
@@ -367,6 +468,9 @@ inline constexpr std::string_view kRenameViewPrefix = "hanabi:view/rename/";
 // name, with its id.
 inline constexpr std::string_view kNewFolderPrefix = "hanabi:folder/new/";
 inline constexpr std::string_view kRenameFolderPrefix = "hanabi:folder/rename/";
+// A panel tab's own name, with the tab id after the prefix. This names the
+// tab in the layout document; it never renames a conversation behind it.
+inline constexpr std::string_view kRenameTabPrefix = "hanabi:tab/rename/";
 // The list options menu's "Choose date…": the prompt takes a YYYY-MM-DD.
 inline constexpr std::string_view kLastActiveDatePrompt = "hanabi:last_active/date";
 [[nodiscard]] inline std::optional<std::string_view> prompt_arg(std::string_view prompt,

@@ -701,6 +701,27 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                     ctx.mouse.pos,
                     RectangleType{span.x, tabY, span.width, tabH});
                 if (inside && !over_close(span.x, span.width, tab_is_pinned(ids[i]))) {
+                    // A modified press selects and stops there. It must not
+                    // zoom, switch or become a drag: the reader is collecting
+                    // tabs, and moving the pane under them would lose the
+                    // place the range started from.
+                    if (hanabi::keys::shift_down() || hanabi::keys::cmd_down()) {
+                        if (auto o = EntityHelper::getEntityForID(ids[i]);
+                            o.valid() && o->has<Tab>()) {
+                            std::vector<std::string> runIds;
+                            for (const auto id : ids) {
+                                auto tab = EntityHelper::getEntityForID(id);
+                                if (tab.valid() && tab->has<Tab>())
+                                    runIds.push_back(tab->get<Tab>().sessionId);
+                            }
+                            model::apply_tab_selection(
+                                strip, runIds, o->get<Tab>().sessionId,
+                                hanabi::keys::shift_down(), run.selected);
+                        }
+                        strip.clear_drag();
+                        break;
+                    }
+                    strip.clear_tab_selection();
                     if (auto o = EntityHelper::getEntityForID(ids[i]);
                         o.valid() && o->has<Tab>() &&
                         handle_double_click(app, strip, layout,
@@ -797,6 +818,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 wasClick = true;  // nowhere valid to drop a lone tab
             }
             if (wasClick && from < nTabs) {
+                strip.selectionAnchorId = draggedId;
                 // Pure click (moved < threshold): preserve click-to-focus, and
                 // treat a click on the tab you are already reading as the
                 // second look that keeps it.
@@ -1054,13 +1076,17 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                            hanabi::test_hooks::force_hover("tab:" +
                                                            tab.sessionId);
 
+            const bool selectedTogether = strip.tab_selected(tab.sessionId);
             afterhours::Color bg =
                 shownInPane ? (run.groupSelected ? tab_colors::tab_stage()
                                                  : tab_colors::tab_active())
+                : selectedTogether
+                    ? theme::over_opacity(theme::accent(), tab_colors::strip_bg(), 0.24)
                 : hovered ? tab_colors::tab_silhouette(true)
                           : afterhours::Color{0, 0, 0, 0};
-            afterhours::Color txt = shownInPane ? tab_colors::tab_text_act()
-                                                : tab_colors::tab_text();
+            afterhours::Color txt = shownInPane || selectedTogether
+                                        ? tab_colors::tab_text_act()
+                                        : tab_colors::tab_text();
 
             // The shown tab keeps its close; the rest show it on hover,
             // and its slot is only laid out where the tab is wide enough
@@ -1113,7 +1139,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             float textRoom = tabW - padL - rightReserve;
             const std::string& fullLabel = model::refresh_tab_label(app, tab);
             const std::string& tabAccessible =
-                model::tab_accessible_label(tab, shownInPane);
+                model::tab_accessible_label(tab, shownInPane, selectedTogether);
             // A sliver of a clipped tab has room for no real character, and
             // `ellipsize` to a budget of one returns the ellipsis alone -- so
             // the strip drew a 3px dash floating in the gap past the last
@@ -1189,6 +1215,34 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                     .with_debug_name(isActive ? std::string("tab_active")
                                               : ("tab_" + tab.sessionId)));
             hanabi::a11y::set_name(tabBtn.ent(), tabAccessible);
+            if (selectedTogether) {
+                // The fill alone can read as hover, especially on the shown
+                // tab, whose fill doesn't change at all. A ring inside the
+                // silhouette says the tab is part of the act below.
+                div(ctx, mk(uiRoot, 9650 + static_cast<int>(i) + idBase),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(tabW - tab_colors::kRasterGrow),
+                                                 pixels(ownH - tab_colors::kRasterGrow)})
+                        .with_absolute_position()
+                        .with_translate(tabX + tab_colors::kRasterGrow,
+                                        ownY + tab_colors::kRasterGrow)
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_ignore_pointer_events()
+                        .with_skip_tabbing(true)
+                        .with_render_layer(baseLayer + 3)
+                        .with_on_draw_fg([shownInPane, flushFirst,
+                                          ink = theme::accent()](RectangleType box) {
+                            const float unit = hanabi::viewport::px(1.0f);
+                            tab_shape::draw_outline(
+                                shape_for(box, shownInPane, flushFirst,
+                                          tab_colors::kTabCorner,
+                                          theme::radius::kWindowFrame,
+                                          tab_colors::kTabFootReach, unit),
+                                ink, shell::device_pixel(), 1.5f * unit);
+                        })
+                        .with_debug_name("tab_selected_" + tab.sessionId));
+            }
             // Label as a centered child whose height EQUALS the strip content
             // box (tabH), so the label's own vertical-centering lands the text
             // on the tab's true center instead of fontstash ascent/descent
@@ -1660,6 +1714,104 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                 app.paneFocusPending = run.group;
                 app.requestNewThread = true;
             }
+        }
+    }
+
+    // ---- Tabs selected together ---------------------------------------
+    // One quiet bar under the strip that owns the selection. It overlays the
+    // pane rather than taking room from it, because a range is usually a
+    // moment on the way to closing tabs, not a mode worth reflowing a
+    // transcript for. Kept tabs count as selected and don't count as
+    // closable, and the button says which number it will act on.
+    model::prune_tab_selection(strip);
+    if (!strip.selectedTabIds.empty() && !strip.menuOpen) {
+        int group = -1;
+        std::size_t closable = 0;
+        for (const std::string& id : strip.selectedTabIds)
+            for (const auto tabId : strip.tabOrder) {
+                auto opt = EntityHelper::getEntityForID(tabId);
+                if (!opt.valid() || !opt->has<Tab>() ||
+                    opt->get<Tab>().sessionId != id)
+                    continue;
+                group = opt->get<Tab>().group;
+                if (!opt->get<Tab>().pinned) ++closable;
+                break;
+            }
+        const StripRun* home = nullptr;
+        for (const StripRun& run : runs)
+            if (run.group == group) home = &run;
+        if (home != nullptr) {
+            const std::size_t total = strip.selectedTabIds.size();
+            const std::string count = std::to_string(total) +
+                                      (total == 1 ? " tab selected" : " tabs selected");
+            const std::string closeLabel =
+                closable == total
+                    ? std::string("Close tabs")
+                    : "Close " + std::to_string(closable) + " of " +
+                          std::to_string(total);
+            const float barW = std::min(360.0f, std::max(240.0f, home->rect.width - 16.0f));
+            const float barH = 36.0f;
+            const float barX = home->rect.x + (home->rect.width - barW) * 0.5f;
+            const float barY = home->rect.y + home->rect.height + 8.0f;
+            const RectangleType plate{barX, barY, barW, barH};
+            auto wrap = div(ctx, mk(uiRoot, 36600),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(barW), pixels(barH)})
+                    .with_absolute_position()
+                    .with_translate(barX, barY)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(18)
+                    .with_on_draw_bg([plate](RectangleType) {
+                        shell::draw_shadow(plate, 10.0f, theme::shadow::kPopover);
+                        shell::draw_rounded(plate, 10.0f, theme::surface());
+                    })
+                    .with_debug_name("tab_selection_bar"));
+            div(ctx, mk(wrap.ent(), 1),
+                ComponentConfig{}
+                    .with_label(count)
+                    .with_size(ComponentSize{pixels(barW - 190.0f), pixels(barH)})
+                    .with_absolute_position()
+                    .with_translate(14.0f, 0.0f)
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::DESIGN_BUTTON)
+                    .with_font_weight(afterhours::colors::FontWeight::Medium)
+                    .with_alignment(TextAlignment::Left)
+                    .with_align_items(AlignItems::Center)
+                    .with_roundness(0.0f)
+                    .with_render_layer(19)
+                    .with_debug_name("tab_selection_count"));
+            auto close = button(ctx, mk(wrap.ent(), 2),
+                hanabi::surface::action_button(104.0f, true, 19,
+                                               closable == 0
+                                                   ? hanabi::control::State{.disabled = true}
+                                                   : hanabi::control::State{})
+                    .with_label(closeLabel)
+                    .with_size(ComponentSize{pixels(104), pixels(28)})
+                    .with_absolute_position()
+                    .with_translate(barW - 176.0f, 4.0f)
+                    .with_font_size(theme::type::DESIGN_BUTTON)
+                    .with_justify_content(JustifyContent::Center)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_debug_name("tab_selection_close"));
+            hanabi::a11y::set_name(close.ent(),
+                                   "Close the selected tabs that aren't kept open");
+            auto clear = button(ctx, mk(wrap.ent(), 3),
+                hanabi::surface::action_button(60.0f, false, 19)
+                    .with_label("Clear")
+                    .with_size(ComponentSize{pixels(60), pixels(28)})
+                    .with_absolute_position()
+                    .with_translate(barW - 66.0f, 4.0f)
+                    .with_font_size(theme::type::DESIGN_BUTTON)
+                    .with_justify_content(JustifyContent::Center)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_debug_name("tab_selection_clear"));
+            if (close && closable > 0) {
+                model::close_selected_tabs(strip, app);
+                return;
+            }
+            if (clear) strip.clear_tab_selection();
         }
     }
 

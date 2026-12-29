@@ -153,15 +153,26 @@ inline std::string_view tab_label_view_for(const AppComponent& app,
 // title, or every page a reader opens is a chip that says "Browser".
 inline std::string tab_label_for(const AppComponent& app,
                                  const std::string& id) {
+    // The reader's own name for a panel tab wins over the kind and over a
+    // page's configured name. It lives in the document, so restore, reopen
+    // and a mini strip all read the same words.
+    if (std::string chosen = layout_tab_name(app.layoutDocument, id);
+        !chosen.empty())
+        return chosen;
     if (is_web_panel_tab(id))
         return resolve_web_panel_tab(app.backendSettings, id).title;
-    return std::string(tab_label_view_for(app, id));
+    std::string title(tab_label_view_for(app, id));
+    if (const int copy = panel_copy_number(id); copy > 1)
+        title += " (" + std::to_string(copy) + ")";
+    return title;
 }
 
 inline const std::string& refresh_tab_label(const AppComponent& app, Tab& tab) {
-    if (is_web_panel_tab(tab.sessionId)) {
-        const std::string title =
-            resolve_web_panel_tab(app.backendSettings, tab.sessionId).title;
+    // Only a composed caption needs a string built each frame. An ordinary
+    // thread title is still a view of the catalog's own words.
+    if (is_web_panel_tab(tab.sessionId) || panel_copy_number(tab.sessionId) > 1 ||
+        !layout_tab_name(app.layoutDocument, tab.sessionId).empty()) {
+        const std::string title = tab_label_for(app, tab.sessionId);
         if (tab.label != title) {
             tab.label = title;
             tab.accessibleLabel.clear();
@@ -186,16 +197,19 @@ inline const std::string& tab_close_accessible_label(Tab& tab) {
     return tab.closeAccessibleLabel;
 }
 
-inline const std::string& tab_accessible_label(Tab& tab, bool active) {
+inline const std::string& tab_accessible_label(Tab& tab, bool active,
+                                               bool selected = false) {
     if (tab.accessibleLabel.empty() || tab.accessiblePinned != tab.pinned ||
-        tab.accessibleActive != active) {
+        tab.accessibleActive != active || tab.accessibleSelected != selected) {
         tab.accessibleLabel.clear();
         tab.accessibleLabel.reserve(tab.label.size() + 24);
         tab.accessibleLabel.append("Tab: ").append(tab.label);
         if (tab.pinned) tab.accessibleLabel.append(", pinned");
         if (active) tab.accessibleLabel.append(", active");
+        if (selected) tab.accessibleLabel.append(", selected");
         tab.accessiblePinned = tab.pinned;
         tab.accessibleActive = active;
+        tab.accessibleSelected = selected;
     }
     return tab.accessibleLabel;
 }
@@ -1211,13 +1225,112 @@ inline CloseOutcome request_close(TabStripComponent& strip, AppComponent& app,
     return CloseOutcome::Closed;
 }
 
+// A selection only stands while its tabs do, and only in one strip. Closing,
+// a drag into another pane or a layout repair can all move the ground under
+// it, so the strip asks again rather than trusting ids it collected earlier.
+inline void prune_tab_selection(TabStripComponent& strip) {
+    int group = -1;
+    std::vector<std::string> kept;
+    for (const std::string& id : strip.selectedTabIds) {
+        for (const auto tabId : strip.tabOrder) {
+            auto opt = afterhours::EntityHelper::getEntityForID(tabId);
+            if (!opt.valid() || !opt->has<Tab>() || opt->get<Tab>().sessionId != id)
+                continue;
+            if (group < 0) group = opt->get<Tab>().group;
+            if (opt->get<Tab>().group == group &&
+                std::find(kept.begin(), kept.end(), id) == kept.end())
+                kept.push_back(id);
+            break;
+        }
+    }
+    strip.selectedTabIds = std::move(kept);
+}
+
+// One modified click in one strip. Shift takes every tab between the anchor
+// and the click; Command toggles the click alone. Both go through the
+// sidebar's selection rule, so the two lists can't teach different gestures.
+// `shown` is the anchor a reader hasn't established yet: the tab in front of
+// them is where a first Shift-click plainly starts.
+inline void apply_tab_selection(TabStripComponent& strip,
+                                const std::vector<std::string>& run,
+                                const std::string& clicked, bool extend,
+                                const std::string& shown) {
+    const auto inRun = [&](const std::string& id) {
+        return std::find(run.begin(), run.end(), id) != run.end();
+    };
+    if (!inRun(clicked)) return;
+    if (!std::all_of(strip.selectedTabIds.begin(), strip.selectedTabIds.end(),
+                     inRun))
+        strip.selectedTabIds.clear();
+    std::string anchor = strip.selectionAnchorId;
+    if (!inRun(anchor)) anchor = inRun(shown) ? shown : clicked;
+    const hanabi::bulk::Selected before(strip.selectedTabIds.begin(),
+                                        strip.selectedTabIds.end());
+    const hanabi::bulk::Applied next = hanabi::bulk::apply(
+        extend ? hanabi::bulk::Gesture::Extend : hanabi::bulk::Gesture::Toggle,
+        clicked, before, anchor, extend ? run : std::vector<std::string>{});
+    strip.selectedTabIds = hanabi::bulk::actionable(next.selected, run);
+    strip.selectionAnchorId = next.anchor;
+}
+
 // The reference's bulk closes are a LOOP over one close per eligible tab --
 // every tab after `keepId` in strip order for "to the right", every other tab
 // for "others" -- skipping pinned tabs, and each close picks its own
 // replacement the way a single close does. So these are that loop over the
 // document's close, which also means each victim is banked on its own and
-// reopening walks them back one at a time. Drafts are per-session pane state
-// and are not touched by a tab going away.
+// reopening walks them back one at a time. A selected range and Close All
+// Tabs are the same loop with different victims, not the whole-window wipe
+// `close_all` below performs for a backend switch. Drafts are per-session
+// pane state and are not touched by a tab going away.
+inline void close_tab_ids(TabStripComponent& strip, AppComponent& app,
+                          const std::vector<std::string>& victims, int group,
+                          const std::string& fallbackHint = {}) {
+    if (victims.empty()) return;
+    // Each close re-picks the neighbour of the slot it erased; over a run of
+    // closes that walk lands on the first survivor at or after the active
+    // tab's place, else the last survivor. Naming it first keeps an
+    // intermediate replacement that is itself about to close from deciding.
+    std::string landing;
+    const auto survivor = [&](std::size_t at) {
+        auto candidate = afterhours::EntityHelper::getEntityForID(strip.tabOrder[at]);
+        return candidate.valid() && candidate->has<Tab>() &&
+                       candidate->get<Tab>().group == group &&
+                       std::find(victims.begin(), victims.end(),
+                                 candidate->get<Tab>().sessionId) == victims.end()
+                   ? candidate->get<Tab>().sessionId
+                   : std::string();
+    };
+    for (std::size_t i = 0; i < strip.tabOrder.size(); ++i) {
+        auto opt = afterhours::EntityHelper::getEntityForID(strip.tabOrder[i]);
+        if (!opt.valid() || !opt->has<ActiveTab>() || !opt->has<Tab>()) continue;
+        if (std::find(victims.begin(), victims.end(), opt->get<Tab>().sessionId) ==
+            victims.end())
+            break;
+        for (std::size_t at = i + 1; at < strip.tabOrder.size() && landing.empty(); ++at)
+            landing = survivor(at);
+        for (std::size_t at = i; at-- > 0 && landing.empty();) landing = survivor(at);
+        break;
+    }
+    // A stray pane's fallback, kept apart from the landing: closing tabs in
+    // a pane the reader isn't in must not take the keyboard there.
+    std::string fallback = fallbackHint;
+    if (fallback.empty())
+        for (std::size_t i = 0; i < strip.tabOrder.size() && fallback.empty(); ++i)
+            fallback = survivor(i);
+
+    sync_layout_from_ui(strip, app);
+    for (const std::string& id : victims) {
+        hanabi::tab_keep_flash::store().forget(id);
+        app.findStates.forget(id);
+        layout_close(app.layoutDocument, id);
+    }
+    note_reader_close(app);
+    if (!landing.empty()) layout_select(app.layoutDocument, landing);
+    materialize_layout(strip, app);
+    reconcile_panes_with_tabs(strip, app, fallback);
+    prune_tab_selection(strip);
+}
+
 inline void close_bulk(TabStripComponent& strip, AppComponent& app,
                        const std::string& keepId, bool rightOnly) {
     std::size_t keepAt = strip.tabOrder.size();
@@ -1241,43 +1354,7 @@ inline void close_bulk(TabStripComponent& strip, AppComponent& app,
         if (opt->get<Tab>().group != keepGroup) continue;
         victims.push_back(opt->get<Tab>().sessionId);
     }
-    if (victims.empty()) return;
-
-    // Each close re-picks the neighbour of the slot it erased; over a run of
-    // closes that walk lands on the first survivor at or after the active
-    // tab's place, else the last survivor. Naming it first keeps an
-    // intermediate replacement that is itself about to close from deciding.
-    std::string landing;
-    for (std::size_t i = 0; i < strip.tabOrder.size(); ++i) {
-        auto opt = afterhours::EntityHelper::getEntityForID(strip.tabOrder[i]);
-        if (!opt.valid() || !opt->has<ActiveTab>() || !opt->has<Tab>()) continue;
-        if (std::find(victims.begin(), victims.end(), opt->get<Tab>().sessionId) == victims.end())
-            break;
-        const auto survivor = [&](std::size_t at) {
-            auto candidate = afterhours::EntityHelper::getEntityForID(strip.tabOrder[at]);
-            return candidate.valid() && candidate->has<Tab>() &&
-                   candidate->get<Tab>().group == keepGroup &&
-                   std::find(victims.begin(), victims.end(), candidate->get<Tab>().sessionId) ==
-                       victims.end()
-                       ? candidate->get<Tab>().sessionId
-                       : std::string();
-        };
-        for (std::size_t at = i + 1; at < strip.tabOrder.size() && landing.empty(); ++at)
-            landing = survivor(at);
-        for (std::size_t at = i; at-- > 0 && landing.empty();) landing = survivor(at);
-        break;
-    }
-
-    sync_layout_from_ui(strip, app);
-    for (const std::string& id : victims) {
-        hanabi::tab_keep_flash::store().forget(id);
-        app.findStates.forget(id);
-        layout_close(app.layoutDocument, id);
-    }
-    note_reader_close(app);
-    if (!landing.empty()) layout_select(app.layoutDocument, landing);
-    materialize_layout(strip, app);
-    reconcile_panes_with_tabs(strip, app, keepId);
+    close_tab_ids(strip, app, victims, keepGroup, keepId);
 }
 
 inline void close_to_right(TabStripComponent& strip, AppComponent& app,
@@ -1288,6 +1365,123 @@ inline void close_to_right(TabStripComponent& strip, AppComponent& app,
 inline void close_others(TabStripComponent& strip, AppComponent& app,
                          const std::string& keepId) {
     close_bulk(strip, app, keepId, /*rightOnly=*/false);
+}
+
+// Every tab the menu's strip can close. A kept tab stays, for the same reason
+// Close Other Tabs spares one: keeping it open was a promise, and a broader
+// verb isn't a quieter way to break it. Each closed tab is banked, so
+// Reopen Closed Tab walks the strip back.
+inline void close_all_in_strip(TabStripComponent& strip, AppComponent& app,
+                               const std::string& tabId) {
+    int group = -1;
+    for (const auto id : strip.tabOrder) {
+        auto opt = afterhours::EntityHelper::getEntityForID(id);
+        if (opt.valid() && opt->has<Tab>() && opt->get<Tab>().sessionId == tabId)
+            group = opt->get<Tab>().group;
+    }
+    if (group < 0) return;
+    std::vector<std::string> victims;
+    for (const auto id : strip.tabOrder) {
+        auto opt = afterhours::EntityHelper::getEntityForID(id);
+        if (opt.valid() && opt->has<Tab>() && opt->get<Tab>().group == group &&
+            !opt->get<Tab>().pinned)
+            victims.push_back(opt->get<Tab>().sessionId);
+    }
+    strip.clear_tab_selection();
+    close_tab_ids(strip, app, victims, group);
+}
+
+[[nodiscard]] inline std::size_t closable_in_strip(const TabStripComponent& strip,
+                                                   const std::string& tabId) {
+    int group = -1;
+    for (const auto id : strip.tabOrder) {
+        auto opt = afterhours::EntityHelper::getEntityForID(id);
+        if (opt.valid() && opt->has<Tab>() && opt->get<Tab>().sessionId == tabId)
+            group = opt->get<Tab>().group;
+    }
+    std::size_t n = 0;
+    for (const auto id : strip.tabOrder) {
+        auto opt = afterhours::EntityHelper::getEntityForID(id);
+        if (opt.valid() && opt->has<Tab>() && group >= 0 &&
+            opt->get<Tab>().group == group && !opt->get<Tab>().pinned)
+            ++n;
+    }
+    return n;
+}
+
+// The selected tabs, less any the reader kept open. The selection ends with
+// the act either way: leaving the kept remainder selected would invite a
+// second press that can do nothing.
+inline void close_selected_tabs(TabStripComponent& strip, AppComponent& app) {
+    prune_tab_selection(strip);
+    int group = -1;
+    std::vector<std::string> victims;
+    for (const std::string& id : strip.selectedTabIds)
+        for (const auto tabId : strip.tabOrder) {
+            auto opt = afterhours::EntityHelper::getEntityForID(tabId);
+            if (!opt.valid() || !opt->has<Tab>() || opt->get<Tab>().sessionId != id)
+                continue;
+            group = opt->get<Tab>().group;
+            if (!opt->get<Tab>().pinned) victims.push_back(id);
+            break;
+        }
+    strip.clear_tab_selection();
+    if (group >= 0) close_tab_ids(strip, app, victims, group);
+}
+
+// Another Search or web page beside the original. Search takes the query,
+// filters and expansions its tab was holding; a page takes the address its
+// view is actually on, through the same same-origin rule Open another uses.
+// A reader-chosen name comes across with its copy number, because two tabs
+// with exactly one custom name would undo the naming.
+inline bool duplicate_panel_tab(TabStripComponent& strip, AppComponent& app,
+                                const std::string& tabId) {
+    if (!can_duplicate_panel_tab(tabId)) return false;
+    sync_layout_from_ui(strip, app);
+    std::string fresh;
+    int number = 2;
+    if (is_web_panel_tab(tabId)) {
+        const WebPanelTab tab = resolve_web_panel_tab(app.backendSettings, tabId);
+        if (!tab.payload) return false;
+        const auto held = app.webMountStates.find(web_mount_key(tabId));
+        fresh = fresh_web_tab_id(
+            app.layoutDocument,
+            web_copy_base(tab, held == app.webMountStates.end()
+                                   ? std::string()
+                                   : held->second.url));
+        if (const auto payload = web_payload_of(fresh)) number = payload->instance;
+    } else {
+        std::vector<std::string> taken;
+        for (const auto& [id, item] : app.layoutDocument.items) taken.push_back(id);
+        fresh = fresh_panel_copy_id(tabId, taken);
+        number = panel_copy_number(fresh);
+    }
+    if (fresh.empty()) return false;
+    std::string copyName;
+    if (const std::string chosen = layout_tab_name(app.layoutDocument, tabId);
+        !chosen.empty()) {
+        // "Release notes (2)" copied again is (3), never (2) (2).
+        std::string stem = chosen;
+        if (stem.size() > 4 && stem.back() == ')') {
+            const std::size_t open = stem.rfind(" (");
+            if (open != std::string::npos &&
+                stem.find_first_not_of("0123456789", open + 2) == stem.size() - 1)
+                stem.erase(open);
+        }
+        copyName = stem + " (" + std::to_string(number) + ")";
+        if (!clean_tab_name(copyName)) copyName.clear();
+    }
+    if (!layout_duplicate_tab(app.layoutDocument, tabId, fresh, copyName))
+        return false;
+    if (surface_of(tabId) == Surface::Search) {
+        if (const auto it = app.searchPanels.find(tabId); it != app.searchPanels.end())
+            app.searchPanels[fresh] = it->second;
+    }
+    strip.clear_tab_selection();
+    strip.selectionAnchorId = fresh;
+    materialize_layout(strip, app);
+    app.view = SmartView::Chat;
+    return true;
 }
 
 // How many tabs "Close Tabs to the Right" would close: the menu disables the

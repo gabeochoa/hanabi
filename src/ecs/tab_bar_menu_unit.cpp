@@ -479,7 +479,8 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     const bool isSurface = model::is_surface_tab(keepId);
 
     enum Act {
-        CloseTab, CloseOthers, CloseRight, Divider, Rename, CopyTitle,
+        CloseTab, CloseOthers, CloseRight, CloseAll, Divider, Rename, RenameTab,
+        ResetTabName, DuplicateTab, CopyTitle,
         CopyWeblink, CopyDeeplink, CopyId, OpenWeb, ExportClipboard, Halt, HaltSubtree,
         Resume, Pin, Mute, Snooze, Archive, ArchiveClose, Split, Multiplex, Ungroup,
         DeleteChat
@@ -506,6 +507,8 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     add("Close Other Tabs", "tab_menu_close_others", CloseOthers, others == 0);
     add("Close Tabs to the Right", "tab_menu_close_right", CloseRight,
         toRight == 0);
+    add("Close All Tabs", "tab_menu_close_all", CloseAll,
+        model::closable_in_strip(strip, keepId) == 0);
     items.push_back(hanabi::surface::MenuItem::divider("tab_menu_divider"));
     actions.push_back(Divider);
     if (isSurface) {
@@ -519,6 +522,13 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         // offering to arrange a hole in a grid isn't a verb anybody meant.
         add(tab.pinned ? "Stop Keeping Open" : "Keep Tab Open", "tab_menu_keep",
             Pin, false, false, tab.pinned ? "unkeep" : "keep");
+        if (model::can_duplicate_panel_tab(keepId))
+            add("Duplicate Tab", "tab_menu_duplicate", DuplicateTab);
+        if (model::can_rename_panel_tab(keepId)) {
+            add("Rename Tab\xe2\x80\xa6", "tab_menu_rename_tab", RenameTab);
+            if (!model::layout_tab_name(app.layoutDocument, keepId).empty())
+                add("Reset Tab Name", "tab_menu_reset_tab_name", ResetTabName);
+        }
         const auto surface = model::surface_of(keepId);
         if ((surface &&
              model::surface_presentation(*surface) == model::Presentation::Tab) ||
@@ -664,6 +674,25 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 break;
             case CloseRight:
                 model::close_to_right(strip, app, keepId);
+                break;
+            case CloseAll:
+                model::close_all_in_strip(strip, app, keepId);
+                break;
+            case DuplicateTab:
+                model::duplicate_panel_tab(strip, app, keepId);
+                break;
+            case RenameTab:
+                app.renameOpen = true;
+                app.renameSessionId =
+                    std::string(model::kRenameTabPrefix) + keepId;
+                app.renameDraft = model::tab_label_for(app, keepId);
+                app.renameError.clear();
+                app.renameSubmit = false;
+                break;
+            case ResetTabName:
+                model::sync_layout_from_ui(strip, app);
+                model::layout_rename_tab(app.layoutDocument, keepId, "");
+                model::materialize_layout(strip, app, false, false);
                 break;
             case Rename: {
                 app.renameOpen = true;

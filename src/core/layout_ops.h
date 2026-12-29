@@ -1246,6 +1246,65 @@ inline bool layout_ungroup(LayoutDocument& doc, std::string_view groupTab) {
     });
 }
 
+// A panel tab's reader-chosen name. Empty clears it, which is how the menu's
+// Reset Tab Name works; the prompt itself refuses an empty name, so clearing
+// is always a named act rather than a slip in a field. Groups name themselves
+// on their node and go through layout_rename_group below.
+inline bool layout_rename_tab(LayoutDocument& doc, std::string_view tabId,
+                              std::string name) {
+    if (!can_rename_panel_tab(tabId) || is_group_tab(tabId)) return false;
+    return layout_apply(doc, [&](LayoutDocument& next) {
+        const auto it = next.items.find(std::string(tabId));
+        if (it == next.items.end() ||
+            layout_detail::find_tab(next, tabId).node == nullptr)
+            return false;
+        if (name.empty()) it->second.extra.erase("tabName");
+        else it->second.extra["tabName"] = std::move(name);
+        return true;
+    });
+}
+
+[[nodiscard]] inline std::string layout_tab_name(const LayoutDocument& doc,
+                                                 std::string_view tabId) {
+    const LayoutItem* item = doc.item(tabId);
+    if (item == nullptr || !item->extra.is_object() ||
+        !item->extra.contains("tabName") || !item->extra["tabName"].is_string())
+        return {};
+    const auto clean = clean_tab_name(item->extra["tabName"].get<std::string>());
+    return clean.value_or(std::string());
+}
+
+// Another panel tab beside the one the reader pointed at, selected. The
+// caller mints `freshId` because Search and a web page spell a copy
+// differently; this operation owns the part both share. It refuses a kind a
+// copy can't be independent for, an id the document already holds anywhere
+// (a closed tab included), and a copy whose kind differs from its source.
+// The copy starts unpinned and kept: keeping the original open wasn't a
+// promise about this one, and a tab made on purpose is never a glance.
+inline bool layout_duplicate_tab(LayoutDocument& doc, std::string_view tabId,
+                                 const std::string& freshId,
+                                 std::string copyName = {}) {
+    if (!can_duplicate_panel_tab(tabId) || freshId.empty() ||
+        surface_of(freshId) != surface_of(tabId))
+        return false;
+    return layout_apply(doc, [&](LayoutDocument& next) {
+        using namespace layout_detail;
+        if (next.items.count(freshId)) return false;
+        const Found found = find_tab(next, tabId);
+        if (found.node == nullptr || found.parent == nullptr ||
+            found.parent->kind != LayoutNode::Kind::Tabs)
+            return false;
+        LayoutItem item = layout_item_for(freshId);
+        if (!copyName.empty()) item.extra["tabName"] = std::move(copyName);
+        next.items[freshId] = std::move(item);
+        LayoutNode panel = layout_panel(next.mint("panel"), freshId);
+        const std::string nodeId = panel.id;
+        insert_tab(next, *found.parent, std::move(panel), found.index + 1);
+        focus_node(next, *found.window, nodeId);
+        return true;
+    });
+}
+
 inline bool layout_rename_group(LayoutDocument& doc, std::string_view groupTab, std::string name) {
     if (name.empty()) return false;
     return layout_apply(doc, [&](LayoutDocument& next) {

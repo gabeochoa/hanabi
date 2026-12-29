@@ -22,12 +22,15 @@ expect_no_ui tab_menu
 # Reopen; walk past the Close group with the keyboard. The cursor starts on
 # no row, so the first Down stands on Close Tab; the second on Close Other
 # Tabs (enabled: t5 is the other); the third on Close Tabs to the Right
-# (enabled: t5 is to the right); the fourth would land on the divider slot,
-# which the cursor skips, so it stands on Rename. Enter there opens the
+# (enabled: t5 is to the right); the fourth on Close All Tabs; the fifth
+# would land on the divider slot, which the cursor skips, so it stands on
+# Rename. Enter there opens the
 # rename sheet and the menu closes -- it acted, on an enabled row, once.
 right_click_ui tab_active
 wait_frames 10
 assert_ui tab_menu hidden=false
+arrow down
+wait_frames 6
 arrow down
 wait_frames 6
 arrow down

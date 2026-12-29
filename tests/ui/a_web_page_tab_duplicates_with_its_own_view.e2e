@@ -1,0 +1,28 @@
+# Duplicate Tab on a configured page mints the next payload instance rather
+# than a second node for one id, so each tab keeps its own native view and
+# the strip can tell them apart. Renaming the copy names that tab only.
+#
+# settings: {"window_width":1400,"window_height":860,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","web_panel":"notes"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/linked-panel.settings.json
+wait_frames 40
+expect_layout "tabs(t2,hanabi:surface/browser?q=notes;l:home)"
+expect_web_mounts 1 hosted=1 within=180
+right_click_ui tab_active
+wait_frames 10
+expect_text "Duplicate Tab"
+click_ui tab_menu_duplicate
+wait_frames 20
+expect_layout "tabs(t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:home;n:2)"
+expect_text "Notes Home (2)"
+expect_web_mounts 2 hosted=1 within=180
+right_click_ui tab_active
+wait_frames 10
+click_ui tab_menu_rename_tab
+wait_frames 8
+expect_text "Rename this tab"
+type "Scratch page"
+wait_frames 4
+key ENTER
+wait_frames 16
+expect_text "Scratch page"
+expect_layout "tabs(t2,hanabi:surface/browser?q=notes;l:home,hanabi:surface/browser?q=notes;l:home;n:2)"

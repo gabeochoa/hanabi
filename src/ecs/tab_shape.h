@@ -241,4 +241,36 @@ inline void draw_stripe(const Shape& s, theme::Color ink, float pixel,
              });
 }
 
+// A ring inside the silhouette, for a tab selected with others. It reads the
+// same interval the fill does, so the corners can't square off against the
+// shape under them. A shown tab leaves its bottom out: that edge is the join
+// to the pane below, and a line across it would cut the tab off from its own
+// content.
+inline void draw_outline(const Shape& s, theme::Color ink, float pixel,
+                         float thickness) {
+    each_row(s.y, s.y + s.height, pixel,
+             [&](float row_y, float sample, float y_cov) {
+                 const auto in = interval_at(s, sample);
+                 if (!in) return;
+                 const bool full = sample < s.y + thickness ||
+                                   (!s.selected &&
+                                    sample > s.y + s.height - thickness);
+                 const auto paint = [&](Interval part) {
+                     if (part.second <= part.first) return;
+                     emit_row(part, row_y, pixel, y_cov,
+                              [&](float x, float y, float w, float h, float a) {
+                                  afterhours::draw_rectangle(
+                                      RectangleType{x, y, w, h},
+                                      with_coverage(ink, a));
+                              });
+                 };
+                 if (full) {
+                     paint(*in);
+                     return;
+                 }
+                 paint({in->first, std::min(in->second, in->first + thickness)});
+                 paint({std::max(in->first, in->second - thickness), in->second});
+             });
+}
+
 }  // namespace ecs::tab_shape

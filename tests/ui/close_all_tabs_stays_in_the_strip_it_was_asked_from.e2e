@@ -1,0 +1,19 @@
+# A restored window split has a strip per pane. Close All Tabs in the second
+# pane closes that strip alone, and the first pane keeps its tabs and its
+# place.
+# settings: {"window_width":1400,"window_height":820,"open_tabs":["t2","t9","t6","t7","t5"],"active_tab":"t2","theme":"dark","tab_layout":{"groups":[{"tabs":["t2","t9"],"kept":[],"selected":"t2"},{"tabs":["t6","t7","t5"],"kept":[],"selected":"t6"}],"active":"t2","axis":"horizontal"}}
+# env: HANABI_WIN_W=1400 HANABI_WIN_H=820 HANABI_OPEN=t2
+require_thread t2
+wait_frames 30
+assert_ui tab_t6 hidden=false
+assert_ui tab_t7 hidden=false
+right_click_ui tab_t7
+wait_frames 10
+expect_text "Close All Tabs"
+click_ui tab_menu_close_all
+wait_frames 20
+expect_no_ui tab_t6
+expect_no_ui tab_t7
+expect_no_ui tab_t5
+assert_ui tab_t9 hidden=false
+expect_open t2

@@ -1939,6 +1939,74 @@ static void test_tab_close_all_reconciles_both_panes() {
     }
 }
 
+static void test_tab_strip_verbs_keep_their_promises() {
+    std::printf("test_tab_strip_verbs_keep_their_promises\n");
+    auto& app = setup_app_with_sessions();
+    auto& strip = the_strip();
+    namespace M = ecs::model;
+    const std::string search = M::surface_tab_id(M::Surface::Search, "ledger");
+    M::open_session_in_tab(strip, app, "t1");
+    M::open_session_in_tab(strip, app, search);
+    M::open_session_in_tab(strip, app, "t4", true, true);
+    M::open_session_in_tab(strip, app, "t5");
+    M::open_session_in_tab(strip, app, "t6");
+    app.searchPanels[search].draft = "ledger draft";
+    app.searchPanels[search].seeded = true;
+    app.searchPanels[search].kind = 2;
+
+    // A copy takes the Search tab's own state and then edits apart.
+    CHECK(M::duplicate_panel_tab(strip, app, search));
+    const std::string copy = M::panel_copy_id(search, 2);
+    CHECK(app.pane().selectedId == copy);
+    CHECK(app.searchPanels[copy].draft == "ledger draft");
+    CHECK(app.searchPanels[copy].kind == 2);
+    app.searchPanels[copy].draft = "other";
+    CHECK(app.searchPanels[search].draft == "ledger draft");
+    CHECK(M::tab_label_for(app, copy) == "Search (2)");
+    // A conversation and a singleton board have no copy to make.
+    CHECK(!M::duplicate_panel_tab(strip, app, "t1"));
+    CHECK(!M::duplicate_panel_tab(
+        strip, app, M::surface_tab_id(M::Surface::Artifacts)));
+
+    // Shift extends from the anchor, Command toggles, and a selection from
+    // another strip can't leak into this one.
+    std::vector<std::string> run;
+    for (const auto id : strip.tabOrder) {
+        auto o = afterhours::EntityHelper::getEntityForID(id);
+        if (o.valid() && o->has<ecs::Tab>()) run.push_back(o->get<ecs::Tab>().sessionId);
+    }
+    strip.selectionAnchorId = run.front();
+    M::apply_tab_selection(strip, run, "t5", true, copy);
+    CHECK(strip.selectedTabIds.size() == run.size() - 1);
+    CHECK(strip.selectionAnchorId == run.front());
+    M::apply_tab_selection(strip, run, "t6", false, copy);
+    CHECK(strip.selectedTabIds.size() == run.size());
+    M::apply_tab_selection(strip, run, "t6", false, copy);
+    CHECK(strip.selectedTabIds.size() == run.size() - 1);
+    strip.selectedTabIds = {"elsewhere"};
+    strip.selectionAnchorId = "elsewhere";
+    M::apply_tab_selection(strip, run, "t5", true, copy);
+    CHECK(!strip.tab_selected("elsewhere"));
+
+    // Closing the selection spares the pinned tab and ends the selection.
+    strip.selectedTabIds = run;
+    M::close_selected_tabs(strip, app);
+    CHECK(strip.selectedTabIds.empty());
+    CHECK(strip.tabOrder.size() == 1);
+    CHECK(app.pane().selectedId == "t4");
+
+    // Close All is this strip, banked one tab at a time -- not the
+    // whole-window wipe a backend switch needs.
+    M::open_session_in_tab(strip, app, "t1");
+    M::open_session_in_tab(strip, app, "t5");
+    const std::size_t banked = app.layoutDocument.closed.size();
+    M::close_all_in_strip(strip, app, "t1");
+    CHECK(strip.tabOrder.size() == 1);
+    CHECK(app.layoutDocument.closed.size() == banked + 2);
+    CHECK(M::reopen_closed(strip, app));
+    CHECK(strip.tabOrder.size() == 2);
+}
+
 static void test_child_session_enters_bounded_hot_set_and_stays_muted() {
     std::printf("test_child_session_enters_bounded_hot_set_and_stays_muted\n");
     api::MockClient mock;
@@ -2101,6 +2169,7 @@ int main() {
     test_tab_drag_across_scrolled_overflow();
     test_tab_close_others();
     test_tab_close_all_reconciles_both_panes();
+    test_tab_strip_verbs_keep_their_promises();
     test_child_session_enters_bounded_hot_set_and_stays_muted();
     test_session_overlays_reach_both_panes();
     test_an_aimed_close_of_a_pinned_tab_is_refused_and_lights_the_pin();
