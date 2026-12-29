@@ -1,0 +1,59 @@
+# Settle reaches the palette through the shared menu builder, leaves
+# included, and the palette hears about its own pick: the opt-out row
+# has to flip on the next open, not wait for something else to move.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 16
+expect_settlement t2 active
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> never auto-settle"
+wait_frames 12
+expect_text "Never Auto-settle"
+key ENTER
+wait_frames 16
+# The same palette, reopened. A stale corpus would still offer the
+# row the reader just picked, and picking it would do nothing.
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> auto-settle this"
+wait_frames 12
+expect_text "Auto-settle This Thread"
+key ENTER
+wait_frames 16
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> never auto-settle"
+wait_frames 12
+expect_text "Never Auto-settle"
+key ESCAPE
+wait_frames 12
+
+# Settling from the thread page files the thread, and the row
+# comes back by name.
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> current thread"
+wait_frames 12
+key ENTER
+wait_frames 12
+type "settle thread"
+wait_frames 12
+expect_text "Settle Thread"
+key ENTER
+wait_frames 20
+expect_settlement t2 manual
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> un-settle"
+wait_frames 12
+expect_text "Un-settle"
+key ENTER
+wait_frames 20
+expect_settlement t2 active
