@@ -1,0 +1,66 @@
+# A fresh install opens on setup rather than a tour. Sample data says
+# plainly that no agent is connected, the Connect sheet opens over the
+# card, notification kinds and capture are real switches beside the
+# grants they need, and the last step starts a thread that sends. The
+# permission seam says denied, so nothing here touches the real prompts.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","seen_welcome":false,"notify_waiting":false,"notify_blocked":false,"notify_finished":false}
+# env: HANABI_TEST_PERMISSIONS=denied
+
+wait_frames 30
+assert_ui welcome_card hidden=false
+expect_text "Welcome to Hanabi"
+expect_text "Step 1 of 4"
+expect_text "Offline sample data. No agent is connected."
+expect_text "Sample threads have no models to check."
+assert_ui welcome_start_without_agent hidden=false
+click_ui welcome_connect
+wait_frames 10
+assert_ui connect_service_panel hidden=false
+click_ui connect_service_cancel
+wait_frames 8
+expect_no_ui connect_service_panel
+
+click_ui welcome_next
+wait_frames 8
+expect_text "Step 2 of 4"
+expect_text "Off in macOS."
+assert_ui welcome_start_without_agent hidden=false
+click_ui welcome_notify_waiting_toggle
+wait_frames 6
+click_ui welcome_notify_finished_toggle
+wait_frames 6
+
+click_ui welcome_next
+wait_frames 8
+expect_text "Step 3 of 4"
+expect_text "Ctrl Shift 4 photographs the front window."
+expect_text "App text is off, so Hanabi won't ask for it."
+click_ui welcome_capture_toggle
+wait_frames 6
+expect_text "Not allowed."
+click_ui welcome_capture_helper
+wait_frames 8
+expect_text "Set up screenshot capture"
+click_ui capture_helper_done
+wait_frames 6
+
+click_ui welcome_back
+wait_frames 6
+expect_text "Step 2 of 4"
+click_ui welcome_next
+wait_frames 6
+click_ui welcome_next
+wait_frames 8
+expect_text "Step 4 of 4"
+expect_text "2 moments chosen, but macOS notifications are off."
+expect_text "Ctrl Shift 4 is on, but Screen Recording isn't allowed."
+assert_ui welcome_start_without_agent hidden=false
+click_ui welcome_finish
+wait_frames 16
+expect_no_ui welcome_card
+click_ui composer_reply_input
+type "plan the orchard watering"
+key ENTER
+wait_frames 80
+expect_text "plan the orchard watering"

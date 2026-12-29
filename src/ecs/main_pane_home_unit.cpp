@@ -10,71 +10,82 @@
 #include "bidi_preview.h"
 #include "main_pane_system.h"
 #include "../plugins/native_plugins.h"
+#include "../ui/screen_capture.h"
 #include "../ui/title_emoji.h"
+#include "../ui/welcome_setup.h"
 
 namespace ecs {
 
 void MainPaneSystem::render_welcome_pane(UIContext<InputAction>& ctx, Entity& parent,
                                          AppComponent& app, Pane& pane,
                                          float paneW, float paneH) {
-    // The reference's first-launch card, measured off the mock capture:
-    // 400x440, centred in the pane, a mark over a title and a quiet
-    // subtitle, green checks, five dots and one filled button at the
-    // bottom right. The words are Hanabi's own, and every claim names
-    // something this build actually does -- there's no chat room or
-    // second window hiding in the tour.
-    struct Page {
-        const char* icon;
-        const char* title;
-        const char* subtitle;
-        std::array<const char*, 4> points;
-    };
-    static constexpr std::array<Page, 5> kPages{{
-        {"brand", "Welcome to Hanabi",
-         "A native Mac client for long-running conversations",
-         {"A tab for each conversation, or a split when two belong together",
-          "The sidebar counts the sub-agents still running",
-          "Cmd+K reaches any thread, setting or command",
-          "Drafts and tabs come back where you left them"}},
-        {"plus", "Start the work",
-         "A new conversation is one chord away",
-         {"Cmd+N opens a new conversation in this window",
-          "Pick the model, effort and harness before the first message",
-          "Attach files, or paste a screenshot straight into the composer",
-          "Name the thread now, or leave the name to the agent"}},
-        {"search", "Reach anything",
-         "The keyboard knows the way around",
-         {"Cmd+K searches threads, settings and commands together",
-          "Cmd+F finds a phrase inside the open conversation",
-          "Local search can find a half-remembered phrase offline",
-          "Every shortcut can be rebound in Settings"}},
-        {"subagents", "Watch the work",
-         "Long runs stay legible while they happen",
-         {"The sidebar groups work by what needs you, what's running and what's done",
-          "Tool calls fold into one line until you ask for the detail",
-          "Sub-agents keep their own rows, counts and transcripts",
-          "Notifications can say when a run is blocked, waiting or finished"}},
-        {"sliders", "Steer a run",
-         "You don't have to wait for a run to finish",
-         {"Send a correction while the agent is still working",
-          "Queue a follow-up for the end of the turn instead",
-          "Answer questions and approvals where they appear",
-          "Change the model or effort from the composer"}},
-    }};
-    pane.welcomePage = std::clamp(pane.welcomePage, 0, 4);
-    const int at = pane.welcomePage;
-    const Page& page = kPages[static_cast<std::size_t>(at)];
+    (void)pane;
+    // Setup, not a tour. Four steps check the backend and its models,
+    // offer the notification kinds, turn capture on with the permissions
+    // it needs, and then start a thread. What each row may claim lives in
+    // ui/welcome_setup.h; this draws the readings and owns the presses.
+    //
+    // "Start without an agent" sits in the header of every step, the
+    // broken ones included. Setup that only lets you out once everything
+    // works is setup that can strand somebody whose backend is down.
+    namespace ws = hanabi::welcome_setup;
+    auto& settings = Settings::get();
+    const int at = ws::clamp_step(settings.get_welcome_setup_step());
+    const bool sample = app.backend_label == "mock" ||
+                        app.backendEndpointId == api::kMockEndpointId;
+    const api::BackendEndpoint* endpoint =
+        app.backendSettings.find(app.backendEndpointId);
+    ws::Backend backend;
+    backend.name = endpoint != nullptr && !endpoint->name.empty()
+                       ? endpoint->name
+                       : "The backend";
+    backend.sample = sample;
+    backend.answered = !sample && app.liveListSeen;
+    backend.chat_services =
+        static_cast<int>(app.backendSettings.chat_providers.size());
+    if (!app.backendError.empty()) backend.error = app.backendError;
+    else if (app.listState == LoadState::Error) backend.error = app.listError;
+
+    // Ask this client for its menu once. A service connected from inside
+    // setup replaces the client, so the identity is what decides whether
+    // the card owes the reader another ask. Sample data is never asked:
+    // its menu would dress fixtures up as an agent's models.
+    if (!sample && app.client &&
+        (!app.welcomeModelAsked ||
+         !model::ModelMenuCache::same(
+             std::weak_ptr<const api::Client>(app.client),
+             app.welcomeModelAskedFor))) {
+        app.welcomeModelAsked = true;
+        app.welcomeModelAskedFor = app.client;
+        if (app.modelMenu.request_if_stale(app.client,
+                                           std::chrono::steady_clock::now())) {
+            std::shared_ptr<api::Client> c = app.client;
+            app.modelMenu.launched(
+                c, std::async(std::launch::async, [c] { return c->model_menu(); }));
+        }
+    }
+    ws::Models models;
+    models.sample = sample;
+    models.listed = app.client && app.client->supports_model_menu();
+    models.loaded = app.modelMenu.loaded;
+    models.error = app.modelMenu.error;
+    models.chosen = settings.get_default_model();
+    models.menu = &app.modelMenu.menu;
+
+    const int notifyState = native_permission_notifications();
+    const int screenState = native_permission_screen_recording();
+    const int accessState = native_permission_accessibility();
+    const bool captureOn = settings.get_capture_hotkey_enabled();
+    const bool textOn = settings.get_capture_app_text();
+
     auto ground = div(ctx, mk(parent, 83),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(paneW), pixels(paneH)})
             .with_custom_background(theme::panel_bg())
             .with_roundness(0.0f)
             .with_debug_name("welcome_pane"));
-    const float cardW = std::min(400.0f, std::max(240.0f, paneW - 32.0f));
-    const float cardH = std::min(440.0f, std::max(300.0f, paneH - 32.0f));
-    // A short pane keeps the title, points and controls; the mark is
-    // what gives up its room first.
-    const float markH = cardH >= 400.0f ? 72.0f : 28.0f;
+    const float cardW = std::min(560.0f, std::max(240.0f, paneW - 32.0f));
+    const float cardH = std::min(500.0f, std::max(360.0f, paneH - 32.0f));
     auto card = div(ctx, mk(ground.ent(), 1),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(cardW), pixels(cardH)})
@@ -87,114 +98,361 @@ void MainPaneSystem::render_welcome_pane(UIContext<InputAction>& ctx, Entity& pa
             .with_corner_radius(12.0f)
             .with_debug_name("welcome_card"));
     Entity& c = card.ent();
+    const float pad = cardW < 420.0f ? 18.0f : 28.0f;
+    const float inner = cardW - pad * 2.0f;
+
+    struct Step { const char* icon; const char* title; const char* subtitle; };
+    static constexpr std::array<Step, ws::kSteps> kStepText{{
+        {"brand", "Welcome to Hanabi",
+         "First, let's see what's actually connected."},
+        {"bell", "Notifications",
+         "A fresh install doesn't interrupt. Turn on the moments that are "
+         "worth a banner, and leave the rest quiet."},
+        {"panel_left", "Screenshot capture",
+         "Photograph the window in front straight into the composer, with "
+         "its text beside the pixels if you want it."},
+        {"plus", "You're set",
+         "Cmd+N starts another thread any time, and Cmd+K reaches any "
+         "thread, setting or command."},
+    }};
+    const Step& step = kStepText[static_cast<std::size_t>(at)];
+
     div(ctx, mk(c, 1),
         ComponentConfig{}
-
-            .with_size(ComponentSize{pixels(cardW), pixels(markH)})
-            .with_absolute_position().with_translate(0.0f, 28.0f)
-            .with_transparent_bg().with_roundness(0.0f)
-            .with_on_draw_fg([icon = page.icon](RectangleType r) {
-                hanabi::icons::draw_at(icon, r.x + r.width * 0.5f,
-                                       r.y + r.height * 0.5f,
-                                       std::min(52.0f, r.height), theme::accent());
-            })
-            .with_debug_name("welcome_mark"));
-    const float titleY = 36.0f + markH;
-    div(ctx, mk(c, 2),
-        ComponentConfig{}
-            .with_label(page.title)
-            .with_size(ComponentSize{pixels(cardW - 48.0f), pixels(30)})
-            .with_absolute_position().with_translate(24.0f, titleY)
+            .with_label("Step " + std::to_string(at + 1) + " of " +
+                        std::to_string(ws::kSteps))
+            .with_size(ComponentSize{pixels(110), pixels(30)})
+            .with_absolute_position().with_translate(pad, 18.0f)
             .with_transparent_bg()
-            .with_custom_text_color(theme::text_primary())
-            .with_font_size(theme::type::chrome_points(20.0f))
-            .with_font_weight(theme::type::EMPHASIS)
-            .with_alignment(TextAlignment::Center)
-            .with_roundness(0.0f).with_debug_name("welcome_title"));
+            .with_custom_text_color(theme::text_secondary())
+            .with_font_size(theme::type::SM)
+            .with_alignment(TextAlignment::Left)
+            .with_roundness(0.0f).with_debug_name("welcome_step"));
+    const float escapeW = std::min(178.0f, std::max(132.0f, inner - 116.0f));
+    if (button(ctx, mk(c, 2),
+               hanabi::surface::action_button(escapeW, false, 3)
+                   .with_label("Start without an agent")
+                   .with_size(ComponentSize{pixels(escapeW), pixels(31)})
+                   .with_absolute_position()
+                   .with_translate(cardW - pad - escapeW, 16.0f)
+                   .with_debug_name("welcome_start_without_agent"))) {
+        settings.set_seen_welcome(true);
+        settings.set_welcome_setup_step(0);
+        // Sample data only when nothing answered. A backend that's
+        // working stays selected, because skipping setup isn't a reason
+        // to disconnect it; a dead one would leave a draft that can't send.
+        if (ws::start_without_needs_sample(backend))
+            app.requestBackendSwitch = api::kMockEndpointId;
+        else
+            app.requestNewThread = true;
+        return;
+    }
+
     div(ctx, mk(c, 3),
         ComponentConfig{}
-            .with_label(page.subtitle)
-            .with_size(ComponentSize{pixels(cardW - 48.0f), pixels(24)})
-            .with_absolute_position().with_translate(24.0f, titleY + 32.0f)
+            .with_size(ComponentSize{pixels(34), pixels(34)})
+            .with_absolute_position().with_translate(pad, 62.0f)
+            .with_transparent_bg().with_roundness(0.0f)
+            .with_on_draw_fg([icon = step.icon](RectangleType r) {
+                hanabi::icons::draw_at(icon, r.x + r.width * 0.5f,
+                                       r.y + r.height * 0.5f, 30.0f,
+                                       theme::accent());
+            })
+            .with_debug_name("welcome_mark"));
+    div(ctx, mk(c, 4),
+        ComponentConfig{}
+            .with_label(step.title)
+            .with_size(ComponentSize{pixels(inner - 46.0f), pixels(36)})
+            .with_absolute_position().with_translate(pad + 46.0f, 62.0f)
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::chrome_points(21.0f))
+            .with_font_weight(theme::type::EMPHASIS)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f).with_debug_name("welcome_title"));
+    div(ctx, mk(c, 5),
+        ComponentConfig{}
+            .with_label(step.subtitle)
+            .with_size(ComponentSize{pixels(inner), pixels(44)})
+            .with_absolute_position().with_translate(pad, 104.0f)
             .with_transparent_bg()
             .with_custom_text_color(theme::text_secondary())
             .with_font_size(theme::type::BODY)
-            .with_alignment(TextAlignment::Center)
-            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Wrap)
             .with_roundness(0.0f).with_debug_name("welcome_subtitle"));
 
-    const float pointsY = titleY + 76.0f;
-    const float pointsH = std::max(80.0f, cardH - pointsY - 86.0f);
-    const float rowH = pointsH / 4.0f;
-    for (int i = 0; i < 4; ++i) {
-        const float y = pointsY + rowH * static_cast<float>(i);
-        div(ctx, mk(c, 10 + i),
+    // One row shape for a reading and for a choice, so a toggle doesn't
+    // look like a different kind of fact from the check above it. The
+    // mark carries the tone in shape as well as colour.
+    int rowId = 10;
+    float y = 158.0f;
+    const float rowsEnd = cardH - 74.0f;
+    auto draw_row = [&](const ws::Row& row, const std::string& key, float wanted,
+                        std::string_view action, std::string_view actionKey,
+                        float actionW) -> bool {
+        const float h = std::max(44.0f, std::min(wanted, rowsEnd - y));
+        if (h <= 20.0f) return false;
+        auto box = div(ctx, mk(c, rowId++),
             ComponentConfig{}
-
-                .with_size(ComponentSize{pixels(18), pixels(18)})
-                .with_absolute_position().with_translate(42.0f, y + 1.0f)
+                .with_size(ComponentSize{pixels(inner), pixels(h)})
+                .with_absolute_position().with_translate(pad, y)
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::hairline_on(theme::panel_bg_2()), pixels(1.0f))
+                .with_corner_radius(10.0f)
+                .with_debug_name("welcome_row_" + key));
+        y += h + 10.0f;
+        Entity& r = box.ent();
+        const ws::Tone tone = row.tone;
+        div(ctx, mk(r, 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(22), pixels(22)})
+                .with_absolute_position().with_translate(14.0f, (h - 22.0f) * 0.5f)
                 .with_transparent_bg().with_roundness(0.0f)
-                .with_on_draw_fg([](RectangleType r) {
-                    const float cx = r.x + r.width * 0.5f;
-                    const float cy = r.y + r.height * 0.5f;
-                    afterhours::draw_circle_v({cx, cy}, 7.0f, theme::success());
-                    afterhours::draw_line_ex({cx - 3.0f, cy}, {cx - 1.0f, cy + 2.5f},
-                                             1.5f, theme::canvas());
-                    afterhours::draw_line_ex({cx - 1.0f, cy + 2.5f}, {cx + 3.5f, cy - 3.0f},
-                                             1.5f, theme::canvas());
+                .with_on_draw_fg([tone](RectangleType rect) {
+                    const float cx = rect.x + rect.width * 0.5f;
+                    const float cy = rect.y + rect.height * 0.5f;
+                    if (tone == ws::Tone::Ready) {
+                        afterhours::draw_circle_v({cx, cy}, 9.0f, theme::success());
+                        afterhours::draw_line_ex({cx - 4.0f, cy - 0.5f},
+                                                 {cx - 1.0f, cy + 3.0f}, 1.8f,
+                                                 theme::canvas());
+                        afterhours::draw_line_ex({cx - 1.0f, cy + 3.0f},
+                                                 {cx + 4.5f, cy - 3.5f}, 1.8f,
+                                                 theme::canvas());
+                    } else if (tone == ws::Tone::Attention) {
+                        afterhours::draw_circle_v({cx, cy}, 9.0f,
+                                                  theme::destructive());
+                        afterhours::draw_line_ex({cx, cy - 4.5f}, {cx, cy + 1.5f},
+                                                 2.0f, theme::canvas());
+                        afterhours::draw_circle_v({cx, cy + 4.5f}, 1.3f,
+                                                  theme::canvas());
+                    } else if (tone == ws::Tone::Waiting) {
+                        afterhours::draw_circle_v({cx, cy}, 9.0f, theme::accent());
+                        afterhours::draw_circle_v({cx, cy}, 3.0f, theme::canvas());
+                    } else {
+                        theme::Color ink = theme::text_secondary();
+                        ink.a = static_cast<unsigned char>(ink.a * 0.55f);
+                        afterhours::draw_circle_v({cx, cy}, 9.0f, ink);
+                        afterhours::draw_line_ex({cx - 4.0f, cy}, {cx + 4.0f, cy},
+                                                 2.0f, theme::canvas());
+                    }
                 })
-                .with_debug_name("welcome_check_" + std::to_string(i)));
-        div(ctx, mk(c, 20 + i),
+                .with_debug_name("welcome_mark_" + key));
+        if (inner < 380.0f) actionW = std::min(actionW, 118.0f);
+        const float held = action.empty() ? 14.0f : actionW + 24.0f;
+        const float textW = std::max(70.0f, inner - 48.0f - held);
+        div(ctx, mk(r, 2),
             ComponentConfig{}
-                .with_label(page.points[static_cast<std::size_t>(i)])
-                .with_size(ComponentSize{pixels(cardW - 104.0f), pixels(rowH)})
-                .with_absolute_position().with_translate(68.0f, y)
+                .with_label(row.name)
+                .with_size(ComponentSize{pixels(textW), pixels(22)})
+                .with_absolute_position().with_translate(48.0f, 9.0f)
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
                 .with_font_size(theme::type::BODY)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("welcome_name_" + key));
+        div(ctx, mk(r, 3),
+            ComponentConfig{}
+                .with_label(row.detail)
+                .with_size(ComponentSize{pixels(textW), pixels(h - 34.0f)})
+                .with_absolute_position().with_translate(48.0f, 31.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Wrap)
                 .with_roundness(0.0f)
-                .with_debug_name("welcome_point_" + std::to_string(i)));
+                .with_debug_name("welcome_detail_" + key));
+        if (action.empty()) return false;
+        return static_cast<bool>(button(
+            ctx, mk(r, 4),
+            hanabi::surface::action_button(actionW, false, 3)
+                .with_label(std::string(action))
+                .with_size(ComponentSize{pixels(actionW), pixels(31)})
+                .with_absolute_position()
+                .with_translate(inner - 12.0f - actionW, (h - 31.0f) * 0.5f)
+                .with_debug_name(std::string(actionKey))));
+    };
+    auto row = [&](const ws::Row& r, const std::string& key, float h) {
+        (void)draw_row(r, key, h, "", "", 0.0f);
+    };
+    auto note = [&](const std::string& text, const std::string& key) {
+        if (rowsEnd - y < 20.0f) return;
+        div(ctx, mk(c, rowId++),
+            ComponentConfig{}
+                .with_label(text)
+                .with_size(ComponentSize{pixels(inner),
+                                         pixels(std::min(42.0f, rowsEnd - y))})
+                .with_absolute_position().with_translate(pad, y + 2.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Wrap)
+                .with_roundness(0.0f).with_debug_name(key));
+        y += 46.0f;
+    };
+    auto choice = [&](bool on, const char* name, const std::string& detail,
+                      const std::string& key) -> bool {
+        return draw_row({name, detail, on ? ws::Tone::Ready : ws::Tone::Quiet},
+                        key, 58.0f, on ? "Turn off" : "Turn on",
+                        "welcome_" + key + "_toggle", 84.0f);
+    };
+
+    if (at == 0) {
+        const bool connect = sample || !backend.answered;
+        if (draw_row(ws::backend_row(backend), "backend", 90.0f,
+                     connect ? "Connect a service\xe2\x80\xa6" : "Connection",
+                     connect ? "welcome_connect" : "welcome_connection",
+                     connect ? 156.0f : 112.0f)) {
+            if (connect) {
+                // The sheet Settings uses, over the card that asked for it.
+                // Saving there reloads discovery, and the new client gets
+                // its own model ask above.
+                app.connectService.close();
+                app.connectService.open = true;
+                app.connectService.focusFrames = 3;
+            } else {
+                app.settingsPane = "connection";
+                settings.set_settings_pane("connection");
+                app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
+                app.requestOpenTabKeep = true;
+            }
+        }
+        if (sample) {
+            row(ws::model_row(models), "models", 90.0f);
+        } else if (draw_row(ws::model_row(models), "models", 90.0f, "Check again",
+                            "welcome_check_again", 112.0f)) {
+            app.requestListRefresh = true;
+            if (app.client && app.modelMenu.request_again(app.client)) {
+                std::shared_ptr<api::Client> client = app.client;
+                app.modelMenu.launched(client, std::async(std::launch::async,
+                    [client] { return client->model_menu(); }));
+            }
+        }
+        note(sample ? "Threads, tabs and search all work on sample data while "
+                      "you look around. Connect a service in Settings \xe2\x86\x92 "
+                      "Connection whenever you're ready."
+                    : "The model check reads what this backend offers; it "
+                      "doesn't start anything or spend a turn.",
+             "welcome_backend_note");
+    } else if (at == 1) {
+        const ws::Row permission =
+            ws::notification_row(settings.get_notifications_enabled(), notifyState);
+        if (notifyState == 2 && settings.get_notifications_enabled()) {
+            if (draw_row(permission, "notifications", 72.0f, "System Settings",
+                         "welcome_notifications_open", 136.0f))
+                native_open_notifications_settings();
+        } else {
+            row(permission, "notifications", 72.0f);
+        }
+        // Turning a kind on turns notifications on with it. A banner kind
+        // that's lit under a master switch that's off would be a lie the
+        // reader only finds in Settings.
+        auto kind = [&](bool on, const char* name, const char* detail,
+                        const std::string& key, auto set) {
+            if (choice(on, name, detail, key)) {
+                set(!on);
+                if (!on) settings.set_notifications_enabled(true);
+            }
+        };
+        kind(settings.get_notify_waiting(), "Waiting on you",
+             "A run asked a question and can't go on without an answer.",
+             "notify_waiting",
+             [&](bool v) { settings.set_notify_waiting(v); });
+        kind(settings.get_notify_blocked(), "Blocked",
+             "A run hit something it couldn't get past on its own.",
+             "notify_blocked",
+             [&](bool v) { settings.set_notify_blocked(v); });
+        kind(settings.get_notify_finished(), "Finished",
+             "A long run came back with the work done.", "notify_finished",
+             [&](bool v) { settings.set_notify_finished(v); });
+    } else if (at == 2) {
+        if (choice(captureOn, "Screenshot to composer",
+                   std::string(hanabi::screen_capture::kChordLabel) +
+                       " photographs the front window.",
+                   "capture")) {
+            settings.set_capture_hotkey_enabled(!captureOn);
+            native_capture_hotkey_set(!captureOn);
+        }
+        if (choice(textOn, "Include app text",
+                   "The window's text and controls ride along too.",
+                   "capture_text")) {
+            settings.set_capture_app_text(!textOn);
+            // The same move Settings makes: the helper now, while capture
+            // is what the reader is thinking about.
+            if (!textOn && accessState != 1) app.captureHelperOpen = true;
+        }
+        const bool needsHelper =
+            (captureOn && screenState != 1) || (textOn && accessState != 1);
+        if (needsHelper) {
+            if (draw_row(ws::screen_row(captureOn, screenState), "screen", 66.0f,
+                         "Set up capture\xe2\x80\xa6", "welcome_capture_helper",
+                         140.0f))
+                app.captureHelperOpen = true;
+        } else {
+            row(ws::screen_row(captureOn, screenState), "screen", 66.0f);
+        }
+        row(ws::app_text_row(textOn, accessState), "accessibility", 66.0f);
+    } else {
+        row(ws::backend_row(backend), "backend", 62.0f);
+        row(ws::model_row(models), "models", 62.0f);
+        const int kinds = (settings.get_notify_waiting() ? 1 : 0) +
+                          (settings.get_notify_blocked() ? 1 : 0) +
+                          (settings.get_notify_finished() ? 1 : 0);
+        row(ws::notification_summary(kinds, notifyState), "notifications", 62.0f);
+        row(ws::capture_summary(captureOn, textOn, screenState, accessState,
+                                hanabi::screen_capture::kChordLabel),
+            "capture", 62.0f);
     }
 
-    div(ctx, mk(c, 30),
+    if (cardW >= 460.0f) div(ctx, mk(c, 40),
         ComponentConfig{}
-
-            .with_size(ComponentSize{pixels(cardW), pixels(12)})
-            .with_absolute_position().with_translate(0.0f, cardH - 72.0f)
+            .with_size(ComponentSize{pixels(90), pixels(31)})
+            .with_absolute_position()
+            .with_translate((cardW - 90.0f) * 0.5f, cardH - 58.0f)
             .with_transparent_bg().with_roundness(0.0f)
             .with_on_draw_fg([at](RectangleType r) {
-                for (int i = 0; i < 5; ++i) {
+                for (int i = 0; i < ws::kSteps; ++i) {
                     theme::Color ink = theme::text_secondary();
                     ink.a = static_cast<unsigned char>(ink.a * 0.45f);
                     afterhours::draw_circle_v(
-                        {r.x + r.width * 0.5f + static_cast<float>(i - 2) * 14.0f,
+                        {r.x + r.width * 0.5f +
+                             (static_cast<float>(i) - 1.5f) * 14.0f,
                          r.y + r.height * 0.5f},
                         3.0f, i == at ? theme::accent() : ink);
                 }
             })
             .with_debug_name("welcome_dots"));
-    if (at > 0) {
-        auto back = button(ctx, mk(c, 31),
-            hanabi::surface::action_button(68.0f, false, 3)
-                .with_label("Back")
-                .with_size(ComponentSize{pixels(68), pixels(31)})
-                .with_absolute_position().with_translate(24.0f, cardH - 52.0f)
-                .with_debug_name("welcome_back"));
-        if (back) pane.welcomePage = at - 1;
-    }
-    const bool last = at == 4;
-    auto next = button(ctx, mk(c, 32),
-        hanabi::surface::action_button(last ? 124.0f : 68.0f, true, 3)
-            .with_label(last ? "Start a conversation" : "Next")
-            .with_size(ComponentSize{pixels(last ? 124.0f : 68.0f), pixels(31)})
-            .with_absolute_position()
-            .with_translate(cardW - 24.0f - (last ? 124.0f : 68.0f), cardH - 52.0f)
-            .with_debug_name(last ? "welcome_finish" : "welcome_next"));
-    if (next) {
-        if (last) app.requestNewThread = true;
-        else pane.welcomePage = at + 1;
+    if (at > 0 &&
+        button(ctx, mk(c, 41),
+               hanabi::surface::action_button(68.0f, false, 3)
+                   .with_label("Back")
+                   .with_size(ComponentSize{pixels(68), pixels(31)})
+                   .with_absolute_position().with_translate(pad, cardH - 58.0f)
+                   .with_debug_name("welcome_back")))
+        settings.set_welcome_setup_step(at - 1);
+    const bool last = at == ws::kSteps - 1;
+    const float nextW = last ? 170.0f : 92.0f;
+    if (button(ctx, mk(c, 42),
+               hanabi::surface::action_button(nextW, true, 3)
+                   .with_label(last ? "Start a conversation" : "Continue")
+                   .with_size(ComponentSize{pixels(nextW), pixels(31)})
+                   .with_absolute_position()
+                   .with_translate(cardW - pad - nextW, cardH - 58.0f)
+                   .with_debug_name(last ? "welcome_finish" : "welcome_next"))) {
+        if (last) {
+            settings.set_seen_welcome(true);
+            settings.set_welcome_setup_step(0);
+            app.requestNewThread = true;
+        } else {
+            settings.set_welcome_setup_step(at + 1);
+        }
     }
 }
 

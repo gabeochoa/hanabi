@@ -50,6 +50,13 @@ mentions, templates, model choices, and send chords live where somebody is
 already typing. Find works inside a conversation, the palette moves around the
 app, and broader search reads titles and locally held conversation content.
 
+A fresh install opens on setup rather than a tour. It checks whether the
+configured backend answered and which models it offers, then offers the
+notification moments and screenshot capture beside the macOS grants those
+choices need. Starting without an agent stays available on every step,
+including a backend that didn't answer, and quitting halfway through
+comes back to the step the reader left.
+
 Settings is a searchable registry rather than a pile of switches. It covers
 appearance, reading, notifications, storage, connection details, keyboard
 shortcuts, companion behavior, experiments, and the plugin Store. A feature

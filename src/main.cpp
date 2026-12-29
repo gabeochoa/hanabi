@@ -693,13 +693,14 @@ static void setup_app_state() {
             }
         }
         app.layoutDocumentPending = true;
-        // A fresh install opens on the welcome tour. An older settings
+        // A fresh install opens on the welcome setup. An older settings
         // file without the key already read as seen, and a layout with
-        // tabs wins too: the tour never lands over work.
+        // tabs wins too: setup never lands over work. It stays unseen
+        // until the reader finishes it or starts without an agent, so
+        // quitting halfway through comes back to the step they left.
         if (!Settings::get().get_seen_welcome() &&
             !imported.result.document &&
             !M::layout_has_tabs(app.layoutDocument)) {
-            Settings::get().set_seen_welcome(true);
             app.requestOpenTab = M::surface_tab_id(M::Surface::Welcome);
             app.requestOpenTabKeep = true;
         }

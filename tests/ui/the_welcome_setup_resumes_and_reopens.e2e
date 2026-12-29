@@ -1,0 +1,22 @@
+# Help reaches setup through the palette, and the card stands where the
+# reader left it rather than at the beginning. Starting without an agent
+# on sample data opens a new thread, because there is nothing to switch.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","seen_welcome":true,"welcome_setup_step":1}
+# env: HANABI_TEST_PERMISSIONS=allowed
+
+wait_frames 20
+key CMD+K
+wait_frames 8
+type "Welcome Setup"
+wait_frames 8
+expect_text "Welcome Setup"
+key DOWN
+key ENTER
+wait_frames 12
+expect_text "Step 2 of 4"
+expect_text "Allowed. Banners can reach you."
+click_ui welcome_start_without_agent
+wait_frames 16
+expect_no_ui welcome_card
+assert_ui composer_reply_input hidden=false

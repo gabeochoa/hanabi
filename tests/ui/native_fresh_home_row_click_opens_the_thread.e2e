@@ -6,7 +6,7 @@
 # requestOpenTab itself, the runner wrote a settings file for scripts that
 # didn't declare one, and the closest native test started with t2 already
 # open. Here the only thing that opens a thread is a real NSEvent click on
-# a sidebar row, from Home, over the welcome tour.
+# a sidebar row, from Home, over the welcome setup.
 #
 # settings: none
 # env: HANABI_E2E_WINDOWED=1

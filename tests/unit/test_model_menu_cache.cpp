@@ -393,6 +393,30 @@ static void test_a_client_replaced_under_an_open_panel_is_asked_without_a_reopen
     CHECK(quiet->asks == 0);
 }
 
+// Check again is a press, so it isn't bound by the backoff that exists to
+// stop frames inventing asks, and it rereads a menu the clock still calls
+// fresh. One ask in flight still holds.
+static void test_an_explicit_check_asks_through_the_backoff() {
+    std::printf("test_an_explicit_check_asks_through_the_backoff\n");
+    ModelMenuCache c;
+    auto client = std::make_shared<FakeClient>();
+    client->fail = true;
+    const auto t0 = Clock::time_point{} + std::chrono::hours(1);
+    CHECK(open_panel(c, client, t0));
+    CHECK(c.in_backoff(t0));
+    CHECK(!c.request_if_stale(client, t0));
+    CHECK(c.request_again(client));
+    std::promise<api::Result<api::ModelMenu>> pending;
+    c.launched(client, pending.get_future());
+    CHECK(!c.request_again(client));  // the ask in flight is the one to wait for
+    client->fail = false;
+    client->answer = menu_with("native", {"spark"}, "spark");
+    pending.set_value(client->model_menu());
+    CHECK(c.poll(t0));
+    CHECK(c.loaded && !c.stale(t0));
+    CHECK(c.request_again(client));
+}
+
 int main() {
     std::printf("== test_model_menu_cache ==\n");
     std::fflush(stdout);
@@ -405,6 +429,7 @@ int main() {
     test_rapid_switches_are_bounded_and_refresh_resumes_when_a_slot_drains();
     test_a_deferred_refresh_resumes_once_when_a_slot_drains_without_another_click();
     test_a_client_replaced_under_an_open_panel_is_asked_without_a_reopen();
+    test_an_explicit_check_asks_through_the_backoff();
     if (g_failures) {
         std::printf("test_model_menu_cache: %d failure(s)\n", g_failures);
         return 1;
