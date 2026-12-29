@@ -55,6 +55,11 @@ bool menubar_take_rule_chord(int* key, unsigned char* modifiers);
 // 1 while a Cmd+Q hold is under way, 2 after the first of a double
 // press, 0 otherwise. Taken once, so the hint shows once per attempt.
 int menubar_take_quit_hint(void);
+// Escape pressed with a modifier down. AppKit never turns that into a key
+// down the app can poll -- a scripted Control+Escape left the recent
+// switcher up and the release committed it -- so the chord monitor hands
+// it over instead. Bare Escape keeps its exact path.
+bool menubar_take_modified_escape(void);
 
 #ifdef __cplusplus
 }

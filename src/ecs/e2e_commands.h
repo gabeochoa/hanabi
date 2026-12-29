@@ -97,6 +97,7 @@
 #include "companion_open.h"
 #include "tab_model.h"
 #include "pane_zoom_system.h"
+#include "../history_swipe_bridge.h"
 #include "ui_clock.h"
 #include "../resize_drive.h"
 #include "../util/prof.h"
@@ -7795,6 +7796,7 @@ struct HandleExpectLiveInputTextCommand
 #include "caret_probe_commands.h"
 #include "tab_stripe_commands.h"
 #include "pane_zoom_commands.h"
+#include "navigation_commands.h"
 #include "tab_fuzz_commands.h"
 #include "soak_commands.h"
 #include "plugin_commands.h"
@@ -7820,6 +7822,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectGroupsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLayoutCommand>());
     sm.register_update_system(std::make_unique<HandlePanePinchCommand>());
+    sm.register_update_system(std::make_unique<HandleNavigationCommand>());
     sm.register_update_system(std::make_unique<HandleZoomClockCommand>());
     sm.register_update_system(std::make_unique<HandleExpectPaneZoomCommand>());
     sm.register_update_system(std::make_unique<HandleExpectPaneZoomPortalCommand>());

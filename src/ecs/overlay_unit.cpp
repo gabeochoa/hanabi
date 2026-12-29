@@ -14,6 +14,7 @@
 #include "capture_helper_system.h"
 #include "rename_modal_system.h"
 #include "view_editor.h"
+#include "navigation_overlay_system.h"
 #include "new_thread.h"
 #include "toast_system.h"
 
@@ -49,6 +50,10 @@ std::unique_ptr<afterhours::SystemBase> make_view_editor_system() {
 
 std::unique_ptr<afterhours::SystemBase> make_new_thread_system() {
     return std::make_unique<NewThreadSystem>();
+}
+
+std::unique_ptr<afterhours::SystemBase> make_navigation_overlay_system() {
+    return std::make_unique<NavigationOverlaySystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_toast_system() {

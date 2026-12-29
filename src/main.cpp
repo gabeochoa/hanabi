@@ -2,6 +2,7 @@
 #include <branding.h>
 #include "build_stamp.h"
 #include "resize_drive.h"
+#include "history_swipe_bridge.h"
 #include "pinch_bridge.h"
 #include "native_menu.h"
 #include "native_snooze_prompt.h"
@@ -952,6 +953,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(ecs::make_view_editor_system());
     sm.register_update_system(ecs::make_artifact_viewer_system());
     sm.register_update_system(ecs::make_toast_system());
+    sm.register_update_system(ecs::make_navigation_overlay_system());
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     // Test-only: the flat marker the capture receipt is proven on. Draws
     // nothing until a script switches it on.
@@ -1908,6 +1910,7 @@ static void app_frame_body() {
         metal_pointer_edges_install();
         hanabi::resize_drive::install();
         hanabi::pinch_bridge::install();
+        hanabi::history_swipe_bridge::install();
         menubarInstalled = true;
         // Ensure the window fits ON-SCREEN: a restored/dragged frame taller
         // than the display pushes the bottom (composer + status bar) below the

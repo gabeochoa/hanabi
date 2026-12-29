@@ -2,6 +2,7 @@
 #include <string>
 
 #include "../../src/keybindings.h"
+#include "../../src/navigation_history.h"
 #include "../../src/menu_catalog.h"
 #include "../../src/quit_confirmation.h"
 #include "../../src/shortcuts.h"
@@ -479,6 +480,106 @@ static void test_native_chords_read_the_menu_spelling_backwards() {
     CHECK(!kb::chord_from_native("", CommandModifier));
 }
 
+static void test_navigation_commands_ship_in_the_registry() {
+    namespace kb = hanabi::keybindings;
+    using namespace hanabi::shortcuts;
+    const auto registry = kb::build(defaults(), {});
+    kb::Context plain;
+    const auto* next = registry.resolve({afterhours::keys::GRAVE, ControlModifier}, plain);
+    CHECK(next != nullptr && next->id == "thread.recent.next" && !next->menu);
+    const auto* previous = registry.resolve(
+        {afterhours::keys::GRAVE,
+         static_cast<std::uint8_t>(ControlModifier | ShiftModifier)},
+        plain);
+    CHECK(previous != nullptr && previous->id == "thread.recent.previous");
+    for (int slot = 1; slot <= 9; ++slot) {
+        const auto* jump =
+            registry.resolve({afterhours::keys::ZERO + slot, ControlModifier}, plain);
+        CHECK(jump != nullptr && jump->id == hanabi::navigation::jump_command(slot));
+        CHECK(hanabi::navigation::jump_slot_of(hanabi::navigation::jump_command(slot)) == slot);
+    }
+    CHECK(hanabi::navigation::jump_slot_of("thread.jump.0") == 0);
+    CHECK(hanabi::navigation::jump_slot_of("thread.jump.10") == 0);
+    // Control's digits didn't take Command's: a workspace digit still
+    // resolves to its workspace, and Control+Tab still walks the strip.
+    CHECK(registry.resolve({afterhours::keys::ONE, CommandModifier}, plain)->id ==
+          "select_workspace_1");
+    CHECK(registry.resolve({afterhours::keys::TAB, ControlModifier}, plain)->id ==
+          "next_tab");
+    // And a reader can put the switcher somewhere else, because it's a
+    // registry command rather than a chord the command system polls itself.
+    const auto loaded = kb::load_reader_rules({
+        {"ctrl+tab", "thread.recent.next", "", ""},
+        {"ctrl+3", "thread.jump.7", "", ""},
+    });
+    CHECK(loaded.warnings.empty());
+    const auto rebound = kb::build(defaults(), loaded.rules);
+    CHECK(rebound.resolve({afterhours::keys::TAB, ControlModifier}, plain)->id ==
+          "thread.recent.next");
+    CHECK(rebound.resolve({afterhours::keys::THREE, ControlModifier}, plain)->id ==
+          "thread.jump.7");
+}
+
+static void test_recent_threads_move_to_the_front() {
+    namespace nav = hanabi::navigation;
+    std::vector<std::string> recent;
+    nav::note_recent(recent, "a");
+    nav::note_recent(recent, "b");
+    nav::note_recent(recent, "a");
+    CHECK((recent == std::vector<std::string>{"a", "b"}));
+    nav::note_recent(recent, "");
+    CHECK(recent.size() == 2);
+    for (int i = 0; i < 40; ++i) nav::note_recent(recent, "t" + std::to_string(i));
+    CHECK(recent.size() == nav::kRecentCap);
+    CHECK(recent.front() == "t39");
+    CHECK(nav::recent_index_after(0, 4, 1) == 1);
+    CHECK(nav::recent_index_after(3, 4, 1) == 0);
+    CHECK(nav::recent_index_after(0, 4, -1) == 3);
+    CHECK(nav::recent_index_after(0, 1, 1) == 0);
+}
+
+static void test_a_history_swipe_commits_on_the_lift() {
+    namespace nav = hanabi::navigation;
+    using P = nav::SwipePhase;
+    nav::SwipeTracker swipe;
+    // Fingers right, in trackpad-sized ticks. Nothing walks until they lift.
+    CHECK(!swipe.feed(6, 1, P::Began));
+    for (int i = 0; i < 15; ++i) CHECK(!swipe.feed(6, 0, P::Changed));
+    CHECK(swipe.direction() == -1);
+    CHECK(swipe.armed());
+    CHECK(swipe.feed(0, 0, P::Ended) == std::optional<int>(-1));
+    CHECK(!swipe.live);
+    // The other way goes forward again.
+    swipe.feed(-6, 0, P::Began);
+    for (int i = 0; i < 15; ++i) swipe.feed(-6, 0, P::Changed);
+    CHECK(swipe.feed(0, 0, P::Ended) == std::optional<int>(1));
+    // A swipe taken back before the lift walks nothing, and so does a
+    // short one, a cancelled one, and a scroll that merely drifted.
+    swipe.feed(6, 0, P::Began);
+    for (int i = 0; i < 15; ++i) swipe.feed(6, 0, P::Changed);
+    for (int i = 0; i < 14; ++i) swipe.feed(-6, 0, P::Changed);
+    CHECK(!swipe.feed(0, 0, P::Ended));
+    swipe.feed(6, 0, P::Began);
+    swipe.feed(6, 0, P::Changed);
+    CHECK(!swipe.feed(0, 0, P::Ended));
+    swipe.feed(6, 0, P::Began);
+    for (int i = 0; i < 15; ++i) swipe.feed(6, 0, P::Changed);
+    CHECK(!swipe.feed(0, 0, P::Cancelled));
+    swipe.feed(2, 9, P::Began);
+    for (int i = 0; i < 20; ++i) swipe.feed(5, 9, P::Changed);
+    CHECK(swipe.direction() == 0);
+    CHECK(!swipe.feed(0, 0, P::Ended));
+    // A gesture given back to a sideways scroll stays given back.
+    swipe.feed(6, 0, P::Began);
+    swipe.feed(6, 0, P::Changed);
+    swipe.surrender();
+    for (int i = 0; i < 20; ++i) swipe.feed(6, 0, P::Changed);
+    CHECK(!swipe.feed(0, 0, P::Ended));
+    // Events with no beginning aren't a gesture.
+    CHECK(!swipe.feed(90, 0, P::Changed));
+    CHECK(!swipe.feed(0, 0, P::Ended));
+}
+
 static void test_quit_modes_come_from_the_old_switch() {
     namespace qc = hanabi::quit_confirmation;
     CHECK(qc::mode_from("", true) == qc::Mode::Ask);
@@ -514,6 +615,9 @@ int main() {
     test_last_matching_rule_wins_and_defaults_carry_over();
     test_bad_rules_drop_on_their_own();
     test_native_chords_read_the_menu_spelling_backwards();
+    test_navigation_commands_ship_in_the_registry();
+    test_recent_threads_move_to_the_front();
+    test_a_history_swipe_commits_on_the_lift();
     test_quit_modes_come_from_the_old_switch();
     if (failures == 0) {
         std::printf("OK\n");

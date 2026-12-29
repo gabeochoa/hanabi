@@ -42,7 +42,11 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
         app->escape = EscapeIntent::None;
         if (!hanabi::keys::pressed(hanabi::keys::kEscape)) return;
 
-        if (app->companionRosterOpen)
+        if (app->recentSwitcher.open)
+            // Cancelling, not committing: the modifier is still down, and
+            // letting it go afterwards has to land where the reader was.
+            app->recentSwitcher.open = false;
+        else if (app->companionRosterOpen)
             app->companionRosterOpen = false;
         else if (!app->viewerImagePath.empty() && app->viewerFindOpen)
             app->viewerFindOpen = false;  // one press for find, the next for the file

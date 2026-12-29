@@ -219,6 +219,7 @@ CLASS = {
     "open_tabs": ("ui_state", "restored tabs"),
     "active_tab": ("ui_state", "restored tabs"),
     "pinned_tabs": ("ui_state", "restored tabs"),
+    "recent_threads": ("ui_state", "the recent-thread switcher's list"),
     "tab_layout": ("ui_state", "restored tab layout"),
     "pane_zoom_path": ("ui_state", "where the reader was standing in the layout"),
     "last_session": ("ui_state", "restored session"),

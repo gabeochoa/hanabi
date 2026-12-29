@@ -208,6 +208,14 @@ struct Settings {
     const std::vector<std::string>& get_pinned_tabs() const;
     void set_open_tabs(std::vector<std::string> ids, std::string activeId,
                        std::vector<std::string> pinnedIds = {});
+    // The threads read most recently, newest first, capped in
+    // navigation_history.h. This can't be derived from anything already
+    // here: last_read holds how far a thread had been read, which is a
+    // message's clock rather than the reader's, and open_tabs is strip
+    // order. A switcher that's empty every morning isn't one, so the
+    // short list is worth keeping.
+    const std::vector<std::string>& get_recent_threads() const;
+    void set_recent_threads(std::vector<std::string> ids);  // auto-persists
     const std::string& get_tab_layout() const;
     void set_tab_layout(std::string layoutJson);
     // Station layout (iss-xxxx, the reference 834d2fafb283): false = Classic
@@ -1115,6 +1123,7 @@ struct Settings {
     std::string last_session_;
     std::vector<std::string> open_tabs_;
     std::vector<std::string> pinned_tabs_;
+    std::vector<std::string> recent_threads_;
     std::string tab_layout_;
     bool station_layout_ = false;
     std::string workspaces_json_;

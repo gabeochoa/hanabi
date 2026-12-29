@@ -30,15 +30,41 @@ here stays quiet rather than misfiring.
 The keys are `composerFocus`, `editableFocus`, `findOpen`,
 `findFocus`, `panelOpen`, `viewerOpen`, `paletteOpen`, `listCursor`,
 `chatOpen`, `draftThread`, `composerEmpty`, `turnRunning`,
-`sidebarOpen` and `isMac`.
+`sidebarOpen`, `switcherOpen` and `isMac`.
 
 ## Commands
 
 Every menu command answers to the id settings already uses for it
-(`close_tab`, `open_palette`, and so on). Five commands have no menu
-row: `close_panel`, `close_find`, `focus_composer`, `show_row_menu`
-(Shift+F10 by default, while a list cursor exists) and
-`star_current_conversation`.
+(`close_tab`, `open_palette`, and so on). The commands with no menu
+row are `close_panel`, `close_find`, `focus_composer`, `show_row_menu`
+(Shift+F10 by default, while a list cursor exists),
+`star_current_conversation`, and the navigation commands below.
+
+## Getting back to a thread
+
+Hold Control and tap `` ` `` and the threads you've been reading come
+up, most recent first. Keep tapping to walk the list, add Shift to walk
+it the other way, and let Control go to land on the one that's picked.
+Escape puts the panel away without going anywhere. The commands are
+`thread.recent.next` and `thread.recent.previous`, and the list is
+remembered between launches, so the switcher isn't empty every morning.
+
+Control+1 through Control+9 (`thread.jump.1` to `thread.jump.9`) land
+on threads in the sidebar's own sort, pinned first and across sections, whether or
+not they have a tab yet. That's the part Command's digits couldn't do, since
+those name tabs, workspaces and views.
+
+All of it is in the registry, so a rule can put any of it on another
+chord. If you bind the switcher to a chord with nothing to hold, a
+function key say, it goes straight to the thread instead of bringing
+the panel up.
+
+Two fingers sideways over the content walk the same history Back and
+Forward walk. The edge says where lifting your fingers would land, and
+the swipe only counts when they lift, so you can change your mind
+partway through. A gesture that starts over a table or code block that
+can still scroll sideways belongs to that table, and the system
+"Swipe between pages" setting turns the whole thing off.
 
 ## What rules can't do
 

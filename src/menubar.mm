@@ -43,6 +43,7 @@ static std::atomic<unsigned char> g_recorded_modifiers{0};
 static std::atomic<int> g_rule_key{0};
 static std::atomic<unsigned char> g_rule_modifiers{0};
 static std::atomic<int> g_quit_hint{0};
+static std::atomic<bool> g_modified_escape{false};
 
 // ---- the status item + its menu rows we mutate on count change -------------
 static NSStatusItem* g_status_item = nil;
@@ -441,6 +442,16 @@ static void install_chord_monitor(void) {
                 [event.charactersIgnoringModifiers isEqualToString:@"q"])
                 cancel_quit_hold();
             return event;
+        }
+        if (event.keyCode == 53 &&
+            (flags & (NSEventModifierFlagCommand | NSEventModifierFlagControl |
+                      NSEventModifierFlagOption)) != 0) {
+            // 53 is Escape. With a modifier held it doesn't reach the
+            // view as a key down at all, which is precisely when the
+            // recent switcher needs it: cancelling a held switcher is
+            // Escape under the modifier that's holding it up.
+            if (!event.isARepeat) g_modified_escape.store(true);
+            return nil;
         }
         if (!command || g_recording_command.load() >= 0) return event;
         NSString* chars = event.charactersIgnoringModifiers != nil ? event.charactersIgnoringModifiers : @"";
@@ -910,6 +921,10 @@ bool menubar_take_rule_chord(int* key, unsigned char* modifiers) {
 }
 
 int menubar_take_quit_hint(void) { return g_quit_hint.exchange(0); }
+
+bool menubar_take_modified_escape(void) {
+    return g_modified_escape.exchange(false);
+}
 
 bool menubar_take_recorded_shortcut(int* key, unsigned char* modifiers) {
     const int value = g_recorded_key.exchange(0);
