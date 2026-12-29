@@ -768,6 +768,49 @@ struct HandleExpectClipboardCommand
     }
 };
 
+// expect_pasteboard_type <uti> / expect_pasteboard_html_contains <text> /
+// expect_pasteboard_png <min_w> <min_h> [path]: the copies plain text can't
+// carry, read back off the runner's private board the way another app would
+// read them. The text probe above can't see these at all, which is the point:
+// a menu row that only changed app state would pass a text assertion and
+// leave the reader pasting nothing. The optional path saves the PNG itself,
+// so a capture script can show the picture a paste would land.
+struct HandleExpectPasteboardCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        const bool type = cmd.is("expect_pasteboard_type");
+        const bool html = cmd.is("expect_pasteboard_html_contains");
+        const bool png = cmd.is("expect_pasteboard_png");
+        if (cmd.is_consumed() || (!type && !html && !png)) return;
+        bool ok = false;
+        std::string detail;
+        if (type && cmd.has_args(1)) {
+            ok = native_pasteboard_has_type(cmd.arg(0).c_str());
+            detail = cmd.arg(0);
+        } else if (html && cmd.has_args(1)) {
+            std::string buf(65536, '\0');
+            const bool have = native_pasteboard_html(buf.data(), static_cast<int>(buf.size()));
+            const std::string actual = have ? std::string(buf.c_str()) : std::string();
+            ok = actual.find(joined_args(cmd, 0)) != std::string::npos;
+            detail = std::format("html_len={}", actual.size());
+        } else if (png && cmd.has_args(2)) {
+            int w = 0, h = 0;
+            const std::string path = cmd.has_args(3) ? cmd.arg(2) : std::string();
+            const bool have = native_pasteboard_png_to_file(
+                path.empty() ? nullptr : path.c_str(), &w, &h);
+            ok = have && w >= std::atoi(cmd.arg(0).c_str()) &&
+                 h >= std::atoi(cmd.arg(1).c_str());
+            detail = std::format("png={}x{}", w, h);
+            if (have) std::printf("[pasteboard] public.png %dx%d\n", w, h);
+        }
+        if (ok) { cmd.consume(); return; }
+        if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+        cmd.fail(std::format("pasteboard expectation failed: {}", detail));
+    }
+};
+
 struct HandleExpectOutboxCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -7830,6 +7873,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleResetClipboardCommand>());
     sm.register_update_system(std::make_unique<HandleSetClipboardCommand>());
     sm.register_update_system(std::make_unique<HandleExpectClipboardCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectPasteboardCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxCommand>());
     sm.register_update_system(std::make_unique<HandleSeedCacheCommand>());
     sm.register_update_system(std::make_unique<HandleForceSendCommand>());

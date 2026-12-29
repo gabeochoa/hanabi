@@ -2362,6 +2362,161 @@ bool native_take_clipboard_image(char* out, int cap) {
     }
 }
 
+
+// ---- copying a table as a picture or as HTML ------------------------------
+//
+// The picture is drawn here rather than cropped out of the window: a crop
+// would carry whatever the pane happened to show (a table scrolled sideways,
+// rows folded under the cap, the reader's text size), while the copy should
+// be the whole table, legible, at a size a document can use. Twice the point
+// size, because a paste at one times looks soft on every screen this runs on.
+
+bool native_copy_table_image(const char* const* cells, int rows, int cols, bool dark) {
+    if (cells == nullptr || rows <= 0 || cols <= 0) return false;
+    @autoreleasepool {
+        const CGFloat scale = 2.0;
+        const CGFloat padX = 10.0 * scale, padY = 6.0 * scale;
+        NSColor* ink = dark ? [NSColor colorWithSRGBRed:0.91 green:0.91 blue:0.92 alpha:1]
+                            : [NSColor colorWithSRGBRed:0.10 green:0.10 blue:0.11 alpha:1];
+        NSColor* headInk = dark ? [NSColor whiteColor] : [NSColor blackColor];
+        NSFont* body = [NSFont systemFontOfSize:13.0 * scale];
+        NSFont* head = [NSFont systemFontOfSize:13.0 * scale weight:NSFontWeightSemibold];
+        NSMutableArray<NSAttributedString*>* text = [NSMutableArray array];
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < cols; ++c) {
+                const char* cell = cells[r * cols + c];
+                NSString* value = cell ? [NSString stringWithUTF8String:cell] : @"";
+                if (value == nil) value = @"";
+                [text addObject:[[[NSAttributedString alloc]
+                    initWithString:value
+                        attributes:@{NSFontAttributeName : r == 0 ? head : body,
+                                     NSForegroundColorAttributeName : r == 0 ? headInk : ink}]
+                    autorelease]];
+            }
+        // Each column takes its longest cell, up to a width where wrapping
+        // reads better than a table wider than the document it's going into.
+        std::vector<CGFloat> colW(static_cast<std::size_t>(cols), 56.0 * scale);
+        for (int r = 0; r < rows; ++r)
+            for (int c = 0; c < cols; ++c)
+                colW[static_cast<std::size_t>(c)] =
+                    std::min<CGFloat>(300.0 * scale,
+                        std::max(colW[static_cast<std::size_t>(c)],
+                                 std::ceil([[text objectAtIndex:static_cast<NSUInteger>(r * cols + c)] size].width) + 2 * padX));
+        std::vector<CGFloat> rowH(static_cast<std::size_t>(rows), 0);
+        CGFloat width = 0, height = 0;
+        for (CGFloat w : colW) width += w;
+        for (int r = 0; r < rows; ++r) {
+            CGFloat tallest = 0;
+            for (int c = 0; c < cols; ++c) {
+                NSRect box = [[text objectAtIndex:static_cast<NSUInteger>(r * cols + c)]
+                    boundingRectWithSize:NSMakeSize(colW[static_cast<std::size_t>(c)] - 2 * padX, CGFLOAT_MAX)
+                                 options:NSStringDrawingUsesLineFragmentOrigin |
+                                         NSStringDrawingUsesFontLeading];
+                tallest = std::max(tallest, std::ceil(box.size.height));
+            }
+            rowH[static_cast<std::size_t>(r)] = std::max<CGFloat>(30.0 * scale, tallest + 2 * padY);
+            height += rowH[static_cast<std::size_t>(r)];
+        }
+        NSBitmapImageRep* rep = [[[NSBitmapImageRep alloc]
+            initWithBitmapDataPlanes:nullptr
+                          pixelsWide:static_cast<NSInteger>(std::ceil(width))
+                          pixelsHigh:static_cast<NSInteger>(std::ceil(height))
+                       bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                      colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0] autorelease];
+        if (rep == nil) return false;
+        NSGraphicsContext* ctx = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+        if (ctx == nil) return false;
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:ctx];
+        // Rows count from the top below; AppKit's bitmap context counts
+        // from the bottom, and flipping the transform would mirror the
+        // text with it, so each row's rect is turned over instead.
+        [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(0, 0, width, height)
+                                         xRadius:8.0 * scale yRadius:8.0 * scale] addClip];
+        NSColor* fills[3] = {
+            dark ? [NSColor colorWithSRGBRed:0.09 green:0.09 blue:0.10 alpha:1]
+                 : [NSColor colorWithSRGBRed:0.88 green:0.88 blue:0.89 alpha:1],
+            dark ? [NSColor colorWithSRGBRed:0.15 green:0.15 blue:0.17 alpha:1]
+                 : [NSColor colorWithSRGBRed:0.95 green:0.95 blue:0.96 alpha:1],
+            dark ? [NSColor colorWithSRGBRed:0.17 green:0.18 blue:0.20 alpha:1]
+                 : [NSColor colorWithSRGBRed:0.99 green:0.99 blue:0.99 alpha:1]};
+        CGFloat y = 0;
+        for (int r = 0; r < rows; ++r) {
+            const CGFloat h = rowH[static_cast<std::size_t>(r)];
+            const CGFloat ground = height - y - h;
+            [fills[r == 0 ? 0 : (r % 2 ? 1 : 2)] setFill];
+            NSRectFill(NSMakeRect(0, ground, width, h));
+            CGFloat x = 0;
+            for (int c = 0; c < cols; ++c) {
+                const CGFloat w = colW[static_cast<std::size_t>(c)];
+                [[text objectAtIndex:static_cast<NSUInteger>(r * cols + c)]
+                    drawInRect:NSMakeRect(x + padX, ground + padY, w - 2 * padX, h - padY)];
+                x += w;
+            }
+            y += h;
+        }
+        [NSGraphicsContext restoreGraphicsState];
+        [rep setSize:NSMakeSize(width / scale, height / scale)];
+        NSData* png = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if (png == nil || [png length] == 0) return false;
+        NSPasteboard* board = hanabi_paste_source();
+        if (board == nil) return false;
+        NSPasteboardItem* item = [[[NSPasteboardItem alloc] init] autorelease];
+        [item setData:png forType:NSPasteboardTypePNG];
+        NSData* tiff = [rep TIFFRepresentation];
+        if (tiff != nil) [item setData:tiff forType:NSPasteboardTypeTIFF];
+        [board clearContents];
+        return [board writeObjects:@[ item ]];
+    }
+}
+
+bool native_copy_html(const char* html, const char* plain) {
+    if (html == nullptr || html[0] == '\0') return false;
+    @autoreleasepool {
+        NSPasteboard* board = hanabi_paste_source();
+        if (board == nil) return false;
+        NSPasteboardItem* item = [[[NSPasteboardItem alloc] init] autorelease];
+        [item setString:[NSString stringWithUTF8String:html] forType:NSPasteboardTypeHTML];
+        if (plain != nullptr && plain[0] != '\0')
+            [item setString:[NSString stringWithUTF8String:plain] forType:NSPasteboardTypeString];
+        [board clearContents];
+        return [board writeObjects:@[ item ]];
+    }
+}
+
+bool native_pasteboard_has_type(const char* uti) {
+    if (uti == nullptr) return false;
+    @autoreleasepool {
+        NSPasteboard* board = hanabi_paste_source();
+        return board != nil &&
+               [[board types] containsObject:[NSString stringWithUTF8String:uti]];
+    }
+}
+
+bool native_pasteboard_html(char* out, int cap) {
+    if (out == nullptr || cap <= 0) return false;
+    @autoreleasepool {
+        NSString* html = [hanabi_paste_source() stringForType:NSPasteboardTypeHTML];
+        if (html == nil) return false;
+        std::strncpy(out, [html UTF8String], static_cast<std::size_t>(cap - 1));
+        out[cap - 1] = '\0';
+        return true;
+    }
+}
+
+bool native_pasteboard_png_to_file(const char* path, int* width, int* height) {
+    @autoreleasepool {
+        NSData* png = [hanabi_paste_source() dataForType:NSPasteboardTypePNG];
+        if (png == nil || [png length] == 0) return false;
+        NSBitmapImageRep* rep = [NSBitmapImageRep imageRepWithData:png];
+        if (rep == nil) return false;
+        if (width != nullptr) *width = static_cast<int>([rep pixelsWide]);
+        if (height != nullptr) *height = static_cast<int>([rep pixelsHigh]);
+        return path == nullptr || path[0] == '\0' ||
+               [png writeToFile:[NSString stringWithUTF8String:path] atomically:YES];
+    }
+}
+
 // ===========================================================================
 // 7. Native file picker (NSOpenPanel)
 // ===========================================================================

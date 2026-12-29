@@ -81,6 +81,52 @@ inline std::string to_tsv(const Rows& rows) {
     return out;
 }
 
+inline std::string escape_html(std::string_view cell) {
+    std::string out;
+    out.reserve(cell.size());
+    for (char c : cell) {
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else if (c == '"') out += "&quot;";
+        else out += c;
+    }
+    return out;
+}
+
+// A table another app can paste as a table, not as words that happen to
+// contain angle brackets. The styling is deliberately plain -- collapsed
+// borders and cell padding -- because the destination's own document
+// decides fonts and colours; cell text is escaped so a cell can never
+// become markup of its own.
+inline std::string to_html(const Rows& rows) {
+    if (rows.empty()) return {};
+    std::size_t cols = 0;
+    for (const auto& r : rows) cols = r.size() > cols ? r.size() : cols;
+    if (cols == 0) return {};
+    std::string out =
+        "<table style=\"border-collapse:collapse\">\n";
+    const auto row = [&](const std::vector<std::string>& r, const char* tag) {
+        out += "<tr>";
+        for (std::size_t i = 0; i < cols; ++i) {
+            out += "<";
+            out += tag;
+            out += " style=\"border:1px solid #888;padding:4px 8px;text-align:left\">";
+            out += i < r.size() ? escape_html(r[i]) : std::string();
+            out += "</";
+            out += tag;
+            out += ">";
+        }
+        out += "</tr>\n";
+    };
+    out += "<thead>";
+    row(rows[0], "th");
+    out += "</thead>\n<tbody>\n";
+    for (std::size_t ri = 1; ri < rows.size(); ++ri) row(rows[ri], "td");
+    out += "</tbody></table>\n";
+    return out;
+}
+
 // One row's height from the most lines any cell in it takes. The header
 // pads 6 either side of a 15pt line and a body row 4 either side of 16,
 // which is the reference's 27 and 24 when nothing wraps -- and a header

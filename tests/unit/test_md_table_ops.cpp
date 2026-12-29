@@ -29,6 +29,19 @@ int main() {
     CHECK(mt::to_markdown(rows) == "| Name | Count |\n| --- | --- |\n| a\\|b | 1 |\n| c |  |\n");
     CHECK(mt::to_tsv(rows) == "Name\tCount\na|b\t1\nc\t\n");
     CHECK(mt::to_markdown({}).empty() && mt::to_tsv({}).empty());
+    {
+        // The HTML form is a table, and a cell can't become markup.
+        const std::string html = mt::to_html(
+            {{"Check", "Count"}, {"<b>a & b</b>", "3"}, {"short"}});
+        CHECK(html.starts_with("<table "));
+        CHECK(html.find("<thead><tr><th ") != std::string::npos);
+        CHECK(html.find(">Check</th>") != std::string::npos);
+        CHECK(html.find("&lt;b&gt;a &amp; b&lt;/b&gt;") != std::string::npos);
+        CHECK(html.find("<b>") == std::string::npos);
+        // A ragged row pads to the table's width rather than ending early.
+        CHECK(html.find(">short</td><td ") != std::string::npos);
+        CHECK(mt::to_html({}).empty() && mt::to_html({{}}).empty());
+    }
     CHECK(std::fabs(mt::natural_width(rows, 6.0f, 16.0f) - (4 * 6.0f + 16.0f + 5 * 6.0f + 16.0f)) < 0.01f);
     {
         const mt::Rows r{{"N","V"},{"b","10"},{"a","2"},{"c",""}};

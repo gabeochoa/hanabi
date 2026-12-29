@@ -287,6 +287,26 @@ bool native_take_open_new(void);
 bool native_take_clipboard_image(char* out, int cap);
 const char* native_take_clipboard_image_refusal(void);
 
+// Copy a transcript table in the two forms plain text can't carry. The
+// image form draws the cells at twice their point size and writes
+// public.png, so a paste into a document or a chat lands as a picture of
+// the table rather than a grid of words; `cells` is rows*cols, row major,
+// already padded, and row 0 is the header. The HTML form writes
+// public.html with the TSV beside it as plain text, so a destination that
+// understands tables gets a table and one that doesn't still gets the
+// numbers. Both write the same board a paste reads -- the general one in a
+// real run, the runner's private named board in a test build -- and both
+// answer false without touching it when there's nothing to write.
+bool native_copy_table_image(const char* const* cells, int rows, int cols, bool dark);
+bool native_copy_html(const char* html, const char* plain);
+
+// TEST SEAMS for the two copies above: read the board back the way another
+// app would, so a script can prove the type is really there instead of
+// trusting that a menu row was clicked.
+bool native_pasteboard_has_type(const char* uti);
+bool native_pasteboard_html(char* out, int cap);
+bool native_pasteboard_png_to_file(const char* path, int* width, int* height);
+
 // Register the app's Metal content view as the one drag destination: file
 // URLs of every kind, plus raw image data. Idempotent; main thread, so the
 // frame loop installs it on the first windowed frame alongside the hotkey.
