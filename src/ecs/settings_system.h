@@ -1902,6 +1902,40 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     [](bool v) { Settings::get().set_diff_cards(v); });
     }
 
+    // Split puts the old file beside the new one; the colours and the
+    // whitespace switch apply to every diff Hanabi draws, not just cards.
+    void render_diff_layout_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Diff layout", "settings_diff_layout_label");
+        real_segmented(ctx, parent, row_element_id(1), {"Stacked", "Split"},
+                       Settings::get().get_diff_layout() == "split" ? 1 : 0,
+                       "settings_diff_layout", [](int i) {
+                           Settings::get().set_diff_layout(i == 1 ? "split" : "stacked");
+                       });
+    }
+
+    void render_diff_hide_whitespace_row(UIContext<InputAction>& ctx, Entity& parent,
+                                         AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Hide whitespace changes",
+                 "settings_diff_hide_whitespace_label");
+        real_switch(ctx, parent, row_element_id(1), Settings::get().get_diff_hide_whitespace(),
+                    "settings_diff_hide_whitespace",
+                    [](bool v) { Settings::get().set_diff_hide_whitespace(v); });
+    }
+
+    void render_diff_colors_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Diff colors", "settings_diff_colors_label");
+        real_segmented(ctx, parent, row_element_id(1), {"Red and green", "Blue and orange"},
+                       Settings::get().get_diff_colors() == "blue_orange" ? 1 : 0,
+                       "settings_diff_colors", [](int i) {
+                           Settings::get().set_diff_colors(i == 1 ? "blue_orange" : "red_green");
+                       });
+    }
+
     void render_changed_file_rows_row(UIContext<InputAction>& ctx, Entity& parent,
                                       AppComponent& app) {
         (void)app;

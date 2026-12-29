@@ -1,0 +1,55 @@
+# A wide refactor the formatter reindented whole. Hiding whitespace is
+# on before the reader touches anything, so the stacked card counts the
+# seven real lines on each side and says what it folded. Picking Split
+# and blue and orange in Settings pairs the old file beside the new one
+# in the same card, and turning the whitespace switch off brings the
+# formatter's twenty lines back.
+#
+# The pairing itself -- an insertion costing blank rows instead of
+# shifting everything under it -- is asserted in
+# tests/unit/test_unified_diff.cpp, where a row index doesn't depend on
+# how this window happened to wrap. Here the geometry is the claim: the
+# two sides of a row share a y, and the divider stands between them.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rdiffwide"],"active_tab":"rdiffwide","theme":"dark","transcript_width_choice":"full"}
+# env: HANABI_DIFF_DEMO=2 HANABI_OPEN=rdiffwide
+require_thread rdiffwide
+wait_frames 16
+key HOME
+wait_frames 10
+assert_ui diff_card_title text="harvest/retry_policy.cpp  ·  +7 −7  ·  13 whitespace-only hidden"
+expect_no_ui diff_split_row_3
+
+click_ui sb_settings
+wait_frames 16
+type "diff layout"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_text "Diff layout"
+expect_text "Hide whitespace changes"
+expect_text "Diff colors"
+click_text "Split" under=settings_diff_layout_group
+wait_frames 8
+click_text "Blue and orange" under=settings_diff_colors_group
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+key HOME
+wait_frames 10
+assert_ui diff_split_row_3 hidden=false
+assert_ui diff_split_left_3 text=" namespace harvest {"
+assert_ui diff_split_right_3 text=" namespace harvest {"
+expect_ui_rel diff_split_left_3 same_y diff_split_right_3
+expect_ui_rel diff_split_left_10 same_y diff_split_right_10
+expect_text "seconds(45)"
+
+click_ui sb_settings
+wait_frames 16
+click_ui settings_diff_hide_whitespace
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+key HOME
+wait_frames 10
+assert_ui diff_card_title text="harvest/retry_policy.cpp  ·  +20 −20"
+assert_ui diff_split_row_3 hidden=false

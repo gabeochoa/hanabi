@@ -5806,6 +5806,73 @@ class MockClient : public Client {
             };
             v.push_back(std::move(s));
         }
+        if (const char* dd = std::getenv("HANABI_DIFF_DEMO"); dd && *dd == '2') {
+            // One function the formatter reindented whole, with a handful
+            // of real changes inside the noise: the patch a reader needs
+            // split layout and hidden whitespace for. Thirteen of its
+            // twenty changed lines differ only in whitespace.
+            Session s;
+            s.summary = calm("rdiffwide", "the retry policy refactor", hrs_ago(1), "active",
+                             ThreadState::Unknown, "diff card fixture");
+            s.messages = {
+                {"dw1", Role::User, "show me the refactor", hrs_ago(2), ""},
+                {"dw2", Role::Assistant,
+                 "The formatter touched the whole function. The real changes are the "
+                 "ceiling, the backoff cap, and the metrics.\n\n```diff\n"
+                 "--- a/harvest/retry_policy.cpp\n"
+                 "+++ b/harvest/retry_policy.cpp\n"
+                 "@@ -5,26 +5,26 @@\n"
+                 " namespace harvest {\n"
+                 " \n"
+                 " RetryPlan retry_plan_for(const Batch& batch, const Clock& clock, const Limits& limits) {\n"
+                 "-  const int attempts   = batch.attempts_so_far();\n"
+                 "-  const auto age       = clock.now() - batch.created_at();\n"
+                 "-  const auto ceiling   = std::chrono::seconds(30);\n"
+                 "-  const auto window    = limits.window_for(batch.kind(), batch.region());\n"
+                 "-  const bool exhausted = attempts >= limits.max_attempts;\n"
+                 "-  if (exhausted || age > ceiling) {\n"
+                 "-    return RetryPlan::give_up(batch.id(), \"retry budget exhausted\");\n"
+                 "-  }\n"
+                 "-  if (!window.contains(clock.now())) {\n"
+                 "-    return RetryPlan::wait_until(batch.id(), window.next_open(clock.now()));\n"
+                 "-  }\n"
+                 "-  const auto base      = std::chrono::milliseconds(250<<attempts);\n"
+                 "-  const auto jitter    = jitter_for(batch.id(), attempts, limits.jitter_seed);\n"
+                 "-  const auto delay     = std::min(base+jitter, ceiling);\n"
+                 "-  const auto deadline  = clock.now() + delay;\n"
+                 "-  // Legacy batches predate the deadline field and need the old path.\n"
+                 "-  const bool legacy    = batch.version() < 3;\n"
+                 "-  const auto priority  = priority_for(batch.kind(), attempts, age);\n"
+                 "-  log_retry(batch.id(), attempts+1, delay, priority);\n"
+                 "-  return RetryPlan{batch.id(), attempts + 1, deadline, priority, legacy, \"scheduled\"};\n"
+                 "+    const int attempts = batch.attempts_so_far();\n"
+                 "+    const auto age = clock.now() - batch.created_at();\n"
+                 "+    const auto ceiling = std::chrono::seconds(45);\n"
+                 "+    const auto window = limits.window_for(batch.kind(), batch.region());\n"
+                 "+    const bool exhausted = attempts >= limits.max_attempts || batch.cancelled();\n"
+                 "+    if (exhausted || age > ceiling) {\n"
+                 "+        return RetryPlan::give_up(batch.id(), \"retry budget exhausted\");\n"
+                 "+    }\n"
+                 "+    if (!window.contains(clock.now())) {\n"
+                 "+        return RetryPlan::wait_until(batch.id(), window.next_open(clock.now()));\n"
+                 "+    }\n"
+                 "+    const auto base = std::chrono::milliseconds(250 << std::min(attempts, 6));\n"
+                 "+    const auto jitter = jitter_for(batch.id(), attempts, limits.jitter_seed);\n"
+                 "+    const auto delay = std::min(base + jitter, ceiling - age);\n"
+                 "+    const auto deadline = clock.now() + delay;\n"
+                 "+    const auto priority = priority_for(batch.kind(), attempts, age);\n"
+                 "+    metrics::count(\"retry.scheduled\", batch.kind(), batch.region());\n"
+                 "+    metrics::gauge(\"retry.delay_ms\", delay.count(), batch.kind());\n"
+                 "+    log_retry(batch.id(), attempts + 1, delay, priority);\n"
+                 "+    return RetryPlan{batch.id(), attempts + 1, deadline, priority, \"scheduled after backoff\"};\n"
+                 " }\n"
+                 " \n"
+                 " bool should_retry(const Batch& batch) {\n"
+                 "```",
+                 hrs_ago(1), ""},
+            };
+            v.push_back(std::move(s));
+        }
         if (const char* mi = std::getenv("HANABI_MD_IMAGE_DEMO"); mi && *mi == '1') {
             std::error_code ec;
             const std::string png =

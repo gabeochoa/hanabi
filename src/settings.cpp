@@ -196,6 +196,14 @@ bool Settings::load_save_file_from_disk() {
             send_chords_ = at->second;
         changed_file_rows_ = j.value("changed_file_rows", changed_file_rows_);
         diff_cards_ = j.value("diff_cards", diff_cards_);
+        if (const std::string v = j.value("diff_layout", diff_layout_);
+            v == "stacked" || v == "split")
+            diff_layout_ = v;
+        if (const std::string v = j.value("diff_colors", diff_colors_);
+            v == "red_green" || v == "blue_orange")
+            diff_colors_ = v;
+        diff_hide_whitespace_ =
+            j.value("diff_hide_whitespace", diff_hide_whitespace_);
         triage_bindings_.clear();
         if (j.contains("triage_bindings") && j["triage_bindings"].is_object())
             for (const auto& [k, v] : j["triage_bindings"].items())
@@ -780,6 +788,9 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["experiments"] = experiments_;
     j["changed_file_rows"] = changed_file_rows_;
     j["diff_cards"] = diff_cards_;
+    j["diff_layout"] = diff_layout_;
+    j["diff_colors"] = diff_colors_;
+    j["diff_hide_whitespace"] = diff_hide_whitespace_;
     j["triage_bindings"] = triage_bindings_;
     j["triage_enabled"] = triage_enabled_;
     j["text_scale"] = text_scale_;
@@ -1400,6 +1411,25 @@ bool Settings::get_diff_cards() const { return diff_cards_; }
 void Settings::set_diff_cards(bool on) {
     if (on == diff_cards_) return;
     diff_cards_ = on;
+    request_save();
+}
+const std::string& Settings::get_diff_layout() const { return diff_layout_; }
+void Settings::set_diff_layout(const std::string& layout) {
+    if ((layout != "stacked" && layout != "split") || layout == diff_layout_) return;
+    diff_layout_ = layout;
+    request_save();
+}
+const std::string& Settings::get_diff_colors() const { return diff_colors_; }
+void Settings::set_diff_colors(const std::string& colors) {
+    if ((colors != "red_green" && colors != "blue_orange") || colors == diff_colors_)
+        return;
+    diff_colors_ = colors;
+    request_save();
+}
+bool Settings::get_diff_hide_whitespace() const { return diff_hide_whitespace_; }
+void Settings::set_diff_hide_whitespace(bool on) {
+    if (on == diff_hide_whitespace_) return;
+    diff_hide_whitespace_ = on;
     request_save();
 }
 bool Settings::get_changed_file_rows() const { return changed_file_rows_; }
