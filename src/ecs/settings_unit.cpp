@@ -1093,6 +1093,25 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "transcript_cache_threads") render_cache_count_row(ctx, parent, app, true);
     else if (id == "transcript_cache_messages") render_cache_count_row(ctx, parent, app, false);
     else if (id == "version") render_version_row(ctx, parent, app);
+    else if (id == "welcome_tour") render_welcome_tour_row(ctx, parent, app);
+    else if (id == "privacy") render_privacy_row(ctx, parent, app);
+    else if (id == "open_source_licenses") render_licenses_entry_row(ctx, parent, app);
+    else if (id == "license_afterhours") render_license_row(ctx, parent, app, "afterhours");
+    else if (id == "license_sokol") render_license_row(ctx, parent, app, "sokol");
+    else if (id == "license_fontstash") render_license_row(ctx, parent, app, "fontstash");
+    else if (id == "license_stb") render_license_row(ctx, parent, app, "stb");
+    else if (id == "license_platform_folders") render_license_row(ctx, parent, app, "platform_folders");
+    else if (id == "license_fmt") render_license_row(ctx, parent, app, "fmt");
+    else if (id == "license_magic_enum") render_license_row(ctx, parent, app, "magic_enum");
+    else if (id == "license_nlohmann_json") render_license_row(ctx, parent, app, "nlohmann_json");
+    else if (id == "license_cpp_httplib") render_license_row(ctx, parent, app, "cpp_httplib");
+    else if (id == "license_argh") render_license_row(ctx, parent, app, "argh");
+    else if (id == "license_openssl") render_license_row(ctx, parent, app, "openssl");
+    else if (id == "license_roboto") render_license_row(ctx, parent, app, "roboto");
+    else if (id == "license_jetbrains_mono") render_license_row(ctx, parent, app, "jetbrains_mono");
+    else if (id == "license_atkinson_hyperlegible") render_license_row(ctx, parent, app, "atkinson_hyperlegible");
+    else if (id == "license_lucide") render_license_row(ctx, parent, app, "lucide");
+    else if (id == "license_macos") render_license_row(ctx, parent, app, "macos");
 
     // The help sentence as its own row, where a switch needs one to be
     // understood. Kept beside the dispatch rather than in each renderer

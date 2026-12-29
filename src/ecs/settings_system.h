@@ -3238,6 +3238,19 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
+    // About's entries and the licenses pane (core/bundled_licenses.h).
+    void render_welcome_tour_row(UIContext<InputAction>& ctx, Entity& parent,
+                                 AppComponent& app);
+    void render_privacy_row(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app);
+    void render_licenses_entry_row(UIContext<InputAction>& ctx, Entity& parent,
+                                   AppComponent& app);
+    void render_license_row(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app, std::string_view component);
+    // The one notice left open. One at a time, because the Apache text
+    // alone is longer than the pane and two would bury the list.
+    std::string openNotice_;
+
     // Connection > Services and the sheet behind its button
     // (ecs/connect_service.h). They aren't a system of their own for the
     // same reason Space settings isn't: a registered system costs the

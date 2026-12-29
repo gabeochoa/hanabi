@@ -1,0 +1,47 @@
+# About held a version and nothing else. It now reaches the welcome
+# tour in a real tab, says plainly that there's no telemetry and no
+# policy page, and opens a licenses pane whose notices come out of
+# this copy of the app -- the Sokol text below is read from
+# resources/licenses at the click, not typed into the row.
+# settings: {"window_width":1280,"window_height":840,"open_tabs":[],"active_tab":"","theme":"dark","background":"off","settings_pane":"about"}
+# env: HANABI_TEST_OVERLAY=settings HANABI_WIN_W=1280 HANABI_WIN_H=840
+wait_frames 16
+expect_text "Welcome tour"
+expect_text "No usage telemetry"
+expect_text "components in this build"
+
+# The licenses entry lands on the pane, and the pane lists what the
+# build carries rather than what the repository vendors.
+click_ui settings_licenses_open
+wait_frames 12
+expect_text "Open-source licenses"
+expect_text "Sokol"
+expect_text "zlib/libpng"
+expect_no_text "catch2"
+expect_no_text "Vulkan"
+
+# One notice opens at a time, and it closes again.
+click_ui settings_license_sokol_notice_button
+wait_frames 12
+expect_text "Copyright (c) 2018 Andre Weissflog"
+expect_text "Hide notice"
+click_ui settings_license_sokol_notice_button
+wait_frames 12
+expect_no_text "Copyright (c) 2018 Andre Weissflog"
+
+# Search finds a component by its license.
+click_ui settings_search
+wait_frames 6
+type "apache"
+wait_frames 12
+expect_text "Roboto"
+key ESC
+wait_frames 8
+
+# Back on About, Show welcome opens the tour itself.
+click_ui settings_nav_about
+wait_frames 12
+click_ui settings_welcome_tour
+wait_frames 20
+assert_ui welcome_card hidden=false
+expect_text "Welcome to Hanabi"

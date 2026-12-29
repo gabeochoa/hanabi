@@ -169,6 +169,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_control_state", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_control_state.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_global_hotkeys", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_global_hotkeys.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_settings_catalog", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_settings_catalog.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_bundled_licenses", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_bundled_licenses.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_reply_quote", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_reply_quote.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_focus_ring", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_focus_ring.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_ask_card", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_ask_card.cpp" }, .frameworks = &.{  } },
