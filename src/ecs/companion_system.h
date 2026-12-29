@@ -25,6 +25,7 @@
 #include "../api/companion_wire.h"
 #include "../api/session_changes.h"
 #include "../ui/link_detect.h"
+#include "../ui/accessibility.h"
 #include "../ui/diff_view.h"
 #include "../ui/text_select.h"
 #include "line_draw_state.h"
@@ -358,8 +359,8 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 return cfg;
             };
             if (!selectable) {
-                div(ctx, mk(at, id), make_cfg());
-                return;
+                auto el = div(ctx, mk(at, id), make_cfg());
+                return &el.ent();
             }
             auto cfg = make_cfg();
             // Selectable (iss-xxxx, diff lines only): the band paints in
@@ -380,6 +381,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             });
             auto el = div(ctx, ep, cfg);
             selectable_line(ctx, el.ent(), words, size, app, mono);
+            return &el.ent();
         };
         const auto chip = [&](Entity& at, int id, const std::string& label, bool on, float bw,
                               const std::string& dbg) {
@@ -522,11 +524,21 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
             if (Settings::get().get_diff_layout() != "split") {
                 for (const auto& l : shown.lines) {
                     if (drawn >= kMaxLines) break;
-                    line(panel.ent(), id++, spelled(l.text), 17.0f, ink(l.kind), code_px,
-                         l.kind == Kind::Hunk
-                             ? "companion_hunk_" + std::to_string(drawn)
-                             : "companion_line_" + std::to_string(drawn),
-                         -1.0f, l.kind != Kind::Hunk, true);
+                    Entity* el = line(
+                        panel.ent(), id++, spelled(l.text), 17.0f, ink(l.kind), code_px,
+                        l.kind == Kind::Hunk
+                            ? "companion_hunk_" + std::to_string(drawn)
+                            : "companion_line_" + std::to_string(drawn),
+                        -1.0f, l.kind != Kind::Hunk, true);
+                    // The same words a diff card says, from the same
+                    // model. This panel ellipsizes a long line to fit
+                    // 340pt; the reader gets it whole.
+                    hanabi::a11y::describe(
+                        *el,
+                        {.value = hanabi::diff_view::spoken(l),
+                         .role = l.kind == Kind::Hunk
+                                     ? hanabi::a11y::Role::Heading
+                                     : hanabi::a11y::Role::Text});
                     ++drawn;
                 }
                 if (static_cast<int>(shown.lines.size()) > drawn)
@@ -566,9 +578,17 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                         .with_roundness(0.0f)
                         .with_render_layer(13)
                         .with_debug_name(dbg + "_cell"));
-                if (cell.present)
-                    line(box.ent(), 1, spelled(cell.text), 17.0f, ink(cell.kind), code_px,
-                         dbg, width, cell.kind != Kind::Hunk, true);
+                if (cell.present) {
+                    Entity* el = line(box.ent(), 1, spelled(cell.text), 17.0f,
+                                      ink(cell.kind), code_px, dbg, width,
+                                      cell.kind != Kind::Hunk, true);
+                    hanabi::a11y::describe(
+                        *el,
+                        {.value = cell.spoken,
+                         .role = cell.kind == Kind::Hunk
+                                     ? hanabi::a11y::Role::Heading
+                                     : hanabi::a11y::Role::Text});
+                }
             };
             for (std::size_t i = 0; i < rows.size() && drawn < kMaxLines; ++i, ++drawn) {
                 const auto& row = rows[i];

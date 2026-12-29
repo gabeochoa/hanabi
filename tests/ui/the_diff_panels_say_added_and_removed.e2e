@@ -1,0 +1,27 @@
+# The files-changed panel says a change the way a diff card does. Its
+# snippets carry no file line numbers, so none are invented; the whole
+# file knows where its lines sit, so those are numbered.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_CHANGES_DEMO=1 HANABI_OPEN=t1
+require_thread t1
+wait_frames 10
+click_ui composer_changes
+wait_frames 10
+click_ui changes_file_0
+wait_frames 10
+expect_a11y "Removed:   return delta;" role=AXStaticText
+expect_a11y "Added:   const share = daysLeft / 30;" role=AXStaticText
+expect_a11y "Added:   return Math.round(delta * share * 100) / 100;" role=AXStaticText
+expect_a11y_press_refused "Added:   const share = daysLeft / 30;"
+
+click_ui changes_back
+wait_frames 8
+click_ui changes_file_1
+wait_frames 10
+expect_a11y "edit 1 of 2" role=AXHeading
+expect_a11y "Added: - ship behind the flag" role=AXStaticText
+click_ui changes_whole_toggle
+wait_frames 8
+expect_a11y "Line 1: # Upgrade plan" role=AXStaticText
+expect_a11y "Line 3: - add the irrigation line" role=AXStaticText

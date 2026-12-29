@@ -2205,6 +2205,22 @@ void MainPaneSystem::render_diff_rows(UIContext<InputAction>& ctx, Entity& body,
                 .with_debug_name(dbg));
         selectable_text(ctx, lineEl.ent(), shown, code_font_px(), {}, {},
                         code_line_pitch(), "mono");
+        // The line as a reader hears it: the direction as a word, on
+        // the first wrapped piece of the logical line and nowhere
+        // else (diff_view::spoken decides the words, and an empty
+        // value here is what keeps a continuation, an old-side header
+        // and split view's second copy of a context line out of the
+        // tree rather than letting the publish file them as buttons
+        // named by their code). Files and hunks are headings, so a
+        // reader can jump change to change without walking the lines
+        // between them.
+        const bool heading =
+            cell.kind == Kind::Hunk || cell.kind == Kind::Header;
+        hanabi::a11y::describe(
+            lineEl.ent(),
+            {.value = cell.spoken,
+             .role = heading ? hanabi::a11y::Role::Heading
+                             : hanabi::a11y::Role::Text});
         return &box.ent();
     };
     // A reply that ends on this card keeps its streaming caret, at the end
@@ -2307,7 +2323,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
             .with_roundness(0.0f)
             .with_debug_name("code_block_bar"));
     barEnt = &bar.ent();
-    div(ctx, mk(bar.ent(), 1),
+    auto titleEl = div(ctx, mk(bar.ent(), 1),
         ComponentConfig{}
             .with_label(lang.empty() ? " " : diffCard ? lang : fmtutil::to_lower(lang))
             .with_size(ComponentSize{pixels(langW), pixels(14)})
@@ -2320,6 +2336,14 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
             .with_alignment(TextAlignment::Left)
             .with_roundness(0.0f)
             .with_debug_name(diffCard ? "diff_card_title" : "code_block_lang"));
+    // A diff card's title is the heading its lines sit under: the path
+    // and the counts, which is where a reader decides whether this
+    // change is the one they came for. A plain code block's language
+    // isn't a heading and stays out of the tree.
+    if (diffCard)
+        hanabi::a11y::describe(titleEl.ent(),
+                               {.value = lang,
+                                .role = hanabi::a11y::Role::Heading});
     // Copy button (right of the lang label): copies the whole block to the
     // clipboard (mock's `.copy`). A spacer pushes it flush-right (no
     // flex-grow — gap #18 — so size the lang label fixed + a flexer).
@@ -2753,6 +2777,14 @@ void MainPaneSystem::render_heading(UIContext<InputAction>& ctx, Entity& parent,
     }
     selectable_text(ctx, el.ent(), text, fontPx, ld.lead, runs,
                     heading_line_h(level));
+    // A heading the timeline has built is a heading in the tree too,
+    // whole however it wrapped. It arrived as a button named by its
+    // words before -- the drag-select's empty listener again -- or,
+    // when it was tall enough to need a host, as a button named after
+    // the host. Rows the virtualized timeline hasn't built still
+    // aren't here; that needs the transcript to become a document.
+    hanabi::a11y::describe(el.ent(), {.value = text,
+                                      .role = hanabi::a11y::Role::Heading});
     if (streamCaret && textW > 0.0f) {
         const auto lines = wrapped_lines(text, textW, fontPx);
         const float lineH = heading_line_h(level);

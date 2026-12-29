@@ -1,0 +1,15 @@
+# The Companion's hunks name only the new side's offsets, so its lines
+# say Added and Removed without line numbers rather than inventing
+# the old ones. Its range header is a heading, as a card's hunk is.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+open_companion D1234
+wait_frames 20
+click_ui companion_file_0
+wait_frames 20
+expect_a11y "lines 10–12" role=AXHeading
+expect_a11y "Removed:    return 1;" role=AXStaticText
+expect_a11y "Added:    return 2;" role=AXStaticText
+expect_a11y "Added:  // one more line" role=AXStaticText
+expect_a11y_press_refused "Added:    return 2;"

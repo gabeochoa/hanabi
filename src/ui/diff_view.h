@@ -61,6 +61,90 @@ inline std::string stripped(std::string_view v) {
     return out;
 }
 
+// What a screen reader says for one logical line. Colour and a leading
+// sign carry the direction on screen, and neither survives being read
+// aloud -- VoiceOver may not even speak the punctuation -- so the
+// direction becomes a word, the sign comes off, and the line number
+// the patch actually knows joins it. A line with no number gets none
+// invented for it: the panels that re-diff a snippet don't know where
+// in the file it sat, and their gutters already refuse to guess.
+//
+// One heading a file, from its new side, because a card holding
+// several files has to say where each one starts and "minus minus
+// minus a/x" isn't that. Markers say nothing. A hunk is a heading in
+// the reader's terms too, so it comes back as where the change sits
+// rather than as its punctuation.
+inline std::string spoken(const Line& l) {
+    const auto trimmed = [](std::string_view v) {
+        while (!v.empty() && (v.front() == ' ' || v.front() == '\t'))
+            v.remove_prefix(1);
+        while (!v.empty() &&
+               (v.back() == ' ' || v.back() == '\t' || v.back() == '\r'))
+            v.remove_suffix(1);
+        return v;
+    };
+    if (l.kind == Kind::Marker) return {};
+    if (l.kind == Kind::Header) {
+        if (l.text.rfind("+++ ", 0) != 0) return {};
+        const std::string path =
+            unified_diff::strip_path_prefix(std::string_view(l.text).substr(4));
+        return path == "/dev/null" ? "Deleted file" : path;
+    }
+    if (l.kind == Kind::Hunk) {
+        const auto [oldStart, newStart] = unified_diff::hunk_starts(l.text);
+        if (oldStart == 0 && newStart == 0) {
+            // A panel's own range header ("@@ lines 10–12 @@"): the
+            // words already say it, so only the markers come off.
+            std::string_view v = trimmed(l.text);
+            if (v.rfind("@@", 0) == 0) v.remove_prefix(2);
+            v = trimmed(v);
+            if (v.size() >= 2 && v.substr(v.size() - 2) == "@@")
+                v.remove_suffix(2);
+            // As written: a tool's hunk header is often a path, and
+            // a path doesn't take a capital.
+            return std::string(trimmed(v));
+        }
+        std::string out = "Hunk";
+        if (oldStart > 0) out += ", old line " + std::to_string(oldStart);
+        if (newStart > 0) out += ", new line " + std::to_string(newStart);
+        // The function the patch named after the closing markers is
+        // the most useful word in the header.
+        const std::size_t close = l.text.rfind("@@");
+        if (close != std::string::npos && close >= 2) {
+            const std::string_view tail =
+                trimmed(std::string_view(l.text).substr(close + 2));
+            if (!tail.empty()) out += ": " + std::string(tail);
+        }
+        return out;
+    }
+    std::string_view code = content(l);
+    while (!code.empty() &&
+           (code.back() == ' ' || code.back() == '\t' || code.back() == '\r'))
+        code.remove_suffix(1);
+    // "\ No newline at end of file" parses as context with no number
+    // on either side. Its words are the whole line.
+    if (l.kind == Kind::Context && !l.text.empty() && l.text[0] == '\\')
+        return std::string(trimmed(std::string_view(l.text).substr(1)));
+    const std::string body =
+        trimmed(code).empty() ? "blank line" : std::string(code);
+    if (l.kind == Kind::Added)
+        return (l.new_no > 0 ? "Added line " + std::to_string(l.new_no)
+                             : std::string("Added")) +
+               ": " + body;
+    if (l.kind == Kind::Removed)
+        return (l.old_no > 0 ? "Removed line " + std::to_string(l.old_no)
+                             : std::string("Removed")) +
+               ": " + body;
+    if (l.new_no > 0) {
+        std::string out = "Line " + std::to_string(l.new_no);
+        if (l.old_no > 0 && l.old_no != l.new_no)
+            out += ", was line " + std::to_string(l.old_no);
+        return out + ": " + body;
+    }
+    if (l.old_no > 0) return "Line " + std::to_string(l.old_no) + ": " + body;
+    return body;
+}
+
 struct Filtered {
     std::vector<Line> lines;
     int hidden = 0;  // whitespace-only pairs folded into context
@@ -322,6 +406,12 @@ struct Cell {
     std::string text;
     int number = 0;  // 0 on a wrapped continuation and a blank side
     bool first = false;
+    // The whole logical line as a screen reader says it, on the first
+    // piece only. A wrapped continuation carrying its own would read
+    // one addition as three, and a context line split view draws on
+    // both sides would be heard twice, so the right-hand copy of one
+    // stays silent too.
+    std::string spoken;
 };
 struct VisualRow {
     bool full = false;
@@ -345,7 +435,10 @@ inline std::vector<VisualRow> visual_split(const std::vector<Line>& lines,
             bool first = true;
             for (const std::string& piece : pieces(row.left.text, full_cols)) {
                 out.push_back(VisualRow{
-                    true, Cell{true, row.left.kind, piece, 0, first}, Cell{}});
+                    true,
+                    Cell{true, row.left.kind, piece, 0, first,
+                         first ? spoken(row.left) : std::string()},
+                    Cell{}});
                 first = false;
             }
             continue;
@@ -364,11 +457,16 @@ inline std::vector<VisualRow> visual_split(const std::vector<Line>& lines,
             if (row.has_left)
                 v.left = Cell{true, row.left.kind,
                               i < left.size() ? left[i] : std::string(),
-                              i == 0 ? row.left.old_no : 0, i == 0};
+                              i == 0 ? row.left.old_no : 0, i == 0,
+                              i == 0 ? spoken(row.left) : std::string()};
             if (row.has_right)
-                v.right = Cell{true, row.right.kind,
-                               i < right.size() ? right[i] : std::string(),
-                               i == 0 ? row.right.new_no : 0, i == 0};
+                v.right = Cell{
+                    true, row.right.kind,
+                    i < right.size() ? right[i] : std::string(),
+                    i == 0 ? row.right.new_no : 0, i == 0,
+                    i == 0 && row.right.kind != Kind::Context
+                        ? spoken(row.right)
+                        : std::string()};
             out.push_back(std::move(v));
         }
     }

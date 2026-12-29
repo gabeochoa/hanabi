@@ -1006,7 +1006,8 @@ void MainPaneSystem::render_tool_block(UIContext<InputAction>& ctx, Entity& pare
             const std::optional<theme::Color> band = diff_line_bg(kind);
             if (band.has_value()) cfg.with_custom_background(*band);
             else cfg.with_transparent_bg();
-            div(ctx, mk(outCol.ent(), 1 + static_cast<int>(li)), cfg);
+            auto row = div(ctx, mk(outCol.ent(), 1 + static_cast<int>(li)), cfg);
+            describe_tool_line(row.ent(), isDiff, kind, ln);
         }
     }
 }

@@ -1,0 +1,21 @@
+# An edit tool's patch in its pile, which wasn't in the
+# accessibility tree at all. Plain tool output beside it says itself
+# rather than borrowing a direction it doesn't have.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_OPEN=r1
+require_thread r1
+expect_text "auto-thinning"
+click_text " steps"
+wait_frames 6
+click_text "worker/sync_loop.rs"
+wait_frames 6
+click_text "-rn"
+wait_frames 8
+assert_ui sub_out_add_2 hidden=false
+expect_a11y "worker/sync_loop.rs" role=AXHeading
+expect_a11y "Removed:  let delay = Duration::from_millis(200);" role=AXStaticText
+expect_a11y "Added:  let delay = full_jitter(base, attempt).min(CAP);" role=AXStaticText
+expect_a11y "34 insertions(+), 8 deletions(-)" role=AXStaticText
+expect_a11y "worker/sync_loop.rs:42  retry_backoff(attempt)" role=AXStaticText
+expect_a11y_press_refused "Added:  let delay = full_jitter(base, attempt).min(CAP);"
