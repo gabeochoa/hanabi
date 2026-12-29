@@ -30,7 +30,9 @@ expect_text "Fold long messages"
 # Settings chip is the way in again.
 hover_ui settings_pane_scroll
 wait_frames 2
-scroll_wheel 0 -30
+# The Accessibility card sits above Reading now, so the reasoning row
+# is further down the pane than it was.
+scroll_wheel 0 -45
 wait_frames 8
 click_ui settings_reasoning
 wait_frames 10
