@@ -236,6 +236,164 @@ void SidebarSystem::render_resize_handle(UIContext<InputAction>& ctx, Entity& ui
     }
 }
 
+bool SidebarSystem::render_draft_pill(
+    UIContext<InputAction>& ctx, Entity& parent, int id,
+    const model::sidebar_drafts::Entry& entry, AppComponent& app,
+    const std::string& debugName) {
+    auto pill = button(ctx, mk(parent, id),
+        ComponentConfig{}
+            .with_label("Draft")
+            .with_size(ComponentSize{pixels(kDraftPillW - 6.0f), pixels(19)})
+            .with_margin(Margin{.left = pixels(6)})
+            .with_custom_background(theme::wash(theme::accent(), 0.18))
+            .with_custom_hover_bg(theme::wash(theme::accent(), 0.30))
+            .with_custom_text_color(theme::accent())
+            .with_font_size(theme::type::LABEL)
+            .with_alignment(TextAlignment::Center)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_click_activation(ClickActivationMode::Release)
+            .with_corner_radius(9.5f)
+            .with_debug_name(debugName));
+    hanabi::a11y::set_name(pill.ent(), "Draft: " + entry.snippet);
+    if (!pill) return false;
+    float x = ctx.mouse.pos.x;
+    float y = ctx.mouse.pos.y;
+    if (pill.ent().has<afterhours::ui::UIComponent>()) {
+        const RectangleType rc =
+            afterhours::ui::detail::apply_ancestor_transform(
+                pill.ent(),
+                pill.ent().get<afterhours::ui::UIComponent>().rect());
+        if (rc.width > 0.0f) {
+            x = rc.x;
+            y = rc.y + rc.height + 2.0f;
+        }
+    }
+    open_draft_menu(app, entry, x, y);
+    return true;
+}
+
+void SidebarSystem::render_draft_section(UIContext<InputAction>& ctx,
+                                         Entity& parent, AppComponent& app,
+                                         const std::string& shelf,
+                                         const std::string& q, float panelW) {
+    // Home only, and not under a query. A shelf like Blocked is an
+    // answer about blocked work, and search semantics for unsent words
+    // are a decision of their own; the pills and tallies still ride the
+    // rows those lists do show.
+    if (!q.empty() || (shelf != "home" && shelf != "spaces") ||
+        drafts_.empty())
+        return;
+    const int base = folder_base("drafts");
+    model::FolderState state;
+    state.total = static_cast<int>(drafts_.size());
+    const bool collapsed = render_group_header(
+        ctx, parent, base, "Drafts", "drafts", state,
+        theme::text_secondary(), app, q, panelW);
+    listContentY_ += kSbSectionH;
+    if (collapsed) {
+        spacer(ctx, parent, base + 196, 4.0f);
+        listContentY_ += 4.0f;
+        return;
+    }
+    const int total = static_cast<int>(drafts_.size());
+    const RowWindow win = row_window(parent, total, true, listContentY_);
+    listContentY_ += static_cast<float>(total) * kRowHeight;
+    listRowIndex_ += total;
+    render_row_spacer(ctx, parent, base + kSpacerAboveIdOffset, win.above);
+    int slot = 0;
+    for (int index = win.first; index < win.last; ++index) {
+        const auto& entry = drafts_[static_cast<std::size_t>(index)];
+        std::string title = "New Conversation";
+        if (!entry.kickoff() && !model::is_new_panel(entry.id)) {
+            const auto* summary = app.find_summary(entry.id);
+            title = summary != nullptr
+                        ? std::string(display_title_view(summary->title))
+                        : "Thread no longer listed";
+        }
+        const std::string suffix =
+            entry.kickoff() ? entry.id + "_" + std::to_string(entry.pane)
+                            : entry.id;
+        auto row = div(ctx, mk(parent, base + 1 + (++slot)),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(panelW - 4.0f),
+                                         pixels(kRowHeight)})
+                .with_margin(Margin{.right = pixels(4)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.right = pixels(4),
+                                      .left = pixels(12)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::row_hover_wash())
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Release)
+                .with_corner_radius(6.0f)
+                .with_debug_name("draft_row_" + suffix));
+        hanabi::a11y::set_name(row.ent(), title + ", draft: " + entry.snippet,
+                               hanabi::a11y::Role::Row);
+        row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+            [](Entity&) {});
+        const bool rowClicked = pointer_click(ctx, row.ent());
+        const float inner = panelW - 20.0f;
+        // The words come first here, because they're what the reader
+        // is looking for; the thread they belong to follows in muted
+        // ink. A new conversation has no title worth the room.
+        const bool unnamed = entry.kickoff() || model::is_new_panel(entry.id);
+        const std::string primary = entry.snippet;
+        const std::string secondary = unnamed ? std::string() : title;
+        const float titleW =
+            unnamed ? inner - kDraftPillW - kGlyphW - 1.0f
+                    : std::clamp(inner * 0.56f, 84.0f, 152.0f);
+        const float snippetW =
+            std::max(0.0f, inner - titleW - kDraftPillW - kGlyphW - 1.0f);
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(kGlyphW), pixels(20)})
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_on_draw_fg([](RectangleType rc) {
+                    afterhours::draw_ring_segment(
+                        rc.x + rc.width * 0.5f, rc.y + rc.height * 0.5f,
+                        hanabi::viewport::px(3.0f),
+                        hanabi::viewport::px(5.0f), 0.0f, 360.0f, 28,
+                        theme::accent());
+                })
+                .with_debug_name("draft_row_mark"));
+        div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_label(fit_to_width(primary, theme::type::LIST_ROW,
+                                         titleW - kAhTextInset))
+                .with_size(ComponentSize{pixels(titleW), pixels(18)})
+                .with_margin(Margin{.left = pixels(1)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::LIST_ROW)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("draft_row_title"));
+        if (!secondary.empty()) div(ctx, mk(row.ent(), 3),
+            ComponentConfig{}
+                .with_label(fit_to_width(secondary, theme::type::LIST_ROW,
+                                         snippetW - kAhTextInset))
+                .with_size(ComponentSize{pixels(snippetW), pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::LIST_ROW)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("draft_row_snippet"));
+        const bool pillClicked = render_draft_pill(
+            ctx, row.ent(), 4, entry, app, "draft_row_pill_" + suffix);
+        if (right_pressed_in(ctx, app, row.ent()))
+            open_draft_menu(app, entry, ctx.mouse.pos.x, ctx.mouse.pos.y);
+        else if (rowClicked && !pillClicked)
+            open_draft(app, entry);
+    }
+    render_row_spacer(ctx, parent, base + kSpacerBelowIdOffset, win.below);
+    spacer(ctx, parent, base + 196, 4.0f);
+    listContentY_ += 4.0f;
+}
+
 int SidebarSystem::render_chat_sections(UIContext<InputAction>& ctx,
                                         Entity& parent, AppComponent& app,
                                         const std::string& q, float panelW) {
@@ -495,14 +653,21 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
         count_row(titleW, 18.0f)
             .with_margin(Margin{.left = pixels(6)})
             .with_debug_name("folder_name"));
-    hanabi::a11y::set_name(
-        titleRow.ent(),
-        title + " (" + total + (before.empty() ? "" : " of " + before) + ")",
-        hanabi::a11y::Role::Heading);
-    render_section_title(
-        ctx, titleRow.ent(), title,
-        " (" + total + (before.empty() ? "" : " of " + before) + ")",
-        titleW, 18.0f, headColor);
+    // The drafts in this section, beside its own tally. A collapsed
+    // section still says unsent work is inside it, which is the part a
+    // row pill can't do. The Drafts section itself needs no second
+    // count: its tally already is one.
+    const auto draftIt = sectionDrafts_.find(key);
+    const std::string draftWords =
+        key == "drafts" || draftIt == sectionDrafts_.end()
+            ? std::string()
+            : model::sidebar_drafts::count_words(draftIt->second);
+    const std::string tally =
+        " (" + total + (before.empty() ? "" : " of " + before) + draftWords + ")";
+    hanabi::a11y::set_name(titleRow.ent(), title + tally,
+                           hanabi::a11y::Role::Heading);
+    render_section_title(ctx, titleRow.ent(), title, tally, titleW, 18.0f,
+                         headColor);
     if (canStartChat) {
         auto start = button(ctx, mk(head.ent(), 5),
             ComponentConfig{}

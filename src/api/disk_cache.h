@@ -308,6 +308,24 @@ void outbox_remove_message_async(const std::string& id,
 void flush_draft_writes();
 Draft load_draft_state(const std::string& key);
 
+// Every composer entry in the active namespace, for a surface that has
+// to find work nobody has open. Held queued edits ride beside them
+// because the composer rewriting one isn't an ordinary draft, and the
+// caller needs both facts from the same read or it can offer a draft
+// action on half of one state and half of another. The revision moves
+// after every write to drafts.json, including the writer thread's, so
+// an idle frame can know the file hasn't changed without reading it.
+struct StoredDraft {
+    std::string key;
+    Draft draft;
+};
+struct DraftSnapshot {
+    std::vector<StoredDraft> drafts;
+    std::vector<std::string> held_edit_sessions;
+};
+DraftSnapshot draft_snapshot();
+std::uint64_t drafts_revision();
+
 // Persist / restore the composer draft TEXT for `key`. Saving an empty string
 // is equivalent to clear_draft(key) (an empty draft is nothing to preserve).
 void save_draft(const std::string& key, const std::string& text);

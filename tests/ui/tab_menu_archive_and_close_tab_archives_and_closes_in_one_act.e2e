@@ -10,7 +10,10 @@ expect_open t2
 click_ui composer_reply_input
 type "t2 draft survives the archive"
 wait_frames 4
-right_click_ui chat_row_id_t9
+# The open thread's row: its draft puts a Drafts section over the
+# list and t9's row past the window, and the claim is about the row
+# menu offering no combined act, whichever row opens it.
+right_click_ui chat_row_id_t2
 wait_frames 8
 expect_text "CONVERSATION"
 expect_no_ui row_menu_archive_close
@@ -27,6 +30,7 @@ expect_open t2
 wait_frames 12
 expect_no_text "Session archived"
 expect_no_text "Undo"
+# (The draft section has no t9 row either.)
 expect_no_text "scheduler-tick"
 expect_input_text composer_reply_input "t2 draft survives the archive"
 assert_ui tab_t6 hidden=false

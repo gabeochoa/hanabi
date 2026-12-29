@@ -130,6 +130,7 @@ std::string SidebarSystem::rebuild_list_buckets(AppComponent& app,
                     app.searchDrawnIds.push_back(row->id);
     }
     app.automationCount = buckets_.automation_count();
+    recount_drafts();
     listCarved_ = true;
     return options.shelf;
 }
@@ -144,6 +145,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     // number of frames a script can wait for.
     railClock_ += hanabi::test_hooks::tip_fixed_clock() ? 1.0 / 60.0 : static_cast<double>(dt);
     sweep_row_phases();
+    refresh_drafts();
 
     // text_input takes its TEXT colour from theme.font, which is global
     // (afterhours_gaps.md #105: ctx.theme is one struct read at render
@@ -543,6 +545,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
                 listContentY_ += 36.0f;
             }
         render_view_sections(ctx, scroll.ent(), *app, r.width);
+        render_draft_section(ctx, scroll.ent(), *app, listShelf, q, r.width);
         hanabi::prof::Scope _plist("sidebar.list");
         bool firstSection = true;
         for (const auto& section : buckets_.sections()) {

@@ -6,6 +6,7 @@
 
 #include "../../src/ecs/folder_state.h"
 #include "../../src/ecs/sidebar_buckets.h"
+#include "../../src/ecs/sidebar_drafts.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \
@@ -112,12 +113,33 @@ static void test_the_buckets_count_what_the_filter_hid() {
     CHECK(buckets.total_rows() == 2);
 }
 
+static void test_only_unsent_work_becomes_a_draft() {
+    std::printf("test_only_unsent_work_becomes_a_draft\n");
+    namespace drafts = ecs::model::sidebar_drafts;
+    const std::string key = "reply:t\x1ft1";
+    CHECK(!drafts::entry_of(key, "", 0));
+    CHECK(!drafts::entry_of(key, "  \n\t ", 0));
+    const auto files = drafts::entry_of(key, "", 2);
+    CHECK(files && !files->has_text && files->attachments == 2);
+    CHECK(files && files->snippet == "2 files ready to send");
+    const auto words = drafts::entry_of(key, "  hold\n the   batch  ", 0);
+    CHECK(words && words->snippet == "hold the batch" && words->has_text);
+    CHECK(drafts::count_words(0).empty());
+    CHECK(drafts::count_words(1) == " \xc2\xb7 1 draft");
+    CHECK(drafts::count_words(3) == " \xc2\xb7 3 drafts");
+    // The cap never leaves half a character behind.
+    const std::string cut =
+        drafts::snippet_of("caf\xc3\xa9 and more words here", 0, 4);
+    CHECK(cut == "caf\xe2\x80\xa6");
+}
+
 int main() {
     std::printf("=== test_folder_state ===\n");
     test_a_failed_read_outranks_a_pending_one();
     test_the_count_is_the_smart_views_rule();
     test_every_state_reads_differently();
     test_the_buckets_count_what_the_filter_hid();
+    test_only_unsent_work_becomes_a_draft();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

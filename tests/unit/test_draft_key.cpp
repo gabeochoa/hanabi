@@ -62,11 +62,29 @@ static void test_a_modern_draft_wins_over_a_legacy_one() {
     CHECK(dk::migrate_legacy(notObject) == 0);
 }
 
+static void test_a_reply_key_reads_back_as_its_composer() {
+    std::printf("test_a_reply_key_reads_back_as_its_composer\n");
+    const auto thread = dk::reply_of(std::string("reply:t\x1ft1"));
+    CHECK(thread && thread->id == "t1" && thread->pane == -1);
+    const auto panel = dk::reply_of(std::string("reply:t\x1fnew:123-1"));
+    CHECK(panel && panel->id == "new:123-1" && panel->pane == -1);
+    const auto kickoff = dk::reply_of(std::string("reply:2\x1f__kickoff__"));
+    CHECK(kickoff && kickoff->id == "__kickoff__" && kickoff->pane == 2);
+    // Sent work, held edits and legacy pane keys aren't composers.
+    CHECK(!dk::reply_of("ob:t1"));
+    CHECK(!dk::reply_of("t1"));
+    CHECK(!dk::reply_of(std::string("reply:0\x1ft1")));
+    CHECK(!dk::reply_of(std::string("reply:t\x1f__kickoff__")));
+    CHECK(!dk::reply_of(std::string("reply:t\x1f")));
+    CHECK(!dk::reply_of("reply:"));
+}
+
 int main() {
     test_a_thread_key_ignores_the_pane();
     test_a_legacy_reply_key_names_its_modern_key();
     test_a_saved_draft_moves_to_the_thread_key_once();
     test_a_modern_draft_wins_over_a_legacy_one();
+    test_a_reply_key_reads_back_as_its_composer();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

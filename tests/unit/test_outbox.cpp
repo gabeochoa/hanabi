@@ -337,6 +337,41 @@ static void test_a_hand_resend_does_not_double_send() {
     CHECK(r.next(0, anywhere) == nullptr);
 }
 
+static void test_a_draft_snapshot_holds_composers_apart_from_sent_work() {
+    std::printf("test_a_draft_snapshot_holds_composers_apart_from_sent_work\n");
+    const std::uint64_t before = api::disk_cache::drafts_revision();
+    api::disk_cache::save_draft_state(
+        std::string("reply:t\x1fs-draft"),
+        api::disk_cache::Draft{"words nobody sent",
+                               {api::Attachment{"/tmp/chart.png", "chart.png",
+                                                "image/png", "", 4}}});
+    api::disk_cache::save_draft(std::string("reply:1\x1f__kickoff__"),
+                                "a new conversation");
+    api::HeldQueuedEdit held;
+    held.session_id = "s-held";
+    held.input = 7;
+    held.original = "the queued words";
+    held.stashed_draft = "the displaced draft";
+    api::disk_cache::save_held_edit(held);
+    CHECK(api::disk_cache::drafts_revision() > before);
+
+    const auto snapshot = api::disk_cache::draft_snapshot();
+    // The outbox entries written above share drafts.json and stay out.
+    CHECK(snapshot.drafts.size() == 2);
+    CHECK(snapshot.held_edit_sessions.size() == 1);
+    if (snapshot.held_edit_sessions.size() == 1)
+        CHECK(snapshot.held_edit_sessions[0] == "s-held");
+    bool sawThread = false;
+    bool sawKickoff = false;
+    for (const auto& stored : snapshot.drafts) {
+        sawThread = sawThread || stored.draft.text == "words nobody sent";
+        sawKickoff = sawKickoff || stored.draft.text == "a new conversation";
+        if (stored.draft.text == "words nobody sent")
+            CHECK(stored.draft.attachments.size() == 1);
+    }
+    CHECK(sawThread && sawKickoff);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1 && std::strcmp(argv[1], "--relaunch") == 0)
         return relaunched_reader();
@@ -360,6 +395,7 @@ int main(int argc, char** argv) {
     test_attachment_retry_keeps_the_original_files();
     test_unknown_attachment_outcome_waits_for_manual_retry();
     test_a_hand_resend_does_not_double_send();
+    test_a_draft_snapshot_holds_composers_apart_from_sent_work();
 
     unsetenv("HANABI_CACHE_DIR");
     std::string rm = std::string("rm -rf '") + dir + "'";

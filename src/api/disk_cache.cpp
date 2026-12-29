@@ -37,6 +37,7 @@ namespace {
 std::string g_namespace;
 std::atomic<std::uint64_t> g_epoch{1};
 std::atomic<std::uint64_t> g_attachment_sequence{1};
+std::atomic<std::uint64_t> g_drafts_revision{1};
 
 // Short, filesystem-safe, stable token derived from an arbitrary key (e.g. a
 // base URL). A tiny FNV-1a hash rendered hex — enough to separate distinct
@@ -2083,6 +2084,7 @@ void update_draft_entry(const std::string& key, Fn&& mutate) {
         doc["drafts"].erase(key);
     doc["version"] = 1;
     write_file(drafts_file(), doc.dump());
+    g_drafts_revision.fetch_add(1, std::memory_order_relaxed);
 }
 }  // namespace
 
@@ -2111,6 +2113,42 @@ Draft load_draft_state(const std::string& key) {
                 draft.attachments.push_back(std::move(attachment));
         }
     return draft;
+}
+
+DraftSnapshot draft_snapshot() {
+    DraftSnapshot out;
+    const json doc = load_drafts_doc();
+    if (!doc.contains("drafts") || !doc["drafts"].is_object()) return out;
+    for (const auto& [key, entry] : doc["drafts"].items()) {
+        if (!entry.is_object()) continue;
+        if (entry.contains("held_edit") && entry["held_edit"].is_object())
+            out.held_edit_sessions.push_back(key);
+        if (!api::draft_key::reply_of(key)) continue;
+        StoredDraft stored;
+        stored.key = key;
+        stored.draft.text = entry.value("text", "");
+        if (entry.contains("attachments") &&
+            entry["attachments"].is_array())
+            for (const auto& value : entry["attachments"]) {
+                Attachment attachment = attachment_from_json(value);
+                if (!attachment.path.empty() && !attachment.name.empty())
+                    stored.draft.attachments.push_back(std::move(attachment));
+            }
+        out.drafts.push_back(std::move(stored));
+    }
+    // The JSON object's order is the library's. A stable order keeps
+    // two reads of the same work from rearranging the sidebar.
+    std::sort(out.drafts.begin(), out.drafts.end(),
+              [](const StoredDraft& a, const StoredDraft& b) {
+                  return a.key < b.key;
+              });
+    std::sort(out.held_edit_sessions.begin(),
+              out.held_edit_sessions.end());
+    return out;
+}
+
+std::uint64_t drafts_revision() {
+    return g_drafts_revision.load(std::memory_order_relaxed);
 }
 
 void save_draft(const std::string& key, const std::string& text) {
@@ -2189,6 +2227,7 @@ void clear_draft(const std::string& key) {
     doc["drafts"].erase(key);
     doc["version"] = 1;
     write_file(path, doc.dump());
+    g_drafts_revision.fetch_add(1, std::memory_order_relaxed);
 }
 
 // ---- local-first outbox --------------------------------------------------

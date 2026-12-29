@@ -63,6 +63,7 @@
 #include "../ui/title_emoji.h"
 #include <afterhours/src/plugins/ui/text_input/text_input.h>
 #include "sidebar_buckets.h"
+#include "sidebar_drafts.h"
 #include "search_hooks.h"
 #include "view_editor.h"
 #include "../search/suggestions.h"
@@ -464,6 +465,50 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr const char* kSpaceMenuPrefix = "\x1f" "space:";
     static constexpr const char* kSavedMenuId = "\x1f" "saved";
     static constexpr const char* kManageMenuId = "\x1f" "manage";
+    static constexpr const char* kDraftMenuPrefix = "\x1f" "draft:";
+    static constexpr const char* kDraftConfirmPrefix = "\x1f" "draft-confirm:";
+
+    // Unsent composers. The snapshot reloads only when drafts.json or
+    // the cache namespace moves, and section tallies are derived once
+    // for a carve and snapshot pair, never per frame.
+    void refresh_drafts();
+    void recount_drafts();
+    [[nodiscard]] const model::sidebar_drafts::Entry* draft_for(
+        const std::string& id) const {
+        const auto it = draftById_.find(id);
+        return it == draftById_.end() ? nullptr : &drafts_[it->second];
+    }
+    [[nodiscard]] const model::sidebar_drafts::Entry* draft_by_key(
+        const std::string& key) const {
+        for (const auto& entry : drafts_)
+            if (entry.key == key) return &entry;
+        return nullptr;
+    }
+    void open_draft_menu(AppComponent& app,
+                         const model::sidebar_drafts::Entry& entry,
+                         float x, float y, bool confirming = false);
+    void render_draft_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
+                           AppComponent& app);
+    // True when the pick opened the discard confirmation, so the row
+    // menu's own close doesn't take it away on the same frame.
+    bool act_on_draft(AppComponent& app,
+                      const model::sidebar_drafts::Entry& entry,
+                      const std::string& action, float x, float y);
+    void open_draft(AppComponent& app,
+                    const model::sidebar_drafts::Entry& entry);
+    void discard_draft(const model::sidebar_drafts::Entry& entry,
+                       bool keepFiles = false);
+    static constexpr float kDraftPillW = 48.0f;
+    bool render_draft_pill(UIContext<InputAction>& ctx, Entity& parent, int id,
+                           const model::sidebar_drafts::Entry& entry,
+                           AppComponent& app, const std::string& debugName);
+    // Every draft in one place on Home. The pills below say where each
+    // one belongs; this section is how the reader finds the lot, and
+    // it's the only row a new conversation, a snoozed thread, a child
+    // or an archived row past the page can have here at all.
+    void render_draft_section(UIContext<InputAction>& ctx, Entity& parent,
+                              AppComponent& app, const std::string& shelf,
+                              const std::string& q, float panelW);
 
     // One menu, native where the platform offers it and drawn where it
     // doesn't, returning the picked action id. Dismissal closes it here so
@@ -1646,6 +1691,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     float dragClipTop_ = 0.0f;
     float dragClipH_ = 0.0f;
     std::unordered_map<std::string, int> sectionPages_;
+    std::vector<model::sidebar_drafts::Entry> drafts_;
+    std::unordered_map<std::string, std::size_t> draftById_;
+    std::uint64_t draftsRevision_ = 0;
+    std::uint64_t draftsEpoch_ = 0;
+    std::unordered_map<std::string, int> sectionDrafts_;
+    std::size_t draftCarve_ = ~std::size_t{0};
+    std::uint64_t draftCountRevision_ = 0;
+    std::uint64_t draftCountEpoch_ = 0;
 
     std::string rebuild_list_buckets(AppComponent& app, const std::string& q);
 
