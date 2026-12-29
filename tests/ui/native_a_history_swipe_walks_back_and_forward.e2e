@@ -1,0 +1,60 @@
+# NATIVE ARM: two fingers sideways over the content walk the same journey
+# Back and Forward walk, and the edge names the landing before the lift.
+#
+# Each gesture arrives as eighteen ticks of six finger points through
+# NSApp, began through the lift, so the tracker has to lock its axis,
+# accumulate across frames and commit on the ended event. One large
+# scroll event would pass against a threshold that never saw a gesture,
+# which is exactly how the pinch went unproven the first time. There's
+# still no hand on a trackpad here: the events are continuous pixel
+# scroll events with their phase in its documented field, posted to the
+# live window, and everything from the local monitor onward is the path a
+# trackpad's events take.
+#
+# The short swipe and the one over the sidebar are the controls. A
+# gesture that didn't travel far enough, and a horizontal scroll where
+# the sidebar owns it, both have to leave the thread alone.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t7","t8"],"active_tab":"t2","theme":"dark","hide_sessions_matching":"stickers"}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 20
+click_ui tab_t6
+wait_frames 20
+click_ui tab_t7
+wait_frames 20
+click_ui tab_t8
+wait_frames 20
+click_ui tab_t2
+wait_frames 24
+expect_open t2
+native_mode on
+wait_frames 4
+
+# Partway through a swipe the pill names t8, and nothing has moved yet.
+native_history_swipe_event 760 400 8 began
+wait_frames 4
+native_history_swipe_event 760 400 30 changed
+wait_frames 8
+assert_ui history_swipe_back hidden=false
+expect_open t2
+native_history_swipe_event 760 400 0 cancelled
+wait_frames 8
+expect_no_ui history_swipe_back
+expect_open t2
+
+# Too short to count, then the real thing in both directions.
+native_history_swipe 760 400 6 4
+wait_wall 0.6
+expect_open t2
+native_history_swipe 760 400 6 18
+wait_wall 0.8
+expect_open t8
+native_history_swipe 760 400 -6 18
+wait_wall 0.8
+expect_open t2
+
+# The sidebar keeps its own horizontal scroll.
+native_history_swipe 140 400 6 18
+wait_wall 0.6
+expect_open t2

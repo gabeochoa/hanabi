@@ -4,8 +4,12 @@
 #include <cstdlib>
 #include <limits>
 
+#include <afterhours/src/plugins/ui/ui_collection.h>
+
+#include "../history_swipe_bridge.h"
 #include "../keys.h"
 #include "../menubar.h"
+#include "../navigation_history.h"
 #include "../settings.h"
 #include "../text_zoom.h"
 #include "components.h"
@@ -118,10 +122,8 @@ inline std::string current_view_id(const AppComponent& app) {
     return app.savedViewId.empty() ? app.sidebarPanel : app.savedViewId;
 }
 
-// Conversation stepping walks the visible roots in the list's own order and
-// stops at the ends; the unread pair skips to the next thread with something
-// the reader hasn't seen, which is what makes it worth a chord of its own.
-inline void step_conversation(AppComponent& app, int delta, bool unread_only) {
+inline std::vector<const api::SessionSummary*> visible_roots(
+    const AppComponent& app) {
     model::VisibilityRules rules;
     rules.showHidden = Settings::get().get_show_hidden_sessions();
     rules.hidePattern = Settings::get().get_hide_sessions_matching();
@@ -131,6 +133,14 @@ inline void step_conversation(AppComponent& app, int delta, bool unread_only) {
         if (s.parent_id.empty() && model::sidebar_visible(s, rules) &&
             !model::is_archived(s))
             rows.push_back(&s);
+    return rows;
+}
+
+// Conversation stepping walks the visible roots in the list's own order and
+// stops at the ends; the unread pair skips to the next thread with something
+// the reader hasn't seen, which is what makes it worth a chord of its own.
+inline void step_conversation(AppComponent& app, int delta, bool unread_only) {
+    std::vector<const api::SessionSummary*> rows = visible_roots(app);
     std::sort(rows.begin(), rows.end(), model::sidebar_before<>);
     if (rows.empty()) return;
     const std::string here = app.pane().selectedId;
@@ -182,6 +192,98 @@ inline void walk_journey(AppComponent& app, int delta) {
     app.requestOpenTabKeep = true;
 }
 
+// The thread on screen is the most recent one, whoever opened it. Noting
+// it here, beside the journey, means a thread reached by a link, a banner
+// or a restored tab counts the same as one clicked in the sidebar. Only
+// the focused pane counts: a split can show four threads, and the reader
+// is reading one of them.
+inline void note_recent_thread(AppComponent& app) {
+    const std::string& id = app.pane().selectedId;
+    if (id.empty() || model::surface_of(id) || app.find_summary(id) == nullptr)
+        return;
+    const auto& recent = Settings::get().get_recent_threads();
+    if (!recent.empty() && recent.front() == id) return;
+    std::vector<std::string> next = recent;
+    hanabi::navigation::note_recent(next, id);
+    Settings::get().set_recent_threads(std::move(next));
+}
+
+// Ten is what the panel can show without scrolling, and a switcher you
+// have to scroll has stopped being a switcher.
+inline constexpr std::size_t kSwitcherRows = 10;
+
+inline bool step_recent_switcher(AppComponent& app, int delta,
+                                 hanabi::shortcuts::Shortcut chord) {
+    auto& switcher = app.recentSwitcher;
+    if (switcher.open) {
+        switcher.index = hanabi::navigation::recent_index_after(
+            switcher.index, static_cast<int>(switcher.ids.size()), delta);
+        return true;
+    }
+    std::vector<std::string> ids;
+    for (const auto& id : Settings::get().get_recent_threads())
+        if (app.find_summary(id) != nullptr && ids.size() < kSwitcherRows)
+            ids.push_back(id);
+    const std::string here = app.pane().selectedId;
+    int at = -1;
+    for (int i = 0; i < static_cast<int>(ids.size()); ++i)
+        if (ids[static_cast<std::size_t>(i)] == here) at = i;
+    if (ids.empty() || (ids.size() == 1 && at == 0)) return false;
+    switcher.ids = std::move(ids);
+    switcher.index =
+        at < 0 ? (delta > 0 ? 0 : static_cast<int>(switcher.ids.size()) - 1)
+               : hanabi::navigation::recent_index_after(
+                     at, static_cast<int>(switcher.ids.size()), delta);
+    switcher.pane = app.clamp_pane(app.focusedPane);
+    // Shift is how the reader turned the chord around, not part of the
+    // hold. Requiring it would commit the switcher the moment they let
+    // Shift go to tap the chord forward again.
+    switcher.hold = static_cast<std::uint8_t>(
+        chord.modifiers & ~hanabi::shortcuts::ShiftModifier);
+    switcher.open = true;
+    // A chord with nothing to hold -- a function key a reader bound, say
+    // -- can't keep a panel up, so it simply goes there.
+    if (switcher.hold == 0) {
+        switcher.open = false;
+        app.requestOpenTab = switcher.ids[static_cast<std::size_t>(switcher.index)];
+        app.requestOpenTabPane = switcher.pane;
+    }
+    return true;
+}
+
+// Releasing the modifier is the commit, the way it is in every switcher
+// a reader already knows. Landing back where they started opens nothing,
+// so a full turn of the list costs no tab and no journey entry.
+inline void commit_recent_switcher(AppComponent& app) {
+    auto& switcher = app.recentSwitcher;
+    if (!switcher.open) return;
+    if ((hanabi::keys::shortcut_modifiers() & switcher.hold) == switcher.hold)
+        return;
+    switcher.open = false;
+    const std::string& id = switcher.ids[static_cast<std::size_t>(switcher.index)];
+    if (id == app.panes[static_cast<std::size_t>(switcher.pane)].selectedId)
+        return;
+    app.requestOpenTab = id;
+    app.requestOpenTabPane = switcher.pane;
+}
+
+// A digit lands on a thread whether or not it has a tab yet, which is
+// the part Command's digits couldn't do: those name tabs, workspaces and
+// views, so everything they reach was already open. The roots come in
+// the sidebar's own sort, pinned first. Sections don't renumber them:
+// the digits follow that one order rather than the carve on screen, the
+// same way conversation stepping already walks the roots. Nine means
+// ninth here, not last -- the tab strip's last-tab rule makes sense for
+// a strip of three and none at all for a catalog.
+inline bool jump_to_thread(AppComponent& app, int slot) {
+    std::vector<const api::SessionSummary*> rows = visible_roots(app);
+    if (slot < 1 || slot > static_cast<int>(rows.size())) return false;
+    std::sort(rows.begin(), rows.end(),
+              model::sidebar_order_for(Settings::get().get_sort_order()));
+    app.requestOpenTab = rows[static_cast<std::size_t>(slot - 1)]->id;
+    return true;
+}
+
 // A sheet owns app chords too. Cmd+N/W and the palette used to fire from
 // inside rename and the bug report, and only shortcut recording stood the
 // command system down (triage/global recording didn't). The palette and
@@ -200,6 +302,86 @@ inline bool command_blocked_by_sheet(const AppComponent& app,
     if (app.showShortcuts) return command != C::OpenShortcuts;
     return false;
 }
+
+
+// A history swipe, from the bridge's events to a step of the journey.
+//
+// The gesture has to earn the claim. It locks only when horizontal wins
+// clearly, and even then it gives the gesture back if it started over
+// something that can still scroll sideways -- a wide table or code block
+// is what a horizontal scroll over it means, and navigating away from
+// the thread somebody was trying to read would be the worst version of
+// this feature. The check runs once, when the axis locks, because the
+// rendered views it scans are the previous frame's and a gesture doesn't
+// need that question asked sixty times.
+struct HistorySwipeInput {
+    hanabi::navigation::SwipeTracker tracker;
+    double startX = 0.0;
+    double startY = 0.0;
+    bool claimChecked = false;
+
+    static bool over_sideways_scroll(double x, double y) {
+        for (const auto& e :
+             afterhours::ui::UICollectionHolder::get().collection.get_entities()) {
+            if (!e || !e->has<afterhours::ui::HasScrollView>() ||
+                !e->has<afterhours::ui::UIComponent>())
+                continue;
+            const auto& sv = e->get<afterhours::ui::HasScrollView>();
+            if (!sv.horizontal_enabled || !sv.needs_scroll_x()) continue;
+            const auto& cmp = e->get<afterhours::ui::UIComponent>();
+            const auto rect = cmp.rect();
+            if (cmp.was_rendered_to_screen && !cmp.should_hide && x >= rect.x &&
+                y >= rect.y && x < rect.x + rect.width &&
+                y < rect.y + rect.height)
+                return true;
+        }
+        return false;
+    }
+
+    static std::string target(AppComponent& app, int direction) {
+        const int pane = app.clamp_pane(app.focusedPane);
+        const auto& journey = app.paneJourney[pane];
+        const int next = app.paneJourneyAt[pane] + direction;
+        if (direction == 0 || next < 0 ||
+            next >= static_cast<int>(journey.size()))
+            return {};
+        return journey[static_cast<std::size_t>(next)];
+    }
+
+    void feed(AppComponent& app, const hanabi::history_swipe_bridge::Event& event) {
+        using Phase = hanabi::history_swipe_bridge::Phase;
+        if (event.phase == Phase::Began) {
+            startX = event.x;
+            startY = event.y;
+            claimChecked = false;
+        }
+        const auto phase = event.phase == Phase::Began
+                               ? hanabi::navigation::SwipePhase::Began
+                           : event.phase == Phase::Ended
+                               ? hanabi::navigation::SwipePhase::Ended
+                           : event.phase == Phase::Cancelled
+                               ? hanabi::navigation::SwipePhase::Cancelled
+                               : hanabi::navigation::SwipePhase::Changed;
+        auto step = tracker.feed(event.dx, event.dy, phase);
+        if ((tracker.locked || step) && !claimChecked) {
+            claimChecked = true;
+            if (over_sideways_scroll(startX, startY)) {
+                tracker.surrender();
+                step.reset();
+            }
+        }
+        // The indicator names where lifting would land, and shows nothing
+        // when there's nowhere that way: an edge pill that promises a
+        // thread the journey doesn't hold is worse than no pill.
+        app.historySwipe = {};
+        if (const std::string id = target(app, tracker.direction());
+            !id.empty())
+            app.historySwipe = {tracker.direction(),
+                                static_cast<float>(tracker.progress()),
+                                tracker.armed(), id};
+        if (step && !target(app, *step).empty()) walk_journey(app, *step);
+    }
+};
 
 // The pane a focus chord lands on, or -1 when there isn't one that
 // way. A Multiplex's host pane isn't a stop -- it draws a stage, not a
@@ -607,6 +789,7 @@ inline hanabi::keybindings::Context keybinding_context(
                              !app.viewerImagePath.empty());
     out.set("viewerOpen", !app.viewerImagePath.empty());
     out.set("paletteOpen", app.paletteOpen);
+    out.set("switcherOpen", app.recentSwitcher.open);
     out.set("listCursor", !app.listCursorId.empty());
     out.set("chatOpen", !conversation_on_screen(app).empty());
     out.set("draftThread", model::is_new_panel(app.pane().selectedId));
@@ -624,7 +807,13 @@ inline hanabi::keybindings::Context keybinding_context(
 // target, the way the menu dispatch does, so a rule that fires in a
 // context its author didn't picture no-ops rather than acting on
 // whatever happens to be nearby.
-inline bool dispatch_extra(std::string_view id, AppComponent& app) {
+inline bool dispatch_extra(std::string_view id, AppComponent& app,
+                           hanabi::shortcuts::Shortcut chord = {}) {
+    if (id == "thread.recent.next") return step_recent_switcher(app, 1, chord);
+    if (id == "thread.recent.previous")
+        return step_recent_switcher(app, -1, chord);
+    if (const int slot = hanabi::navigation::jump_slot_of(id); slot > 0)
+        return jump_to_thread(app, slot);
     if (id == "close_panel") {
         const auto* record =
             companion_open::record(app, companion_open::focused_session(app));
@@ -672,7 +861,14 @@ inline bool dispatch_extra(std::string_view id, AppComponent& app) {
 // target doesn't act. The rest answer to the sheet gate and their own
 // target check. False means nothing ran.
 inline bool dispatch_registered(const hanabi::keybindings::CommandInfo& command,
-                                AppComponent& app, LayoutComponent* layout) {
+                                AppComponent& app, LayoutComponent* layout,
+                                hanabi::shortcuts::Shortcut chord = {}) {
+    // While the switcher is up, the keyboard is its. Another chord
+    // landing under the held modifier would act on a thread the reader
+    // is in the middle of leaving.
+    if (app.recentSwitcher.open && command.id != "thread.recent.next" &&
+        command.id != "thread.recent.previous")
+        return false;
     if (command.menu) {
         if (command_blocked_by_sheet(app, *command.menu)) return false;
         if (!Settings::get().get_shortcut_enabled(*command.menu)) return false;
@@ -682,7 +878,7 @@ inline bool dispatch_registered(const hanabi::keybindings::CommandInfo& command,
     }
     if (command_blocked_by_sheet(app, hanabi::shortcuts::Command::Count))
         return false;
-    return dispatch_extra(command.id, app);
+    return dispatch_extra(command.id, app, chord);
 }
 
 struct System : afterhours::System<> {
@@ -742,6 +938,26 @@ struct System : afterhours::System<> {
                                     pane_beside(*app, 1, false) >= 0);
 
         note_journey(*app);
+        note_recent_thread(*app);
+        if (menubar_take_modified_escape()) app->recentSwitcher.open = false;
+        commit_recent_switcher(*app);
+        {
+            // Content only. The sidebar and the tab strip keep their own
+            // horizontal scroll, a sheet owns the window while it's up,
+            // and the artifact viewer keeps whatever gesture it has.
+            const bool armed =
+                layout != nullptr && app->view == SmartView::Chat &&
+                app->viewerImagePath.empty() && !app->showAuth &&
+                !app->recentSwitcher.open &&
+                !command_blocked_by_sheet(*app,
+                                          hanabi::shortcuts::Command::Count);
+            if (layout != nullptr)
+                hanabi::history_swipe_bridge::configure(
+                    armed, layout->main.x, layout->main.y, layout->main.width,
+                    layout->main.height);
+            for (const auto& event : hanabi::history_swipe_bridge::take())
+                if (armed || swipe_.tracker.live) swipe_.feed(*app, event);
+        }
         {
             const bool conversation = !conversation_on_screen(*app).empty();
             const auto enable = [](hanabi::shortcuts::Command c, bool on) {
@@ -819,7 +1035,8 @@ struct System : afterhours::System<> {
             const auto context = keybinding_context(*app, layout);
             if (const auto* command =
                     registry_.resolve({ruleKey, ruleModifiers}, context))
-                dispatch_registered(*command, *app, layout);
+                dispatch_registered(*command, *app, layout,
+                                    {ruleKey, ruleModifiers});
             return;
         }
         for (const auto chord : chords_) {
@@ -828,7 +1045,8 @@ struct System : afterhours::System<> {
             if (!hanabi::keys::shortcut_pressed(chord)) continue;
             const auto context = keybinding_context(*app, layout);
             const auto* command = registry_.resolve(chord, context);
-            if (command != nullptr && dispatch_registered(*command, *app, layout))
+            if (command != nullptr &&
+                dispatch_registered(*command, *app, layout, chord))
                 break;
         }
     }
@@ -838,6 +1056,7 @@ struct System : afterhours::System<> {
     hanabi::keybindings::Registry registry_;
     std::vector<hanabi::shortcuts::Shortcut> chords_;
     bool warned_ = false;
+    HistorySwipeInput swipe_;
 };
 
 }  // namespace ecs::commands

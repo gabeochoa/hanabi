@@ -62,6 +62,8 @@ VARIANTS = {
         "src/ecs/e2e_unit.cpp",
         # Only a script may post a synthetic magnification into the app.
         "src/pinch_bridge.mm",
+        # Only a script may post a synthetic history swipe into the app.
+        "src/history_swipe_bridge.mm",
         "src/native_extras.mm", "src/test_hooks.h", "src/ui/accessibility.h", "src/ui/audio_player.h",
         "src/ui/link_detect.h", "src/util/clipboard.h", "src/util/stress.h",
         # Only the scripted build may plant the click gate's known-bad.

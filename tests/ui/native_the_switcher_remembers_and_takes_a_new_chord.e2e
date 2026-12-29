@@ -1,0 +1,25 @@
+# NATIVE ARM: the recent list survives a launch, and the switcher is a
+# registry command rather than a chord the command system polls itself.
+#
+# The settings seed the list a previous sitting would have written, and
+# a reader's rule puts the switcher on Control+Tab, over the tab cycling
+# that chord ships with. The hold has to follow the chord that opened it,
+# so this is the script that would fail if the release check had Control
+# written into it by name and nothing else.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","hide_sessions_matching":"stickers","recent_threads":["t6","t7"],"keybindings":[{"key":"ctrl+tab","command":"thread.recent.next"}]}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 20
+native_mode on
+wait_frames 4
+native_mods down ctrl
+wait_frames 2
+native_key 48 -
+wait_frames 8
+assert_ui recent_switcher hidden=false
+assert_ui recent_switcher_row_t6 hidden=false
+expect_open t2
+native_mods up ctrl
+wait_frames 24
+expect_open t6

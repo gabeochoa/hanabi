@@ -560,6 +560,13 @@ bool Settings::load_save_file_from_disk() {
             for (const auto& e : j["pinned_tabs"])
                 if (e.is_string()) pinned_tabs_.push_back(e.get<std::string>());
         }
+        recent_threads_.clear();
+        if (j.contains("recent_threads") && j["recent_threads"].is_array()) {
+            for (const auto& e : j["recent_threads"])
+                if (e.is_string() &&
+                    recent_threads_.size() < hanabi::navigation::kRecentCap)
+                    recent_threads_.push_back(e.get<std::string>());
+        }
         last_read_.clear();
         if (j.contains("last_read") && j["last_read"].is_object()) {
             for (const auto& [k, v] : j["last_read"].items())
@@ -754,6 +761,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["open_tabs"] = open_tabs_;
     j["active_tab"] = active_tab_;
     j["pinned_tabs"] = pinned_tabs_;
+    j["recent_threads"] = recent_threads_;
     if (!tab_layout_.empty()) {
         json layout = json::parse(tab_layout_, nullptr, false);
         if (layout.is_object()) j["tab_layout"] = std::move(layout);
@@ -1271,6 +1279,15 @@ void Settings::set_open_tabs(std::vector<std::string> ids, std::string activeId,
     open_tabs_ = std::move(ids);
     active_tab_ = std::move(activeId);
     pinned_tabs_ = std::move(pinnedIds);
+}
+
+const std::vector<std::string>& Settings::get_recent_threads() const {
+    return recent_threads_;
+}
+void Settings::set_recent_threads(std::vector<std::string> ids) {
+    if (ids == recent_threads_) return;
+    recent_threads_ = std::move(ids);
+    request_save();
 }
 
 const std::string& Settings::get_theme() const { return theme_; }

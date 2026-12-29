@@ -82,6 +82,7 @@ std::unique_ptr<afterhours::SystemBase> make_rename_modal_system();
 std::unique_ptr<afterhours::SystemBase> make_view_editor_system();
 std::unique_ptr<afterhours::SystemBase> make_new_thread_system();
 std::unique_ptr<afterhours::SystemBase> make_toast_system();
+std::unique_ptr<afterhours::SystemBase> make_navigation_overlay_system();
 // input_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_escape_system();
 std::unique_ptr<afterhours::SystemBase> make_pane_zoom_system();

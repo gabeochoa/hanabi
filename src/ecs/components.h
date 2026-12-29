@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <deque>
 #include <chrono>
+#include <cstdint>
 #include <future>
 #include <limits>
 #include <map>
@@ -1587,6 +1588,27 @@ struct AppComponent : public afterhours::BaseComponent {
     // asked the transcript for.
     std::map<int, std::vector<std::string>> paneJourney;
     std::map<int, int> paneJourneyAt;
+    // The recent-thread switcher while a modifier holds it up. The list
+    // is taken once, when the switcher opens, so reading order can't
+    // rearrange itself under the cursor; `hold` is the non-Shift part of
+    // whatever chord opened it, because releasing that is the commit and
+    // a reader may have bound the command somewhere else entirely.
+    struct RecentSwitcher {
+        bool open = false;
+        std::vector<std::string> ids;
+        int index = 0;
+        int pane = 0;
+        std::uint8_t hold = 0;
+    } recentSwitcher;
+    // A history swipe in progress, for the edge indicator. The command
+    // system owns the tracker and restates this each frame a gesture is
+    // locked, so the drawing never has to know what a phase is.
+    struct HistorySwipe {
+        int direction = 0;  // -1 back, 1 forward, 0 nothing to show
+        float progress = 0.0f;
+        bool armed = false;
+        std::string targetId;
+    } historySwipe;
     int requestDayStep = 0;
     int requestTurnStep = 0;
 

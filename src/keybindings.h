@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "navigation_history.h"
 #include "shortcuts.h"
 
 namespace hanabi::keybindings {
@@ -170,9 +171,10 @@ struct CommandInfo {
 // putting the caret back in the composer, and opening the row menu
 // from the keyboard are all things the app already does for a mouse or
 // an Escape press; before this registry there was no command to bind
-// them to, because the bindable set was the menu. Only the row menu
-// ships with a chord, and only while a list cursor exists to open it
-// for -- the rest are there to be bound, not to claim keys.
+// them to, because the bindable set was the menu. The navigation
+// commands below it have no menu row for a plainer reason: nine jump
+// rows and a switcher that only exists while a modifier is held aren't
+// things a menu can offer honestly.
 inline const std::vector<CommandInfo>& extra_commands() {
     static const std::vector<CommandInfo> all{
         {"close_panel", "Close Panel", "Keyboard", std::nullopt},
@@ -181,6 +183,18 @@ inline const std::vector<CommandInfo>& extra_commands() {
         {"show_row_menu", "Menu for the Focused Row", "Keyboard", std::nullopt},
         {"star_current_conversation", "Star or Unstar Current Conversation", "Keyboard",
          std::nullopt},
+        {"thread.recent.next", "Recent Threads, Next", "Keyboard", std::nullopt},
+        {"thread.recent.previous", "Recent Threads, Previous", "Keyboard",
+         std::nullopt},
+        {"thread.jump.1", "Go to Thread 1", "Keyboard", std::nullopt},
+        {"thread.jump.2", "Go to Thread 2", "Keyboard", std::nullopt},
+        {"thread.jump.3", "Go to Thread 3", "Keyboard", std::nullopt},
+        {"thread.jump.4", "Go to Thread 4", "Keyboard", std::nullopt},
+        {"thread.jump.5", "Go to Thread 5", "Keyboard", std::nullopt},
+        {"thread.jump.6", "Go to Thread 6", "Keyboard", std::nullopt},
+        {"thread.jump.7", "Go to Thread 7", "Keyboard", std::nullopt},
+        {"thread.jump.8", "Go to Thread 8", "Keyboard", std::nullopt},
+        {"thread.jump.9", "Go to Thread 9", "Keyboard", std::nullopt},
     };
     return all;
 }
@@ -329,9 +343,9 @@ struct Registry {
 };
 
 // The registry in force: the menu bindings the reader recorded, as
-// unconditional rules in menu order; the one keyboard command that
-// ships bound, conditioned on there being a row to open; then the
-// reader's rules, which is why theirs win.
+// unconditional rules in menu order; the keyboard commands that ship
+// bound, the row menu conditioned on there being a row to open; then
+// the reader's rules, which is why theirs win.
 inline Registry build(const shortcuts::Bindings& bindings,
                       const std::vector<Rule>& reader) {
     Registry out;
@@ -345,6 +359,24 @@ inline Registry build(const shortcuts::Bindings& bindings,
     }
     out.rules.push_back({{afterhours::keys::F10, shortcuts::ShiftModifier},
                          "show_row_menu", *parse_when("listCursor"), false});
+    // Navigation on Control, because Command's digits are spoken for
+    // several times over and Control+Tab already walks the tab strip in
+    // strip order. The grave key sits beside those digits, so the
+    // switcher and the jumps are one neighbourhood of the keyboard: hold
+    // Control and tap ` to walk the threads you've been reading, or a
+    // digit to land on a thread you haven't opened yet. A reader's own
+    // rules still come after these and can put any of it elsewhere.
+    out.rules.push_back({{afterhours::keys::GRAVE, shortcuts::ControlModifier},
+                         "thread.recent.next", When{}, false});
+    out.rules.push_back(
+        {{afterhours::keys::GRAVE,
+          static_cast<std::uint8_t>(shortcuts::ControlModifier |
+                                    shortcuts::ShiftModifier)},
+         "thread.recent.previous", When{}, false});
+    for (int slot = 1; slot <= 9; ++slot)
+        out.rules.push_back(
+            {{afterhours::keys::ZERO + slot, shortcuts::ControlModifier},
+             navigation::jump_command(slot), When{}, false});
     for (const auto& rule : reader) out.rules.push_back(rule);
     return out;
 }

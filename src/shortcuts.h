@@ -1005,9 +1005,19 @@ inline Validation validate_chord(Shortcut candidate) {
                              (candidate.modifiers & CommandModifier) == 0;
     const bool controlModel = candidate.key == M &&
                               candidate.modifiers == ControlModifier;
+    // Control with the grave key or a digit types nothing a field owns
+    // either, and those are the families the recent-thread switcher and
+    // the thread jumps live in: Command's digits already mean workspaces,
+    // tabs and views, depending on what rides along with them.
+    const bool controlNavigation =
+        (candidate.key == GRAVE ||
+         (candidate.key >= ONE && candidate.key <= NINE)) &&
+        (candidate.modifiers == ControlModifier ||
+         candidate.modifiers ==
+             static_cast<std::uint8_t>(ControlModifier | ShiftModifier));
     const bool functionKey = candidate.key >= F1 && candidate.key <= F12;
     if ((candidate.modifiers & CommandModifier) == 0 && !controlTab &&
-        !optionArrow && !controlModel && !functionKey)
+        !optionArrow && !controlModel && !controlNavigation && !functionKey)
         return {
             false,
             "Include Command so normal typing and navigation stay unchanged."};

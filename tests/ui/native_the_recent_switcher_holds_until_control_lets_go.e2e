@@ -1,0 +1,79 @@
+# NATIVE ARM, real input: holding Control brings up the threads that were
+# actually read, in that order, and letting it go is what lands somewhere.
+#
+# This has to be a real window with real modifier state. The switcher is
+# the first chord in the app whose meaning is that a modifier stays down,
+# so an injected press-and-release would pass against an implementation
+# that never saw a hold at all. `native_mods` posts the flags-changed
+# events and leaves them held across the commands that follow, which is
+# the part `native_key` couldn't script before.
+#
+# The visits come first, through the tabs, because the recent list has to
+# be the app's own record rather than a fixture somebody seeded: t6, t7,
+# t8, then t2 again, so the list reads t2, t8, t7, t6. Two taps reach t7,
+# Shift turns the chord around to t8, and the thread on screen doesn't
+# move until Control lets go. Escape then proves the other ending.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6","t7","t8"],"active_tab":"t2","theme":"dark","hide_sessions_matching":"stickers"}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 20
+click_ui tab_t6
+wait_frames 20
+click_ui tab_t7
+wait_frames 20
+click_ui tab_t8
+wait_frames 20
+click_ui tab_t2
+wait_frames 24
+expect_open t2
+native_mode on
+wait_frames 4
+
+# kVK_ANSI_Grave is 50. One tap picks the thread read before this one,
+# and the pane stays where it was while the panel is up.
+native_mods down ctrl
+wait_frames 2
+native_key 50 `
+wait_frames 8
+assert_ui recent_switcher hidden=false
+assert_ui recent_switcher_row_t8 hidden=false
+assert_ui recent_switcher_row_t6 hidden=false
+expect_text "Recent threads"
+expect_open t2
+native_key 50 `
+wait_frames 8
+native_mods down shift
+wait_frames 2
+native_key 50 ~
+wait_frames 8
+native_mods up shift
+wait_frames 4
+assert_ui recent_switcher hidden=false
+native_mods up ctrl
+wait_frames 24
+expect_no_ui recent_switcher
+expect_open t8
+
+# Escape cancels, so letting Control go afterwards lands nowhere new.
+native_mods down ctrl
+wait_frames 2
+native_key 50 `
+wait_frames 8
+assert_ui recent_switcher hidden=false
+native_key 53
+wait_frames 8
+expect_no_ui recent_switcher
+native_mods up ctrl
+wait_frames 16
+expect_open t8
+
+# And a digit reaches a thread that has no tab yet, which Command's
+# digits never could. kVK_ANSI_3 is 20.
+expect_no_ui tab_t9
+native_key 20 3 ctrl
+wait_frames 24
+expect_open t9
+native_key 18 1 ctrl
+wait_frames 24
+expect_open r5
