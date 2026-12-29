@@ -1,0 +1,18 @@
+# The Companion's diff honours the same layout as a diff card: every hunk,
+# with the old side beside the new one and an added line opposite a blank.
+# The mock's hunks name only the new offsets, so this viewer shows no line
+# numbers rather than inventing the old ones.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","diff_layout":"split","diff_colors":"blue_orange"}
+require_thread t2
+open_companion D1234
+wait_frames 20
+click_ui companion_file_0
+wait_frames 20
+assert_ui companion_split_full_0 hidden=false
+assert_ui companion_split_row_1 hidden=false
+expect_ui_rel companion_split_left_1 same_y companion_split_right_1
+expect_text "return 1;"
+expect_text "return 2;"
+expect_text "@@ lines 80"
+expect_text "one more line"

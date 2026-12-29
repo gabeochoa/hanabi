@@ -83,19 +83,30 @@ inline const std::vector<Menu>& menus() {
                        {cmd(Command::NewTask), cmd(Command::NewTab), sep(),
                         cmd(Command::CloseTab), cmd(Command::CloseKeptTab), sep(),
                         cmd(Command::ExportAsMarkdown), cmd(Command::CopyConversation),
-                        sep(), cmd(Command::ArchiveCurrentConversation)}});
+                        sep(), cmd(Command::SettleThread),
+                        cmd(Command::ArchiveCurrentConversation)}});
         out.push_back({"Edit",
                        {sys("Undo", "undo:", {key::Z, CommandModifier}),
                         sys("Redo", "redo:",
                             {key::Z, static_cast<std::uint8_t>(CommandModifier |
                                                                ShiftModifier)}),
-                        sep(), sys("Cut", "cut:", {key::X, CommandModifier}),
+                        sep(),
+                        sys("Cut", "cut:", {key::X, CommandModifier}),
                         sys("Copy", "copy:", {key::C, CommandModifier}),
                         sys("Paste", "paste:", {key::V, CommandModifier}),
-                        sys("Select All", "selectAll:", {key::A, CommandModifier}), sep(),
-                        cmd(Command::FindInThread), cmd(Command::FindNext),
-                        cmd(Command::FindPrevious), sep(), cmd(Command::PreviousDay),
-                        cmd(Command::NextDay), sep(), cmd(Command::ChooseModel)}});
+                        sys("Select All", "selectAll:", {key::A, CommandModifier}),
+                        sep(),
+                        cmd(Command::FindInThread),
+                        cmd(Command::FindNext),
+                        cmd(Command::FindPrevious),
+                        sep(),
+                        cmd(Command::PreviousDay),
+                        cmd(Command::NextDay),
+                        cmd(Command::PreviousTurn),
+                        cmd(Command::NextTurn),
+                        sep(),
+                        cmd(Command::ChooseModel),
+                       }});
         Menu view{"View",
                   {cmd(Command::OpenPalette), cmd(Command::CatchUp),
                    cmd(Command::LiveAgents), cmd(Command::SearchSessions),
@@ -214,11 +225,14 @@ inline std::string_view purpose_of(Command c) {
         case C::ExportAsMarkdown:
         case C::CopyConversation:
         case C::ArchiveCurrentConversation:
+        case C::SettleThread:
         case C::FindInThread:
         case C::FindNext:
         case C::FindPrevious:
         case C::PreviousDay:
         case C::NextDay:
+        case C::PreviousTurn:
+        case C::NextTurn:
         case C::ChooseModel:
         case C::PreviousConversation:
         case C::NextConversation:

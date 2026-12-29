@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace hanabi::unified_diff {
@@ -12,7 +13,27 @@ enum class Kind { Header, Hunk, Added, Removed, Context, Marker };
 struct Line {
     Kind kind;
     std::string text;
+    // File line numbers from the hunk header; 0 where the patch doesn't
+    // say (headers, markers, and the side a change has no line on).
+    int old_no = 0;
+    int new_no = 0;
 };
+
+// "@@ -12,7 +14,9 @@ ..." -> {12, 14}; a count may be left off, and a
+// header this can't read gives {0, 0} rather than a guessed number.
+inline std::pair<int, int> hunk_starts(std::string_view line) {
+    const auto number_after = [&](char sign) {
+        const std::size_t at = line.find(sign);
+        if (at == std::string_view::npos) return 0;
+        int n = 0;
+        std::size_t i = at + 1;
+        if (i >= line.size() || line[i] < '0' || line[i] > '9') return 0;
+        while (i < line.size() && line[i] >= '0' && line[i] <= '9')
+            n = n * 10 + (line[i++] - '0');
+        return n;
+    };
+    return {number_after('-'), number_after('+')};
+}
 
 struct File {
     std::string old_path;
@@ -75,6 +96,7 @@ inline Parse parse(std::string_view body) {
     if (!looks_like(body)) return out;
     File* cur = nullptr;
     bool inHunk = false;
+    int oldNo = 0, newNo = 0;
     std::size_t at = 0;
     while (at <= body.size()) {
         const std::size_t nl = body.find('\n', at);
@@ -94,17 +116,24 @@ inline Parse parse(std::string_view body) {
             out.lines.push_back({Kind::Header, std::string(line)});
         } else if (line.rfind("@@", 0) == 0) {
             inHunk = true;
+            const auto starts = hunk_starts(line);
+            oldNo = starts.first;
+            newNo = starts.second;
             out.lines.push_back({Kind::Hunk, std::string(line)});
         } else if (inHunk && !line.empty() && line[0] == '+') {
-            out.lines.push_back({Kind::Added, std::string(line)});
+            out.lines.push_back({Kind::Added, std::string(line), 0, newNo ? newNo++ : 0});
             ++out.additions;
             if (cur) ++cur->additions;
         } else if (inHunk && !line.empty() && line[0] == '-') {
-            out.lines.push_back({Kind::Removed, std::string(line)});
+            out.lines.push_back({Kind::Removed, std::string(line), oldNo ? oldNo++ : 0, 0});
             ++out.deletions;
             if (cur) ++cur->deletions;
         } else if (inHunk && (line.empty() || line[0] == ' ' || line[0] == '\\')) {
-            out.lines.push_back({Kind::Context, std::string(line)});
+            if (!line.empty() && line[0] == '\\')
+                out.lines.push_back({Kind::Context, std::string(line)});
+            else
+                out.lines.push_back({Kind::Context, std::string(line),
+                                     oldNo ? oldNo++ : 0, newNo ? newNo++ : 0});
         } else {
             inHunk = false;
             out.lines.push_back({Kind::Marker, std::string(line)});

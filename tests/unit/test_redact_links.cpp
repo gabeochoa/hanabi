@@ -377,6 +377,82 @@ static void test_credential_shapes_still_mask() {
 }
 
 
+// The composer's guard and broadcast mode. Keys are assembled at run
+// time from pieces that say FAKE, so no line of this file carries a
+// whole key shape for a secret scanner to mistake for a real one.
+static void test_the_guard_takes_keys_out_and_keeps_only_labels() {
+    std::printf("-- the guard takes keys out and keeps only labels\n");
+    using hanabi::redact::quarantine_secrets;
+    const std::string key = std::string("sk-proj-") + "FAKEFAKE" + "000011112222";
+    auto q = quarantine_secrets("deploy with " + key + " please");
+    CHECK(q.text == "deploy with please");
+    CHECK(q.labels.size() == 1 && q.labels[0] == "API key");
+    // A labelled key leaves its label, so the reader can see what the
+    // message lost; two secrets keep two labels, in order.
+    q = quarantine_secrets("api_key=" + std::string("FAKE") +
+                           "1234567890fake and Bearer " +
+                           "abcdef0123456789abcdef01");
+    CHECK(q.text.find("api_key=") != std::string::npos);
+    CHECK(q.text.find("1234567890fake") == std::string::npos);
+    CHECK(q.text.find("abcdef0123456789") == std::string::npos);
+    CHECK(q.labels.size() == 2 && q.labels[1] == "Access token");
+    // A private-key block goes whole, body included.
+    q = quarantine_secrets("here\n-----BEGIN PRIVATE KEY-----\n"
+                           "FAKEFAKEFAKE\n-----END PRIVATE KEY-----\nthanks");
+    CHECK(q.labels.size() == 1 && q.labels[0] == "Private key");
+    CHECK(q.text.find("FAKE") == std::string::npos);
+    CHECK(q.text.find("thanks") != std::string::npos);
+    // URL secrets count too: a presigned address is a credential with
+    // a path attached.
+    q = quarantine_secrets("get https://e.com/f?token=" +
+                           std::string("FAKEFAKE") + "1234567890&page=2");
+    CHECK(q.labels.size() == 1);
+    CHECK(q.text.find("page=2") != std::string::npos);
+    // The floor: short labelled values and ordinary long things stay
+    // sendable. Blocking these is how a guard teaches people to route
+    // around it.
+    for (const std::string& text : {
+             std::string("password=hunter2 is the example"),
+             std::string("token_count=123456789012345678901234567890"),
+             std::string("cache_key=user_profile_settings_v2"),
+             std::string("commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b"),
+             std::string("key: value, pwd: ~/projects/hanabi/src"),
+             std::string("see https://example.com/getting-started/guide"),
+         }) {
+        const auto clean = quarantine_secrets(text);
+        CHECK(clean.labels.empty());
+        CHECK(clean.text == text);
+    }
+}
+
+static void test_broadcast_masks_addresses_and_nothing_else() {
+    std::printf("-- broadcast masks addresses and nothing else\n");
+    const std::string text =
+        "ask jo.river+ops@example.com. Host 192.0.2.44:8080, "
+        "v6 2001:db8::44, at 12:34:56, version 1.2.3.4.5, "
+        "docs https://example.com/a/b, mac aa:bb:cc:dd:ee:ff";
+    CHECK(redact_secrets(text) == text);
+    hanabi::redact::set_broadcast_mode(true);
+    const std::string shown = redact_secrets(text);
+    CHECK(shown.find("jo.river") == std::string::npos);
+    CHECK(shown.find("192.0.2.44") == std::string::npos);
+    CHECK(shown.find("2001:db8") == std::string::npos);
+    CHECK(shown.find("[email]") != std::string::npos);
+    CHECK(shown.find("[IP]:8080") != std::string::npos);
+    // Clocks, five-part versions, hosts and hardware addresses aren't
+    // addresses a viewer can use, so they stay readable.
+    CHECK(shown.find("12:34:56") != std::string::npos);
+    CHECK(shown.find("1.2.3.4.5") != std::string::npos);
+    CHECK(shown.find("https://example.com/a/b") != std::string::npos);
+    CHECK(shown.find("aa:bb:cc:dd:ee:ff") != std::string::npos);
+    // An address in a link masks too, and loopback in IPv6 form.
+    CHECK(redact_secrets("[box](https://192.0.2.9/x) and ::1")
+              .find("192.0.2.9") == std::string::npos);
+    hanabi::redact::set_broadcast_mode(false);
+    CHECK(redact_secrets(text) == text);
+}
+
+
 int main() {
     std::printf("=== redact/link regression tests ===\n");
     test_links_survive_redaction_byte_for_byte();
@@ -385,6 +461,8 @@ int main() {
     test_near_misses_stay_verbatim();
     test_ordinary_text_is_not_redacted();
     test_credential_shapes_still_mask();
+    test_the_guard_takes_keys_out_and_keeps_only_labels();
+    test_broadcast_masks_addresses_and_nothing_else();
     if (g_failures == 0) {
         std::printf("ALL REDACT LINK TESTS PASSED\n");
         return 0;

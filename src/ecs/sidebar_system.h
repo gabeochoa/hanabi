@@ -937,9 +937,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                            const std::set<std::string>& snoozed) const {
         hanabi::prof::Scope _p("sidebar.view_counts");
         const auto rules = visibility_rules(app);
+        const auto& settlement = settlement_inputs();
         if (viewCountsValid_ &&
             viewCountsRevision_ == app.sessionCatalogRevision &&
             viewCountsSnoozed_ == snoozed &&
+            viewCountsSettlement_ == settlement &&
             viewCountsRules_.showHidden == rules.showHidden &&
             viewCountsRules_.hidePattern == rules.hidePattern &&
             viewCountsRules_.showAutomation == rules.showAutomation)
@@ -948,12 +950,14 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         for (const auto& s : app.sessions) {
             if (model::is_archived(s) || snoozed.count(s.id) > 0) continue;
             if (!model::sidebar_visible(s, rules)) continue;
+            if (model::settlement_of(s, false, settlement).settled) continue;
             if (model::in_blocked_view(s)) ++c.blocked;
             else if (model::in_review_view(s)) ++c.review;
         }
         c.home = c.blocked + c.review;
         viewCountsRevision_ = app.sessionCatalogRevision;
         viewCountsSnoozed_ = snoozed;
+        viewCountsSettlement_ = settlement;
         viewCountsRules_ = rules;
         viewCounts_ = c;
         viewCountsValid_ = true;
@@ -1567,6 +1571,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::deque<api::SessionSummary> savedCold_;
     mutable std::uint64_t viewCountsRevision_ = 0;
     mutable std::set<std::string> viewCountsSnoozed_;
+    mutable hanabi::settlement::Inputs viewCountsSettlement_;
     mutable model::VisibilityRules viewCountsRules_;
     mutable ViewCounts viewCounts_;
     mutable bool viewCountsValid_ = false;
@@ -1587,6 +1592,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::vector<std::string> railSessions_;
     std::uint64_t railRevision_ = 0;
     bool railShowAuto_ = false;
+    hanabi::settlement::Inputs railSettlement_;
     rail::Scroll railScroll_;
     RectangleType railViewRect_{};
     rail::Hover railHover_;
