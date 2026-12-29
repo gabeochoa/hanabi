@@ -7,7 +7,7 @@
 #include "system_prelude.h"
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
-#include "bidi_preview.h"
+#include "bidi_label.h"
 #include "main_pane_system.h"
 #include "../plugins/native_plugins.h"
 #include "../ui/title_emoji.h"
@@ -635,12 +635,9 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
     // The same picture the row and tab drew, so opening a chat
     // doesn't turn its name back into a diamond. The renderer's own
     // ellipsis prices inline boxes, so a narrow pane still cuts the
-    // title in the right place.
-    hanabi::title_emoji::apply(
-        titleCfg, headerTitle,
-        theme::color::to_color(theme::roles().header_ink),
-        theme::type::EMPHASIS);
-    div(ctx, mk(band.ent(), 2), titleCfg);
+    // title in the right place. The helper keeps that bargain for a
+    // line it reorders.
+    bidi::label(ctx, mk(band.ent(), 2), titleCfg, bidi::titled());
     if (running)
         div(ctx, mk(band.ent(), 3),
             ComponentConfig{}

@@ -23,6 +23,7 @@
 #include "components.h"
 #include "scroll_keep.h"
 #include "ui_imports.h"
+#include "bidi_label.h"
 
 namespace ecs::board_ui {
 
@@ -47,7 +48,7 @@ inline void label(UIContext<InputAction>& ctx, Entity& parent, int id,
         .with_debug_name(dbg));
     if (emphasis) cfg.with_font_weight(theme::type::EMPHASIS);
     if (layer != 0) cfg.with_render_layer(layer);
-    div(ctx, mk(parent, id), cfg);
+    bidi::label(ctx, mk(parent, id), cfg);
 }
 
 inline bool text_button(UIContext<InputAction>& ctx, Entity& parent, int id,

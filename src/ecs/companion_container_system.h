@@ -20,6 +20,7 @@
 #include "companion_open.h"
 #include "components.h"
 #include "ui_imports.h"
+#include "bidi_label.h"
 
 namespace ecs {
 
@@ -84,7 +85,7 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                       TextAlignment align = TextAlignment::Left, int layer = kLayer,
                       afterhours::colors::FontWeight weight =
                           afterhours::colors::FontWeight::Regular) {
-        div(ctx, mk(parent, id),
+        bidi::label(ctx, mk(parent, id),
             ComponentConfig{}
                 .with_label(text.empty() ? std::string(" ") : text)
                 .with_size(ComponentSize{pixels(w), pixels(h)})

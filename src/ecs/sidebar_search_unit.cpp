@@ -354,9 +354,8 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
                     .with_click_activation(ClickActivationMode::Press)
                     .with_corner_radius(6.0f)
                     .with_debug_name("sb_view_section_row_" + rows[i]->id));
-            hanabi::title_emoji::apply(rowCfg, rows[i]->title,
-                                       theme::text_primary());
-            auto b = button(ctx, mk(parent, base++), rowCfg);
+            auto b = bidi::button(ctx, mk(parent, base++), rowCfg,
+                                  bidi::titled());
             listContentY_ += 25.0f;
             if (b) app.requestOpenTab = rows[i]->id;
         }
@@ -428,7 +427,7 @@ void SidebarSystem::render_snippet(UIContext<InputAction>& ctx, Entity& parent,
         sd.query += term;
     }
     ecs::LineDrawState* sdp = &sd;
-    div(ctx, ep,
+    bidi::label(ctx, ep,
         ComponentConfig{}
             .with_label(shown)
             .with_size(ComponentSize{pixels(w), pixels(kSnippetH)})
@@ -439,7 +438,9 @@ void SidebarSystem::render_snippet(UIContext<InputAction>& ctx, Entity& parent,
             .with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Ellipsis)
             .with_roundness(0.0f)
-            .with_on_draw_bg([sdp](RectangleType r) {
+            .with_on_draw_bg([sdp, bands = !bidi::needs_bidi(shown)](
+                                 RectangleType r) {
+                if (!bands) return;  // logical bands, reordered line
                 std::size_t at = 0;
                 while (at < sdp->query.size()) {
                     const std::size_t cut = sdp->query.find('\x1f', at);

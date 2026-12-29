@@ -25,7 +25,7 @@ void SidebarSystem::render_section_title(UIContext<InputAction>& ctx, Entity& ro
         std::ceil(theme::text_px(name, theme::type::CHROME_BODY,
                                  theme::type::EMPHASIS)),
         std::max(1.0f, width - kAhTextInset - tallyW));
-    div(ctx, mk(row, 1),
+    bidi::label(ctx, mk(row, 1),
         ComponentConfig{}
             .with_label(name)
             .with_size(ComponentSize{pixels(nameW), pixels(height)})
@@ -1147,7 +1147,7 @@ void SidebarSystem::panel_item(UIContext<InputAction>& ctx, Entity& parent, int 
             .with_roundness(0.0f)
             .with_debug_name("sv_label"));
         if (active) cfg.with_font_weight(theme::type::EMPHASIS);
-        div(ctx, mk(row.ent(), 2), cfg);
+        bidi::label(ctx, mk(row.ent(), 2), cfg);
     }
     if (showCount) {
         const theme::Color badge = theme::attention_badge();
@@ -1311,7 +1311,7 @@ void SidebarSystem::render_multiplexes(UIContext<InputAction>& ctx, Entity& pare
                                        theme::chrome::sidebar(), 13.0f);
                 })
                 .with_debug_name("sb_multiplex_icon"));
-        div(ctx, mk(row.ent(), 2),
+        bidi::label(ctx, mk(row.ent(), 2),
             ComponentConfig{}
                 .with_label(name)
                 .with_size(ComponentSize{pixels(panelW - 48.0f), pixels(18)})

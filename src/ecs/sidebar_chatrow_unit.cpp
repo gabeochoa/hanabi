@@ -296,7 +296,11 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         ecs::LineDrawState* tdp = &td;
         ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig{}
             .with_label(fitted)
-            .with_on_draw_bg([tdp](RectangleType r) {
+            .with_on_draw_bg([tdp, bands = !bidi::needs_bidi(fitted)](
+                                 RectangleType r) {
+                // The bands are priced from logical offsets, so under a
+                // reordered title they'd light the wrong words.
+                if (!bands) return;
                 std::size_t at = 0;
                 while (at < tdp->query.size()) {
                     const std::size_t cut = tdp->query.find('\x1f', at);
@@ -321,14 +325,10 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         if (unread > 0)
             cfg.with_font_weight(afterhours::colors::FontWeight::Bold);
         // The robot in a chat's name draws as the platform's picture,
-        // in the box fit_to_width already priced for it. The search
-        // bands above still read the fitted words, so a query can't
-        // light a placeholder nobody typed.
-        hanabi::title_emoji::apply(
-            cfg, fitted, titleColor,
-            unread > 0 ? afterhours::colors::FontWeight::Bold
-                       : afterhours::colors::FontWeight::Regular);
-        div(ctx, titleEp, cfg);
+        // in the box fit_to_width already priced for it, and the helper
+        // does that after ordering because it needs the cluster. The
+        // search bands above still read the fitted words.
+        bidi::label(ctx, titleEp, cfg, bidi::titled());
     }
     bool bellClicked = false;
     if (marksFit && !threadTheme.accent.empty()) {

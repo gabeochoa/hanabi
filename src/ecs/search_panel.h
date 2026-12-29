@@ -37,6 +37,7 @@
 #include "sidebar_buckets.h"
 #include "../core/surface_tabs.h"
 #include "ui_imports.h"
+#include "bidi_label.h"
 
 namespace ecs {
 
@@ -407,7 +408,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                     .with_debug_name("search_panel_row_" + row->id));
             card.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
                 [](Entity&) {});
-            div(ctx, mk(card.ent(), 1),
+            bidi::label(ctx, mk(card.ent(), 1),
                 ComponentConfig{}
                     .with_label(row->title)
                     .with_size(ComponentSize{pixels(colW - 16.0f), pixels(20)})
@@ -424,7 +425,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                 shown += snippet->text;
                 if (const auto more = snippet->more_line(); !more.empty())
                     shown += "  \xc2\xb7  " + more;
-                div(ctx, mk(card.ent(), 2),
+                bidi::label(ctx, mk(card.ent(), 2),
                     ComponentConfig{}
                         .with_label(shown)
                         .with_size(ComponentSize{pixels(colW - 16.0f), pixels(18)})
@@ -464,7 +465,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                             !chip.empty())
                             shown += std::string(chip) + "  \xc2\xb7  ";
                         shown += line.text;
-                        div(ctx, mk(scroll.ent(), rowId++),
+                        bidi::label(ctx, mk(scroll.ent(), rowId++),
                             ComponentConfig{}
                                 .with_label(shown)
                                 .with_size(ComponentSize{pixels(colW - 32.0f), pixels(18)})

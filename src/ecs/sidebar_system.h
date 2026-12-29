@@ -97,6 +97,7 @@
 #include "../ui/field_caret.h"
 #include "../ui/field_chrome.h"
 #include "ui_imports.h"
+#include "bidi_label.h"
 
 namespace ecs {
 
@@ -329,7 +330,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                        .with_flex_direction(FlexDirection::Column)
                        .with_flex_wrap(FlexWrap::NoWrap)
                        .with_transparent_bg());
-           div(ctx, mk(text.ent(), 1),
+           bidi::label(ctx, mk(text.ent(), 1),
                ComponentConfig{}
                    .with_label(fmtutil::ellipsize(child.title, 30))
                    .with_size(ComponentSize{percent(1.0f), pixels(17)})
@@ -337,7 +338,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
                    .with_custom_text_color(theme::text_primary())
                    .with_font_size(theme::type::SM)
                    .with_alignment(TextAlignment::Left));
-           div(ctx, mk(text.ent(), 2),
+           bidi::label(ctx, mk(text.ent(), 2),
                ComponentConfig{}
                    .with_label(parentTitle)
                    .with_size(ComponentSize{percent(1.0f), pixels(13)})
