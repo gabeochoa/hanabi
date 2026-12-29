@@ -1,0 +1,60 @@
+# The row-layout editor, end to end. Two threads are opened first, because
+# that's where their model and file changes come from -- neither rides the
+# catalog row -- and then both facts are dragged from Hidden onto the second
+# line. The list beside Settings grows to two lines at once, and the row
+# nobody opened keeps its place rather than inventing a model for itself.
+#
+# settings: {"window_width":1280,"window_height":900,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","session_grouping":"flat"}
+# env: HANABI_CHANGES_DEMO=1 HANABI_COMPOSER_DEMO=1 HANABI_FOLDER_DEMO=1 HANABI_MOCK_TITLES="t1=watering config ready for a decision;t2=harvest totals need a decision"
+require_thread t1
+wait_frames 14
+click_ui chat_row_id_t2
+wait_frames 16
+require_thread t2
+mouse_move 900 500
+wait_frames 6
+expect_no_ui row_second_line
+expect_no_ui row_fact_model
+
+click_ui sb_settings
+wait_frames 16
+type "row layout"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 12
+expect_text "Sidebar thread row layout"
+expect_text "First line"
+expect_text "Second line"
+expect_text "Rows stay one line"
+expect_text "Branch and linked change on a row"
+
+# File changes first, then the model beside it.
+mouse_down_ui settings_thread_row_chip_changes
+wait_frames 4
+assert_ui settings_thread_row_drag_ghost hidden=false
+hover_ui settings_thread_row_lane_1
+wait_frames 4
+mouse_up
+wait_frames 10
+mouse_down_ui settings_thread_row_chip_model
+wait_frames 4
+hover_ui settings_thread_row_lane_1
+wait_frames 4
+mouse_up
+wait_frames 12
+
+# The list beside Settings is the proof: t1 changed two files, t2 carries
+# the model its attach reported, and every row took the same pitch.
+assert_any_ui row_second_line hidden=false
+assert_any_ui row_fact_changes hidden=false
+assert_any_ui row_fact_model hidden=false
+expect_text "2 files"
+reload_settings
+wait_frames 10
+assert_any_ui row_second_line hidden=false
+
+# Reset is the way back to the one-line row.
+click_ui settings_thread_row_layout_reset
+wait_frames 12
+expect_no_ui row_second_line
+expect_text "Rows stay one line"

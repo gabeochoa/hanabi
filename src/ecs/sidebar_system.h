@@ -716,6 +716,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     static constexpr float kRowHeight = 25.0f;
     // The snippet line a row grows while the list is being searched.
     static constexpr float kSnippetH = 16.0f;
+    // A thread row with facts on its second line. Every thread row takes
+    // this height once the reader puts anything there, including rows
+    // that have none of those facts yet: the list windows itself by
+    // arithmetic, drags resolve a drop slot by subtraction, and both
+    // need one pitch. A per-row height would buy a little room and cost
+    // the list its scrollbar, its drag and its ability to reach row 300.
+    static constexpr float kTwoLineRowHeight = 42.0f;
+    static float thread_row_height() {
+        return Settings::get().get_thread_row_layout().two_line()
+                   ? kTwoLineRowHeight
+                   : kRowHeight;
+    }
     // A session row's left inset and its leading status-glyph slot. The reference app puts
     // the glyph's centre at x=15.5 and the title's first ink at x=28, so the
     // slot is 13 wide from kSbInset.
@@ -1594,6 +1606,16 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     RectangleType railViewRect_{};
     rail::Hover railHover_;
     double railClock_ = 0.0;
+    // The full row's card, on the rail's own hover machine: resting opens
+    // it, a card that's up follows the pointer to the next row at once,
+    // and leaving the rows closes it after a short grace. Each row that
+    // finds the pointer on itself says so here, with its rect, because
+    // the card draws after the list and nothing else still knows where
+    // that row landed.
+    rail::Hover rowHover_{.delay = 0.45};
+    std::string rowUnderPointer_;
+    RectangleType rowUnderRect_{};
+    RectangleType rowShownRect_{};
     bool focusSearchNext_ = false;
     std::string searchQueryWas_;
     int sectionTotalBefore_ = -1;
@@ -1717,7 +1739,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // as an argument instead of this growing a second row renderer.
     static float band_rows_h(std::size_t rows) {
         return std::min(kSbBandScrollH,
-                        static_cast<float>(rows) * kRowHeight);
+                        static_cast<float>(rows) * thread_row_height());
     }
 
     float chat_sections_height(const AppComponent& app) const {
@@ -1973,7 +1995,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // screen; uncapped Pinned, Needs you, Recents and Archived need the
     // cumulative offset or every section builds the same screenful.
     RowWindow row_window(Entity& parent, int limit, bool uniformHeight,
-                         float rowsTop = 0.0f) const {
+                         float rowsTop = 0.0f,
+                         float pitch = kRowHeight) const {
         RowWindow w;
         w.last = limit;
         if (!parent.has<afterhours::ui::HasScrollView>()) return w;
@@ -1983,7 +2006,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             // Frame one has no viewport yet. A bounded first screenful is
             // enough; building the lot is what a 2,000-child parent punishes.
             w.last = std::min(limit, 60);
-            w.below = static_cast<float>(limit - w.last) * kRowHeight;
+            w.below = static_cast<float>(limit - w.last) * pitch;
             return w;
         }
         const float pending =
@@ -1991,19 +2014,19 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         const int overscan =
             kOverscanRows +
             std::min(kFlingOverscanRows,
-                     static_cast<int>(pending / kRowHeight) + 1) +
+                     static_cast<int>(pending / pitch) + 1) +
             (uniformHeight ? 0 : 6);
         const float top = sv.scroll_offset.y - rowsTop;
-        int first = static_cast<int>(std::floor(top / kRowHeight)) - overscan;
-        int span = static_cast<int>(viewH / kRowHeight) + 2 + 2 * overscan;
+        int first = static_cast<int>(std::floor(top / pitch)) - overscan;
+        int span = static_cast<int>(viewH / pitch) + 2 + 2 * overscan;
         if (span > kMaxWindowRows) span = kMaxWindowRows;
         int last = first + span;
         first = std::clamp(first, 0, limit);
         last = std::clamp(last, first, limit);
         w.first = first;
         w.last = last;
-        w.above = static_cast<float>(first) * kRowHeight;
-        w.below = static_cast<float>(limit - last) * kRowHeight;
+        w.above = static_cast<float>(first) * pitch;
+        w.below = static_cast<float>(limit - last) * pitch;
         return w;
     }
 
@@ -2185,6 +2208,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void render_snippet(UIContext<InputAction>& ctx, Entity& parent,
                         const std::string& text, const std::string&,
                         float panelW);
+
+    // The card a full thread row opens when the pointer rests on it:
+    // everything this Mac knows about the thread, whether or not the row
+    // has room for it. Drawn after the list, beside the sidebar.
+    void render_thread_hover_card(UIContext<InputAction>& ctx, Entity& uiRoot,
+                                  AppComponent& app,
+                                  const LayoutComponent::Rect& r);
 
     // ---- high-signal chat row ----
     // `panelW` is the live sidebar width (LayoutComponent::sidebar.width).

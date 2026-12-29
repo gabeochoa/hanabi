@@ -946,6 +946,262 @@ void SettingsSystem::render_background_row(UIContext<InputAction>& ctx, Entity& 
     }
 }
 
+void SettingsSystem::render_thread_row_layout_row(UIContext<InputAction>& ctx,
+                                                  Entity& parent,
+                                                  AppComponent& app) {
+    (void)app;
+    namespace rows = hanabi::thread_rows;
+    row_name(ctx, parent, row_element_id(), "Sidebar thread row layout",
+             "settings_thread_row_layout");
+    // Enter on this row shouldn't quietly reset an arrangement somebody
+    // made by hand, so the keyboard activation ends here.
+    rowActivate_ = false;
+    if (action_button(ctx, parent, row_element_id(1), "Reset",
+                      "settings_thread_row_layout_reset")) {
+        Settings::get().set_thread_row_layout(rows::default_layout());
+        rowLayoutDrag_.reset();
+    }
+    pendingRowLine_ = nullptr;
+
+    const rows::Layout layout = Settings::get().get_thread_row_layout();
+    const auto inside = [&](const RectangleType& r) {
+        return r.width > 0.0f && ctx.mouse.pos.x >= r.x &&
+               ctx.mouse.pos.x < r.x + r.width && ctx.mouse.pos.y >= r.y &&
+               ctx.mouse.pos.y < r.y + r.height;
+    };
+    // A drop resolves against the lanes as they stood last frame, which
+    // is where the reader aimed. Releasing anywhere else leaves the
+    // layout alone, the way cancelling a drag should.
+    if (rowLayoutDrag_ && !ctx.mouse.left_down) {
+        if (ctx.mouse.just_released)
+            for (int lane = 0; lane < 3; ++lane) {
+                if (!inside(rowLayoutLaneRects_[static_cast<std::size_t>(lane)]))
+                    continue;
+                const auto to = static_cast<rows::Lane>(lane);
+                std::size_t index = 0;
+                for (const rows::Item chip : layout.lane(to)) {
+                    if (chip == *rowLayoutDrag_) continue;
+                    const RectangleType& r =
+                        rowLayoutChipRects_[static_cast<std::size_t>(chip)];
+                    if (r.width <= 0.0f) continue;
+                    if (ctx.mouse.pos.y >= r.y + r.height ||
+                        (ctx.mouse.pos.y >= r.y &&
+                         ctx.mouse.pos.x > r.x + r.width * 0.5f))
+                        ++index;
+                }
+                Settings::get().set_thread_row_layout(
+                    rows::move(layout, *rowLayoutDrag_, to, index));
+                // Dragging a fact onto the row means showing it, even if
+                // its older switch was off. Leaving the switch off would
+                // make the editor look broken in exactly the case somebody
+                // came here to fix.
+                if (to != rows::Lane::Hidden) {
+                    if (*rowLayoutDrag_ == rows::Item::Age)
+                        Settings::get().set_mark_last_updated(true);
+                    if (*rowLayoutDrag_ == rows::Item::Subagents &&
+                        !Settings::get().get_mark_subagent_total() &&
+                        !Settings::get().get_mark_working_subagents()) {
+                        Settings::get().set_mark_subagent_total(true);
+                        Settings::get().set_mark_working_subagents(true);
+                    }
+                }
+                break;
+            }
+        rowLayoutDrag_.reset();
+    }
+
+    auto editor = div(ctx, mk(parent, row_element_id(2)),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(content_w()), children()})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("settings_thread_row_editor"));
+    anchor_control(editor.ent());
+
+    const struct {
+        rows::Lane lane;
+        const char* name;
+        const char* hint;
+    } lanes[] = {
+        {rows::Lane::First, "First line", "beside the title"},
+        {rows::Lane::Second, "Second line", "under the title"},
+        {rows::Lane::Hidden, "Hidden", "still in the hover card"},
+    };
+    int key = 1;
+    for (const auto& one : lanes) {
+        const auto& chips = layout.lane(one.lane);
+        std::vector<float> widths;
+        for (const rows::Item chip : chips)
+            widths.push_back(
+                std::ceil(theme::text_px(rows::label(chip),
+                                         theme::type::DESIGN_BUTTON,
+                                         afterhours::colors::FontWeight::Medium)) +
+                22.0f);
+        // Chips wrap inside their lane rather than shrinking their words.
+        const float laneInner = content_w() - 16.0f;
+        std::vector<std::vector<std::size_t>> lines;
+        float used = 0.0f;
+        for (std::size_t i = 0; i < chips.size(); ++i) {
+            const float need = widths[i] +
+                               (lines.empty() || lines.back().empty() ? 0.0f : 6.0f);
+            if (lines.empty() || used + need > laneInner) {
+                lines.push_back({});
+                used = 0.0f;
+            }
+            used += widths[i] + (lines.back().empty() ? 0.0f : 6.0f);
+            lines.back().push_back(i);
+        }
+        if (lines.empty()) lines.push_back({});
+        const bool targeted =
+            rowLayoutDrag_.has_value() &&
+            inside(rowLayoutLaneRects_[static_cast<std::size_t>(one.lane)]);
+        auto heading = div(ctx, mk(editor.ent(), key++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), pixels(20)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f));
+        div(ctx, mk(heading.ent(), 1),
+            ComponentConfig{}
+                .with_label(one.name)
+                .with_size(ComponentSize{pixels(86), pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_font_weight(afterhours::colors::FontWeight::SemiBold)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_thread_row_lane_name"));
+        div(ctx, mk(heading.ent(), 2),
+            ComponentConfig{}
+                .with_label(one.hint)
+                .with_size(ComponentSize{pixels(content_w() - 86.0f), pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_faint())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f));
+        const float laneH =
+            12.0f + static_cast<float>(lines.size()) * 30.0f;
+        auto lane = div(ctx, mk(editor.ent(), key++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), pixels(laneH)})
+                .with_margin(Margin{.bottom = pixels(8)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_padding(Padding{.top = pixels(6), .right = pixels(8),
+                                      .bottom = pixels(6), .left = pixels(8)})
+                .with_custom_background(
+                    targeted ? theme::over_opacity(theme::accent(), card_color(), 0.16)
+                             : theme::over_opacity(theme::Color{0, 0, 0, 255},
+                                                   card_color(),
+                                                   theme::opacity::kSegmentTrackBlack))
+                .with_corner_radius(8.0f)
+                .with_debug_name("settings_thread_row_lane_" +
+                                 std::to_string(static_cast<int>(one.lane))));
+        if (lane.ent().has<afterhours::ui::UIComponent>())
+            rowLayoutLaneRects_[static_cast<std::size_t>(one.lane)] =
+                afterhours::ui::detail::apply_ancestor_transform(
+                    lane.ent(), lane.ent().get<afterhours::ui::UIComponent>().rect());
+        int lineKey = 1;
+        for (const auto& line : lines) {
+            auto strip = div(ctx, mk(lane.ent(), lineKey++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(laneInner), pixels(30)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f));
+            if (line.empty())
+                div(ctx, mk(strip.ent(), 99),
+                    ComponentConfig{}
+                        .with_label(one.lane == rows::Lane::Second
+                                        ? "Rows stay one line"
+                                        : "Nothing here")
+                        .with_size(ComponentSize{pixels(laneInner), pixels(18)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(theme::text_faint())
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Left)
+                        .with_roundness(0.0f)
+                        .with_debug_name("settings_thread_row_lane_empty"));
+            for (const std::size_t i : line) {
+                const rows::Item chip = chips[i];
+                const bool held = rowLayoutDrag_ == chip;
+                auto btn = button(ctx, mk(strip.ent(), 10 + static_cast<int>(chip)),
+                    ComponentConfig{}
+                        .with_label(std::string(rows::label(chip)))
+                        .with_size(ComponentSize{pixels(widths[i]), pixels(24)})
+                        .with_margin(Margin{.left = pixels(i == line[0] ? 0.0f : 6.0f)})
+                        .with_custom_background(
+                            held ? theme::over_opacity(theme::accent(), card_color(), 0.35)
+                                 : theme::segment_selected_on(card_color()))
+                        .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                        .with_custom_text_color(one.lane == rows::Lane::Hidden && !held
+                                                    ? theme::text_secondary()
+                                                    : theme::text_primary())
+                        .with_font_size(theme::type::DESIGN_BUTTON)
+                        .with_font_weight(afterhours::colors::FontWeight::Medium)
+                        .with_alignment(TextAlignment::Center)
+                        .with_justify_content(JustifyContent::Center)
+                        .with_align_items(AlignItems::Center)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_corner_radius(12.0f)
+                        .with_debug_name("settings_thread_row_chip_" +
+                                         std::string(rows::key(chip))));
+                hanabi::a11y::set_name(
+                    btn.ent(), std::string(rows::label(chip)) + ", " + one.name +
+                                   ". Drag to move it.");
+                if (btn.ent().has<afterhours::ui::UIComponent>())
+                    rowLayoutChipRects_[static_cast<std::size_t>(chip)] =
+                        afterhours::ui::detail::apply_ancestor_transform(
+                            btn.ent(),
+                            btn.ent().get<afterhours::ui::UIComponent>().rect());
+                if (btn) {
+                    rowLayoutDrag_ = chip;
+                    const RectangleType& r =
+                        rowLayoutChipRects_[static_cast<std::size_t>(chip)];
+                    rowLayoutGrabX_ = ctx.mouse.pos.x - r.x;
+                    rowLayoutGrabY_ = ctx.mouse.pos.y - r.y;
+                }
+            }
+        }
+    }
+    // The chip in hand, following the pointer. Without it a drag is just
+    // a lane changing colour, and nobody can tell what they're carrying.
+    if (rowLayoutDrag_ && ctx.mouse.left_down) {
+        const RectangleType& r =
+            rowLayoutChipRects_[static_cast<std::size_t>(*rowLayoutDrag_)];
+        const float w = r.width > 0.0f ? r.width : 90.0f;
+        div(ctx, mk(ui_imm::getUIRootEntity(), 8898),
+            ComponentConfig{}
+                .with_label(std::string(rows::label(*rowLayoutDrag_)))
+                .with_size(ComponentSize{pixels(w), pixels(24)})
+                .with_absolute_position()
+                .with_translate(ctx.mouse.pos.x - rowLayoutGrabX_,
+                                ctx.mouse.pos.y - rowLayoutGrabY_)
+                .with_ignore_pointer_events()
+                .with_custom_background(theme::accent())
+                .with_custom_text_color(theme::Color{255, 255, 255, 255})
+                .with_font_size(theme::type::DESIGN_BUTTON)
+                .with_font_weight(afterhours::colors::FontWeight::Medium)
+                .with_alignment(TextAlignment::Center)
+                .with_corner_radius(12.0f)
+                .with_render_layer(30)
+                .with_debug_name("settings_thread_row_drag_ghost"));
+    }
+    help_line(ctx, parent, row_element_id(3),
+              "Drag facts between lines. The model and file changes appear "
+              "once you've opened a thread here.",
+              "settings_thread_row_layout_help");
+}
+
 void SettingsSystem::render_minimap_marks_row(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app) {
     (void)app;

@@ -1056,6 +1056,12 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
         render_notify_kind_row(ctx, parent, "mark_archive",
                                "settings_mark_archive", Settings::get().get_mark_archive(),
                                [](bool v) { Settings::get().set_mark_archive(v); });
+    else if (id == "thread_row_layout")
+        render_thread_row_layout_row(ctx, parent, app);
+    else if (id == "thread_hover_cards")
+        render_notify_kind_row(ctx, parent, "thread_hover_cards",
+                               "settings_thread_hover_cards", Settings::get().get_thread_hover_cards(),
+                               [](bool v) { Settings::get().set_thread_hover_cards(v); });
     else if (id == "spotlight_indexing")
         render_notify_kind_row(ctx, parent, "spotlight_indexing",
                                "settings_spotlight_indexing", Settings::get().get_spotlight_indexing(),

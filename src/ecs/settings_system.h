@@ -2859,6 +2859,18 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_minimap_marks_row(UIContext<InputAction>& ctx, Entity& parent,
                                   AppComponent& app);
 
+    // The thread row's shape: three lanes of chips a reader drags facts
+    // between (ui/thread_row_layout.h). The drag lives here because the
+    // lanes' rects come from last frame's layout, which is the layout the
+    // pointer is actually aiming at.
+    void render_thread_row_layout_row(UIContext<InputAction>& ctx,
+                                      Entity& parent, AppComponent& app);
+    std::optional<hanabi::thread_rows::Item> rowLayoutDrag_;
+    float rowLayoutGrabX_ = 0.0f;
+    float rowLayoutGrabY_ = 0.0f;
+    std::array<RectangleType, 3> rowLayoutLaneRects_{};
+    std::array<RectangleType, 8> rowLayoutChipRects_{};
+
     // ── Rows the registry gained with its panes ──────────────────────────
     //
     // Each of these reads or moves something real. Where the reference has

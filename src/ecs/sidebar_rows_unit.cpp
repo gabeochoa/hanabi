@@ -365,7 +365,8 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
         // instead of growing with the window, and the rows narrow by
         // the same amount, so the age column never sits under the
         // thumb. A section that fits keeps the full width.
-        const bool scrolling = vc.rows.size() > 8;
+        const bool scrolling =
+            static_cast<float>(vc.rows.size()) * thread_row_height() > kSbBandScrollH;
         if (scroll.ent().has<afterhours::ui::HasScrollView>()) {
             auto& view = scroll.ent().get<afterhours::ui::HasScrollView>();
             view.show_scrollbar = scrolling;
@@ -377,7 +378,7 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
             scrolling ? panelW - kSbBandScrollbarGutter : panelW,
             archivedStyle, true, cap, limit,
             row_window(scroll.ent(), static_cast<int>(vc.rows.size()),
-                       q.empty()),
+                       q.empty(), 0.0f, thread_row_height()),
             folderState, placement);
         spacer(ctx, parent, base + 194, 4.0f);
         return shown;
@@ -386,7 +387,7 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
     return render_group(ctx, parent, base, name, key, members, app, q,
                         panelW, archivedStyle, headerless, cap, limit,
                         row_window(parent, static_cast<int>(vc.rows.size()),
-                                   q.empty(), rowsTop),
+                                   q.empty(), rowsTop, thread_row_height()),
                         folderState);
 }
 
@@ -569,13 +570,13 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
             auditFirstSet_ = true;
         }
         const int sectionRows = static_cast<int>(visible_->size());
-        listContentY_ += static_cast<float>(sectionRows) * kRowHeight;
+        listContentY_ += static_cast<float>(sectionRows) * thread_row_height();
         listRowIndex_ += sectionRows;
     }
 
     int i = 0;
     // ---- drag-to-reorder over the RENDERED band ----------------------
-    // The rows below are contiguous and all kRowHeight tall, so one y (the
+    // The rows below are contiguous and all one pitch tall, so one y (the
     // first row's) plus the count is the whole geometry the gesture needs:
     // the drop slot is a subtraction, not a hit test per row. That is what
     // keeps a drag the same cost in a folder holding thousands of rows as
@@ -613,7 +614,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
             // target, never a drag source.
             auto wrap = div(ctx, mk(parent, rowId),
                 ComponentConfig{}
-                    .with_size(ComponentSize{percent(1.0f), pixels(kRowHeight)})
+                    .with_size(ComponentSize{percent(1.0f), pixels(thread_row_height())})
                     .with_flex_direction(FlexDirection::Row)
                     .with_flex_wrap(FlexWrap::NoWrap)
 
@@ -648,7 +649,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
             auto wrap = div(ctx, mk(parent, rowId),
                 ComponentConfig{}
                     .with_size(ComponentSize{percent(1.0f),
-                                             pixels(kRowHeight + kSnippetH)})
+                                             pixels(thread_row_height() + kSnippetH)})
                     .with_flex_direction(FlexDirection::Column)
                     .with_flex_wrap(FlexWrap::NoWrap)
                     .with_transparent_bg()
@@ -704,7 +705,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
         // drawn at the visual gap.
         drag.visibleIds = renderedIds;
         const int visualGap = static_cast<int>(model::compute_row_drop_index(
-            ctx.mouse.pos.y, bandY, kRowHeight,
+            ctx.mouse.pos.y, bandY, thread_row_height(),
             static_cast<std::size_t>(lastVisual - win.first)));
         const std::vector<model::VisibleRow> window(
             visible_->begin() + win.first, visible_->begin() + lastVisual);
@@ -712,7 +713,7 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
             model::parent_drop_index(window, visualGap));
         // The line sits on the leading edge of the slot being dropped into,
         // which is where the row will actually come to rest.
-        drag.lineY = bandY + kRowHeight * static_cast<float>(visualGap);
+        drag.lineY = bandY + thread_row_height() * static_cast<float>(visualGap);
         if (band && parent.has<afterhours::ui::UIComponent>()) {
             const RectangleType clip =
                 parent.get<afterhours::ui::UIComponent>().rect();

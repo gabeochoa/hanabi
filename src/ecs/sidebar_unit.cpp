@@ -425,6 +425,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     listCarved_ = false;
     dragClipH_ = 0.0f;
     int shown = 0;
+    rowUnderPointer_.clear();
     rowsRendered_ = 0;
     rowsMatched_ = 0;
     rowsFirst_ = 0;
@@ -712,6 +713,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     render_search_suggestions(ctx, uiRoot, *app, r);
 
     render_footer(ctx, panel.ent(), *app, r);
+    render_thread_hover_card(ctx, uiRoot, *app, r);
     render_drop_line(ctx, uiRoot, *app, r, scrollH);
     render_row_menu(ctx, uiRoot, *app);
 }

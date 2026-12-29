@@ -324,6 +324,26 @@ bool Settings::load_save_file_from_disk() {
         mark_last_updated_ = j.value("mark_last_updated", show_timestamps_);
         mark_subagent_total_ = j.value("mark_subagent_total", mark_subagent_total_);
         mark_working_subagents_ = j.value("mark_working_subagents", mark_working_subagents_);
+        thread_row_layout_ = hanabi::thread_rows::decode(
+            j.value("thread_row_layout", std::string()));
+        thread_hover_cards_ = j.value("thread_hover_cards", thread_hover_cards_);
+        thread_row_facts_.clear();
+        if (j.contains("thread_row_facts") && j["thread_row_facts"].is_object())
+            for (const auto& [id, v] : j["thread_row_facts"].items()) {
+                if (!v.is_object() || id.empty() ||
+                    thread_row_facts_.size() >= hanabi::thread_rows::kLearnedCap)
+                    continue;
+                hanabi::thread_rows::Learned facts;
+                facts.model = v.value("model", std::string());
+                facts.effort = v.value("effort", std::string());
+                facts.files = std::clamp(v.value("files", -1), -1, 100000);
+                facts.additions = std::clamp(v.value("additions", 0), 0, 10000000);
+                facts.deletions = std::clamp(v.value("deletions", 0), 0, 10000000);
+                facts.learned_at = v.value("learned_at", std::int64_t{0});
+                if (facts.model.size() > 120) facts.model.clear();
+                if (facts.effort.size() > 40) facts.effort.clear();
+                if (facts.anything()) thread_row_facts_[id] = std::move(facts);
+            }
         bare_replies_ = j.value("bare_replies", bare_replies_);
         find_newest_first_ = j.value("find_newest_first", find_newest_first_);
         auto_name_threads_ = j.value("auto_name_threads", auto_name_threads_);
@@ -874,6 +894,24 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["mark_last_updated"] = mark_last_updated_;
     j["mark_subagent_total"] = mark_subagent_total_;
     j["mark_working_subagents"] = mark_working_subagents_;
+    j["thread_row_layout"] = hanabi::thread_rows::encode(thread_row_layout_);
+    j["thread_hover_cards"] = thread_hover_cards_;
+    if (!thread_row_facts_.empty()) {
+        nlohmann::json records = nlohmann::json::object();
+        for (const auto& [id, facts] : thread_row_facts_) {
+            nlohmann::json one = nlohmann::json::object();
+            if (!facts.model.empty()) one["model"] = facts.model;
+            if (!facts.effort.empty()) one["effort"] = facts.effort;
+            if (facts.files >= 0) {
+                one["files"] = facts.files;
+                one["additions"] = facts.additions;
+                one["deletions"] = facts.deletions;
+            }
+            one["learned_at"] = facts.learned_at;
+            records[id] = std::move(one);
+        }
+        j["thread_row_facts"] = std::move(records);
+    }
     j["bare_replies"] = bare_replies_;
     j["find_newest_first"] = find_newest_first_;
     j["auto_name_threads"] = auto_name_threads_;
@@ -2409,6 +2447,54 @@ void Settings::set_mark_working_subagents(bool on) {
     if (on == mark_working_subagents_) return;
     mark_working_subagents_ = on;
     request_save();
+}
+
+const hanabi::thread_rows::Layout& Settings::get_thread_row_layout() const {
+    return thread_row_layout_;
+}
+void Settings::set_thread_row_layout(hanabi::thread_rows::Layout layout) {
+    layout = hanabi::thread_rows::normalized(std::move(layout));
+    if (layout == thread_row_layout_) return;
+    thread_row_layout_ = std::move(layout);
+    request_save();
+}
+bool Settings::get_thread_hover_cards() const { return thread_hover_cards_; }
+void Settings::set_thread_hover_cards(bool on) {
+    if (on == thread_hover_cards_) return;
+    thread_hover_cards_ = on;
+    request_save();
+}
+const hanabi::thread_rows::Learned* Settings::get_thread_row_facts(
+    const std::string& id) const {
+    const auto it = thread_row_facts_.find(id);
+    return it == thread_row_facts_.end() ? nullptr : &it->second;
+}
+void Settings::remember_thread_row_facts(
+    const std::string& id, hanabi::thread_rows::Learned facts) {
+    if (id.empty() || !facts.anything()) return;
+    // The same record again isn't a change, and an open thread folds its
+    // transcript whenever a turn lands. Without this the file would be
+    // rewritten for every refetch that learned nothing new.
+    const auto known = thread_row_facts_.find(id);
+    if (known != thread_row_facts_.end()) {
+        hanabi::thread_rows::Learned before = known->second;
+        before.learned_at = facts.learned_at;
+        if (before == facts) return;
+    }
+    thread_row_facts_[id] = std::move(facts);
+    while (thread_row_facts_.size() > hanabi::thread_rows::kLearnedCap) {
+        const auto oldest = std::min_element(
+            thread_row_facts_.begin(), thread_row_facts_.end(),
+            [](const auto& a, const auto& b) {
+                return a.second.learned_at < b.second.learned_at;
+            });
+        if (oldest == thread_row_facts_.end()) break;
+        thread_row_facts_.erase(oldest);
+    }
+    request_save();
+}
+void Settings::forget_thread_row_facts(const std::string& id) {
+    if (thread_row_facts_.erase(id) != 0) request_save();
 }
 
 bool Settings::get_bare_replies() const { return bare_replies_; }

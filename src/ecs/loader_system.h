@@ -19,6 +19,7 @@
 #include "../api/attachments.h"
 #include "../api/compaction.h"
 #include "../api/tool_kinds.h"
+#include "../api/session_changes.h"
 #include "../api/create_outcome.h"
 #include "../api/disk_cache.h"
 #include "../ui/open_fetch.h"
@@ -119,8 +120,52 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     // no catalog row can contradict. Its FREEZE is dropped: the live row
     // beside it is fresher, and a row with no `frozen` key is the server
     // saying the thread is not frozen.
+    // The model and the file changes a sidebar row can show, learned from
+    // a transcript that just reached a pane. Neither rides the catalog
+    // row -- the model comes with an attach, and the files are folded from
+    // applied edits the way the composer chip folds them -- so a thread
+    // nobody has opened here simply doesn't have them yet.
+    //
+    // A transcript arrives as a window, so a later refetch can hold fewer
+    // edits than an earlier read did. Applied edits don't un-happen, so
+    // the counts only ever grow toward what this Mac has actually seen;
+    // taking the window at face value would shrink a row because the
+    // reader scrolled.
+    static void learn_thread_row_facts(const api::Session& s) {
+        if (api::session_modes_refuse_storage(s.summary)) {
+            Settings::get().forget_thread_row_facts(s.summary.id);
+            return;
+        }
+        hanabi::thread_rows::Learned facts;
+        facts.model = !s.model.serving.empty() ? s.model.serving
+                                                : s.model.requested;
+        facts.effort = s.model.requested_effort;
+        std::vector<api::changes::Call> calls;
+        for (const api::Message& m : s.messages)
+            if (!m.tool_input.empty())
+                calls.push_back({m.subtitle, m.tool_input,
+                                 m.tool_status == "completed", m.tool_node});
+        const auto changed = api::changes::summary(api::changes::fold(calls));
+        facts.files = changed.files;
+        facts.additions = changed.additions;
+        facts.deletions = changed.deletions;
+        if (const auto* known =
+                Settings::get().get_thread_row_facts(s.summary.id)) {
+            facts.files = std::max(facts.files, known->files);
+            facts.additions = std::max(facts.additions, known->additions);
+            facts.deletions = std::max(facts.deletions, known->deletions);
+            if (facts.model.empty()) {
+                facts.model = known->model;
+                facts.effort = known->effort;
+            }
+        }
+        facts.learned_at = capture_clock::inbox_now();
+        Settings::get().remember_thread_row_facts(s.summary.id, std::move(facts));
+    }
+
     static void adopt_attach_brakes(AppComponent& app, const api::Session& s,
                                     bool authoritative) {
+        learn_thread_row_facts(s);
         AppComponent::AttachBrakes brakes;
         brakes.replies_paused = s.summary.replies_paused;
         if (authoritative) {

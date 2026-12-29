@@ -11,6 +11,7 @@
 #include "keybindings.h"
 #include "quit_confirmation.h"
 #include "ui/session_sound.h"
+#include "ui/thread_row_layout.h"
 #include "util/notification_prefs.h"
 
 #include <array>
@@ -818,6 +819,23 @@ struct Settings {
     bool get_mark_working_subagents() const;
     void set_mark_working_subagents(bool on);
 
+    // Which facts a thread row carries and on which line
+    // (ui/thread_row_layout.h), and whether resting on a row opens its
+    // card. The layout is kept decoded, because every visible row asks
+    // for it every frame and a string parse doesn't belong in that walk.
+    // This Mac only; auto-persist.
+    const hanabi::thread_rows::Layout& get_thread_row_layout() const;
+    void set_thread_row_layout(hanabi::thread_rows::Layout layout);
+    bool get_thread_hover_cards() const;
+    void set_thread_hover_cards(bool on);
+    // What opening a thread taught this Mac about it: its model and the
+    // files the conversation changed. Absent is absent, never a zero.
+    const hanabi::thread_rows::Learned* get_thread_row_facts(
+        const std::string& id) const;
+    void remember_thread_row_facts(const std::string& id,
+                                   hanabi::thread_rows::Learned facts);
+    void forget_thread_row_facts(const std::string& id);
+
     // Agent replies without bubbles. Off fresh, the way the reference has
     // it; on, a reply takes the whole column as bare text.
     bool get_bare_replies() const;
@@ -1272,6 +1290,11 @@ struct Settings {
     bool mark_last_updated_ = true;
     bool mark_subagent_total_ = true;
     bool mark_working_subagents_ = true;
+    hanabi::thread_rows::Layout thread_row_layout_ =
+        hanabi::thread_rows::default_layout();
+    bool thread_hover_cards_ = true;
+    std::map<std::string, hanabi::thread_rows::Learned, std::less<>>
+        thread_row_facts_;
     bool bare_replies_ = false;
     bool find_newest_first_ = false;
     bool auto_name_threads_ = true;

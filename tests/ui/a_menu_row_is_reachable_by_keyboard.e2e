@@ -6,7 +6,8 @@ wait_frames 12
 
 # By TITLE, not a y coordinate: the row pitch is the reference's 34 now and
 # the list carries section headers, so a hardcoded y names the neighbour.
-right_click_text "coordinating 3 shard workers"
+# Scoped to the sidebar, because the row's hover card repeats the title.
+right_click_text "coordinating 3 shard workers" under=sidebar
 wait_frames 10
 expect_text "CONVERSATION"
 
@@ -35,7 +36,7 @@ wait_frames 20
 expect_no_text "CONVERSATION"
 expect_clipboard "hanabi://thread/t7"
 
-right_click_text "coordinating 3 shard workers"
+right_click_text "coordinating 3 shard workers" under=sidebar
 wait_frames 10
 # The flat Open row: Right on it does nothing (no submenu any more); Enter
 # opens the thread as a preview, like a click, and the menu is gone.

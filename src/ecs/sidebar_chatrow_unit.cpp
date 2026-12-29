@@ -18,6 +18,9 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                                      const std::string& sectionKey) {
     hanabi::prof::tick("sidebar.rows_built");
     const SidebarGlyph mark = sidebar_glyph(s);
+    const hanabi::thread_rows::Layout& rowLayout =
+        Settings::get().get_thread_row_layout();
+    const float rowH = thread_row_height();
 
     // ---- STABLE row hover (fixes the "star hover flashes the whole row")
     // The trailing star is a real clickable child of the row, and hot is a
@@ -44,12 +47,13 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         theme::selected_wash();
     auto row = div(ctx, mk(parent, id),
         ComponentConfig{}
-            .with_size(ComponentSize{pixels(panelW - 4.0f), pixels(kRowHeight)})
+            .with_size(ComponentSize{pixels(panelW - 4.0f), pixels(rowH)})
             .with_margin(Margin{.right = pixels(4)})
             .with_flex_direction(FlexDirection::Row)
             .with_flex_wrap(FlexWrap::NoWrap)
-            .with_align_items(AlignItems::Center)
-            .with_padding(Padding{.top = pixels(0),
+            .with_align_items(rowLayout.two_line() ? AlignItems::FlexStart
+                                                   : AlignItems::Center)
+            .with_padding(Padding{.top = pixels(rowLayout.two_line() ? 3.0f : 0.0f),
                                   .right = pixels(4),
                                   .bottom = pixels(0),
                                   .left = pixels(12)})
@@ -74,7 +78,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     div(ctx, mk(row.ent(), 97),
         ComponentConfig{}
             .with_absolute_position()
-            .with_translate(panelW * 0.5f, kRowHeight * 0.5f)
+            .with_translate(panelW * 0.5f, rowH * 0.5f)
             .with_size(ComponentSize{pixels(2), pixels(2)})
             .with_ignore_pointer_events()
             .with_transparent_bg()
@@ -102,6 +106,21 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         }
     }
 
+    // The card this row opens when the pointer rests here draws after the
+    // whole list, so the row leaves its name and its place behind. A drag
+    // and a bulk selection own the pointer while they last, and neither
+    // wants a card following it around.
+    if (rowHot && Settings::get().get_thread_hover_cards() &&
+        !app.bulk.selecting && !app.rowDrag.live &&
+        row.ent().has<afterhours::ui::UIComponent>()) {
+        const RectangleType rect =
+            afterhours::ui::detail::apply_ancestor_transform(
+                row.ent(), row.ent().get<afterhours::ui::UIComponent>().rect());
+        if (rect.width > 0.0f && rect.height > 0.0f) {
+            rowUnderPointer_ = s.id;
+            rowUnderRect_ = rect;
+        }
+    }
     row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
         [](Entity&) {});
     // Defer the open-thread decision: a click on the STAR (a child button)
@@ -260,15 +279,110 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         Settings::get().get_thread_colours()
             ? hanabi::session_theme::parse(Settings::get().get_session_theme(s.id))
             : hanabi::session_theme::Choice{};
-    float trailing = model::row_marks_trailing_width(
-        marks, ageW, !threadTheme.accent.empty(), unread > 0);
+    // The facts the reader arranged (ui/thread_row_layout.h), priced
+    // once so the title's width and what's drawn can't disagree. A fact
+    // this Mac doesn't know isn't in the list at all: the model and the
+    // file counts arrive by opening the thread, and a blank slot held for
+    // them would truncate every title for nothing.
+    struct RowFact {
+        hanabi::thread_rows::Item item;
+        std::string text;
+        float gap = 8.0f;
+        float width = 0.0f;
+        bool mono = false;
+    };
+    const hanabi::thread_rows::Learned* learned =
+        Settings::get().get_thread_row_facts(s.id);
+    const auto facts_for = [&](hanabi::thread_rows::Lane lane) {
+        std::vector<RowFact> out;
+        for (const auto item : rowLayout.lane(lane)) {
+            RowFact fact{item};
+            switch (item) {
+                case hanabi::thread_rows::Item::Changes:
+                    if (learned != nullptr)
+                        fact.text = hanabi::thread_rows::changes_label(*learned, true);
+                    break;
+                case hanabi::thread_rows::Item::Model:
+                    if (learned != nullptr)
+                        fact.text = hanabi::thread_rows::model_label(*learned);
+                    break;
+                case hanabi::thread_rows::Item::Machines:
+                    fact.text = hanabi::thread_rows::machines_label(
+                        s.attached_nodes.nodes());
+                    break;
+                case hanabi::thread_rows::Item::Folder:
+                    fact.text = hanabi::thread_rows::folder_name(s.folder.str());
+                    break;
+                case hanabi::thread_rows::Item::Status:
+                    // An idle row has nothing to say, and saying so on
+                    // every row would bury the rows that do.
+                    if (mark != SidebarGlyph::Idle)
+                        fact.text = std::string(model::status_label(mark));
+                    break;
+                case hanabi::thread_rows::Item::Preview:
+                    fact.text = s.preview.str();
+                    break;
+                case hanabi::thread_rows::Item::Subagents:
+                    fact.text = countLabel;
+                    fact.gap = 0.0f;
+                    fact.mono = true;
+                    break;
+                case hanabi::thread_rows::Item::Age:
+                    fact.text = age;
+                    fact.gap = 0.0f;
+                    fact.mono = true;
+                    break;
+            }
+            if (fact.text.empty()) continue;
+            if (item == hanabi::thread_rows::Item::Subagents) {
+                fact.width = countW;
+            } else if (item == hanabi::thread_rows::Item::Age) {
+                fact.width = ageW;
+            } else {
+                // No single fact owns the line. A long model name or a
+                // machine list truncates in its own box rather than
+                // pushing its neighbours off the row.
+                const float px = lane == hanabi::thread_rows::Lane::Second
+                                     ? theme::type::CAPTION
+                                     : theme::type::CHROME_BODY;
+                fact.width = std::min(
+                    item == hanabi::thread_rows::Item::Preview ? 260.0f : 150.0f,
+                    std::ceil(theme::text_px(fact.text, px)) + 12.0f);
+            }
+            out.push_back(std::move(fact));
+        }
+        return out;
+    };
+    const std::vector<RowFact> firstFacts =
+        facts_for(hanabi::thread_rows::Lane::First);
+    // Only the glyphs now: the facts price themselves below, in the order
+    // the reader put them.
+    float glyphsW = 0.0f;
+    if (!threadTheme.accent.empty()) glyphsW += model::kRowTrailingMarkW;
+    if (unread > 0) glyphsW += model::kRowUnreadDotW;
+    if (marks.pin) glyphsW += model::kRowTrailingMarkW;
+    if (marks.muted_bell) glyphsW += model::kRowTrailingMarkW;
+    if (marks.archive) glyphsW += model::kRowTrailingMarkW;
     // Title wins at narrow widths: trailing marks drop before the
     // title falls under a readable floor.
     const float contentW = panelW - 8.0f - 4.0f - 8.0f;
     // The renderer insets a label 5, so a 1pt margin is the 6pt glyph
     // spacing the reader sees, and the title box takes those 5 back.
-    const bool marksFit = contentW - kGlyphW - 1.0f - trailing >= 40.0f;
-    if (!marksFit) trailing = ageW;
+    const bool marksFit = contentW - kGlyphW - 1.0f - glyphsW >= 40.0f;
+    if (!marksFit) glyphsW = 0.0f;
+    std::vector<float> firstWanted;
+    int firstPreview = -1;
+    for (std::size_t i = 0; i < firstFacts.size(); ++i) {
+        firstWanted.push_back(firstFacts[i].gap + firstFacts[i].width);
+        if (firstFacts[i].item == hanabi::thread_rows::Item::Preview)
+            firstPreview = static_cast<int>(i);
+    }
+    const std::vector<float> firstRoom = hanabi::thread_rows::fit_widths(
+        firstWanted,
+        std::max(0.0f, contentW - kGlyphW - 1.0f - 40.0f - glyphsW), 0.0f,
+        firstPreview);
+    float trailing = glyphsW;
+    for (float room : firstRoom) trailing += room;
     const float rowTitleW =
         std::max(16.0f, contentW - kGlyphW - 1.0f - trailing);
     const std::string_view rawTitle =
@@ -395,41 +509,120 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         }
     }
     if (marksFit && marks.archive) trailing_mark(6, "archive", "row_archived_mark");
-    if (marksFit && !countLabel.empty()) {
-        const bool live = marks.subagent_live;
-        // Measured in mono, which is wider: "12/34" is about 36 points
-        // and still fits the 52 column with its trailing ten, while a
-        // five-character count in the thousands gives up the spacer
-        // rather than the age beside it.
-        const float textW =
-            std::ceil(theme::text_px_mono(countLabel, count_font_px())) + kAhTextInset;
-        spacer_x(ctx, row.ent(), 7, std::max(0.0f, countW - textW - 10.0f));
-        div(ctx, mk(row.ent(), 8),
-            ComponentConfig{}
-                .with_label(countLabel)
-                .with_size(ComponentSize{pixels(std::min(textW + 10.0f, countW)),
-                                         pixels(18)})
-                .with_transparent_bg()
-                .with_custom_text_color(live && !archived ? theme::accent()
-                                                          : theme::text_secondary())
-                .with_font("mono", count_font_px())
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("row_subagent_count"));
-    } else if (countW > 0.0f && marksFit) {
-        spacer_x(ctx, row.ent(), 7, countW);
+    const auto draw_fact = [&](Entity& host, const RowFact& fact, float room,
+                               bool second, bool leading) {
+        const float gap = leading ? 0.0f : fact.gap;
+        const float width = room;
+        if (width <= 0.0f) return;
+        const int at = static_cast<int>(fact.item);
+        if (!second && fact.item == hanabi::thread_rows::Item::Subagents) {
+            const bool live = marks.subagent_live;
+            // Measured in mono, which is wider: "12/34" is about 36 points
+            // and still fits the 52 column with its trailing ten, while a
+            // five-character count in the thousands gives up the spacer
+            // rather than the fact beside it.
+            const float textW = std::ceil(theme::text_px_mono(
+                                    countLabel, count_font_px())) +
+                                kAhTextInset;
+            spacer_x(ctx, host, 7, std::max(0.0f, width - textW - 10.0f));
+            div(ctx, mk(host, 8),
+                ComponentConfig{}
+                    .with_label(countLabel)
+                    .with_size(ComponentSize{
+                        pixels(std::min(textW + 10.0f, width)), pixels(18)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(live && !archived
+                                                ? theme::accent()
+                                                : theme::text_secondary())
+                    .with_font("mono", count_font_px())
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_debug_name("row_subagent_count"));
+            return;
+        }
+        const float px = second ? theme::type::CAPTION : theme::type::CHROME_BODY;
+        const theme::Color ink =
+            fact.item == hanabi::thread_rows::Item::Status
+                ? mark_color(mark)
+            : fact.item == hanabi::thread_rows::Item::Preview ||
+                      fact.item == hanabi::thread_rows::Item::Folder
+                ? theme::text_faint()
+            : fact.item == hanabi::thread_rows::Item::Subagents &&
+                      marks.subagent_live && !archived
+                ? theme::accent()
+                : theme::text_secondary();
+        ComponentConfig cfg = hanabi::ui::built_config(ComponentConfig{}
+            .with_label(fact.text)
+            .with_size(ComponentSize{pixels(width - gap),
+                                     pixels(second ? 16.0f : 18.0f)})
+            .with_margin(Margin{.left = pixels(gap)})
+            .with_transparent_bg()
+            .with_custom_text_color(ink)
+            .with_alignment(TextAlignment::Left)
+            .with_roundness(0.0f)
+            .with_debug_name(
+                fact.item == hanabi::thread_rows::Item::Age
+                    ? std::string("row_age")
+                : fact.item == hanabi::thread_rows::Item::Subagents
+                    ? std::string("row_subagent_count")
+                    : "row_fact_" +
+                          std::string(hanabi::thread_rows::key(fact.item))));
+        if (fact.mono) cfg.with_font("mono", count_font_px());
+        else {
+            cfg.with_font_size(px);
+            cfg.with_text_overflow(TextOverflow::Ellipsis);
+        }
+        div(ctx, mk(host, second ? 10 + at
+                                 : fact.item == hanabi::thread_rows::Item::Age
+                                       ? 10
+                                       : 20 + at),
+            cfg);
+    };
+    if (marksFit)
+        for (std::size_t i = 0; i < firstFacts.size(); ++i)
+            if (firstRoom[i] > 0.0f)
+                draw_fact(row.ent(), firstFacts[i], firstRoom[i], false, false);
+
+    // The second line, under the title rather than under the glyph: it
+    // belongs to the thread's name, and aligning it to the mark slot
+    // would leave the row reading as two columns. Facts that don't fit
+    // go in the order the reader arranged them, the preview first.
+    if (rowLayout.two_line()) {
+        const std::vector<RowFact> facts =
+            facts_for(hanabi::thread_rows::Lane::Second);
+        if (!facts.empty()) {
+            const float lineW = std::max(0.0f, contentW - kGlyphW - 1.0f);
+            std::vector<float> wanted;
+            int preview = -1;
+            for (std::size_t i = 0; i < facts.size(); ++i) {
+                wanted.push_back(facts[i].width);
+                if (facts[i].item == hanabi::thread_rows::Item::Preview)
+                    preview = static_cast<int>(i);
+            }
+            const std::vector<float> room = hanabi::thread_rows::fit_widths(
+                wanted, lineW, 4.0f, preview);
+            auto line = div(ctx, mk(row.ent(), 30),
+                ComponentConfig{}
+                    .with_absolute_position()
+                    .with_translate(12.0f + kGlyphW + 1.0f, 23.0f)
+                    .with_size(ComponentSize{pixels(lineW), pixels(16)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_ignore_pointer_events()
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name("row_second_line"));
+            bool leading = true;
+            for (std::size_t i = 0; i < facts.size(); ++i) {
+                if (room[i] <= 0.0f) continue;
+                RowFact fact = facts[i];
+                fact.gap = 4.0f;
+                draw_fact(line.ent(), fact, room[i] + (leading ? 0.0f : 4.0f),
+                          true, leading);
+                leading = false;
+            }
+        }
     }
-    if (!age.empty())
-        div(ctx, mk(row.ent(), 10),
-            ComponentConfig{}
-                .with_label(age)
-                .with_size(ComponentSize{pixels(ageW), pixels(18)})
-                .with_transparent_bg()
-                .with_custom_text_color(theme::text_secondary())
-                .with_font("mono", count_font_px())
-                .with_alignment(TextAlignment::Left)
-                .with_roundness(0.0f)
-                .with_debug_name("row_age"));
 
     // Right-click opens the row's context menu at the cursor. Always
     // offered now: Archive is machine-local, so the menu has an item to
@@ -486,5 +679,198 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     return row.ent().id;
 }
 
+
+void SidebarSystem::render_thread_hover_card(UIContext<InputAction>& ctx,
+                                             Entity& uiRoot,
+                                             AppComponent& app,
+                                             const LayoutComponent::Rect& r) {
+    if (!Settings::get().get_thread_hover_cards() || app.rowMenuOpen ||
+        app.paletteOpen || app.bulk.selecting || app.rowDrag.live ||
+        ctx.mouse.left_down) {
+        rowHover_.close();
+        return;
+    }
+    rowHover_.step(rowUnderPointer_, railClock_);
+    if (!rowHover_.shown.empty() && rowHover_.shown == rowUnderPointer_)
+        rowShownRect_ = rowUnderRect_;
+    if (rowHover_.shown.empty()) return;
+    const api::SessionSummary* s = app.find_summary(rowHover_.shown);
+    if (s == nullptr || rowShownRect_.height <= 0.0f) return;
+
+    // Everything this Mac knows, in the order somebody hovering asks it.
+    // A line nobody can answer doesn't appear: "Model —" on every thread
+    // nobody has opened yet would be the card's loudest statement, and
+    // it's the one thing the reader can't act on.
+    struct Line {
+        std::string name;
+        std::string value;
+    };
+    std::vector<Line> lines;
+    const SidebarGlyph mark = sidebar_glyph(*s);
+    std::string status(model::status_label(mark));
+    if (model::is_archived(*s)) status += " \xc2\xb7 Archived";
+    if (s->starred) status += " \xc2\xb7 Pinned";
+    if (s->muted) status += " \xc2\xb7 Muted";
+    lines.push_back({"Status", status});
+    if (s->updated_at > 0) {
+        const std::string age =
+            model::sidebar_age(s->updated_at, capture_clock::inbox_now());
+        lines.push_back(
+            {"Updated", age == "now" ? "just now" : age + " ago"});
+    }
+    const hanabi::thread_rows::Learned* learned =
+        Settings::get().get_thread_row_facts(s->id);
+    if (learned != nullptr && !learned->model.empty())
+        lines.push_back({"Model", hanabi::thread_rows::model_label(*learned)});
+    if (learned != nullptr && learned->files >= 0)
+        lines.push_back(
+            {"File changes",
+             hanabi::thread_rows::changes_label(*learned, false)});
+    if (!s->attached_nodes.empty())
+        lines.push_back({"Machines", hanabi::thread_rows::machines_label(
+                                         s->attached_nodes.nodes())});
+    if (!s->folder.empty()) lines.push_back({"Folder", s->folder.str()});
+    if (s->sub_agent_count > 0) {
+        const int live = std::clamp(s->sub_agent_running_count, 0,
+                                    s->sub_agent_count);
+        lines.push_back(
+            {"Sub-agents",
+             live > 0 ? std::to_string(live) + " of " +
+                            std::to_string(s->sub_agent_count) + " working"
+                      : std::to_string(s->sub_agent_count)});
+    }
+    const int unread = s->muted ? 0
+                                : hanabi::read_cursor::unread_count(
+                                      s->last_seq,
+                                      Settings::get().get_read_seq(s->id));
+    if (unread > 0) lines.push_back({"Unread", std::to_string(unread)});
+
+    constexpr float kCardW = 320.0f;
+    constexpr float kPad = 12.0f;
+    constexpr float kNameW = 92.0f;
+    const float textW = kCardW - 2.0f * kPad;
+    const auto wrap = [](const std::string& text, float w, float px,
+                         std::size_t cap) {
+        std::vector<std::string> out = afterhours::ui::wrap_text(
+            text, w - 2.0f * afterhours::ui::kTextInset,
+            afterhours::ui::UIComponent::DEFAULT_FONT, px);
+        if (out.size() > cap) {
+            out.resize(cap);
+            out.back() += "\xe2\x80\xa6";
+        }
+        return out;
+    };
+    const std::string title = s->title.empty() ? "Untitled" : s->title;
+    const auto titleLines = wrap(title, textW, theme::type::CHROME_BODY, 2);
+    const auto previewLines = s->preview.empty()
+                                  ? std::vector<std::string>{}
+                                  : wrap(s->preview.str(), textW,
+                                         theme::type::SM, 3);
+    const float cardH =
+        2.0f * kPad + static_cast<float>(titleLines.size()) * 18.0f + 8.0f +
+        static_cast<float>(lines.size()) * 18.0f +
+        (previewLines.empty()
+             ? 0.0f
+             : 8.0f + static_cast<float>(previewLines.size()) * 16.0f);
+    // Beside the sidebar, never over the row it's describing, and inside
+    // the window even when the sidebar owns most of it.
+    const float x = std::clamp(r.x + r.width + 8.0f, 4.0f,
+                               std::max(4.0f, hanabi::viewport::width() -
+                                                  kCardW - 4.0f));
+    const float y = std::clamp(rowShownRect_.y - 8.0f, r.y + 4.0f,
+                               std::max(r.y + 4.0f, r.y + r.height - cardH - 4.0f));
+    auto card = div(ctx, mk(uiRoot, 8897),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(kCardW), pixels(cardH)})
+            .with_absolute_position()
+            .with_translate(x, y)
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_padding(Padding{.top = pixels(kPad), .right = pixels(kPad),
+                                  .bottom = pixels(kPad), .left = pixels(kPad)})
+            .with_ignore_pointer_events()
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_render_layer(20)
+            .with_on_draw_bg([](RectangleType rc) {
+                const float rad =
+                    8.0f / (std::min(rc.width, rc.height) * 0.5f);
+                afterhours::draw_rectangle_rounded(rc, rad, 6, theme::border());
+                afterhours::draw_rectangle_rounded(
+                    RectangleType{rc.x + 1.0f, rc.y + 1.0f, rc.width - 2.0f,
+                                  rc.height - 2.0f},
+                    rad, 6, theme::chrome::raised());
+            })
+            .with_debug_name("thread_hover_card"));
+    int key = 1;
+    for (const std::string& line : titleLines) {
+        div(ctx, mk(card.ent(), key++), ComponentConfig{}
+            .with_label(line)
+            .with_size(ComponentSize{pixels(textW), pixels(18)})
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_font_weight(afterhours::colors::FontWeight::SemiBold)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f)
+            .with_debug_name("thread_hover_title"));
+    }
+    div(ctx, mk(card.ent(), key++),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(textW), pixels(8)})
+            .with_transparent_bg()
+            .with_roundness(0.0f));
+    for (const Line& line : lines) {
+        auto row = div(ctx, mk(card.ent(), key++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(textW), pixels(18)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("thread_hover_line"));
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_label(line.name)
+                .with_size(ComponentSize{pixels(kNameW), pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_faint())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("thread_hover_name"));
+        div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_label(line.value)
+                .with_size(ComponentSize{pixels(textW - kNameW), pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("thread_hover_value"));
+    }
+    if (!previewLines.empty()) {
+        div(ctx, mk(card.ent(), key++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(textW), pixels(8)})
+                .with_transparent_bg()
+                .with_roundness(0.0f));
+        for (const std::string& line : previewLines)
+            div(ctx, mk(card.ent(), key++),
+                ComponentConfig{}
+                    .with_label(line)
+                    .with_size(ComponentSize{pixels(textW), pixels(16)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_secondary())
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name("thread_hover_preview"));
+    }
+}
 
 }  // namespace ecs
