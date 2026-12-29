@@ -23,8 +23,15 @@ wait_frames 8
 type "rotate theme"
 wait_frames 8
 click_ui settings_result_0
-wait_frames 6
+wait_frames 30
 expect_text "Rotate app theme"
+# The machine theme rows sit between the palette and this one now, so
+# revealing the rotation row no longer brings Dracula with it. Scroll
+# to the palette the way a reader does.
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 8
+wait_frames 8
 
 click_ui settings_palette_dracula
 wait_frames 10
