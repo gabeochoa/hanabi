@@ -1,0 +1,39 @@
+# Invented journal wire goes through the real parsers, because production
+# can't be asked for an enum it hasn't invented yet. The unknown event and
+# block keep their names, the tool isn't called a failure, and Debug says
+# what happened to every word. A backlog pushed all at once then drains by
+# bytes while the composer still takes typing.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rwire"],"active_tab":"rwire","theme":"dark","settings_pane":"debug"}
+# env: HANABI_WIRE_DEMO=1
+
+require_thread rwire
+wait_frames 24
+expect_text "ledger_checkpointed"
+expect_text "block:spatial_audio"
+expect_text "The ledger matches."
+expect_no_text "not reply text"
+
+stream_burst 2500 1024
+click_ui composer_reply_input
+type "still typing"
+expect_input_text composer_reply_input "still typing"
+expect_stream_pending
+expect_stream_drained
+wait_frames 12
+
+click_ui sb_settings
+wait_frames 16
+expect_text "Words from newer servers"
+expect_text "thread_teleport_v1"
+expect_text "hibernating"
+expect_text "partially_cached"
+expect_text "after_next_input"
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -500
+wait_frames 10
+expect_text "Stream budgets"
+expect_text "64 KiB a frame"
+expect_text "Nothing is dropped."
+expect_text "Held sockets"

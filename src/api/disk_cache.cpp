@@ -292,6 +292,9 @@ OutgoingMessage outgoing_from_json(const json& value) {
                         ? apply_from_wire(value.value("apply", ""))
                         : value.value("interrupt", false) ? Apply::Interrupt
                                                           : Apply::AfterToolRound;
+    // A local outbox from a newer build still has to send. The boundary is
+    // this client's choice here, unlike a row the server already holds.
+    if (message.apply == Apply::Unknown) message.apply = Apply::AfterToolRound;
     message.attachment_delivery_started =
         value.value("attachment_delivery_started", false);
     if (value.contains("target") && value["target"].is_object()) {
@@ -2158,6 +2161,7 @@ std::optional<HeldQueuedEdit> load_held_edit(const std::string& session_id) {
     out.input = h.value("input", std::uint64_t{0});
     out.original = h.value("original", "");
     out.apply = apply_from_wire(h.value("apply", ""));
+    if (out.apply == Apply::Unknown) out.apply = Apply::AfterToolRound;
     out.stashed_draft = h.value("stashed_draft", "");
     out.already_read = h.value("already_read", false);
     if (out.input == 0) return std::nullopt;

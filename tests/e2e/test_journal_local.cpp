@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../../src/api/journal_client.h"
+#include "../../src/api/wire_vocabulary.h"
 #include "../../src/api/attachments.h"
 #include "../../src/api/backend_endpoints.h"
 #include "../../src/ws_socket.h"
@@ -1266,6 +1267,36 @@ int main() {
                             r.origin_application == "automation";
         if (!quiet) {
             std::fprintf(stderr, "the catalog alias or placeholder was lost\n");
+            return 1;
+        }
+    }
+
+    // --- A server one release ahead, over the loopback socket ------------
+    {
+        api::wire::reset_drift_for_test();
+        const auto future = client.get_session("future-local", 40);
+        const auto& s = future.value;
+        bool unknown_event = false, unknown_block = false, settled = false;
+        for (const auto& m : s.messages) {
+            unknown_event = unknown_event || m.subtitle == "ledger_checkpointed";
+            unknown_block = unknown_block || m.subtitle == "block:spatial_audio";
+            settled = settled || (m.tool_status == "unknown" &&
+                                  m.tool_result == "412 matched");
+        }
+        bool capability = false;
+        for (const auto& e : api::wire::drift_entries())
+            capability = capability ||
+                         (e.axis == "capability" && e.value == "thread_teleport_v1");
+        if (!future.ok || s.summary.state != api::ThreadState::Unknown ||
+            !unknown_event || !unknown_block || !settled || !capability ||
+            s.queue.size() != 1 || s.queue[0].apply != api::Apply::Unknown) {
+            std::fprintf(stderr,
+                         "the newer server was guessed at: ok=%d state=%d event=%d "
+                         "block=%d settled=%d capability=%d queue=%zu %s\n",
+                         future.ok ? 1 : 0, static_cast<int>(s.summary.state),
+                         unknown_event ? 1 : 0, unknown_block ? 1 : 0,
+                         settled ? 1 : 0, capability ? 1 : 0, s.queue.size(),
+                         future.error.c_str());
             return 1;
         }
     }

@@ -3353,7 +3353,7 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
             queue_job(api::QueueOpKind::Deliver);
         // A preview can't seed an edit. The button appears only when
         // the journal row supplied the whole message.
-        if (row.full_text && small(card.ent(), 5, "Edit", 32, "queued_edit_" + std::to_string(i))) {
+        if (row.full_text && row.apply != api::Apply::Unknown && small(card.ent(), 5, "Edit", 32, "queued_edit_" + std::to_string(i))) {
             const auto target = app.composer_target_for(paneIndex);
             auto& state = staged_state(target);
             if (state.attachments.empty()) {
@@ -3368,7 +3368,7 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
                 app.slashNotice = "Stash the draft's attachments before editing a queued message.";
                 app.slashNoticePane = paneIndex;
             }
-        } else if (!row.full_text) {
+        } else if (!row.full_text || row.apply == api::Apply::Unknown) {
             div(ctx, mk(card.ent(), 5),
                 ComponentConfig{}.with_size(ComponentSize{pixels(36), pixels(20)})
                     .with_transparent_bg().with_debug_name("queued_edit_absent"));

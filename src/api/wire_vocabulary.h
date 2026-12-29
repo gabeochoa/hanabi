@@ -20,8 +20,12 @@
 //
 // Drift never changes what the client does. It reports each distinct value
 // once per process, because an unknown tag in a long backfill is hundreds of
-// frames and one fact.
+// frames and one fact. The same bounded record feeds Debug: a stderr line
+// nobody launched from a terminal to see isn't diagnostics, and a payload
+// would be too much to keep for a panel people screenshot. Axis, sanitized
+// word and a count are the whole record.
 
+#include <cstdint>
 #include <cstdio>
 #include <mutex>
 #include <string>
@@ -59,9 +63,33 @@ inline const std::unordered_set<std::string>& known_capabilities() {
     return known;
 }
 
+struct Drift {
+    std::string axis;
+    std::string value;
+    std::uint64_t count = 0;
+};
+
+// Distinct words kept. A server one release ahead sends a handful; a hostile
+// or broken one shouldn't be able to grow this record without bound by
+// inventing a fresh tag per frame. Overflow is counted, not hidden.
+inline constexpr std::size_t kDriftWordsKept = 64;
+
+namespace detail {
+struct DriftRecord {
+    std::mutex mu;
+    std::vector<Drift> entries;  // first-seen order, which is reading order
+    std::uint64_t words_not_kept = 0;
+};
+inline DriftRecord& drift_record() {
+    static DriftRecord record;
+    return record;
+}
+}  // namespace detail
+
 // One line per distinct value, per process. The value is bounded and stripped
 // of anything that is not printable, since it came off the wire and a log
-// line is not a place for a server to put control characters.
+// line is not a place for a server to put control characters. Every sighting
+// still counts, so Debug can tell one stray frame from a fleet that changed.
 inline bool note_drift(const char* axis, const std::string& raw) {
     std::string value;
     for (unsigned char c : raw) {
@@ -69,14 +97,69 @@ inline bool note_drift(const char* axis, const std::string& raw) {
         value.push_back(c > 0x20 && c < 0x7f ? static_cast<char>(c) : '?');
     }
     if (value.empty()) value = "(empty)";
-    static std::mutex mu;
-    static std::unordered_set<std::string> seen;
     {
-        std::lock_guard<std::mutex> lk(mu);
-        if (!seen.insert(std::string(axis) + "=" + value).second) return false;
+        auto& record = detail::drift_record();
+        std::lock_guard<std::mutex> lk(record.mu);
+        for (Drift& entry : record.entries)
+            if (entry.axis == axis && entry.value == value) {
+                ++entry.count;
+                return false;
+            }
+        if (record.entries.size() >= kDriftWordsKept) {
+            ++record.words_not_kept;
+            return false;
+        }
+        record.entries.push_back({axis, value, 1});
     }
     std::fprintf(stderr, "[wire] drift axis=%s value=%s\n", axis, value.c_str());
     return true;
+}
+
+inline std::vector<Drift> drift_entries() {
+    auto& record = detail::drift_record();
+    std::lock_guard<std::mutex> lk(record.mu);
+    return record.entries;
+}
+inline std::uint64_t drift_words_not_kept() {
+    auto& record = detail::drift_record();
+    std::lock_guard<std::mutex> lk(record.mu);
+    return record.words_not_kept;
+}
+inline void reset_drift_for_test() {
+    auto& record = detail::drift_record();
+    std::lock_guard<std::mutex> lk(record.mu);
+    record.entries.clear();
+    record.words_not_kept = 0;
+}
+
+// What the client did about a word on this axis, in the reader's words.
+// Diagnostics that only name the word leave the important question open:
+// whether anything on screen is wrong because of it.
+inline const char* drift_consequence(const std::string& axis) {
+    if (axis == "capability") return "not offered; this build doesn't send it";
+    if (axis == "event_type" || axis == "undecided_event")
+        return "shown as an unknown row, payload kept off screen";
+    if (axis == "thread_state" || axis == "resolved_status" ||
+        axis == "attention_state")
+        return "left unknown rather than guessed";
+    if (axis == "tool_outcome") return "settled, but not called a failure";
+    if (axis == "queued_apply") return "kept on the queue; editing it isn't offered";
+    if (axis == "plan_status" || axis == "goal_phase")
+        return "left unknown in the plan";
+    if (axis == "notice_kind") return "message shown as a generic notice";
+    if (axis == "access") return "treated as unstated; the server still enforces writes";
+    if (axis == "run_outcome") return "shown in the server's own word";
+    if (axis == "block_kind") return "increment not folded into the reply";
+    return "ignored";
+}
+inline std::string drift_axis_label(const std::string& axis) {
+    if (axis == "queued_apply") return "queued boundary";
+    if (axis == "undecided_event") return "event";
+    if (axis == "resolved_status") return "thread status";
+    std::string out = axis;
+    for (char& c : out)
+        if (c == '_') c = ' ';
+    return out;
 }
 
 // What one hello advertised. `advertised` separates an empty list from no

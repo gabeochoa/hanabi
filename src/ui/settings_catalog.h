@@ -668,6 +668,14 @@ inline constexpr auto kRows = std::to_array<Row>({
     {"debug_build", Pane::Debug, "This build",
      "debug build version fixtures mock profiling backend instruments",
      Origin::Device, "Build", true},
+    {"debug_wire", Pane::Debug, "Words from newer servers",
+     "debug diagnostics wire drift unknown capability event enum server newer "
+     "version tolerance fleet",
+     Origin::FromServer, "Diagnostics", true},
+    {"debug_streams", Pane::Debug, "Stream budgets",
+     "debug diagnostics stream budget backlog coalesce slow client bytes "
+     "catalog reply socket reconnect",
+     Origin::Device, "Diagnostics", true},
     {"debug_gates", Pane::Debug, "Experiment gates",
      "debug diagnostics gates experiments stored effective labs switches",
      Origin::Device, "Diagnostics", true},

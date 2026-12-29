@@ -979,6 +979,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "autocompact") render_autocompact_row(ctx, parent, app);
     else if (id == "labs_web") render_labs_web_row(ctx, parent, app);
     else if (id == "debug_build") render_debug_build_row(ctx, parent, app);
+    else if (id == "debug_wire") render_debug_wire_row(ctx, parent, app);
+    else if (id == "debug_streams") render_debug_streams_row(ctx, parent, app);
     else if (id == "debug_gates") render_debug_gates_row(ctx, parent, app);
     else if (id == "preview_tabs")
         render_notify_kind_row(ctx, parent, "preview_tabs",

@@ -517,9 +517,12 @@ static void test_stream_queue_carries_a_turn_in_order() {
     CHECK(queue.pending() == 4);
 
     const auto capped = queue.take(2);
-    CHECK(capped.size() == 3);  // two deltas and the acceptance behind them
-    CHECK(capped.size() == 3 && capped[2].kind == Kind::Accepted &&
-          capped[2].input == 42);
+    // Two neighbouring deltas coalesce into the one update the loader was
+    // going to make, and the acceptance behind them keeps its place.
+    CHECK(capped.size() == 2);
+    CHECK(capped.size() == 2 && capped[0].text == "The total " &&
+          capped[0].deltas == 2 && capped[1].kind == Kind::Accepted &&
+          capped[1].input == 42);
     const auto rest = queue.take(100);
     CHECK(rest.size() == 1 && rest[0].text == "matches.");
     CHECK(queue.pending() == 0);
@@ -527,10 +530,53 @@ static void test_stream_queue_carries_a_turn_in_order() {
 }
 
 
+static void test_a_reply_backlog_spreads_over_frames_and_loses_nothing() {
+    std::printf("test_a_reply_backlog_spreads_over_frames_and_loses_nothing\n");
+    using ecs::model::StreamItem;
+    using Kind = StreamItem::Kind;
+    api::stream_budget::reset_for_test();
+    ecs::model::StreamQueue queue;
+    std::string want;
+    for (int i = 0; i < 40; ++i) {
+        std::string text(100, static_cast<char>('a' + i % 26));
+        want += text;
+        queue.push({Kind::Text, text, "", 0});
+        if (i == 19) queue.push({Kind::ToolCall, "bash", "", 0});
+    }
+    CHECK(queue.queued_bytes() == 4000);
+    std::string got;
+    int drains = 0;
+    bool saw_tool = false;
+    while (queue.pending() != 0) {
+        const auto frame = queue.take(100000, 1000);
+        CHECK(!frame.empty());
+        ++drains;
+        for (const auto& item : frame) {
+            if (item.kind == Kind::Text) got += item.text;
+            saw_tool = saw_tool || item.kind == Kind::ToolCall;
+        }
+        if (drains > 20) break;
+    }
+    CHECK(drains >= 4);
+    CHECK(got == want && saw_tool && queue.queued_bytes() == 0);
+    const auto stats = api::stream_budget::snapshot();
+    CHECK(stats.reply_peak_bytes == 4000);
+    CHECK(stats.reply_budgeted_drains >= 3);
+    CHECK(stats.reply_deltas_coalesced > 0);
+
+    // One delta larger than the whole budget still arrives whole. Splitting
+    // it could cut a character; refusing it would wedge the reply.
+    queue.push({Kind::Text, std::string(5000, 'z'), "", 0});
+    const auto huge = queue.take(10, 1000);
+    CHECK(huge.size() == 1 && huge[0].text.size() == 5000);
+}
+
+
 int main() {
     std::printf("=== test_stream ===\n");
     test_mock_supports_stream();
     test_stream_queue_carries_a_turn_in_order();
+    test_a_reply_backlog_spreads_over_frames_and_loses_nothing();
     test_stream_sink_reassembles();
     test_stream_drains_across_ticks();
     test_stream_compaction_round_precedes_the_reply();

@@ -19,6 +19,8 @@
 #include "wire_vocabulary.h"
 #include "wake_detail.h"
 #include "live_socket_policy.h"
+#include "stream_budget.h"
+#include "notice_kinds.h"
 #include "../search/message_index.h"
 
 #include <algorithm>
@@ -135,11 +137,26 @@ struct FrameQueue {
     std::vector<std::string> frames;
     std::string closed_reason;
     bool closed = false;
+    // Zero on command connections. Held feeds set the limit, because their
+    // frames are recoverable through a redial and a catch-up read.
+    stream_budget::HeldBacklog backlog;
 
     void push(std::string f) {
         std::lock_guard<std::mutex> lock(m);
+        if (closed) return;
+        if (!backlog.admit(f.size())) {
+            closed = true;
+            closed_reason =
+                "stream budget exceeded; reconnecting to catch up";
+            cv.notify_all();
+            return;
+        }
         frames.push_back(std::move(f));
         cv.notify_all();
+    }
+    bool budget_overflowed() {
+        std::lock_guard<std::mutex> lock(m);
+        return backlog.overflowed;
     }
     void close(std::string reason) {
         std::lock_guard<std::mutex> lock(m);
@@ -177,6 +194,7 @@ struct FrameQueue {
             // and a deployment that spells either differently would
             // otherwise have both handed to a reader waiting for a turn.
             std::string frame = std::move(frames[next_++]);
+            backlog.took(frame.size());
             json root = json::parse(frame, nullptr, false);
             frame.clear();
             frame.shrink_to_fit();
@@ -465,7 +483,19 @@ void apply_state(const json& s, SessionSummary& out) {
             out.tag = attention == "review" ? ThreadTag::Review : ThreadTag::Done;
         }
         out.status = state;
+        if (!attention.empty() && attention != "review" &&
+            attention != "none")
+            wire::note_drift("attention_state", attention);
         if (out.state != ThreadState::Unknown) return;
+        if (!state.empty()) {
+            // A state a newer server named. Running is a separate fact this
+            // build does know, so it still speaks; everything else stays
+            // unknown instead of falling through to Ready, which presented
+            // whatever the new state means as work waiting to be reviewed.
+            wire::note_drift("thread_state", state);
+            if (running) out.state = ThreadState::Running;
+            return;
+        }
     }
 
     if (running) {
@@ -477,11 +507,14 @@ void apply_state(const json& s, SessionSummary& out) {
     if (kind == "idle") {
         out.state = ThreadState::Parked;
         out.status = "idle";
-    } else {
+    } else if (kind.empty() || kind == "outcome") {
         out.state = ThreadState::Ready;
         out.status = "idle";
         if (str_or(obj_at(s, "last_outcome"), "outcome", "") == "completed")
             out.tag = ThreadTag::Done;
+    } else {
+        wire::note_drift("resolved_status", kind);
+        out.status = kind;
     }
 }
 
@@ -1913,6 +1946,7 @@ std::unique_ptr<EventSubscription> JournalClient::subscribe_events(
                 std::string auth_err;
                 const auto token = auth.get(&auth_err);
                 const auto qOwned = std::make_shared<FrameQueue>();
+                qOwned->backlog.limit = stream_budget::kHeldSocketBytes;
                 FrameQueue& q = *qOwned;
                 ws_conn* conn = token.empty()
                                     ? nullptr
@@ -2039,6 +2073,7 @@ std::unique_ptr<EventSubscription> JournalClient::subscribe_catalog(
         while (!stopped->load()) {
             bool subscribed = false;
             bool short_lived = false;
+            bool budget_overflow = false;
             {
                 bool asks = true;
                 {
@@ -2049,6 +2084,7 @@ std::unique_ptr<EventSubscription> JournalClient::subscribe_catalog(
                 const auto token = asks ? auth.get(&auth_err)
                                         : journal::Token{};
                 const auto qOwned = std::make_shared<FrameQueue>();
+                qOwned->backlog.limit = stream_budget::kHeldSocketBytes;
                 FrameQueue& q = *qOwned;
                 ws_conn* conn = token.empty()
                                     ? nullptr
@@ -2122,7 +2158,12 @@ std::unique_ptr<EventSubscription> JournalClient::subscribe_catalog(
                             } else {
                                 set_live(true);
                                 pending.add(std::move(page->sessions), {});
-                                if (!flush_at)
+                                if (pending.over_budget()) {
+                                    stream_budget::stats()
+                                        .catalog_byte_flushes.fetch_add(
+                                            1, std::memory_order_relaxed);
+                                    deliver();
+                                } else if (!flush_at)
                                     flush_at = steady_secs() + fleet::kFeedCoalesceSecs;
                             }
                         } else if (type == "fleet_delta") {
@@ -2140,10 +2181,16 @@ std::unique_ptr<EventSubscription> JournalClient::subscribe_catalog(
                                     if (id.is_string())
                                         removed.push_back(id.get<std::string>());
                             pending.add(std::move(upserts), std::move(removed));
-                            if (!flush_at)
+                            if (pending.over_budget()) {
+                                stream_budget::stats()
+                                    .catalog_byte_flushes.fetch_add(
+                                        1, std::memory_order_relaxed);
+                                deliver();
+                            } else if (!flush_at)
                                 flush_at = steady_secs() + fleet::kFeedCoalesceSecs;
                         }
                     }
+                    budget_overflow = q.budget_overflowed();
                     if (subscribed) {
                         deliver();
                         short_lived =
@@ -2153,7 +2200,10 @@ std::unique_ptr<EventSubscription> JournalClient::subscribe_catalog(
             }
             set_live(false);
             if (stopped->load()) return;
-            if (subscribed && !short_lived) {
+            if (subscribed && (!short_lived || budget_overflow)) {
+                // An overflow is this client asking for a fresh connection,
+                // not the server refusing one. Counting it as a failure
+                // would let a busy fleet talk the feed into giving up.
                 failures = 0;
                 continue;  // it ran, then dropped: redial at once
             }
@@ -2682,6 +2732,7 @@ SessionPlanStep::Status plan_status(const std::string& value) {
     if (value == "in_progress") return SessionPlanStep::Status::InProgress;
     if (value == "completed") return SessionPlanStep::Status::Completed;
     if (value == "cancelled") return SessionPlanStep::Status::Cancelled;
+    if (!value.empty()) wire::note_drift("plan_status", value);
     return SessionPlanStep::Status::Unknown;
 }
 
@@ -2691,6 +2742,7 @@ GoalPhase goal_phase(const std::string& value) {
     if (value == "blocked") return GoalPhase::Blocked;
     if (value == "completed") return GoalPhase::Completed;
     if (value == "cleared") return GoalPhase::Cleared;
+    if (!value.empty()) wire::note_drift("goal_phase", value);
     return GoalPhase::Unknown;
 }
 
@@ -2990,7 +3042,10 @@ void parse_pending_compaction(const std::string& hello_json, Session& out) {
     if (hello.is_discarded() || !hello.is_object()) return;
     // hello.access rides the hello envelope, beside state (optional; a
     // token this build cannot name reads as Unknown, never as read-only).
-    out.access = session_access_from_wire(str_or(hello, "access", ""));
+    const std::string access = str_or(hello, "access", "");
+    out.access = session_access_from_wire(access);
+    if (!access.empty() && out.access == SessionAccess::Unknown)
+        wire::note_drift("access", access);
     out.can_halt = capabilities_of(hello, out).has("halt_v1");
     const json& state = obj_at(hello, "state");
     const json& keys = obj_at(state, "compact_keys");
@@ -3319,6 +3374,11 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
                 m.kind = EventKind::ToolCall;
                 m.subtitle = str_or(b, "tool", "");
                 row_for_call_id[str_or(b, "call_id", "")] = out.size() - 1;
+            } else if (!kind.empty() && kind != "tool_use" &&
+                       kind != "redacted_thinking") {
+                wire::note_drift("block_kind", kind);
+                push_event(EventKind::Unsupported,
+                           "block:" + sanitized_wire_tag(kind), "");
             }
         } else if (type == "tool_intent") {
             Message* row = nullptr;
@@ -3374,9 +3434,24 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             if (it == row_for_intent_seq.end()) continue;  // intent off-page
             Message& m = out[it->second];
             const json& outcome = obj_at(e, "outcome");
-            m.tool_status = str_or(outcome, "outcome", "") == "success"
-                                ? "completed"
-                                : "failed";
+            const std::string settled = str_or(outcome, "outcome", "");
+            if (settled == "success" || settled == "completed") {
+                m.tool_status = "completed";
+            } else if (settled == "error" || settled == "failed" ||
+                       settled == "failure") {
+                m.tool_status = "failed";
+            } else if (settled == "cancelled" || settled == "canceled" ||
+                       settled == "interrupted" || settled == "timeout" ||
+                       settled == "timed_out") {
+                m.tool_status = settled;
+            } else {
+                // "Not success" used to mean failed, so the first outcome a
+                // newer server added would wear the alarm glyph whatever it
+                // meant. The call settled and its result is here; the word
+                // for how is the part this build doesn't have.
+                if (!settled.empty()) wire::note_drift("tool_outcome", settled);
+                m.tool_status = "unknown"; // the ring, not the check "settled" draws
+            }
             m.tool_result = str_or(obj_at(outcome, "content"), "text", "");
             // The row's own stamp stays the intent's: a tool row belongs where
             // the call was made, not where the answer landed.
@@ -3461,7 +3536,10 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             out[it->second].tool_status =
                 str_or(obj_at(e, "outcome"), "outcome", "");
         } else if (type == "notice") {
-            Message& m = push_event(EventKind::Notice, str_or(e, "kind", ""),
+            const std::string notice_kind = str_or(e, "kind", "");
+            if (!notice_kind.empty() && !notice_kinds::is_known(notice_kind))
+                wire::note_drift("notice_kind", notice_kind);
+            Message& m = push_event(EventKind::Notice, notice_kind,
                                     str_or(e, "message", ""));
             if (e.contains("info") && !e.at("info").is_null())
                 m.notice_info = e.at("info").is_string() ? e.at("info").get<std::string>()
@@ -3566,6 +3644,10 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
             const std::string note = undispatched_declared_calls_note(declared, dispatched);
             std::string outcome = str_or(obj_at(e, "outcome"), "outcome", "");
             if (outcome.empty()) outcome = "completed";
+            else if (outcome != "completed" && outcome != "failed" &&
+                     outcome != "cancelled" && outcome != "canceled" &&
+                     outcome != "interrupted" && outcome != "error")
+                wire::note_drift("run_outcome", outcome);
             Message* carrier = nullptr;
             if (const auto first = first_row_of_run.find(run); first != first_row_of_run.end())
                 for (size_t i = out.size(); i > first->second; --i)
@@ -3679,7 +3761,9 @@ void parse_queue(const std::string& hello_json, Session& out) {
         // body_preview strips a channel preamble for reading; preview is
         // the raw window, and only the journal row may seed an edit.
         row.text = str_or(q, "body_preview", str_or(q, "preview", ""));
-        row.apply = apply_from_wire(str_or(q, "apply", ""));
+        const std::string apply = str_or(q, "apply", "");
+        row.apply = apply_from_wire(apply);
+        if (row.apply == Apply::Unknown) wire::note_drift("queued_apply", apply);
         row.machine_staged = q.contains("machine_staged") && q.at("machine_staged").is_boolean()
                                  ? q.at("machine_staged").get<bool>() : false;
         const json& who = obj_at(q, "principal");
@@ -3823,8 +3907,15 @@ LiveFrame classify_live_frame_parsed(const json& root, LiveBlocks& blocks) {
                 // reply's, and the tool row is built from tool_intent.
                 lf.kind = LiveFrame::Kind::ToolInputAppend;
                 lf.payload.clear();
-            } else {
+            } else if (kind.empty() || kind == "text") {
+                // Empty means this socket never saw the start, and the reply
+                // is still the only safe reading of an unattributed append.
                 lf.kind = LiveFrame::Kind::TextAppend;
+            } else {
+                // A kind this build predates used to fall in with the reply,
+                // splicing whatever it carries into the assistant's words.
+                wire::note_drift("block_kind", kind);
+                lf.payload.clear();
             }
         }
         return lf;

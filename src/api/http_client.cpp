@@ -1,5 +1,7 @@
 #include "http_client.h"
 
+#include "wire_vocabulary.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -485,6 +487,9 @@ void derive_state(SessionSummary& s, const json& e, const Config& cfg) {
             return;
         }
         // Anything else (including "done"): fall through — see note above.
+        // A word past the configured pair and "done" still reaches Debug,
+        // even though the title heuristics may legitimately surface the row.
+        if (reported != "done") wire::note_drift("attention_state", reported);
     }
 
     derive_state_heuristic(s, e);

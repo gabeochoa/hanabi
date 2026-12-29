@@ -42,7 +42,10 @@ inline Chord classify(bool cmd, bool shift, bool option) {
 // The standing mode's Settings spelling, and back. Unknown words read as
 // the default rather than as a mode nobody chose.
 inline const char* mode_key(Apply a) { return api::apply_wire(a); }
-inline Apply mode_from_key(std::string_view key) { return api::apply_from_wire(key); }
+inline Apply mode_from_key(std::string_view key) {
+    const Apply a = api::apply_from_wire(key);
+    return a == Apply::Unknown ? Apply::AfterToolRound : a;
+}
 
 // The account's two words. Interrupt has none, so it never travels.
 inline const char* account_word(Apply a) {
@@ -77,8 +80,9 @@ inline const char* boundary_word(Apply a) {
         case Apply::AfterToolRound: return "Steer";
         case Apply::EndOfTurn: return "Queue";
         case Apply::Interrupt: return "Send now";
+        case Apply::Unknown: return "Unknown boundary";
     }
-    return "Steer";
+    return "Unknown boundary";
 }
 
 struct HintRow {
