@@ -455,7 +455,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     // the tab drop preview's own look. Nothing staged a highlight
     // before, so a drag gave no sign hanabi wanted the file until the
     // chips appeared -- or didn't.
-    if (app->fileDropHoverPane >= 0) {
+    if (app->fileDropHoverPane >= 0 && app->fileDropHoverRowId.empty()) {
         RectangleType target{layout->workspace.x, layout->workspace.y,
                              layout->workspace.width, layout->workspace.height};
         if (const model::ShellLeaf* leaf =

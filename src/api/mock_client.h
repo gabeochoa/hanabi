@@ -3631,7 +3631,7 @@ class MockClient : public Client {
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_BIG_TALL_TURN",
-        "HANABI_BIG_METADATA",    "HANABI_FOLDER_DEMO",
+        "HANABI_BIG_METADATA",    "HANABI_FOLDER_DEMO", "HANABI_DROP_DEMO",
         "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_STRESS_ARCHIVED_COUNT", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
         "HANABI_BRAKES_DEMO",      "HANABI_PLAN_DEMO",
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
@@ -6925,6 +6925,20 @@ class MockClient : public Client {
             v[0].summary.attached_nodes = {"linux-box"};
             v[1].summary.attached_nodes = {"linux-box"};
             v[2].summary.attached_nodes = {"shared-mac"};
+        }
+
+        // Drops: one thread on a Mac, one on a Linux box, and the
+        // rest with no machine at all. Which Mac is "this" one is the
+        // script's to pin (the this_mac_node verb), because a fixture
+        // can't rename the machine it happens to run on.
+        if (const char* drops = std::getenv("HANABI_DROP_DEMO");
+            drops != nullptr && *drops != '\0') {
+            for (Session& s : v) {
+                if (s.summary.id == "t2") s.attached_nodes = {"shared-mac"};
+                else if (s.summary.id == "t4") s.attached_nodes = {"linux-box"};
+                else continue;
+                s.summary.attached_nodes = s.attached_nodes;
+            }
         }
 
         // THE BRAKES AND THE TWO NEW MARKS, on demand.

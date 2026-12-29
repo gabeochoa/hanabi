@@ -338,6 +338,23 @@ bool native_file_drop_activity(void);
 void native_simulate_file_drop(const char* path);
 void native_simulate_file_drop_at(const char* path, float x, float y);
 void native_simulate_file_drop_hover(float x, float y, bool active);
+
+// Whether a worker node id names the Mac this window runs on
+// (api/node_locality.h holds the matching rules; this seam only
+// gathers the names and serial macOS knows). Fails closed: an id
+// it can't recognise is another machine. The simulate form pins
+// one id as this Mac for a script, the way the drop seams above
+// pin a queue -- a fixture can't rename the machine it runs on.
+bool native_node_is_this_mac(const char* node_id);
+void native_simulate_this_mac_node(const char* node_id);
+
+// Downscale a PNG or JPEG so its longest edge is at most `max_edge`
+// pixels, writing the same format to `out` with no metadata carried
+// over. Orientation is applied, so a turned photo stays turned the
+// way its owner saw it. Answers false when the picture is already
+// small enough, isn't one of those formats, or can't be read --
+// the caller stages the original in every one of those cases.
+bool native_downscale_image(const char* src, int max_edge, const char* out);
 int native_pick_attachments(void);
 // ---- 6. Native file picker (NSOpenPanel) -----------------------------------
 //

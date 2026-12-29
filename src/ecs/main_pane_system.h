@@ -2821,8 +2821,17 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                          state.attachments.end(), sent);
             if (found != state.attachments.end()) state.attachments.erase(found);
         }
+        for (const std::string& path : message.folder_paths) {
+            const auto found = std::find_if(
+                state.attachments.begin(), state.attachments.end(),
+                [&](const api::Attachment& a) {
+                    return a.folder_path && a.path == path;
+                });
+            if (found != state.attachments.end()) state.attachments.erase(found);
+        }
         state.replyDraft.clear();
-        if (!message.attachments.empty()) state.attachmentNotice.clear();
+        if (!message.attachments.empty() || !message.folder_paths.empty())
+            state.attachmentNotice.clear();
         state.persistedReplyDraft.clear();
         state.persistedAttachments = state.attachments;
         api::disk_cache::save_draft_state_async(
@@ -2871,9 +2880,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // them, so one short filename stretched across a wide pane and four
     // long ones got a slot each whether they needed it or not.
     static float attachment_chip_w(const api::Attachment& att, float contentW) {
+        // A folder chip shows its path, which needs more room than
+        // a filename and is the whole of what it sends.
         const float name = std::min(
-            180.0f, std::ceil(theme::text_px(att.name, theme::type::SM)) +
-                        2.0f * afterhours::ui::kTextInset);
+            att.folder_path ? 340.0f : 180.0f,
+            std::ceil(theme::text_px(att.folder_path ? att.path : att.name,
+                                     theme::type::SM)) +
+                2.0f * afterhours::ui::kTextInset);
         return std::clamp(64.0f + name, 0.0f,
                           std::max(0.0f, contentW - 8.0f));
     }

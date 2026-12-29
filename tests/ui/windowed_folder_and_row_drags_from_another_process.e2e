@@ -1,0 +1,31 @@
+# A folder and then files dragged into the real window from another
+# process, with the cursor itself. The folder lands on a thread that
+# runs on this Mac and goes in as its path; the files land on another
+# thread's sidebar row, which opens that thread with them staged.
+# AppKit builds the dragging info and resolves the destination both
+# times, so a queue-level script can't stand in for this one.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","visual_migration":1}
+# timeout: 90s
+# env: HANABI_E2E_WINDOWED=1 HANABI_E2E_REAL_CADENCE=1 HANABI_DRAG_LOG=1 HANABI_DROP_DEMO=1
+require_thread t2
+this_mac_node shared-mac
+wait_wall 1
+native_mode on
+native_raise_window
+expect_no_ui composer_attachments
+
+native_file_drag 700 690 tests/fixtures/attachments/orchard-ledger
+wait_wall 1
+assert_ui folder_path_0 hidden=false
+expect_text "Path only"
+
+native_file_drag_ui chat_row_id_t4 tests/fixtures/attachments/sample.png tests/fixtures/attachments/sample.txt
+wait_wall 1.5
+expect_text "Implemented the move"
+expect_text "sample.png"
+expect_text "sample.txt"
+assert_ui attach_chip_0 hidden=false
+assert_ui attach_chip_1 hidden=false
+expect_no_staged t2 sample.png
+native_cg_restore_cursor

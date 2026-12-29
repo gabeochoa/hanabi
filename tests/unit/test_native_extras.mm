@@ -327,6 +327,60 @@ int main() {
     CHECK(system_regular);
     CHECK(system_bold);
 
+    // The resize setting's native half, on a picture made here:
+    // noise, so the PNG is honestly over the 7 MB send cap, at
+    // 2400x1800. The copy has to come back at the edge asked for
+    // and small enough to send; a small picture and a text file
+    // both answer false, which is the caller's "stage the original".
+    {
+        @autoreleasepool {
+            const int W = 2400, H = 1800;
+            NSBitmapImageRep* rep = [[[NSBitmapImageRep alloc]
+                initWithBitmapDataPlanes:nullptr pixelsWide:W pixelsHigh:H
+                bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:W * 4
+                bitsPerPixel:32] autorelease];
+            unsigned char* px = [rep bitmapData];
+            unsigned int seed = 12345;
+            for (long i = 0; i < long(W) * H * 4; ++i) {
+                seed = seed * 1664525u + 1013904223u;
+                px[i] = static_cast<unsigned char>(seed >> 24);
+            }
+            for (long i = 3; i < long(W) * H * 4; i += 4) px[i] = 255;
+            const std::string dir =
+                std::filesystem::temp_directory_path().string();
+            const std::string big = dir + "/hanabi-downscale-big.png";
+            const std::string small = dir + "/hanabi-downscale-small.png";
+            [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]
+                writeToFile:[NSString stringWithUTF8String:big.c_str()]
+                 atomically:YES];
+            CHECK(std::filesystem::file_size(big) > 7u * 1024 * 1024);
+            CHECK(native_downscale_image(big.c_str(), 1568, small.c_str()));
+            std::ifstream in(small, std::ios::binary);
+            unsigned char head[24] = {};
+            in.read(reinterpret_cast<char*>(head), sizeof(head));
+            const auto be = [&](int at) {
+                return (int(head[at]) << 24) | (int(head[at + 1]) << 16) |
+                       (int(head[at + 2]) << 8) | head[at + 3];
+            };
+            CHECK(be(16) == 1568 && be(20) == 1176);
+            CHECK(!native_downscale_image(small.c_str(), 1568,
+                                          (dir + "/hanabi-downscale-again.png").c_str()));
+            const std::string text = dir + "/hanabi-downscale.txt";
+            std::ofstream(text) << "not a picture";
+            CHECK(!native_downscale_image(text.c_str(), 1568,
+                                          (dir + "/hanabi-downscale-x.png").c_str()));
+            std::error_code ec;
+            std::filesystem::remove(big, ec);
+            std::filesystem::remove(small, ec);
+            std::filesystem::remove(text, ec);
+        }
+        native_simulate_this_mac_node("shared-mac");
+        CHECK(native_node_is_this_mac("Shared-Mac"));
+        CHECK(!native_node_is_this_mac("linux-box"));
+        native_simulate_this_mac_node("");
+    }
+
     test_re_enabling_one_chord_after_both_were_off_registers_it();
     test_a_reset_after_a_disable_brings_both_chords_back();
     test_a_switched_off_slot_keeps_its_chord_and_stays_unregistered();

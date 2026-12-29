@@ -1050,6 +1050,8 @@ struct HandleExpectBackendMessageCommand
         if (cmd.is_consumed() ||
             (!cmd.is("expect_backend_message") &&
              !cmd.is("expect_backend_no_message") &&
+             !cmd.is("expect_backend_message_contains") &&
+             !cmd.is("expect_backend_no_attachment") &&
              !cmd.is("expect_backend_attachment")))
             return;
         if (!cmd.has_args(2)) {
@@ -1065,20 +1067,24 @@ struct HandleExpectBackendMessageCommand
         const auto session = app->client->get_session(cmd.arg(0));
         bool found = false;
         if (session.ok) {
-            if (cmd.is("expect_backend_attachment")) {
+            if (cmd.is("expect_backend_attachment") ||
+                cmd.is("expect_backend_no_attachment")) {
                 for (const auto& message : session.value.messages)
                     for (const auto& attachment : message.attachments)
                         if (attachment.name == expected) found = true;
             } else {
                 for (const auto& message : session.value.messages)
                     if (message.role == api::Role::User &&
-                        message.text == expected) {
+                        (cmd.is("expect_backend_message_contains")
+                             ? message.text.find(expected) != std::string::npos
+                             : message.text == expected)) {
                         found = true;
                         break;
                     }
             }
         }
-        const bool want = !cmd.is("expect_backend_no_message");
+        const bool want = !cmd.is("expect_backend_no_message") &&
+                              !cmd.is("expect_backend_no_attachment");
         if (found == want) {
             cmd.consume();
             return;
@@ -1685,7 +1691,7 @@ struct HandleNativeDragCommands
         const bool drag = cmd.is("native_cg_drag_to");
         const bool release = cmd.is("native_cg_release");
         const bool restore = cmd.is("native_cg_restore_cursor");
-        const bool file = cmd.is("native_file_drag");
+        const bool file = cmd.is("native_file_drag") || cmd.is("native_file_drag_ui");
         if (cmd.is("native_raise_window")) {
             if (!hanabi_native_has_window() || !native_mode_on()) {
                 cmd.fail("native_raise_window needs `native_mode on` in a windowed run");
@@ -1791,28 +1797,43 @@ struct HandleNativeDragCommands
                 std::printf("[native-drag] release at %.0f,%.0f\n", cursor.x, cursor.y);
                 std::fflush(stdout);
             } else if (file) {
-                if (cursor.down || !cmd.has_args(3)) {
-                    cmd.fail("native_file_drag requires x y <path...>, button up");
+                const bool byName = cmd.is("native_file_drag_ui");
+                if (cursor.down || !cmd.has_args(byName ? 2 : 3)) {
+                    cmd.fail("native_file_drag requires x y <path...> (or a widget name), button up");
                     return;
                 }
-                toX_ = std::strtof(cmd.arg(0).c_str(), nullptr);
-                toY_ = std::strtof(cmd.arg(1).c_str(), nullptr);
+                if (byName) {
+                    const auto pos =
+                        afterhours::testing::ui_commands::find_component_center<InputAction>(
+                            cmd.arg(0));
+                    if (!pos.has_value()) {
+                        cmd.fail(std::format("native_file_drag_ui: {} isn't on screen",
+                                             cmd.arg(0)));
+                        return;
+                    }
+                    toX_ = static_cast<float>(pos->x);
+                    toY_ = static_cast<float>(pos->y);
+                } else {
+                    toX_ = std::strtof(cmd.arg(0).c_str(), nullptr);
+                    toY_ = std::strtof(cmd.arg(1).c_str(), nullptr);
+                }
                 std::string paths;
-                for (std::size_t i = 2; i < cmd.args.size(); ++i) {
+                for (std::size_t i = byName ? 1 : 2; i < cmd.args.size(); ++i) {
                     std::error_code ec;
                     const std::filesystem::path path =
                         std::filesystem::absolute(cmd.args[i], ec);
-                    if (!std::filesystem::is_regular_file(path)) {
+                    if (!std::filesystem::exists(path)) {
                         cmd.fail(std::format("native_file_drag: no file at {}", path.string()));
                         return;
                     }
                     paths += (paths.empty() ? "" : "\n") + path.string();
                 }
                 hanabi_native_drop_destination_report(toX_, toY_);
-                // The source window overlaps the sidebar, the way a file
-                // manager window overlaps whatever it's dragged onto. Its
-                // centre is where the press lands.
-                fromX_ = 90.0f;
+                // The source window overlaps the app, the way a file
+                // manager window overlaps whatever it's dragged onto --
+                // but never the target itself: a sidebar row under the
+                // source window couldn't be let go over at all.
+                fromX_ = toX_ < 340.0f ? 760.0f : 90.0f;
                 fromY_ = 320.0f;
                 if (!hanabi_native_file_source_start(paths.c_str(), fromX_, fromY_)) {
                     cmd.fail("native_file_drag: couldn't start the drag source process");
@@ -5715,6 +5736,11 @@ struct HandleExpectMockCreateBornSensitiveCommand
 // drop_hover_at <x> <y> / drop_hover_clear: the drag hovering, and leaving.
 // drop_oversize_at <x> <y>: one text file a byte over the cap, written to a
 // temp directory because a multi-megabyte fixture doesn't belong in the repo.
+// drop_files_on_ui <name> <path...> / drop_hover_on_ui <name>: the same at a
+// widget's centre, which is how a script aims at a sidebar row without
+// spelling coordinates the layout owns. this_mac_node <id> pins which node
+// is this Mac. expect_staged_image_edge <thread> <file> <pixels> reads the
+// staged PNG's own header, and expect_no_staged <thread> <file> its absence.
 struct HandleFileDropCommands : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
         if (cmd.is_consumed()) return;
@@ -5723,16 +5749,74 @@ struct HandleFileDropCommands : afterhours::System<afterhours::testing::PendingE
             cmd.consume();
             return;
         }
-        const bool drop = cmd.is("drop_files_at");
-        const bool hover = cmd.is("drop_hover_at");
+        if (cmd.is("this_mac_node")) {
+            if (!cmd.has_args(1)) { cmd.fail("this_mac_node requires <id>"); return; }
+            native_simulate_this_mac_node(cmd.arg(0).c_str());
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("expect_staged_image_edge") || cmd.is("expect_no_staged")) {
+            const bool edge = cmd.is("expect_staged_image_edge");
+            if (!cmd.has_args(edge ? 3 : 2)) {
+                cmd.fail("expect_staged_image_edge <thread> <file> <pixels>");
+                return;
+            }
+            auto& state = ecs::model::pane_states().touch(
+                ecs::model::pane_key(0, cmd.arg(0)));
+            const api::Attachment* found = nullptr;
+            for (const auto& a : state.attachments)
+                if (a.name == cmd.arg(1)) found = &a;
+            if (!edge) {
+                if (found == nullptr) { cmd.consume(); return; }
+                cmd.fail(std::format("'{}' is staged in '{}'", cmd.arg(1), cmd.arg(0)));
+                return;
+            }
+            if (found == nullptr) {
+                if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+                cmd.fail(std::format("'{}' isn't staged in '{}'", cmd.arg(1), cmd.arg(0)));
+                return;
+            }
+            std::ifstream in(found->path, std::ios::binary);
+            unsigned char head[24] = {};
+            in.read(reinterpret_cast<char*>(head), sizeof(head));
+            const auto be = [&](int at) {
+                return (static_cast<int>(head[at]) << 24) |
+                       (static_cast<int>(head[at + 1]) << 16) |
+                       (static_cast<int>(head[at + 2]) << 8) | head[at + 3];
+            };
+            const int got = in.gcount() == 24 && head[1] == 'P'
+                                ? std::max(be(16), be(20)) : -1;
+            if (got == std::atoi(cmd.arg(2).c_str())) { cmd.consume(); return; }
+            cmd.fail(std::format("staged '{}' longest edge is {}, want {} ({} bytes)",
+                                 cmd.arg(1), got, cmd.arg(2), found->size_bytes));
+            return;
+        }
+        const bool drop = cmd.is("drop_files_at") || cmd.is("drop_files_on_ui");
+        const bool hover = cmd.is("drop_hover_at") || cmd.is("drop_hover_on_ui");
         const bool oversize = cmd.is("drop_oversize_at");
         if (!drop && !hover && !oversize) return;
-        if (!cmd.has_args(drop ? 3 : 2)) {
+        const bool byName =
+            cmd.is("drop_files_on_ui") || cmd.is("drop_hover_on_ui");
+        if (!cmd.has_args(byName ? (drop ? 2 : 1) : (drop ? 3 : 2))) {
             cmd.fail("drop_files_at/drop_hover_at/drop_oversize_at require <x> <y> [path...]");
             return;
         }
-        const float x = std::strtof(cmd.arg(0).c_str(), nullptr);
-        const float y = std::strtof(cmd.arg(1).c_str(), nullptr);
+        float x = 0, y = 0;
+        if (byName) {
+            const auto pos =
+                afterhours::testing::ui_commands::find_component_center<InputAction>(
+                    cmd.arg(0));
+            if (!pos.has_value()) {
+                if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+                cmd.fail(std::format("drop on ui: {} isn't on screen", cmd.arg(0)));
+                return;
+            }
+            x = static_cast<float>(pos->x);
+            y = static_cast<float>(pos->y);
+        } else {
+            x = std::strtof(cmd.arg(0).c_str(), nullptr);
+            y = std::strtof(cmd.arg(1).c_str(), nullptr);
+        }
         if (hover) {
             native_simulate_file_drop_hover(x, y, true);
             cmd.consume();
@@ -5751,7 +5835,7 @@ struct HandleFileDropCommands : afterhours::System<afterhours::testing::PendingE
             cmd.consume();
             return;
         }
-        for (std::size_t i = 2; i < cmd.args.size(); ++i)
+        for (std::size_t i = byName ? 1 : 2; i < cmd.args.size(); ++i)
             native_simulate_file_drop_at(cmd.args[i].c_str(), x, y);
         cmd.consume();
     }

@@ -1,0 +1,43 @@
+# A folder dropped on a thread that runs on this Mac stages as a path
+# chip and sends as a line of text naming the node; nothing uploads.
+# The same folder let go over a thread on a Linux box opens that
+# thread and refuses there, out loud, instead of uploading it or
+# sending a path that points at nothing on that machine.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_DROP_DEMO=1
+
+require_thread t2
+this_mac_node shared-mac
+wait_frames 16
+
+drop_files_at 700 400 tests/fixtures/attachments/orchard-ledger
+wait_frames 12
+assert_ui folder_path_0 hidden=false
+expect_text "orchard-ledger"
+expect_text "Path only"
+
+# The same folder again is named, not staged twice.
+drop_files_at 700 400 tests/fixtures/attachments/orchard-ledger
+wait_frames 12
+expect_text "already in the message"
+click_ui composer_notice_dismiss
+wait_frames 8
+
+click_ui composer_reply_input
+type "look in here"
+key ENTER
+wait_frames 55
+expect_backend_message_contains t2 "look in here"
+expect_backend_message_contains t2 "Folder on shared-mac: /"
+expect_backend_message_contains t2 "orchard-ledger"
+expect_backend_no_attachment t2 orchard-ledger
+expect_no_ui composer_attachments
+
+# Onto the remote thread's row: it opens so the refusal lands where
+# the person aimed, and no chip follows it.
+drop_files_on_ui chat_row_id_t4 tests/fixtures/attachments/orchard-ledger
+wait_frames 20
+expect_text "Implemented the move"
+expect_text "doesn't run here. Nothing was uploaded."
+expect_no_ui composer_attachments
+expect_no_staged t4 orchard-ledger

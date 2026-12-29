@@ -993,6 +993,13 @@ struct Settings {
     bool get_deliveries_open_by_default() const;
     void set_deliveries_open_by_default(bool on);  // auto-persists
 
+    // Downscale a large PNG or JPEG when it's staged, so the copy
+    // that sends is the smaller one and a picture over the send cap
+    // can still go. Off by default: a screenshot somebody meant at
+    // full size shouldn't shrink because the app decided for them.
+    bool get_resize_image_attachments() const;
+    void set_resize_image_attachments(bool on);  // auto-persists
+
     // Rotate the theme automatically every N seconds; 0 (the default) is off.
     // ONE number rather than an enabled flag plus an interval, so "off" can
     // never disagree with "every 15 minutes". Seconds, though the sheet only
@@ -1311,6 +1318,7 @@ struct Settings {
     bool chip_plan_ = true;
     bool thinking_open_by_default_ = false;
     bool deliveries_open_by_default_ = false;
+    bool resize_image_attachments_ = false;
     std::string transcript_width_ = "fit";
     bool transcript_width_chosen_ = false;  // only a chosen width is saved
     int theme_rotate_secs_ = 0;

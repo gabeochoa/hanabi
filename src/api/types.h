@@ -288,6 +288,14 @@ struct Attachment {
     // Empty for every ordinary attachment; the file at `path` is still the
     // thing that sends, and this is only its preview.
     std::string capture_text{};
+    // A folder dropped on a thread that runs on this Mac stages as
+    // its PATH, never as an upload: `path` is the folder where it
+    // sits, `folder_node` is the attached node that proved the
+    // thread can reach this disk, and the send turns the chip into
+    // a line of message text instead of a file. It rides this list
+    // so the strip, the draft store and removal keep one rule.
+    bool folder_path = false;
+    std::string folder_node{};
 
     [[nodiscard]] bool is_image() const {
         return media_type.rfind("image/", 0) == 0;
@@ -399,6 +407,11 @@ struct OutgoingMessage {
     Apply apply = Apply::AfterToolRound;
     [[nodiscard]] bool interrupt() const { return apply == Apply::Interrupt; }
     bool attachment_delivery_started = false;
+    // The folder-path chips this send consumed, by path. Their paths
+    // are already lines of `text`; this only tells the composer
+    // which chips to retire, so it never reaches a transport or the
+    // outbox (a restored draft keeps the words, chip and all).
+    std::vector<std::string> folder_paths;
     OutgoingTarget target;
 };
 

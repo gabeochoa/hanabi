@@ -411,6 +411,8 @@ bool Settings::load_save_file_from_disk() {
         thinking_open_by_default_ = j.value("thinking_open_by_default", false);
         deliveries_open_by_default_ =
             j.value("deliveries_open_by_default", false);
+        resize_image_attachments_ =
+            j.value("resize_image_attachments", false);
         {
             // Fit to pane is the default (the reference, D123456789): only a
             // width the reader CHOSE is kept. A choice made in Settings is
@@ -927,6 +929,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["chip_plan"] = chip_plan_;
     j["thinking_open_by_default"] = thinking_open_by_default_;
     j["deliveries_open_by_default"] = deliveries_open_by_default_;
+    j["resize_image_attachments"] = resize_image_attachments_;
     if (transcript_width_chosen_) j["transcript_width_choice"] = transcript_width_;
     j["theme_rotate_secs"] = theme_rotate_secs_;
     j["show_finished_subagents"] = show_finished_subagents_;
@@ -2671,6 +2674,15 @@ bool Settings::get_deliveries_open_by_default() const {
 void Settings::set_deliveries_open_by_default(bool on) {
     if (on == deliveries_open_by_default_) return;
     deliveries_open_by_default_ = on;
+    request_save();
+}
+
+bool Settings::get_resize_image_attachments() const {
+    return resize_image_attachments_;
+}
+void Settings::set_resize_image_attachments(bool on) {
+    if (on == resize_image_attachments_) return;
+    resize_image_attachments_ = on;
     request_save();
 }
 
