@@ -20,6 +20,8 @@
 // `web_panel` on the mount is how every one of those places tells.
 
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -121,5 +123,36 @@ std::vector<WidgetMounted> widgets_mounted();
 // The scripted windowed proof pokes a widget's own buttons through this;
 // nothing in the app does.
 bool widget_evaluate(const std::string& widget_id, const std::string& script);
+
+// One HTML or SVG file, previewed. This is stricter than a widget on
+// purpose: a widget's script is the feature, and a file an assistant wrote
+// has no such claim. The page view runs no script at all, carries no bridge
+// or message handler, keeps no storage, loads nothing over any network or
+// file scheme, and can't navigate, submit a form or open a window. What
+// draws is the markup and the styles inside it, with pictures only where
+// the file embedded them itself. Find highlights through WebKit's own
+// finder, so counting a match never needs the page's cooperation.
+struct HtmlPreview {
+    std::string key;
+    std::string title;
+    // Shared, because the viewer syncs every frame and a page may be
+    // four megabytes. Copying it sixty times a second isn't a preview.
+    std::shared_ptr<const std::string> html;
+    std::string find;
+    std::uint64_t find_serial = 0;  // moves once per Previous or Next
+    bool find_backwards = false;
+    float x = 0, y = 0, w = 0, h = 0;
+};
+struct HtmlPreviewState {
+    bool mounted = false;
+    bool loaded = false;
+    bool visible = false;
+    bool find_found = false;
+    std::uint64_t blocked = 0;
+    double x = 0, y = 0, w = 0, h = 0;
+};
+void sync_html_preview(const std::optional<HtmlPreview>& preview, float viewport_w,
+                       float viewport_h);
+HtmlPreviewState html_preview_state();
 
 }  // namespace hanabi::plugins::native

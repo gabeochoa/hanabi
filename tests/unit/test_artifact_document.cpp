@@ -157,6 +157,67 @@ int main() {
     CHECK(ad::from_bytes("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>", "", "x.svg").what ==
           "an SVG image");
 
+    // A Mermaid flowchart, cycle and all: the loop's return line doesn't
+    // push the levels down, labels ride their edges, and a family this
+    // reader can't draw stays source named as such.
+    const auto flow = ad::from_bytes(fixture("reconcile-flow.mmd"), "text/plain",
+                                     "reconcile-flow.mmd");
+    CHECK(flow.kind == Kind::Diagram && flow.diagram);
+    CHECK(flow.diagram->nodes.size() == 6 && flow.diagram->edges.size() == 6);
+    CHECK(flow.diagram->levels == 4 && flow.diagram->widest == 2);
+    CHECK(flow.diagram->nodes[1].label == "Every account matches?");
+    CHECK(flow.diagram->nodes[1].shape == hanabi::file_preview::Shape::Diamond);
+    CHECK(flow.diagram->edges[1].label == "yes" && flow.diagram->edges[2].label == "no");
+    CHECK(hanabi::file_preview::diagram_summary(*flow.diagram)
+              .find("Harvest ledger leads to") != std::string::npos);
+    const auto chained = hanabi::file_preview::parse_diagram(
+        "graph LR\n A[One] & B((Two)) -->|both| C{Three?} -.-> D\n C --- E\n");
+    CHECK(chained && chained->direction == "LR" && chained->nodes.size() == 5);
+    CHECK(chained->edges.size() == 4 && chained->edges[0].label == "both");
+    CHECK(chained->edges[2].dashed && !chained->edges[3].arrow);
+    const auto sequence = hanabi::file_preview::parse_diagram(
+        "sequenceDiagram\n participant R as Reader\n R->>A: Release it\n"
+        " A-->>R: Two credits held\n A->>A: Recheck\n Note over R: later\n");
+    CHECK(sequence && sequence->nodes.size() == 2 && sequence->edges.size() == 3);
+    CHECK(sequence->nodes[0].label == "Reader" && sequence->edges[1].dashed);
+    CHECK(!sequence->note.empty());
+    CHECK(!hanabi::file_preview::parse_diagram("gantt\n title Plan\n"));
+    const auto gantt = ad::from_bytes("gantt\n title Plan\n", "", "plan.mmd");
+    CHECK(gantt.kind == Kind::Code &&
+          gantt.what == "Mermaid source this app can't draw yet");
+
+    // The page's visible words, kept for Find: scripts and styles aren't
+    // reading matter, entities decode, and a table stays lines.
+    const auto page = ad::from_bytes(fixture("harvest.html"), "application/octet-stream",
+                                     "harvest.html");
+    CHECK(page.kind == Kind::Web && !page.exit_card());
+    CHECK(page.web_text.find("The harvest batch is ready") != std::string::npos);
+    CHECK(page.web_text.find("script ran") == std::string::npos);
+    CHECK(page.web_text.find("fetch(") == std::string::npos);
+    CHECK(page.web_text.find("letter-spacing") == std::string::npos);
+    CHECK(ad::find_literal(page.web_text, "rain credit").size() == 5);
+    CHECK(hanabi::file_preview::html_text(
+              "<p>Fish &amp; chips &#8212; 5 &lt; 6</p><script>never</script>") ==
+          "Fish & chips \xe2\x80\x94 5 < 6");
+    CHECK(ad::from_bytes(std::string("<html><body>") +
+                             std::string(hanabi::file_preview::kHtmlPreviewCap, 'x'),
+                         "", "huge.html")
+              .exit_card());
+
+    // A font reads out of its own tables, whatever the header called it.
+    // Truncated and web fonts aren't claimed.
+    std::ifstream font_in("resources/fonts/AtkinsonHyperlegible-Regular.ttf",
+                          std::ios::binary);
+    const std::string font_bytes((std::istreambuf_iterator<char>(font_in)),
+                                 std::istreambuf_iterator<char>());
+    const auto font = ad::from_bytes(font_bytes, "application/octet-stream", "face.bin");
+    CHECK(font.kind == Kind::Font && font.font);
+    CHECK(font.font->family == "Atkinson Hyperlegible" && font.font->style == "Regular");
+    CHECK(font.font->glyphs == 367 && font.font->units_per_em == 1000);
+    CHECK(!hanabi::file_preview::parse_font(std::string_view(font_bytes).substr(0, 40)));
+    CHECK(ad::from_bytes(std::string("wOF2") + std::string(200, '\x01'), "", "x.woff2").what ==
+          "a web font this app can't unpack");
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

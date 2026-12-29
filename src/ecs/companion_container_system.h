@@ -54,6 +54,15 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
         if (app->escape == EscapeIntent::CloseCompanion ||
             app->escape == EscapeIntent::CloseArtifactViewer) {
             app->escape = EscapeIntent::None;
+            // A changed file's preview stands over everything, Companion
+            // included, so Escape closes just it. The Companion's own tab
+            // reloads on the next sync.
+            if (app->viewerImagePath.rfind("inline:", 0) == 0) {
+                app->viewerImagePath.clear();
+                app->viewerInlineBytes.clear();
+                app->viewerInlinePath.clear();
+                app->viewerFindOpen = false;
+            } else
             // Escape leaves Full Focus before it closes anything.
             if (auto* r = companion_open::record(*app, companion_open::focused_session(*app));
                 r != nullptr && r->open && r->posture == companion_container::Posture::Focus) {

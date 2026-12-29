@@ -1,0 +1,17 @@
+# A font arrives coerced to octet-stream, and its own tables say what it
+# is. The specimen wears the face itself, so the family name and the
+# characters are the file drawing, not the app describing it.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=previews HANABI_OPEN=t1
+require_thread t1
+wait_frames 12
+click_text "AtkinsonHyperlegible-Regular.ttf"
+expect_text_drawn "Atkinson Hyperlegible" within=160
+expect_text "TrueType"
+expect_text "367 glyphs"
+assert_ui font_specimen_large hidden=false
+assert_ui font_upper hidden=false
+assert_ui font_figures hidden=false
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_preview

@@ -142,8 +142,8 @@ is still in that history, masked on screen and nowhere else.
 
 ## Content from a server
 
-Conversation content is drawn natively. HTML in a message's words or in an
-artifact doesn't become a web view, and tracker companion data is parsed into
+Conversation content is drawn natively. HTML in a message's words doesn't
+become a web view, and tracker companion data is parsed into
 bounded native diff, task, and project values with the requested identity
 checked before the answer is believed. Unknown journal events become muted
 unsupported rows rather than executable instructions.
@@ -164,6 +164,17 @@ the app also offers it to a loopback bridge when the provider has one; a
 provider out on the network never gets that call. This is still WebKit running
 content an assistant wrote, so the residual risk is WebKit's own attack
 surface, which is the same caveat plugins carry below.
+
+An HTML or SVG file somebody deliberately opens -- an artifact, or a file
+the conversation wrote whose whole text the transcript knows exactly -- gets
+a stricter view than a widget does, because a file has no claim to its own
+script. The page view runs no JavaScript at all, carries no bridge or message
+handler, keeps no storage, and loads nothing over any network or file scheme;
+navigation, forms and windows are refused, and a picture draws only where
+the file embedded it itself. Pages stop at 4 MB. The visible words are read
+off the bytes in native code, which is what Find counts, so the app never
+has to ask the page anything. The residual risk is still WebKit parsing
+content an assistant wrote, with script execution removed from that surface.
 
 External links from message content pass through a native opener that accepts
 only HTTP and HTTPS. A message can't use `file:` or a custom scheme to make
@@ -290,7 +301,7 @@ notarized, so Hanabi doesn't provide a distribution trust chain.
   data shouldn't crash the app, cross backend namespaces, or widen authority.
 - A session that becomes sensitive shouldn't remain in the transcript cache,
   search index, or Spotlight because an older catalog was more permissive.
-- Message content shouldn't execute as HTML, invoke local URL schemes, or turn a
+- Message content shouldn't execute as HTML -- a previewed page runs no script at all -- invoke local URL schemes, or turn a
   tracker id into a destination nobody configured.
 - A plugin shouldn't read conversations, credentials, files, the clipboard, or
   another plugin's storage, and it shouldn't send messages or update its own

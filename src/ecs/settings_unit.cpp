@@ -795,6 +795,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "station_layout") render_station_layout_row(ctx, parent, app);
     else if (id == "theme_rotate") render_theme_rotate_row(ctx, parent, app);
     else if (id == "transcript_width") render_transcript_width_row(ctx, parent, app);
+    else if (id == "html_preview_width") render_html_preview_width_row(ctx, parent, app);
     else if (id == "context_detail") render_context_detail_row(ctx, parent, app);
     else if (id == "disclosure_chips") render_disclosure_chips_row(ctx, parent, app);
     else if (id == "font") render_font_row(ctx, parent, app);

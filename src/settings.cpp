@@ -435,6 +435,10 @@ bool Settings::load_save_file_from_disk() {
             }
             transcript_width_ = tw;
         }
+        html_preview_width_ = j.value("html_preview_width", html_preview_width_);
+        if (html_preview_width_ != "chat" && html_preview_width_ != "wide" &&
+            html_preview_width_ != "full")
+            html_preview_width_ = "wide";
         theme_rotate_secs_ = j.value("theme_rotate_secs", theme_rotate_secs_);
         show_finished_subagents_ =
             j.value("show_finished_subagents", show_finished_subagents_);
@@ -928,6 +932,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["thinking_open_by_default"] = thinking_open_by_default_;
     j["deliveries_open_by_default"] = deliveries_open_by_default_;
     if (transcript_width_chosen_) j["transcript_width_choice"] = transcript_width_;
+    j["html_preview_width"] = html_preview_width_;
     j["theme_rotate_secs"] = theme_rotate_secs_;
     j["show_finished_subagents"] = show_finished_subagents_;
     j["subagent_sidebar_open"] = subagent_sidebar_open_;
@@ -2358,6 +2363,15 @@ void Settings::set_transcript_width(const std::string& choice) {
     if (tw == transcript_width_ && transcript_width_chosen_) return;
     transcript_width_ = tw;
     transcript_width_chosen_ = true;
+    request_save();
+}
+
+const std::string& Settings::get_html_preview_width() const { return html_preview_width_; }
+void Settings::set_html_preview_width(const std::string& choice) {
+    std::string wanted = choice;
+    if (wanted != "chat" && wanted != "wide" && wanted != "full") wanted = "wide";
+    if (wanted == html_preview_width_) return;
+    html_preview_width_ = wanted;
     request_save();
 }
 

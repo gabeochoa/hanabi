@@ -1,0 +1,7 @@
+flowchart TD
+    ledger[Harvest ledger] --> compare{Every account matches?}
+    compare -- yes --> release[Release the batch]
+    compare -- no --> inspect[Inspect the rain credits]
+    inspect --> fix([Fix the rounding])
+    fix --> compare
+    release --> done((Done))

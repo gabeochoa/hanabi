@@ -1026,6 +1026,23 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        [](int idx) { Settings::get().set_transcript_width(kIds[idx]); });
     }
 
+    void render_html_preview_width_row(UIContext<InputAction>& ctx, Entity& parent,
+                                       AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 144, "HTML preview width", "settings_html_preview_width_label");
+        static constexpr const char* kIds[] = {"chat", "wide", "full"};
+        const std::string& cur = Settings::get().get_html_preview_width();
+        int selected = 1;
+        for (int i = 0; i < 3; ++i)
+            if (cur == kIds[i]) selected = i;
+        real_segmented(ctx, parent, 145, {"Chat", "Wide", "Full width"}, selected,
+                       "settings_html_preview_width",
+                       [](int idx) { Settings::get().set_html_preview_width(kIds[idx]); });
+        help_line(ctx, parent, 146,
+                  "Pages draw with scripts off and no network, whatever width they get.",
+                  "settings_html_preview_width_help");
+    }
+
     void render_context_detail_row(UIContext<InputAction>& ctx, Entity& parent,
                                    AppComponent& app) {
         (void)app;

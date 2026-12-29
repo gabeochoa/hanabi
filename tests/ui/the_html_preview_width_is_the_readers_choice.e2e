@@ -1,0 +1,50 @@
+# HTML preview width is separate from the chat column: Wide gives a page
+# 1024 points in a 1280 window, Chat gives it the 768 reading column, and
+# Full gives it the whole preview. Each choice is measured on the room
+# itself, because a segmented control that only remembers a word isn't a
+# setting.
+# settings: {"window_width":1280,"window_height":820,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_CHANGES_DEMO=previews HANABI_OPEN=t1
+require_thread t1
+resize 1280 820
+wait_frames 12
+click_ui composer_changes
+wait_frames 10
+click_ui changes_file_1
+wait_frames 10
+click_ui changes_preview
+wait_frames 14
+assert_ui html_preview w=1024
+key ESCAPE
+wait_frames 8
+click_ui sb_settings
+wait_frames 16
+click_ui settings_nav_appearance
+wait_frames 12
+expect_text "HTML preview width"
+click_text "Chat" under=settings_html_preview_width_group
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+click_ui composer_changes
+wait_frames 10
+click_ui changes_file_1
+wait_frames 10
+click_ui changes_preview
+wait_frames 14
+assert_ui html_preview w=768
+key ESCAPE
+wait_frames 8
+click_ui sb_settings
+wait_frames 16
+click_text "Full width" under=settings_html_preview_width_group
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+click_ui composer_changes
+wait_frames 10
+click_ui changes_file_1
+wait_frames 10
+click_ui changes_preview
+wait_frames 14
+assert_ui html_preview w=1184

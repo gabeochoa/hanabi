@@ -37,6 +37,7 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "pane_focus_ring",
     "pane_ring_strength",
     "transcript_width_choice",
+    "html_preview_width",
     "show_timestamps",
     "mark_status",
     "mark_pin",

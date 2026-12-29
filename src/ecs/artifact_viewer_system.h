@@ -19,6 +19,7 @@
 // away when there's a web base to send it to.
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -33,6 +34,8 @@
 #include "../keys.h"
 #include "../native_extras.h"
 #include "../native_menu.h"
+#include "../plugins/native_plugins.h"
+#include "../ui/accessibility.h"
 #include "../ui/artifact_document.h"
 #include "../ui/artifact_exits.h"
 #include "../ui/artifact_models.h"
@@ -101,7 +104,17 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         std::vector<std::size_t> matches;
         bool find_capped = false;
         int find_index = 0;
+        std::uint64_t find_serial = 0;
+        bool find_backwards = false;
+        bool inline_file = false;
+        std::string font_name;  // registered face, empty when it didn't load
+        std::shared_ptr<const std::string> web_html;
     };
+    std::vector<std::string> preview_fonts_;
+    // Where the body stands in the window this frame, for the page view.
+    // The scroll panel knows its own rect only after layout, and the card
+    // arithmetic that placed it is exact, so the viewer keeps it.
+    float body_x_ = 0.0f, body_y_ = 0.0f;
     std::optional<Preview> preview_;
     std::optional<float> scroll_to_;
     bool scroll_reset_ = false;
@@ -123,16 +136,23 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
 
     static float cell_px(const std::string& s) { return theme::text_px(s.c_str(), theme::type::SM); }
 
-    static Preview parse(const AppComponent& app) {
+    Preview parse(const AppComponent& app) {
         namespace am = hanabi::artifact_models;
         Preview p;
         p.path = app.viewerImagePath;
         p.media_type = app.viewerArtifact.media_type;
         p.truncated = app.viewerTruncated;
-        const std::vector<std::uint8_t> bytes = read_file(p.path);
+        p.inline_file = p.path.rfind("inline:", 0) == 0;
+        const std::vector<std::uint8_t> bytes =
+            p.inline_file
+                ? std::vector<std::uint8_t>(app.viewerInlineBytes.begin(),
+                                            app.viewerInlineBytes.end())
+                : read_file(p.path);
         const std::string_view view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-        const std::string file = app.viewerArtifact.file.empty() ? app.viewerImageName
-                                                                 : app.viewerArtifact.file;
+        const std::string file =
+            p.inline_file ? app.viewerInlinePath
+            : app.viewerArtifact.file.empty() ? app.viewerImageName
+                                              : app.viewerArtifact.file;
         p.doc = hanabi::artifact_document::from_bytes(view, p.media_type, file, p.truncated);
         p.page_heights.assign(p.doc.pages.size(), 0.0f);
         p.page_lines.resize(p.doc.pages.size());
@@ -177,6 +197,29 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                 return p;
             }
             p.outline = am::archive_outline(p.listing->entries);
+        } else if (p.doc.kind == Kind::Font && !p.inline_file) {
+            // The face itself, registered under a name nothing else uses.
+            // A handful stay loaded, because a reader flipping between two
+            // fonts shouldn't pay for each flip, and the rest go back.
+            if (auto* manager = afterhours::EntityHelper::get_singleton_cmp<
+                    afterhours::ui::FontManager>()) {
+                const std::string name =
+                    "hanabi.preview." +
+                    std::to_string(std::hash<std::string>{}(p.path + "/" +
+                                                            std::to_string(bytes.size())));
+                if (!manager->fonts.contains(name)) {
+                    const auto face = afterhours::load_font_from_file(p.path.c_str());
+                    if (afterhours::is_font_loaded(face)) {
+                        manager->load_font(name, face);
+                        preview_fonts_.push_back(name);
+                        while (preview_fonts_.size() > 4) {
+                            manager->unload_font(preview_fonts_.front());
+                            preview_fonts_.erase(preview_fonts_.begin());
+                        }
+                    }
+                }
+                if (manager->fonts.contains(name)) p.font_name = name;
+            }
         }
         return p;
     }
@@ -190,6 +233,8 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         app.viewerArtifact = api::ArtifactRef{};
         app.viewerWebUrl.clear();
         app.viewerTruncated = false;
+        app.viewerInlineBytes.clear();
+        app.viewerInlinePath.clear();
         app.viewerFindOpen = false;
         app.viewerFindStep = 0;
         const long long before = app.viewerFocusBefore;
@@ -303,7 +348,19 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
 
     static bool searchable(const Preview& p) {
         return p.doc.paged() || p.doc.kind == Kind::Json || p.doc.kind == Kind::Notebook ||
-               p.doc.kind == Kind::Csv;
+               p.doc.kind == Kind::Csv || p.doc.kind == Kind::Diagram ||
+               (p.doc.kind == Kind::Web && !p.doc.web_too_big && !p.doc.web_text.empty());
+    }
+
+    static float diagram_height(const Preview& p, float w) {
+        const auto& d = *p.doc.diagram;
+        if (d.kind == hanabi::file_preview::DiagramKind::Sequence)
+            return 76.0f + static_cast<float>(d.edges.size()) * 38.0f + 20.0f;
+        const bool across = d.direction == "LR" || d.direction == "RL";
+        const int rows = across ? d.widest : d.levels;
+        (void)w;
+        return 32.0f + static_cast<float>(rows) * 46.0f +
+               static_cast<float>(std::max(0, rows - 1)) * (across ? 26.0f : 56.0f);
     }
 
     float page_height(Preview& p, std::size_t page, float w, bool measure) {
@@ -377,6 +434,16 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
             const auto it = std::find(shown.begin(), shown.end(), static_cast<int>(match));
             return kPad + static_cast<float>(it == shown.end() ? 0 : it - shown.begin()) * kRowH;
         }
+        if (p.doc.kind == Kind::Diagram) {
+            const std::size_t lines = static_cast<std::size_t>(
+                std::count(p.doc.text.begin(),
+                           p.doc.text.begin() + static_cast<std::ptrdiff_t>(
+                                                    std::min(match, p.doc.text.size())),
+                           '\n'));
+            return kPad + diagram_height(p, w) + 44.0f +
+                   static_cast<float>(lines) * kCodePitch;
+        }
+        if (p.doc.kind == Kind::Web) return kPad;  // the page scrolls itself
         if (p.doc.kind == Kind::Notebook) {
             float top = kPad;
             for (std::size_t i = 0; i < match && i < p.doc.cells.size(); ++i)
@@ -423,6 +490,10 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                         for (std::size_t k = 0; k < ad::find_literal(all, q).size(); ++k)
                             p.matches.push_back(i);
                     }
+                } else if (p.doc.kind == Kind::Diagram) {
+                    p.matches = ad::find_literal(p.doc.text, q, &p.find_capped);
+                } else if (p.doc.kind == Kind::Web) {
+                    p.matches = ad::find_literal(p.doc.web_text, q, &p.find_capped);
                 } else if (p.doc.kind == Kind::Csv && p.table) {
                     for (std::size_t r = 0; r < p.table->rows.size(); ++r) {
                         std::string all;
@@ -436,6 +507,8 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         if (app.viewerFindStep != 0 && !p.matches.empty()) {
             const int n = static_cast<int>(p.matches.size());
             p.find_index = ((p.find_index + app.viewerFindStep) % n + n) % n;
+            ++p.find_serial;
+            p.find_backwards = app.viewerFindStep < 0;
             scroll_to_ = std::max(
                 0.0f, reveal_y(p, p.matches[static_cast<std::size_t>(p.find_index)], w) - 72.0f);
         }
@@ -481,16 +554,31 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         const std::string session = app.viewerSessionId;
         const api::ArtifactRef ref = app.viewerArtifact;
         const std::string local = app.viewerImagePath;
+        const std::string inline_bytes =
+            local.rfind("inline:", 0) == 0 ? app.viewerInlineBytes : std::string();
         Exit e;
         e.dest = dest;
         e.verb = verb;
-        e.future = std::async(std::launch::async, [client, session, ref, local, dest, whole] {
+        e.future = std::async(
+            std::launch::async, [client, session, ref, local, inline_bytes, dest, whole] {
             // The whole artifact comes from the backend, streamed. A local
             // file with no artifact behind it, and a Save of a read that
             // arrived complete, are copies of bytes already here.
             if (whole && client && client->client_for(session)->supports_artifacts() && !ref.id.empty() &&
                 !session.empty())
                 return client->download_artifact(session, ref, dest);
+            if (local.rfind("inline:", 0) == 0) {
+                std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+                if (!out)
+                    return api::Result<std::uint64_t>::failure(
+                        "That folder couldn't be written to.");
+                out.write(inline_bytes.data(),
+                          static_cast<std::streamsize>(inline_bytes.size()));
+                out.flush();
+                return out ? api::Result<std::uint64_t>::success(inline_bytes.size())
+                           : api::Result<std::uint64_t>::failure(
+                                 "The write stopped before it finished.");
+            }
             return copy_file(local, dest);
         });
         exit_ = std::move(e);
@@ -553,14 +641,21 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         auto* app = find_singleton<AppComponent>();
         if (!app) return;
         service_exit(*app);
-        if (app->viewerImagePath.empty()) return;
+        if (app->viewerImagePath.empty()) {
+            hanabi::plugins::native::sync_html_preview(std::nullopt, 0.0f, 0.0f);
+            preview_.reset();
+            return;
+        }
         Entity& uiRoot = ui_imm::getUIRootEntity();
         if (app->paletteOpen || app->renameOpen || app->showShortcuts || app->showBugReport ||
-            app->markupOpen || app->showAuth)
+            app->markupOpen || app->showAuth) {
+            hanabi::plugins::native::sync_html_preview(std::nullopt, 0.0f, 0.0f);
             return;
+        }
         // The container owns a tabbed artifact's life. A picture with no
         // artifact behind it still closes when its message leaves.
-        if (app->companionLoadedKey.empty() && !still_shown(*app, app->viewerImagePath)) {
+        if (app->viewerImagePath.rfind("inline:", 0) != 0 &&
+            app->companionLoadedKey.empty() && !still_shown(*app, app->viewerImagePath)) {
             close(*app, ctx);
             return;
         }
@@ -572,7 +667,8 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         }
         const float sw = hanabi::viewport::width();
         const float sh = hanabi::viewport::height();
-        if (!app->companionContent.valid) {
+        if (!app->companionContent.valid ||
+            app->viewerImagePath.rfind("inline:", 0) == 0) {
             auto backdrop = button(ctx, mk(uiRoot, kBackdropId),
                                    hanabi::surface::scrim(sw, sh, 12)
                                        .with_debug_name("artifact_viewer_backdrop"));
@@ -598,6 +694,19 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                    (p.listing->entries.size() == 1 ? " entry" : " entries");
         else if (p.doc.kind == Kind::Json && !p.doc.json_root.empty())
             what += "  \xc2\xb7  " + p.doc.json_root;
+        else if (p.doc.kind == Kind::Diagram && p.doc.diagram)
+            what += "  \xc2\xb7  " + std::to_string(p.doc.diagram->nodes.size()) +
+                    (p.doc.diagram->kind == hanabi::file_preview::DiagramKind::Sequence
+                         ? " participants  \xc2\xb7  "
+                         : " nodes  \xc2\xb7  ") +
+                    std::to_string(p.doc.diagram->edges.size()) +
+                    (p.doc.diagram->kind == hanabi::file_preview::DiagramKind::Sequence
+                         ? " messages"
+                         : " edges");
+        else if (p.doc.kind == Kind::Font && p.doc.font && p.doc.font->glyphs > 0)
+            what += "  \xc2\xb7  " + std::to_string(p.doc.font->glyphs) + " glyphs";
+        else if (p.doc.kind == Kind::Web && !p.doc.web_too_big)
+            what += "  \xc2\xb7  scripts off, no network";
         else if (p.doc.kind == Kind::Notebook)
             what += "  \xc2\xb7  " + std::to_string(p.doc.cells.size()) + " cells";
         else if (p.doc.paged() && p.doc.pages.size() > 1)
@@ -618,7 +727,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
     void render(AppComponent& app, UIContext<InputAction>& ctx, Entity& uiRoot, float sw,
                 float sh) {
         Preview& p = *preview_;
-        const bool hosted = app.companionContent.valid;
+        const bool hosted = app.companionContent.valid && !p.inline_file;
         const float boxW = hosted ? app.companionContent.w
                                   : std::max(360.0f, sw - kMargin * 2.0f);
         const float boxH = hosted ? app.companionContent.h
@@ -626,10 +735,17 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         const float x = hosted ? app.companionContent.x : (sw - boxW) * 0.5f;
         const float y = hosted ? app.companionContent.y : (sh - boxH) * 0.5f;
         const float bodyW = boxW;
-        const float contentW = p.doc.kind == Kind::Code || p.doc.kind == Kind::Csv ||
-                                       p.doc.kind == Kind::Archive || p.doc.kind == Kind::Json
-                                   ? bodyW - 2.0f * kPad
-                                   : std::min(kReadingW, bodyW - 2.0f * kPad);
+        float contentW = p.doc.kind == Kind::Code || p.doc.kind == Kind::Csv ||
+                                 p.doc.kind == Kind::Archive || p.doc.kind == Kind::Json ||
+                                 p.doc.kind == Kind::Diagram || p.doc.kind == Kind::Font
+                             ? bodyW - 2.0f * kPad
+                             : std::min(kReadingW, bodyW - 2.0f * kPad);
+        if (p.doc.kind == Kind::Web) {
+            const std::string& wanted = Settings::get().get_html_preview_width();
+            contentW = wanted == "full" ? bodyW
+                       : wanted == "chat" ? std::min(768.0f, bodyW - 2.0f * kPad)
+                                          : std::min(1024.0f, bodyW - 2.0f * kPad);
+        }
         if (p.measured_width != contentW) {
             p.measured_width = contentW;
             std::fill(p.page_heights.begin(), p.page_heights.end(), 0.0f);
@@ -692,7 +808,11 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         }
         const float winTop = offset - kBuildMargin;
         const float winBot = offset + bodyH + kBuildMargin;
+        body_x_ = x;
+        body_y_ = y + used;
         render_body(app, ctx, body.ent(), p, bodyW, contentW, bodyH, winTop, winBot);
+        if (p.doc.kind != Kind::Web || p.doc.web_too_big)
+            hanabi::plugins::native::sync_html_preview(std::nullopt, 0.0f, 0.0f);
         if (!p.doc.note.empty() || (p.table && p.table->truncated) ||
             (p.listing && (p.listing->truncated || p.listing->stoppedAtInflateCap))) {
             namespace am = hanabi::artifact_models;
@@ -754,7 +874,8 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                                                      : "Save\xe2\x80\xa6",
                            "artifact_save", 3});
         actions.push_back({"Download", "artifact_download", 4});
-        if (!app.companionContent.valid) actions.push_back({"Close", "artifact_close", 5});
+        if (!app.companionContent.valid || p.inline_file)
+            actions.push_back({"Close", "artifact_close", 5});
         float actionsW = 0.0f;
         std::vector<float> widths;
         for (const auto& a : actions) {
@@ -961,6 +1082,17 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
                 return;
             case Kind::Decision: render_decision(ctx, body, p, bodyW, contentW); return;
             case Kind::Csv: render_table(ctx, body, p, bodyW, winTop, winBot); return;
+            case Kind::Diagram:
+                render_diagram(ctx, body, p, bodyW, contentW, winTop, winBot);
+                return;
+            case Kind::Font: render_font(ctx, body, p, bodyW, contentW); return;
+            case Kind::Web:
+                if (!p.doc.web_too_big) {
+                    render_web(app, ctx, body, p, bodyW, contentW, bodyH);
+                    return;
+                }
+                render_exit(app, ctx, body, p, bodyW);
+                return;
             case Kind::Archive:
                 if (p.listing) {
                     render_outline(ctx, body, p, bodyW, winTop, winBot);
@@ -1539,8 +1671,8 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         const std::string why =
             !p.failure.empty() ? p.failure
             : p.doc.kind == Kind::Web
-                ? "Hanabi doesn't draw HTML artifacts, and a plugin view isn't a general browser. Open it "
-                  "in the web app, or download it and use a browser."
+                ? "This page is past the 4 MB the sandboxed preview takes. Download it, "
+                  "or open it in the web app."
             : p.doc.kind == Kind::Pdf
                 ? "This app has no PDF reader yet. Download it, or open it in the web app."
             : p.doc.kind == Kind::Video
@@ -1570,6 +1702,411 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
             }
         }
         spacer(ctx, card.ent(), id++, 20.0f, "artifact_exit_gap");
+    }
+
+    // A page in the room the width setting gave it. The native view does
+    // the drawing in a real window; the placeholder under it is what keeps
+    // a headless run honest about the room, and it names the sandbox in
+    // words a script can read.
+    void render_web(AppComponent& app, UIContext<InputAction>& ctx, Entity& body, Preview& p,
+                    float bodyW, float contentW, float bodyH) {
+        const float left = std::max(0.0f, (bodyW - contentW) * 0.5f);
+        const float h = std::max(60.0f, bodyH);
+        auto room = div(ctx, mk(body, 2),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{pixels(contentW), pixels(h)})
+                            .with_margin(Margin{.left = pixels(left)})
+                            .with_flex_direction(FlexDirection::Column)
+                            .with_flex_wrap(FlexWrap::NoWrap)
+                            .with_custom_background(theme::Color{255, 255, 255, 255})
+                            .with_border(theme::hairline_on(theme::panel_bg()), pixels(1.0f))
+                            .with_roundness(0.0f)
+                            .with_render_layer(kLayer)
+                            .with_debug_name("html_preview"));
+        hanabi::a11y::set_name(room.ent(),
+                               app.viewerImageName + ", previewed with scripts off and no network",
+                               hanabi::a11y::Role::Heading);
+        spacer(ctx, room.ent(), 1, 20.0f);
+        label(ctx, room.ent(), 2, "    " + app.viewerImageName, contentW, kRowH,
+              theme::Color{30, 30, 34, 255}, theme::type::SM, "html_preview_title");
+        label(ctx, room.ent(), 3,
+              "    Scripts off, no network, no files. Pictures draw only where the page "
+              "embedded them.",
+              contentW, kRowH, theme::Color{90, 90, 98, 255}, theme::type::CAPTION,
+              "html_preview_sandbox");
+        hanabi::plugins::native::HtmlPreview mount;
+        mount.key = p.path;
+        mount.title = app.viewerImageName;
+        if (!p.web_html) p.web_html = std::make_shared<const std::string>(p.doc.text);
+        mount.html = p.web_html;
+        mount.find = app.viewerFindOpen ? p.find_query : std::string();
+        mount.find_serial = p.find_serial;
+        mount.find_backwards = p.find_backwards;
+        mount.x = body_x_ + left + 1.0f;
+        mount.y = body_y_;
+        mount.w = std::max(40.0f, contentW - 2.0f);
+        mount.h = h;
+        hanabi::plugins::native::sync_html_preview(mount, hanabi::viewport::width(),
+                                                   hanabi::viewport::height());
+    }
+
+    static std::string fitted(const std::string& text, float w, float size) {
+        if (theme::text_px(text, size) <= w) return text;
+        std::string out = text;
+        while (!out.empty() && theme::text_px(out + "\xe2\x80\xa6", size) > w) {
+            // One code point at a time, so an ellipsis never lands inside one.
+            out.pop_back();
+            while (!out.empty() && (static_cast<std::uint8_t>(out.back()) & 0xC0) == 0x80)
+                out.pop_back();
+        }
+        return out + "\xe2\x80\xa6";
+    }
+
+    static void arrow_head(afterhours::vec2 from, afterhours::vec2 to, theme::Color ink) {
+        const float dx = to.x - from.x, dy = to.y - from.y;
+        const float len = std::sqrt(dx * dx + dy * dy);
+        if (len < 1.0f) return;
+        const float ux = dx / len, uy = dy / len;
+        const afterhours::vec2 back{to.x - ux * 9.0f, to.y - uy * 9.0f};
+        afterhours::draw_triangle(to, {back.x - uy * 4.5f, back.y + ux * 4.5f},
+                                  {back.x + uy * 4.5f, back.y - ux * 4.5f}, ink);
+        afterhours::draw_triangle(to, {back.x + uy * 4.5f, back.y - ux * 4.5f},
+                                  {back.x - uy * 4.5f, back.y + ux * 4.5f}, ink);
+    }
+
+    static void draw_diagram(const hanabi::file_preview::Diagram& d, RectangleType rc) {
+        using namespace hanabi::file_preview;
+        const theme::Color ink = theme::text_primary();
+        const theme::Color muted = theme::text_secondary();
+        const theme::Color line = theme::text_faint();
+        const theme::Color fill = theme::chrome::raised();
+        const float size = theme::type::SM;
+        const float small = theme::type::CAPTION;
+        const auto centred = [&](const std::string& text, float cx, float cy, float w,
+                                 float font, theme::Color colour) {
+            const std::string shown = fitted(text, w, font);
+            afterhours::draw_text(shown.c_str(), cx - theme::text_px(shown, font) * 0.5f,
+                                  cy - font * 0.5f, font, colour);
+        };
+        if (d.kind == DiagramKind::Sequence) {
+            const int n = std::max(1, static_cast<int>(d.nodes.size()));
+            const float slot = rc.width / static_cast<float>(n);
+            const float boxW = std::min(190.0f, std::max(70.0f, slot - 18.0f));
+            const auto X = [&](int i) {
+                return rc.x + slot * (static_cast<float>(i) + 0.5f);
+            };
+            const float top = rc.y + 16.0f;
+            for (int i = 0; i < n; ++i) {
+                afterhours::draw_line_ex({X(i), top + 40.0f},
+                                         {X(i), rc.y + rc.height - 12.0f}, 1.0f,
+                                         theme::hairline_on(theme::panel_bg()));
+                afterhours::draw_rectangle_rounded(
+                    RectangleType{X(i) - boxW * 0.5f, top, boxW, 40.0f}, 0.18f, 6, fill);
+                afterhours::draw_rectangle_rounded_lines(
+                    RectangleType{X(i) - boxW * 0.5f, top, boxW, 40.0f}, 0.18f, 6, line);
+                centred(d.nodes[static_cast<std::size_t>(i)].label, X(i), top + 20.0f,
+                        boxW - 12.0f, size, ink);
+            }
+            for (std::size_t i = 0; i < d.edges.size(); ++i) {
+                const Edge& e = d.edges[i];
+                const float y = top + 76.0f + static_cast<float>(i) * 38.0f;
+                const float x1 = X(e.from), x2 = X(e.to);
+                if (e.from == e.to) {
+                    const float w = 54.0f;
+                    afterhours::draw_line_ex({x1, y - 8.0f}, {x1 + w, y - 8.0f}, 1.4f, line);
+                    afterhours::draw_line_ex({x1 + w, y - 8.0f}, {x1 + w, y + 8.0f}, 1.4f, line);
+                    afterhours::draw_line_ex({x1 + w, y + 8.0f}, {x1, y + 8.0f}, 1.4f, line);
+                    arrow_head({x1 + w, y + 8.0f}, {x1 + 2.0f, y + 8.0f}, line);
+                    if (!e.label.empty()) {
+                        const std::string shown = fitted(e.label, 260.0f, small);
+                        afterhours::draw_text(shown.c_str(), x1 + w + 8.0f, y - small * 0.5f,
+                                              small, muted);
+                    }
+                    continue;
+                }
+                if (e.dashed) {
+                    const float step = x2 > x1 ? 7.0f : -7.0f;
+                    for (float x = x1; (step > 0 ? x < x2 : x > x2); x += step * 1.7f)
+                        afterhours::draw_line_ex(
+                            {x, y},
+                            {step > 0 ? std::min(x2, x + step) : std::max(x2, x + step), y},
+                            1.4f, line);
+                } else {
+                    afterhours::draw_line_ex({x1, y}, {x2, y}, 1.4f, line);
+                }
+                arrow_head({x1, y}, {x2 + (x2 > x1 ? -2.0f : 2.0f), y}, line);
+                centred(e.label, (x1 + x2) * 0.5f, y - 11.0f, std::fabs(x2 - x1) + 90.0f,
+                        small, muted);
+            }
+            return;
+        }
+        const bool across = d.direction == "LR" || d.direction == "RL";
+        const int along = across ? d.levels : d.widest;
+        const float gap = across ? 64.0f : 24.0f;
+        const float nodeW = std::clamp(
+            (rc.width - 16.0f - gap * static_cast<float>(std::max(0, along - 1))) /
+                static_cast<float>(std::max(1, along)),
+            64.0f, 210.0f);
+        const float nodeH = 46.0f;
+        std::map<int, int> counts;
+        for (const Node& n : d.nodes) counts[n.level]++;
+        const auto centre = [&](const Node& n) {
+            const int level = d.direction == "RL" || d.direction == "BT"
+                                  ? d.levels - 1 - n.level
+                                  : n.level;
+            float cx = 0.0f, cy = 0.0f;
+            if (across) {
+                const float used = nodeW * static_cast<float>(d.levels) +
+                                   gap * static_cast<float>(std::max(0, d.levels - 1));
+                cx = rc.x + (rc.width - used) * 0.5f + nodeW * 0.5f +
+                     static_cast<float>(level) * (nodeW + gap);
+                const int in = counts[n.level];
+                const float tall = nodeH * static_cast<float>(in) +
+                                   26.0f * static_cast<float>(std::max(0, in - 1));
+                cy = rc.y + (rc.height - tall) * 0.5f + nodeH * 0.5f +
+                     static_cast<float>(n.lane) * (nodeH + 26.0f);
+            } else {
+                const int in = counts[n.level];
+                const float used = nodeW * static_cast<float>(in) +
+                                   gap * static_cast<float>(std::max(0, in - 1));
+                cx = rc.x + (rc.width - used) * 0.5f + nodeW * 0.5f +
+                     static_cast<float>(n.lane) * (nodeW + gap);
+                cy = rc.y + 16.0f + nodeH * 0.5f +
+                     static_cast<float>(level) * (nodeH + 56.0f);
+            }
+            return afterhours::vec2{cx, cy};
+        };
+        // Edges first, clipped to the gap between the boxes they join, so a
+        // line never crosses a label to reach its arrow.
+        for (const Edge& e : d.edges) {
+            const afterhours::vec2 a = centre(d.nodes[static_cast<std::size_t>(e.from)]);
+            const afterhours::vec2 b = centre(d.nodes[static_cast<std::size_t>(e.to)]);
+            if (e.from == e.to) {
+                afterhours::draw_circle_lines(static_cast<int>(a.x + nodeW * 0.5f),
+                                              static_cast<int>(a.y - nodeH * 0.5f), 15.0f, line);
+                continue;
+            }
+            const float dx = b.x - a.x, dy = b.y - a.y;
+            const float len = std::max(1.0f, std::sqrt(dx * dx + dy * dy));
+            const float trim_a = std::min(len * 0.45f,
+                                          std::min(std::fabs(dx) > 1.0f ? nodeW * 0.5f * len / std::fabs(dx) : len,
+                                                   std::fabs(dy) > 1.0f ? nodeH * 0.5f * len / std::fabs(dy) : len));
+            const afterhours::vec2 from{a.x + dx / len * trim_a, a.y + dy / len * trim_a};
+            const afterhours::vec2 to{b.x - dx / len * trim_a, b.y - dy / len * trim_a};
+            if (e.dashed) {
+                const float whole = std::sqrt((to.x-from.x)*(to.x-from.x)+(to.y-from.y)*(to.y-from.y));
+                for (float at = 0.0f; at < whole; at += 12.0f) {
+                    const float end = std::min(whole, at + 7.0f);
+                    afterhours::draw_line_ex(
+                        {from.x + (to.x-from.x) * at / std::max(1.0f, whole),
+                         from.y + (to.y-from.y) * at / std::max(1.0f, whole)},
+                        {from.x + (to.x-from.x) * end / std::max(1.0f, whole),
+                         from.y + (to.y-from.y) * end / std::max(1.0f, whole)},
+                        1.4f, line);
+                }
+            } else {
+                afterhours::draw_line_ex(from, to, 1.4f, line);
+            }
+            if (e.arrow) arrow_head(from, to, line);
+            if (!e.label.empty()) {
+                const float cx = (from.x + to.x) * 0.5f, cy = (from.y + to.y) * 0.5f;
+                const std::string shown = fitted(e.label, 170.0f, small);
+                const float w = theme::text_px(shown, small) + 8.0f;
+                afterhours::draw_rectangle(RectangleType{cx - w * 0.5f, cy - 9.0f, w, 18.0f},
+                                           theme::panel_bg());
+                centred(shown, cx, cy, 170.0f, small, muted);
+            }
+        }
+        for (const Node& n : d.nodes) {
+            const afterhours::vec2 c = centre(n);
+            const RectangleType box{c.x - nodeW * 0.5f, c.y - nodeH * 0.5f, nodeW, nodeH};
+            if (n.shape == Shape::Diamond) {
+                // A diamond gives its words the middle third, so it stands
+                // wider than the boxes or it ellipsizes the question.
+                const float half = nodeW * 0.68f;
+                const afterhours::vec2 top{c.x, box.y - 8.0f}, right{c.x + half, c.y},
+                    bottom{c.x, box.y + box.height + 8.0f}, left{c.x - half, c.y};
+                afterhours::draw_triangle(top, right, bottom, fill);
+                afterhours::draw_triangle(top, bottom, left, fill);
+                afterhours::draw_triangle(top, bottom, right, fill);
+                afterhours::draw_triangle(top, left, bottom, fill);
+                afterhours::draw_line_ex(top, right, 1.2f, line);
+                afterhours::draw_line_ex(right, bottom, 1.2f, line);
+                afterhours::draw_line_ex(bottom, left, 1.2f, line);
+                afterhours::draw_line_ex(left, top, 1.2f, line);
+            } else if (n.shape == Shape::Circle) {
+                afterhours::draw_circle(static_cast<int>(c.x), static_cast<int>(c.y),
+                                        nodeH * 0.72f, fill);
+                afterhours::draw_circle_lines(static_cast<int>(c.x), static_cast<int>(c.y),
+                                              nodeH * 0.72f, line);
+            } else {
+                const float round = n.shape == Shape::Round ? 0.5f : 0.14f;
+                afterhours::draw_rectangle_rounded(box, round, 6, fill);
+                afterhours::draw_rectangle_rounded_lines(box, round, 6, line);
+            }
+            centred(n.label, c.x, c.y,
+                    n.shape == Shape::Diamond ? nodeW * 0.92f : nodeW - 14.0f, size, ink);
+        }
+    }
+
+    void render_diagram(UIContext<InputAction>& ctx, Entity& body, Preview& p, float bodyW,
+                        float contentW, float winTop, float winBot) {
+        const float left = std::max(kPad, (bodyW - contentW) * 0.5f);
+        const float h = diagram_height(p, contentW);
+        spacer(ctx, body, 1, kPad);
+        const auto held = std::make_shared<const hanabi::file_preview::Diagram>(*p.doc.diagram);
+        auto canvas = div(ctx, mk(body, 2),
+                          ComponentConfig{}
+                              .with_size(ComponentSize{pixels(contentW), pixels(h)})
+                              .with_margin(Margin{.left = pixels(left)})
+                              .with_transparent_bg()
+                              .with_roundness(0.0f)
+                              .with_render_layer(kLayer)
+                              .with_on_draw_fg([held](RectangleType rc) {
+                                  draw_diagram(*held, rc);
+                              })
+                              .with_debug_name("diagram_canvas"));
+        hanabi::a11y::set_name(canvas.ent(), hanabi::file_preview::diagram_summary(*held),
+                               hanabi::a11y::Role::Heading);
+        // The source stays under the picture. A diagram this reader read
+        // partly is still a file somebody may need to check, and Find
+        // lands in these lines.
+        spacer(ctx, body, 3, 18.0f);
+        auto head = div(ctx, mk(body, 4),
+                        ComponentConfig{}
+                            .with_size(ComponentSize{pixels(contentW), pixels(kRowH)})
+                            .with_margin(Margin{.left = pixels(left)})
+                            .with_flex_direction(FlexDirection::Row)
+                            .with_transparent_bg()
+                            .with_roundness(0.0f)
+                            .with_render_layer(kLayer)
+                            .with_debug_name("diagram_source_head"));
+        label(ctx, head.ent(), 1, "Source", contentW, kRowH, theme::text_faint(),
+              theme::type::CAPTION, "diagram_source_title");
+        float top = kPad + h + 18.0f + kRowH;
+        // (reveal_y prices this stretch at 44; 18 + 22 is 40, and the extra
+        // points are the breathing room a jump wants anyway)
+        std::size_t at = 0;
+        int line = 0;
+        float pending = 0.0f;
+        auto holder = div(ctx, mk(body, 5),
+                          ComponentConfig{}
+                              .with_size(ComponentSize{pixels(contentW), children()})
+                              .with_margin(Margin{.left = pixels(left)})
+                              .with_flex_direction(FlexDirection::Column)
+                              .with_flex_wrap(FlexWrap::NoWrap)
+                              .with_transparent_bg()
+                              .with_roundness(0.0f)
+                              .with_render_layer(kLayer)
+                              .with_debug_name("diagram_source"));
+        hanabi::syntax::State state;
+        while (at <= p.doc.text.size() && line < 4000) {
+            std::size_t end = p.doc.text.find('\n', at);
+            if (end == std::string::npos) end = p.doc.text.size();
+            ++line;
+            if (top + kCodePitch < winTop || top > winBot) {
+                pending += kCodePitch;
+            } else {
+                if (pending > 0.0f) {
+                    spacer(ctx, holder.ent(), 50000 + line, pending, "artifact_line_spacer");
+                    pending = 0.0f;
+                }
+                bool current = false;
+                const bool hit = line_has_match(p, at, p.doc.text.size(), &current);
+                code_line(ctx, holder.ent(), line, p.doc.text.substr(at, end - at),
+                          std::to_string(line), contentW, hanabi::syntax::Lang::None, state,
+                          hit, hit ? "diagram_source_match" : "diagram_source_line");
+            }
+            top += kCodePitch;
+            if (end == p.doc.text.size()) break;
+            at = end + 1;
+            if (at == p.doc.text.size()) break;
+        }
+        if (pending > 0.0f) spacer(ctx, holder.ent(), 59999, pending, "artifact_line_spacer");
+        spacer(ctx, body, 90000, kPad);
+    }
+
+    void render_font(UIContext<InputAction>& ctx, Entity& body, Preview& p, float bodyW,
+                     float contentW) {
+        const auto& font = *p.doc.font;
+        const float left = std::max(kPad, (bodyW - contentW) * 0.5f);
+        const std::string family = font.family.empty() ? "Unnamed font" : font.family;
+        const float scale =
+            font.units_per_em > 0 && font.ascender > font.descender
+                ? std::clamp(static_cast<float>(font.ascender - font.descender) /
+                                 static_cast<float>(font.units_per_em),
+                             0.8f, 1.8f)
+                : 1.2f;
+        auto holder = div(ctx, mk(body, 2),
+                          ComponentConfig{}
+                              .with_size(ComponentSize{pixels(contentW), children()})
+                              .with_margin(Margin{.left = pixels(left)})
+                              .with_flex_direction(FlexDirection::Column)
+                              .with_flex_wrap(FlexWrap::NoWrap)
+                              .with_transparent_bg()
+                              .with_roundness(0.0f)
+                              .with_render_layer(kLayer)
+                              .with_debug_name("font_preview"));
+        int id = 1;
+        spacer(ctx, holder.ent(), id++, 28.0f);
+        const auto specimen = [&](const std::string& text, float pt, float h,
+                                  const char* dbg, theme::Color ink) {
+            auto cfg = hanabi::ui::built_config(
+                ComponentConfig{}
+                    .with_label(text)
+                    .with_size(ComponentSize{pixels(contentW), pixels(h)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(ink)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_alignment(TextAlignment::Left)
+                    .with_roundness(0.0f)
+                    .with_render_layer(kLayer)
+                    .with_debug_name(dbg));
+            if (!p.font_name.empty()) cfg.with_font(p.font_name, pt * scale);
+            else cfg.with_font_size(theme::type::chrome_points(pt));
+            div(ctx, mk(holder.ent(), id++), cfg);
+        };
+        specimen(family, 44.0f, 64.0f, "font_family", theme::text_primary());
+        std::string facts = font.format;
+        if (!font.style.empty()) facts += "  \xc2\xb7  " + font.style;
+        if (font.faces > 1)
+            facts += "  \xc2\xb7  first of " + std::to_string(font.faces) + " faces";
+        if (font.glyphs > 0) facts += "  \xc2\xb7  " + std::to_string(font.glyphs) + " glyphs";
+        if (font.units_per_em > 0)
+            facts += "  \xc2\xb7  " + std::to_string(font.units_per_em) + " units per em";
+        label(ctx, holder.ent(), id++, facts, contentW, kRowH, theme::text_faint(),
+              theme::type::SM, "font_facts");
+        if (p.font_name.empty()) {
+            spacer(ctx, holder.ent(), id++, 12.0f);
+            label(ctx, holder.ent(), id++,
+                  "The tables read, but the face itself didn't load, so there's no specimen "
+                  "to show.",
+                  contentW, kRowH, theme::text_primary(), theme::type::SM, "font_unloaded");
+            return;
+        }
+        spacer(ctx, holder.ent(), id++, 22.0f);
+        specimen("The orchard crew waters five rows before sunrise.", 28.0f, 44.0f,
+                 "font_specimen_large", theme::text_primary());
+        specimen("Rain credits, ledger totals and one stubborn delta: 4,812 accounts, "
+                 "$12.40 apart.",
+                 19.0f, 34.0f, "font_specimen", theme::text_primary());
+        specimen("Small text should stay readable at the end of a long report, where the "
+                 "numbers matter most.",
+                 14.0f, 28.0f, "font_specimen_small", theme::text_secondary());
+        spacer(ctx, holder.ent(), id++, 20.0f);
+        label(ctx, holder.ent(), id++, "Characters", contentW, kRowH, theme::text_faint(),
+              theme::type::CAPTION, "font_characters_title");
+        specimen("ABCDEFGHIJKLMNOPQRSTUVWXYZ", 24.0f, 40.0f, "font_upper",
+                 theme::text_primary());
+        specimen("abcdefghijklmnopqrstuvwxyz", 24.0f, 40.0f, "font_lower",
+                 theme::text_primary());
+        specimen("0123456789  \xc2\xa3 $ \xe2\x82\xac % @ # & * ( ) [ ] { } / \\ | < > = + -",
+                 24.0f, 40.0f, "font_figures", theme::text_primary());
+        specimen(".,:;!? \xe2\x80\x98\xe2\x80\x99 \xe2\x80\x9c\xe2\x80\x9d \xe2\x80\x94 "
+                 "\xe2\x80\x93 \xe2\x80\xa6 \xc3\xa9 \xc3\xbc \xc3\xb1 \xc3\xa7 \xc3\x9f "
+                 "\xc3\xb8 \xc3\xa5",
+                 24.0f, 40.0f, "font_punctuation", theme::text_primary());
+        spacer(ctx, holder.ent(), id++, 24.0f);
     }
 
     void render_table(UIContext<InputAction>& ctx, Entity& body, Preview& p, float bodyW,

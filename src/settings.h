@@ -794,6 +794,12 @@ struct Settings {
     // TranscriptWidth. Auto-persists.
     const std::string& get_transcript_width() const;
     void set_transcript_width(const std::string& choice);
+    // How wide an HTML file draws in its preview, separate from the chat
+    // column a reader chose for words: "chat" (768), "wide" (1024) or
+    // "full" (the whole preview). A page with a table in it wants room a
+    // sentence doesn't.
+    const std::string& get_html_preview_width() const;
+    void set_html_preview_width(const std::string& choice);
 
     bool get_show_timestamps() const;
     void set_show_timestamps(bool on);  // auto-persists
@@ -1313,6 +1319,7 @@ struct Settings {
     bool deliveries_open_by_default_ = false;
     std::string transcript_width_ = "fit";
     bool transcript_width_chosen_ = false;  // only a chosen width is saved
+    std::string html_preview_width_ = "wide";
     int theme_rotate_secs_ = 0;
     bool show_finished_subagents_ = false;
     bool subagent_sidebar_open_ = false;

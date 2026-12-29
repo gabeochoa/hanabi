@@ -46,6 +46,16 @@ struct WidgetView {
     std::string html_hash;
 };
 
+struct PreviewView {
+    HtmlPreview mount;
+    WKWebView* web = nil;
+    bool loaded = false;
+    bool find_found = false;
+    std::uint64_t blocked = 0;
+    std::string find_sent;
+    std::uint64_t find_serial_sent = 0;
+};
+
 struct Host {
     std::vector<View> views;
     std::vector<Popup> popups;
@@ -57,6 +67,7 @@ struct Host {
     std::vector<WidgetView> widgets;
     WKContentRuleList* widget_rules = nil;
     bool widget_rules_asked = false;
+    PreviewView preview;
 };
 
 Host& host() {
@@ -718,6 +729,7 @@ void retire_widget(WidgetView& view) {
         return;
     }
     if (WidgetView* view = [self viewFor:web]) ++view->blocked;
+    else if (host().preview.web == web) ++host().preview.blocked;
     decisionHandler(WKNavigationActionPolicyCancel);
 }
 - (WKWebView*)webView:(WKWebView*)web
@@ -727,12 +739,15 @@ void retire_widget(WidgetView& view) {
     (void)configuration; (void)action; (void)features;
     using namespace hanabi::plugins::native;
     if (WidgetView* view = [self viewFor:web]) ++view->blocked;
+    else if (host().preview.web == web) ++host().preview.blocked;
     return nil;  // a widget doesn't get windows
 }
 - (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation {
     (void)navigation;
     if (hanabi::plugins::native::WidgetView* view = [self viewFor:web])
         view->loaded = true;
+    else if (hanabi::plugins::native::host().preview.web == web)
+        hanabi::plugins::native::host().preview.loaded = true;
 }
 @end
 
@@ -1032,6 +1047,151 @@ WKWebView* make_widget_view(const hanabi::chat_widgets::Mount& mount) {
 }
 }  // namespace
 
+namespace {
+// The rule list compiles once, off the frame. Until it lands neither a
+// widget nor a preview is created at all, because a view created without
+// it would have had the network for its first moments, which is when it
+// matters.
+bool rules_ready() {
+    Host& h = host();
+    if (h.widget_rules != nil) return true;
+    if (!h.widget_rules_asked) {
+        h.widget_rules_asked = true;
+        [[WKContentRuleListStore defaultStore]
+            compileContentRuleListForIdentifier:@"hanabi-chat-widgets"
+                            encodedContentRuleList:
+                                ns(hanabi::chat_widgets::content_rules())
+                               completionHandler:^(WKContentRuleList* list,
+                                                   NSError* error) {
+                                 (void)error;
+                                 host().widget_rules = list;
+                                 hanabi::chat_widgets::heights_dirty() = true;
+                               }];
+    }
+    return false;
+}
+
+void retire_preview() {
+    PreviewView& view = host().preview;
+    if (view.web != nil) {
+        hand_keyboard_back(view.web);
+        [view.web stopLoading];
+        view.web.navigationDelegate = nil;
+        view.web.UIDelegate = nil;
+        [view.web removeFromSuperview];
+    }
+    view = PreviewView{};
+}
+
+WKWebView* make_preview_view(const HtmlPreview& mount) {
+    WKWebViewConfiguration* config = [[WKWebViewConfiguration alloc] init];
+    config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+    // No script, and no bridge to miss it through: there is no user script
+    // and no message handler in this configuration at all.
+    if (@available(macOS 11.0, *))
+        config.defaultWebpagePreferences.allowsContentJavaScript = NO;
+    WKUserContentController* content = [[WKUserContentController alloc] init];
+    if (host().widget_rules != nil) [content addContentRuleList:host().widget_rules];
+    config.userContentController = content;
+    WKWebView* web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:config];
+    web.navigationDelegate = widget_delegate();
+    web.UIDelegate = widget_delegate();
+    web.allowsBackForwardNavigationGestures = NO;
+    [web setAccessibilityLabel:ns(mount.title)];
+    // A bare SVG or a fragment still needs a document around it, and a
+    // page that never named a background expects the usual one.
+    std::string html = mount.html ? *mount.html : std::string();
+    const std::string lower = hanabi::chat_widgets::lowered(html.substr(0, 512));
+    if (lower.find("<html") == std::string::npos &&
+        lower.find("<!doctype") == std::string::npos)
+        html = "<!doctype html><html><head><meta charset=utf-8>"
+               "<meta name=viewport content='width=device-width,initial-scale=1'>"
+               "<style>body{margin:16px;font:14px -apple-system,system-ui,sans-serif;"
+               "background:#fff;color:#111}svg{max-width:100%;height:auto}</style>"
+               "</head><body>" + html + "</body></html>";
+    [web loadHTMLString:ns(html) baseURL:[NSURL URLWithString:@"about:blank"]];
+    return web;
+}
+}  // namespace
+
+void sync_html_preview(const std::optional<HtmlPreview>& preview, float viewport_w,
+                       float viewport_h) {
+    Host& h = host();
+    if (!preview || preview->w <= 0 || preview->h <= 0) {
+        if (h.preview.web != nil) retire_preview();
+        return;
+    }
+    NSWindow* main = main_window();
+    if (main == nil) {
+        if (h.preview.web != nil) retire_preview();
+        return;
+    }
+    if (!rules_ready()) return;
+    PreviewView& view = h.preview;
+    if (view.web != nil && (view.mount.key != preview->key ||
+                            view.mount.html != preview->html))
+        retire_preview();
+    if (view.web == nil) {
+        view.mount = *preview;
+        view.web = make_preview_view(*preview);
+        [[main contentView] addSubview:view.web];
+    }
+    view.mount = *preview;
+    const NSRect bounds = [[main contentView] bounds];
+    const double sx = viewport_w > 0 ? bounds.size.width / viewport_w : 1.0;
+    const double sy = viewport_h > 0 ? bounds.size.height / viewport_h : 1.0;
+    const NSRect frame = NSMakeRect(preview->x * sx,
+                                    bounds.size.height - (preview->y + preview->h) * sy,
+                                    preview->w * sx, preview->h * sy);
+    if (!NSEqualRects(frame, view.web.frame)) view.web.frame = frame;
+    view.web.hidden = NO;
+    if (view.web.superview != [main contentView])
+        [[main contentView] addSubview:view.web];
+    // Bring it over the transcript's own pages. A preview is the surface
+    // the reader opened; a widget behind its card shouldn't paint through.
+    [[main contentView] addSubview:view.web positioned:NSWindowAbove relativeTo:nil];
+    // Find, once per query and once per step. WebKit highlights and scrolls
+    // itself, which is the whole reason the page doesn't need a script.
+    if (@available(macOS 11.0, *)) {
+        if (view.loaded) {
+        if (preview->find != view.find_sent ||
+            preview->find_serial != view.find_serial_sent) {
+            const bool stepped = preview->find == view.find_sent;
+            view.find_sent = preview->find;
+            view.find_serial_sent = preview->find_serial;
+            view.find_found = false;
+            if (!preview->find.empty()) {
+                WKFindConfiguration* find = [[WKFindConfiguration alloc] init];
+                find.caseSensitive = NO;
+                find.wraps = YES;
+                find.backwards = stepped && preview->find_backwards;
+                WKWebView* web = view.web;
+                [web findString:ns(preview->find)
+                    withConfiguration:find
+                    completionHandler:^(WKFindResult* result) {
+                      if (host().preview.web == web)
+                          host().preview.find_found = result.matchFound;
+                    }];
+            }
+        }
+        }
+    }
+}
+
+HtmlPreviewState html_preview_state() {
+    HtmlPreviewState out;
+    const PreviewView& view = host().preview;
+    out.mounted = view.web != nil;
+    out.loaded = view.loaded;
+    out.visible = view.web != nil && !view.web.hidden;
+    out.find_found = view.find_found;
+    out.blocked = view.blocked;
+    const NSRect f = view.web != nil ? view.web.frame : NSZeroRect;
+    out.x = f.origin.x; out.y = f.origin.y; out.w = f.size.width; out.h = f.size.height;
+    return out;
+}
+
 void sync_widgets(const std::vector<hanabi::chat_widgets::Mount>& mounts,
                   float viewport_w, float viewport_h, bool visible) {
     Host& h = host();
@@ -1042,25 +1202,7 @@ void sync_widgets(const std::vector<hanabi::chat_widgets::Mount>& mounts,
         h.widgets.clear();
         return;
     }
-    // The rule list compiles once, off the frame. Until it lands no widget
-    // is created at all, because a widget created without it would have
-    // had the network for its first moments, which is when it matters.
-    if (h.widget_rules == nil && !mounts.empty()) {
-        if (!h.widget_rules_asked) {
-            h.widget_rules_asked = true;
-            [[WKContentRuleListStore defaultStore]
-                compileContentRuleListForIdentifier:@"hanabi-chat-widgets"
-                                encodedContentRuleList:
-                                    ns(hanabi::chat_widgets::content_rules())
-                                   completionHandler:^(WKContentRuleList* list,
-                                                       NSError* error) {
-                                     (void)error;
-                                     host().widget_rules = list;
-                                     hanabi::chat_widgets::heights_dirty() = true;
-                                   }];
-        }
-        return;
-    }
+    if (!mounts.empty() && !rules_ready()) return;
     // Rows the transcript stopped asking for -- scrolled far away, another
     // chat, another tab -- give their processes back. State is already on
     // disk, so coming back repaints the widget as the reader left it.
@@ -1180,6 +1322,13 @@ hanabi::plugins::native::View* web_view_at(long window_number, double x,
 namespace {
 bool widget_at(long window_number, double x, double y) {
     using namespace hanabi::plugins::native;
+    if (host().preview.web != nil && !host().preview.web.hidden &&
+        host().preview.web.window != nil &&
+        static_cast<long>(host().preview.web.window.windowNumber) == window_number) {
+        const NSRect frame = [host().preview.web.superview
+            convertRect:host().preview.web.frame toView:nil];
+        if (NSPointInRect(NSMakePoint(x, y), frame)) return true;
+    }
     for (auto& view : host().widgets) {
         if (view.clip == nil || view.clip.hidden || view.clip.window == nil) continue;
         if (static_cast<long>(view.clip.window.windowNumber) != window_number) continue;

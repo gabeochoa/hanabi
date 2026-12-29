@@ -47,6 +47,8 @@ inline void clear_content(AppComponent& app) {
     app.companion.open = false;
     app.viewerImagePath.clear();
     app.viewerPreviewKind.clear();
+    app.viewerInlineBytes.clear();
+    app.viewerInlinePath.clear();
     app.viewerFindOpen = false;
     app.companionLoadedKey.clear();
 }
