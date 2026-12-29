@@ -19,7 +19,7 @@ static int failures = 0;
 
 int main() {
     std::printf("=== test_slash_commands ===\n");
-    CHECK(sl::all().size() == 19);
+    CHECK(sl::all().size() == 20);
     CHECK(sl::all().front().name == "new" && sl::all().back().name == "fast");
     for (const char* name : {"clear", "rename", "feedback", "mode", "compact", "fast"})
         CHECK(sl::find(name) != nullptr);

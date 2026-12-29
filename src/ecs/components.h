@@ -35,6 +35,7 @@
 #include "../api/backend_endpoints.h"
 #include "../core/chat_provider_id.h"
 #include "../api/client.h"
+#include "../api/side_chats.h"
 #include "../api/cold_catalog.h"
 #include "memory_page.h"
 #include "companion_container.h"
@@ -527,6 +528,50 @@ struct AppComponent : public afterhours::BaseComponent {
     // the search sync -- now costs the hot catalog rather than history.
     std::vector<api::SessionSummary> sessions;
     api::ColdCatalog coldSessions;
+    // Side chats (api/side_chats.h): forks the reader keeps out of the
+    // thread list. Their catalog rows live here instead of in
+    // `sessions`, so every surface that lists, counts, searches or
+    // searches-for threads leaves them out by construction rather than
+    // by remembering to ask -- while a tab that names one, and the bar
+    // on its parent, can still read its title and whether it's working.
+    std::vector<api::side_chats::Record> sideChats;
+    std::unordered_map<std::string, api::SessionSummary> sideChatRows;
+    bool sideChatsLoaded = false;
+    [[nodiscard]] const api::side_chats::Record* side_chat(
+        const std::string& id) const {
+        return api::side_chats::find(sideChats, id);
+    }
+    // Take side-chat rows out of a catalog on its way in, keeping the
+    // newest copy of each. Called by both catalog doors -- a whole list
+    // and a feed delta -- because a child that stayed hidden until the
+    // next delta would be a worse surprise than one that never hid.
+    void set_aside_side_chats(std::vector<api::SessionSummary>& rows) {
+        if (sideChats.empty()) return;
+        std::vector<api::SessionSummary> kept;
+        kept.reserve(rows.size());
+        for (api::SessionSummary& row : rows) {
+            if (api::side_chats::holds(sideChats, row.id))
+                sideChatRows[row.id] = row;
+            else
+                kept.push_back(std::move(row));
+        }
+        rows = std::move(kept);
+    }
+    // The reader changed their mind about filing one. The row this
+    // client set aside goes straight back, and the loader's refresh
+    // behind it settles where the catalog wants it.
+    void keep_side_chat(const std::string& id) {
+        api::side_chats::forget(sideChats, id);
+        if (const auto held = sideChatRows.find(id); held != sideChatRows.end()) {
+            if (std::none_of(sessions.begin(), sessions.end(),
+                             [&](const api::SessionSummary& s) {
+                                 return s.id == id;
+                             }))
+                sessions.push_back(held->second);
+            sideChatRows.erase(held);
+        }
+        mark_session_catalog_changed();
+    }
     [[nodiscard]] std::size_t catalog_size() const {
         return sessions.size() + coldSessions.size();
     }
@@ -917,6 +962,7 @@ struct AppComponent : public afterhours::BaseComponent {
 
     void replace_subagent_sessions(
         std::vector<api::SessionSummary> replacement) {
+        set_aside_side_chats(replacement);
         childOrderHead = 0;
         std::vector<api::SessionSummary> hot, cold;
         // Exact capacities, counted first: a hot vector that doubles
@@ -947,6 +993,12 @@ struct AppComponent : public afterhours::BaseComponent {
     }
     // Look up a summary by id (for tab labels, row rendering).
     const api::SessionSummary* find_summary(const std::string& id) const {
+        // A side chat somebody named -- its tab, its parent's bar -- reads
+        // the row the catalog set aside. Listing surfaces walk `sessions`
+        // and never come through here, so this can't put it back in one.
+        if (const auto side = sideChatRows.find(id);
+            side != sideChatRows.end() && side_chat(id) != nullptr)
+            return &side->second;
         // Search hits, rail dots, tabs and palette parents all ask this;
         // a linear scan made a broad cached search quadratic. Revisions
         // cover replacement, while pointers stay valid for in-place edits.
@@ -3171,6 +3223,10 @@ struct AppComponent : public afterhours::BaseComponent {
     std::optional<api::OutgoingMessage> requestForkMessage;
     std::string requestForkTitle;
     int requestForkPane = 0;
+    // The fork in flight is a side chat: the loader files the child
+    // under its parent and opens it beside the parent instead of
+    // leaving a new thread in the list. Held until the future settles.
+    bool requestForkSideChat = false;
     bool forkPending = false;
     api::OutgoingMessage forkMessage;
     std::string forkError;
@@ -3280,6 +3336,7 @@ struct AppComponent : public afterhours::BaseComponent {
         // One conversation, one row, in the sidebar and in search alike
         // (api/session_catalog.h): every list surface reads this catalogue.
         api::catalog::keep_one_row_per_id(replacement);
+        set_aside_side_chats(replacement);
         for (const auto& s : replacement)
             if (!s.title.empty() && s.title != "(untitled)" &&
                 !api::create_title::is_placeholder(s.title))
@@ -3328,6 +3385,8 @@ struct AppComponent : public afterhours::BaseComponent {
                 s.title = title;
                 subagentChanged = true;
             }
+        if (const auto side = sideChatRows.find(id); side != sideChatRows.end())
+            side->second.title = title;
         for (Pane& p : panes)
             if (p.openSession && p.openSession->summary.id == id)
                 p.openSession->summary.title = title;

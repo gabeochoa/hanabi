@@ -533,6 +533,13 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
     // because a window with no client still has choices to keep.
     Settings::get().drive_settings_save();
     if (!app.client) return;
+    // Before any catalog door opens: a list that landed first would put
+    // every side chat back in the sidebar for as long as it took this
+    // read to catch up, and a flicker is still a listing.
+    if (!app.sideChatsLoaded) {
+        app.sideChatsLoaded = true;
+        app.sideChats = api::disk_cache::load_side_chats();
+    }
 
     // --- Auth: deferred device-code begin() (launch-perf) ---
     // begin() does a BLOCKING network POST; main.cpp deferred it off the
@@ -621,6 +628,10 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 return row.id == id;
             });
             app.coldSessions.erase(id);
+            // A deleted side chat leaves no chip pointing at nothing.
+            api::side_chats::forget(app.sideChats, id);
+            app.sideChatRows.erase(id);
+            api::disk_cache::save_side_chats(app.sideChats);
             app.mark_session_catalog_changed();
             app.transcriptCache.erase(id);
             api::disk_cache::erase_cached_transcript(id);
@@ -1683,9 +1694,42 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
             if (r.value.input_accepted)
                 release_sent_attachments(message);
             app.requestListRefresh = true;
-            app.requestOpenTab = r.value.session_id;
-            app.requestOpenTabPane = forkPane;
-            app.requestOpenTabKeep = true;
+            if (app.requestForkSideChat) {
+                // File it before the refresh this same branch asked for,
+                // so the child never has a frame in the thread list, and
+                // take back any row a poll already landed for it.
+                const std::string source = app.requestForkSourceId;
+                api::side_chats::remember(
+                    app.sideChats,
+                    {r.value.session_id, source,
+                     static_cast<std::int64_t>(std::time(nullptr))});
+                api::disk_cache::save_side_chats(app.sideChats);
+                app.set_aside_side_chats(app.sessions);
+                app.set_aside_side_chats(app.subagentSessions);
+                app.coldSessions.erase(r.value.session_id);
+                app.coldChildren.erase(r.value.session_id);
+                app.mark_session_catalog_changed();
+                // Beside the parent, wherever the parent stands now. A
+                // parent whose tab the reader closed mid-fork comes back
+                // first; the split waits its turn behind that open.
+                int parentPane = -1;
+                for (std::size_t i = 0; i < app.active_pane_count(); ++i)
+                    if (app.panes[i].selectedId == source)
+                        parentPane = static_cast<int>(i);
+                if (parentPane >= 0) {
+                    app.focusedPane = parentPane;
+                } else {
+                    app.requestOpenTab = source;
+                    app.requestOpenTabPane = forkPane;
+                    app.requestOpenTabKeep = true;
+                }
+                app.requestSplitOpen = r.value.session_id;
+                app.requestSplitOpenKeepsFocus = false;
+            } else {
+                app.requestOpenTab = r.value.session_id;
+                app.requestOpenTabPane = forkPane;
+                app.requestOpenTabKeep = true;
+            }
             if (!r.value.input_accepted) {
                 message.target.pane_index = forkPane;
                 message.target.session_id = r.value.session_id;
@@ -1716,6 +1760,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
             app.forkError = r.error;
         }
         app.requestForkSourceId.clear();
+        app.requestForkSideChat = false;
         app.requestForkMessage.reset();
         app.requestForkTitle.clear();
     }

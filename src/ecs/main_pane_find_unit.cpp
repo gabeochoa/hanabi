@@ -731,4 +731,235 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
 }
 
 
+
+float MainPaneSystem::side_chat_bar(UIContext<InputAction>& ctx, Entity& parent,
+                                    AppComponent& app, Pane& pane, float paneW) {
+    const std::string id = pane.openSession->summary.id;
+    const int paneIndex = pane_index(app, pane);
+    const auto visible_pane = [&](const std::string& want) {
+        for (std::size_t i = 0; i < app.active_pane_count(); ++i)
+            if (app.panes[i].selectedId == want) return static_cast<int>(i);
+        return -1;
+    };
+    const auto band = [&](float height, const char* name, int entity = 7510) {
+        auto bar = div(ctx, mk(parent, entity),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(paneW), pixels(height)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_padding(Padding{.top = pixels(4), .right = pixels(16),
+                                      .bottom = pixels(4), .left = pixels(16)})
+                .with_custom_background(theme::header())
+                .with_roundness(0.0f)
+                .with_render_layer(2)
+                .with_on_draw_fg([](RectangleType r) {
+                    afterhours::draw_rectangle(
+                        {r.x, r.y + r.height - 1.0f, r.width, 1.0f},
+                        theme::hairline_on(theme::header()));
+                })
+                .with_debug_name(name));
+        return bar;
+    };
+
+    float total = 0.0f;
+    if (const api::side_chats::Record* held = app.side_chat(id);
+        held != nullptr) {
+        const std::string parentId = held->parent;
+        const auto exchange =
+            api::side_chats::latest_exchange(pane.openSession->messages);
+        const api::SessionSummary* row = app.find_summary(id);
+        const bool running =
+            app.sending_for(id) ||
+            (row != nullptr ? row->state == api::ThreadState::Running
+                            : pane.openSession->summary.state ==
+                                  api::ThreadState::Running);
+        // Not while it's still answering. The transcript can hold a
+        // partial reply beside a live run, and quoting half an answer
+        // as the result is worse than making the reader wait a moment.
+        const bool ready = exchange.has_value() && !running;
+        constexpr float kBarH = 40.0f;
+        constexpr float kAddW = 108.0f;
+        constexpr float kKeepW = 122.0f;
+        auto bar = band(kBarH, "side_chat_bar");
+        auto line = div(ctx, mk(bar.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(paneW - 32.0f), pixels(32)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name("side_chat_line"));
+        const std::string said =
+            ready ? "Side chat \xc2\xb7 hidden"
+            : running ? "Side chat \xc2\xb7 answering\xe2\x80\xa6"
+                      : "Side chat \xc2\xb7 no answer yet";
+        div(ctx, mk(line.ent(), 1),
+            ComponentConfig{}
+                .with_label(said)
+                .with_size(ComponentSize{pixels(std::max(
+                    40.0f, paneW - 32.0f - kAddW - kKeepW - 16.0f)), pixels(20)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::chrome_points(theme::type::CHROME_BODY_PT))
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("side_chat_label"));
+        hanabi::control::State keepState;
+        auto keepCfg = hanabi::surface::action_button(kKeepW, false, 2, keepState);
+        keepCfg.with_size(ComponentSize{pixels(kKeepW), pixels(28)});
+        const bool keep = button(ctx, mk(line.ent(), 2),
+            keepCfg.with_label("Keep as thread")
+                .with_margin(Margin{.left = pixels(8)})
+                .with_font_size(theme::type::SM)
+                .with_justify_content(JustifyContent::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("side_chat_keep"));
+        hanabi::control::State addState;
+        addState.disabled = !ready;
+        auto addCfg = hanabi::surface::action_button(kAddW, true, 2, addState);
+        addCfg.with_size(ComponentSize{pixels(kAddW), pixels(28)});
+        const bool add = button(ctx, mk(line.ent(), 3),
+            addCfg.with_label("Add to chat")
+                .with_margin(Margin{.left = pixels(8)})
+                .with_font_size(theme::type::SM)
+                .with_justify_content(JustifyContent::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("side_chat_add"));
+        if (keep) {
+            app.keep_side_chat(id);
+            api::disk_cache::save_side_chats(app.sideChats);
+            app.requestListRefresh = true;
+            app.raise_toast("Kept as a thread", "",
+                            AppComponent::ToastUndo::None);
+        }
+        if (add && ready) {
+            // Into the parent's draft and nowhere else. Nothing is
+            // sent: the quote lands after whatever was already typed,
+            // and a draft this launch hasn't read yet is read first so
+            // the answer can't replace words saved from the last one.
+            auto& state =
+                model::pane_states().touch(model::pane_key(0, parentId));
+            const std::string persisted =
+                model::persisted_reply_key(0, parentId);
+            if (!state.replyDraftLoaded) {
+                const api::disk_cache::Draft saved =
+                    api::disk_cache::load_draft_state(persisted);
+                if (state.replyDraft.empty()) state.replyDraft = saved.text;
+                if (state.attachments.empty())
+                    state.attachments = saved.attachments;
+                state.replyDraftLoaded = true;
+            }
+            state.replyDraft =
+                api::side_chats::appended(state.replyDraft, *exchange);
+            state.persistedReplyDraft = state.replyDraft;
+            state.persistedAttachments = state.attachments;
+            api::disk_cache::save_draft_state_async(
+                persisted,
+                api::disk_cache::Draft{state.replyDraft, state.attachments});
+            if (const int at = visible_pane(parentId); at >= 0) {
+                app.focusedPane = at;
+            } else {
+                app.focusedPane = paneIndex;
+                app.requestSplitOpen = parentId;
+                app.requestSplitOpenKeepsFocus = false;
+            }
+            app.view = SmartView::Chat;
+            app.request_composer_focus();
+        }
+        total += kBarH;
+    }
+
+    const std::vector<api::side_chats::Record> children =
+        api::side_chats::for_parent(app.sideChats, id);
+    if (children.empty()) return total;
+    // The parent is where a hidden child stays reachable, and a side
+    // chat can be a parent itself, so this runs under its own bar
+    // rather than instead of it. Chips wrap
+    // onto as many lines as they need rather than dropping the oldest,
+    // because a side chat no surface names is a fork the reader lost.
+    constexpr float kLabelW = 86.0f;
+    constexpr float kChipW = 196.0f;
+    const float room = std::max(kChipW, paneW - 32.0f - kLabelW);
+    const std::size_t perRow =
+        std::max<std::size_t>(1, static_cast<std::size_t>(room / (kChipW + 8.0f)));
+    const std::size_t rows = (children.size() + perRow - 1) / perRow;
+    const std::size_t widest = std::min(children.size(), perRow);
+    const float chipW = std::min(
+        360.0f, std::max(kChipW, (room - 8.0f * static_cast<float>(widest - 1)) /
+                                      static_cast<float>(widest)));
+    const float barH = static_cast<float>(rows) * 32.0f + 8.0f;
+    auto bar = band(barH, "side_chats_bar", 7511);
+    for (std::size_t r = 0; r < rows; ++r) {
+        auto line = div(ctx, mk(bar.ent(), static_cast<int>(r) + 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(paneW - 32.0f), pixels(32)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name("side_chats_line"));
+        div(ctx, mk(line.ent(), 1),
+            ComponentConfig{}
+                .with_label(r == 0 ? "Side chats" : "")
+                .with_size(ComponentSize{pixels(kLabelW), pixels(20)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::chrome_points(theme::type::CHROME_BODY_PT))
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("side_chats_label"));
+        for (std::size_t c = 0; c < perRow; ++c) {
+            const std::size_t at = r * perRow + c;
+            if (at >= children.size()) break;
+            const std::string child = children[at].child;
+            const api::SessionSummary* row = app.find_summary(child);
+            std::string title = row != nullptr && !row->title.empty()
+                                    ? fmtutil::display_title(row->title)
+                                    : "Side chat";
+            for (const Pane& open : app.panes)
+                if (open.openSession &&
+                    open.openSession->summary.id == child &&
+                    !open.openSession->summary.title.empty())
+                    title = fmtutil::display_title(
+                        open.openSession->summary.title);
+            // What it needs, on the chip itself. A hidden thread asking
+            // a question shouldn't have to be opened to say so.
+            if (row != nullptr && (row->asking ||
+                                   row->tag == api::ThreadTag::Blocked ||
+                                   row->tag == api::ThreadTag::Waiting))
+                title += " \xc2\xb7 needs you";
+            else if (app.sending_for(child) ||
+                     (row != nullptr &&
+                      row->state == api::ThreadState::Running))
+                title += " \xc2\xb7 working";
+            hanabi::control::State state;
+            state.selected = visible_pane(child) >= 0;
+            auto cfg = hanabi::surface::action_button(chipW, false, 2, state);
+            cfg.with_size(ComponentSize{pixels(chipW), pixels(28)});
+            const bool open = button(ctx, mk(line.ent(), static_cast<int>(c) + 2),
+                cfg.with_label(title)
+                    .with_margin(Margin{.left = pixels(c == 0 ? 0.0f : 8.0f)})
+                    .with_font_size(theme::type::SM)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_alignment(TextAlignment::Left)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_debug_name("side_chat_open_" + child));
+            if (open) {
+                if (const int shown = visible_pane(child); shown >= 0) {
+                    app.focusedPane = shown;
+                } else {
+                    app.focusedPane = paneIndex;
+                    app.requestSplitOpen = child;
+                    app.requestSplitOpenKeepsFocus = false;
+                }
+                app.view = SmartView::Chat;
+            }
+        }
+    }
+    return total + barH;
+}
+
 }  // namespace ecs

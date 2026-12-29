@@ -32,6 +32,7 @@
 #include "../util/text_hash.h"
 
 #include "cold_catalog.h"
+#include "side_chats.h"
 #include "types.h"
 
 namespace api::disk_cache {
@@ -111,6 +112,14 @@ void save_sessions_async(std::vector<SessionSummary> sessions,
                          ColdCatalog cold);
 bool flush_session_writes(std::chrono::milliseconds limit = std::chrono::milliseconds(3000));
 std::unordered_map<std::string, std::int64_t> load_created_at();
+
+// --- Side chats (child -> parent, ids only) -------------------------------
+// Which forks the reader asked to keep out of the thread list, in this
+// backend's namespace so one server's ids can't hide another's threads.
+// No titles and no questions: a sensitive fork's words don't belong in
+// a filing record, and the catalog and transcript already carry them.
+void save_side_chats(const std::vector<side_chats::Record>& records);
+std::vector<side_chats::Record> load_side_chats();
 
 // --- Transcripts (one file per session id) ------------------------------
 void save_transcript(const Session& session);

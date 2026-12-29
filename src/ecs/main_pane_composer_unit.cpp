@@ -2980,9 +2980,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             notice("Filing the issue\xe2\x80\xa6", false);
             return;
         }
-        if (name == "fork" || name == "btw") {
-            if (name == "btw" && p.args.empty()) {
-                notice("Type a question after /btw.");
+        if (name == "fork" || name == "btw" || name == "side") {
+            if ((name == "btw" || name == "side") && p.args.empty()) {
+                notice(name == "side" ? "Type a question after /side."
+                                      : "Type a question after /btw.");
                 return;
             }
             if (name == "fork" && p.args.empty() && ctx2.running) {
@@ -3000,6 +3001,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             }
             app.requestForkSourceId = target.session_id;
             app.requestForkPane = target.pane_index;
+            app.requestForkSideChat = name == "side";
             if (p.args.empty()) {
                 app.requestForkMessage.reset();
                 app.requestForkTitle.clear();
@@ -3009,10 +3011,15 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 remember_composer_snapshot(message);
                 consume_composer_snapshot(message);
                 app.requestForkMessage = std::move(message);
-                app.requestForkTitle = name == "btw" ? hanabi::slash::btw_title(p.args) : "";
+                app.requestForkTitle =
+                    name == "btw" ? hanabi::slash::btw_title(p.args)
+                    : name == "side" ? hanabi::slash::side_title(p.args)
+                                     : "";
                 app.forkRestoreDraft = typed;
                 app.forkRestoreSessionId = target.session_id;
-                notice(name == "btw" ? "Creating BTW fork\xe2\x80\xa6" : "Forking\xe2\x80\xa6",
+                notice(name == "side" ? "Asking in a side chat\xe2\x80\xa6"
+                       : name == "btw" ? "Creating BTW fork\xe2\x80\xa6"
+                                       : "Forking\xe2\x80\xa6",
                        false);
             }
             return;

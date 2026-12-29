@@ -79,6 +79,12 @@ inline void clear_backend_state(AppComponent& app) {
 
     reset(app.listFuture);
     app.listPending = false;
+    // Side-chat records belong to one backend's namespace. Carrying them
+    // across a switch could hide a thread here that only shares an id
+    // with a fork over there, so the loader reads this backend's own.
+    app.sideChats.clear();
+    app.sideChatRows.clear();
+    app.sideChatsLoaded = false;
     app.replace_sessions({});
     app.listState = LoadState::Idle;
     app.listError.clear();
@@ -311,6 +317,7 @@ inline void clear_backend_state(AppComponent& app) {
     reset(app.compactionFuture);
     app.compactionBySession.clear();
     app.requestForkSourceId.clear();
+    app.requestForkSideChat = false;
     app.requestForkMessage.reset();
     app.forkPending = false;
     reset(app.forkFuture);

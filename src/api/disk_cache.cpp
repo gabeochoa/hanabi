@@ -1128,6 +1128,50 @@ std::unordered_map<std::string, std::int64_t> load_created_at() {
     return out;
 }
 
+// ---- side chats ----------------------------------------------------------
+// Ids and a stamp, nothing the reader wrote. A row this build can't read
+// drops on its own; the fork it named simply comes back to the thread
+// list, which is the safe direction for a filing record to fail in.
+void save_side_chats(const std::vector<side_chats::Record>& records) {
+    if (!ensure_dir(cache_dir())) return;
+    json rows = json::array();
+    for (const auto& r : records)
+        rows.push_back({{"child", r.child},
+                        {"parent", r.parent},
+                        {"created_at", r.created_at}});
+    json doc{{"version", 1}, {"side_chats", std::move(rows)}};
+    write_file((fs::path(cache_dir()) / "side_chats.json").string(), doc.dump());
+}
+
+std::vector<side_chats::Record> load_side_chats() {
+    std::vector<side_chats::Record> out;
+    const std::string dir = cache_dir();
+    if (dir.empty()) return out;
+    std::ifstream in(fs::path(dir) / "side_chats.json");
+    if (!in.good()) return out;
+    try {
+        json doc;
+        in >> doc;
+        if (!doc.contains("side_chats") || !doc["side_chats"].is_array())
+            return out;
+        for (const auto& row : doc["side_chats"]) {
+            if (!row.is_object() || !row.value("child", json()).is_string() ||
+                !row.value("parent", json()).is_string())
+                continue;
+            side_chats::Record record;
+            record.child = row["child"].get<std::string>();
+            record.parent = row["parent"].get<std::string>();
+            if (row.contains("created_at") &&
+                row["created_at"].is_number_integer())
+                record.created_at = row["created_at"].get<std::int64_t>();
+            side_chats::remember(out, std::move(record));
+        }
+    } catch (...) {
+        out.clear();
+    }
+    return out;
+}
+
 // ---- transcripts ---------------------------------------------------------
 void save_transcript(const Session& session) {
     if (session.summary.id.empty()) return;

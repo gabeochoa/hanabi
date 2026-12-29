@@ -127,6 +127,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     // scroller and the minimap all aim at that edge.
     constexpr float kHeaderH = hanabi::transcript::kHeaderBandH;
     render_pane_header(ctx, parent, app, pane, paneW);
+    const float sideH = side_chat_bar(ctx, parent, app, pane, paneW);
     // The column, and only the column, at this pane's text factor.
     // Transcript machinery inside it -- stamps, tool rows, folds, cards
     // -- moves with the prose, because the sheets don't class it either
@@ -136,7 +137,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
     // earlier-history row, the empty transcript and the find bar.
     const hanabi::text_zoom::PointScaleScope zoomScope(
         theme::type::point_scale(), text_zoom(), theme::type::set_point_scale);
-    const float listTop = kHeaderH + refusalH;
+    const float listTop = kHeaderH + sideH + refusalH;
     float listH = paneH - listTop;
     if (listH < 20.0f) listH = 20.0f;
 
