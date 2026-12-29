@@ -10,7 +10,9 @@ type "hi"
 wait_frames 6
 expect_input_text composer_reply_input "hi"
 
-right_click 120 400
+# By name: typing "hi" puts a Drafts section over the rows, so a
+# coordinate that used to land on a thread now lands on a header.
+right_click_ui chat_row_id_t2
 wait_frames 8
 expect_text "CONVERSATION"
 

@@ -8,6 +8,7 @@
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
 #include "sidebar_system.h"
+#include "pane_state.h"
 
 namespace ecs {
 
@@ -28,6 +29,11 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             app.rowMenuNativeTried = false;
             app.rowMenuNativeScope = want;
         }
+    }
+    if (app.rowMenuViewId.rfind(kDraftMenuPrefix, 0) == 0 ||
+        app.rowMenuViewId.rfind(kDraftConfirmPrefix, 0) == 0) {
+        render_draft_menu(ctx, uiRoot, app);
+        return;
     }
     if (app.rowMenuViewId.rfind(kFolderMenuPrefix, 0) == 0) {
         render_folder_menu(ctx, uiRoot, app);
@@ -89,6 +95,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         MoveSpace,
         MoveFolder,
         Companion,
+        Draft,
         DeleteChat,
         Divider,  // a group hairline; never activates
     };
@@ -130,6 +137,32 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         add("Companion", "row_menu_companion", Action::Companion, "companion",
             !alreadyOpen);
     divider("row_menu_divider_split");
+    // The draft pill opens the same three verbs directly. They belong
+    // here too, because Shift+F10 and a right click are how a keyboard
+    // reader reaches a row, and a small pill shouldn't be the only door.
+    if (const auto* draft = draft_for(target->id)) {
+        hanabi::surface::MenuItem m{"Draft", "row_menu_draft", false, false};
+        m.action_id = "draft";
+        const auto leaf = [&](const char* label, const char* dbg,
+                              const char* id, bool off = false,
+                              bool destructive = false) {
+            hanabi::surface::MenuLeaf l;
+            l.label = label;
+            l.debug_name = dbg;
+            l.action_id = id;
+            l.disabled = off;
+            l.destructive = destructive;
+            m.children.push_back(std::move(l));
+        };
+        leaf("Open Draft", "row_menu_draft_open", "draft_open");
+        leaf(draft->attachments > 0 ? "Copy Draft Text" : "Copy Draft",
+             "row_menu_draft_copy", "draft_copy", !draft->has_text);
+        leaf("Discard Draft\xe2\x80\xa6", "row_menu_draft_discard",
+             "draft_discard", false, true);
+        items.push_back(std::move(m));
+        actions.push_back(Action::Draft);
+        divider("row_menu_divider_draft");
+    }
     add("Rename\xe2\x80\xa6", "row_menu_rename", Action::Rename, "rename",
         !(owner && owner->supports_rename()));
     add("Fork Session", "row_menu_fork", Action::Fork, "fork",
@@ -443,6 +476,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         app.close_row_menu();
             return;
         }
+        bool keepMenu = false;
         switch (actions[row]) {
             case Action::Open:
                 app.requestOpenTab = targetId;
@@ -607,12 +641,18 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             case Action::Resume:
                 app.request_halt(targetId, hanabi::halt::Intent::Resume, app.focusedPane);
                 break;
+            case Action::Draft:
+                if (const auto* draft = draft_for(targetId))
+                    keepMenu = act_on_draft(app, *draft, pickedAction,
+                                            app.rowMenuX, app.rowMenuY);
+                break;
             case Action::DeleteChat:
                 app.requestDeleteChat = targetId;
                 break;
             case Action::Divider:
                 break;
         }
+        if (keepMenu) return;
         if (!app.nativeRowMenu.open())
             hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
                                                       result.activated_entity);
@@ -632,6 +672,212 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         std::fprintf(stderr, "[latency] row menu built (presented=%llu)\n",
                      static_cast<unsigned long long>(hanabi::latency::presented_frames()));
     }
+}
+
+void SidebarSystem::refresh_drafts() {
+    const std::uint64_t revision = api::disk_cache::drafts_revision();
+    const std::uint64_t epoch = api::disk_cache::epoch();
+    if (revision == draftsRevision_ && epoch == draftsEpoch_) return;
+    draftsRevision_ = revision;
+    draftsEpoch_ = epoch;
+    drafts_.clear();
+    draftById_.clear();
+    const auto snapshot = api::disk_cache::draft_snapshot();
+    const std::unordered_set<std::string> held(
+        snapshot.held_edit_sessions.begin(),
+        snapshot.held_edit_sessions.end());
+    for (const auto& stored : snapshot.drafts) {
+        auto entry = model::sidebar_drafts::entry_of(
+            stored.key, stored.draft.text,
+            stored.draft.attachments.size());
+        // A held edit's composer holds a queued message, not the draft
+        // it displaced. Both sets of words are real; neither is safe to
+        // offer under a label that names only one of them.
+        if (!entry || held.count(entry->id) != 0) continue;
+        if (!api::draft_key::is_pseudo(entry->id))
+            draftById_[entry->id] = drafts_.size();
+        drafts_.push_back(std::move(*entry));
+    }
+}
+
+void SidebarSystem::recount_drafts() {
+    if (draftCarve_ == buckets_.rebuilds() &&
+        draftCountRevision_ == draftsRevision_ &&
+        draftCountEpoch_ == draftsEpoch_)
+        return;
+    draftCarve_ = buckets_.rebuilds();
+    draftCountRevision_ = draftsRevision_;
+    draftCountEpoch_ = draftsEpoch_;
+    sectionDrafts_.clear();
+    for (const auto& section : buckets_.sections()) {
+        int count = 0;
+        for (const auto* member : section.members)
+            if (draftById_.count(member->id) != 0) ++count;
+        if (count > 0) sectionDrafts_[section.key] = count;
+    }
+}
+
+void SidebarSystem::open_draft_menu(
+    AppComponent& app, const model::sidebar_drafts::Entry& entry, float x,
+    float y, bool confirming) {
+    app.close_row_menu();
+    app.open_view_menu(std::string(confirming ? kDraftConfirmPrefix
+                                               : kDraftMenuPrefix) +
+                           entry.key,
+                       x, y);
+}
+
+void SidebarSystem::open_draft(
+    AppComponent& app, const model::sidebar_drafts::Entry& entry) {
+    std::string id = entry.id;
+    if (entry.kickoff()) {
+        // The landing composer becomes a real tab, the way New Thread
+        // treats it. That also rescues a draft whose split pane no
+        // longer exists, instead of opening whichever pane survived
+        // and showing its empty composer.
+        api::disk_cache::flush_draft_writes();
+        const auto exact = api::disk_cache::load_draft_state(entry.key);
+        if (!model::sidebar_drafts::is_unsent(
+                exact.text, exact.attachments.size()))
+            return;
+        static std::uint64_t minted = 0;
+        const auto now =
+            std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::system_clock::now().time_since_epoch())
+                .count();
+        id = std::string(model::kNewPanelPrefix) + std::to_string(now) +
+             "-draft-" + std::to_string(++minted);
+        api::disk_cache::save_draft_state(
+            model::persisted_reply_key(app.focusedPane, id), exact);
+        auto& to = model::pane_states().touch(
+            model::pane_key(app.focusedPane, id));
+        to.replyDraft = exact.text;
+        to.attachments = exact.attachments;
+        to.persistedReplyDraft = exact.text;
+        to.persistedAttachments = exact.attachments;
+        to.replyDraftLoaded = true;
+        to.lastSlashDraft = exact.text;
+        discard_draft(entry, true);
+    } else if (!model::is_new_panel(id)) {
+        app.promote_cold(id);
+    }
+    app.requestOpenTab = id;
+    app.requestOpenTabPane = app.focusedPane;
+    app.requestOpenTabKeep = true;
+    app.view = SmartView::Chat;
+    app.request_composer_focus();
+}
+
+void SidebarSystem::discard_draft(
+    const model::sidebar_drafts::Entry& entry, bool keepFiles) {
+    // The exact entry, after the writer has caught up. The sidebar's
+    // snapshot may be a keystroke old, and its snippet is capped; the
+    // retained files to remove have to come from disk, not from either.
+    api::disk_cache::flush_draft_writes();
+    const auto exact = api::disk_cache::load_draft_state(entry.key);
+    api::disk_cache::save_draft_state(entry.key, api::disk_cache::Draft{});
+    if (!keepFiles)
+        for (const auto& attachment : exact.attachments)
+            api::disk_cache::remove_retained_attachment(attachment);
+    const std::string stateKey =
+        model::pane_key(entry.pane < 0 ? 0 : entry.pane, entry.id);
+    if (model::pane_states().peek(stateKey) == nullptr) return;
+    auto& state = model::pane_states().touch(stateKey);
+    state.replyDraft.clear();
+    state.persistedReplyDraft.clear();
+    state.attachments.clear();
+    state.persistedAttachments.clear();
+    state.attachmentNotice.clear();
+    state.heldSecrets.clear();
+    state.secretScanned.clear();
+    state.secretScanDone = false;
+    // A history walk stashed the draft it started from. Leaving that
+    // behind would let Down bring discarded words back.
+    state.walkIndex = 0;
+    state.stashedDraft.clear();
+    state.lastSlashDraft.clear();
+}
+
+bool SidebarSystem::act_on_draft(
+    AppComponent& app, const model::sidebar_drafts::Entry& entry,
+    const std::string& action, float x, float y) {
+    if (action == "draft_open") {
+        open_draft(app, entry);
+    } else if (action == "draft_copy") {
+        api::disk_cache::flush_draft_writes();
+        const auto exact = api::disk_cache::load_draft_state(entry.key);
+        if (model::sidebar_drafts::holds_words(exact.text))
+            hanabi::clipboard::set_text(exact.text);
+    } else if (action == "draft_discard") {
+        open_draft_menu(app, entry, x, y, true);
+        return true;
+    } else if (action == "draft_discard_confirm") {
+        discard_draft(entry);
+    }
+    return false;
+}
+
+void SidebarSystem::render_draft_menu(UIContext<InputAction>& ctx,
+                                      Entity& uiRoot, AppComponent& app) {
+    const bool confirming =
+        app.rowMenuViewId.rfind(kDraftConfirmPrefix, 0) == 0;
+    const std::string prefix =
+        confirming ? kDraftConfirmPrefix : kDraftMenuPrefix;
+    const std::string key = app.rowMenuViewId.substr(prefix.size());
+    const auto* found = draft_by_key(key);
+    if (found == nullptr) {
+        app.close_row_menu();
+        return;
+    }
+    const auto entry = *found;
+    const float x = app.rowMenuX;
+    const float y = app.rowMenuY;
+    std::vector<hanabi::surface::MenuItem> items;
+    const auto header = [&](const std::string& label, const char* dbg) {
+        hanabi::surface::MenuItem m{label, dbg, false, true};
+        m.header = true;
+        items.push_back(std::move(m));
+    };
+    const auto add = [&](const char* label, const char* dbg,
+                         const char* action, bool disabled = false,
+                         bool destructive = false) {
+        hanabi::surface::MenuItem m{label, dbg, destructive, disabled};
+        m.action_id = action;
+        items.push_back(std::move(m));
+    };
+    if (confirming)
+        header(entry.attachments == 0
+                   ? "Discard this draft?"
+                   : entry.attachments == 1
+                         ? "Discard this draft and its file?"
+                         : "Discard this draft and its " +
+                               std::to_string(entry.attachments) + " files?",
+               "draft_menu_question");
+    header(model::sidebar_drafts::snippet_of(entry.snippet, 0, 40),
+           "draft_menu_snippet");
+    items.push_back(hanabi::surface::MenuItem::divider("draft_menu_rule"));
+    if (confirming) {
+        // The words stay on screen while the reader decides, and the
+        // safe choice comes first. An undo notice would be easier to
+        // miss -- it expires, and a held notice can keep it off screen
+        // altogether -- so the decision happens before anything goes.
+        add("Keep Draft", "draft_menu_keep", "draft_keep");
+        add("Discard Draft", "draft_menu_discard_confirm",
+            "draft_discard_confirm", false, true);
+    } else {
+        add("Open Draft", "draft_menu_open", "draft_open");
+        add(entry.attachments > 0 ? "Copy Draft Text" : "Copy Draft",
+            "draft_menu_copy", "draft_copy", !entry.has_text);
+        items.push_back(
+            hanabi::surface::MenuItem::divider("draft_menu_rule_discard"));
+        add("Discard Draft\xe2\x80\xa6", "draft_menu_discard",
+            "draft_discard", false, true);
+    }
+    const auto picked = run_simple_menu(
+        ctx, uiRoot, app, (confirming ? "draft-confirm:" : "draft:") + key,
+        "draft_menu", "DRAFT", items, 8897);
+    if (!picked || picked->empty()) return;
+    (void)act_on_draft(app, entry, *picked, x, y);
 }
 
 std::optional<std::string> SidebarSystem::run_simple_menu(

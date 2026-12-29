@@ -1,0 +1,94 @@
+# Unsent composers, found from the sidebar rather than remembered.
+# Three fixture drafts stand for the three places words can wait: a
+# pinned thread, a thread that needs the reader, and a new conversation
+# with no thread at all. Home lists the lot under Drafts, each thread
+# section counts its own, and the pill on a row opens the same verbs the
+# thread menu carries. Discarding is the careful part, so the script
+# keeps a draft once, discards it only after the second decision, and
+# then proves an open composer really cleared rather than writing its
+# old field back to disk on the next frame.
+#
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","session_grouping":"status","starred":["t9"]}
+require_thread t2
+wait_frames 12
+seed_reply_draft t9 0 "ask for the canary numbers before Friday"
+seed_reply_draft t2 0 "hold the batch and flag the two accounts by hand"
+seed_reply_draft new:fixture-draft 0 "plan a winter workshop for the orchard crew"
+wait_frames 12
+expect_text "DRAFTS (3)"
+expect_text "PINNED (1 · 1 draft)"
+expect_text "NEEDS YOU (9 · 1 draft)"
+assert_ui draft_row_t9 hidden=false
+assert_ui row_draft_t9 hidden=false
+assert_ui row_draft_t2 hidden=false
+
+# Copy takes the exact words from disk, not the row's clipped snippet.
+click_ui row_draft_t9
+wait_frames 10
+expect_text "Open Draft"
+expect_text "Copy Draft"
+click_ui draft_menu_copy
+wait_frames 10
+expect_clipboard "ask for the canary numbers before Friday"
+
+# The first discard decision can still keep the words.
+click_ui row_draft_t9
+wait_frames 10
+click_ui draft_menu_discard
+wait_frames 10
+expect_text "Discard this draft?"
+click_ui draft_menu_keep
+wait_frames 10
+expect_reply_draft t9 0 "ask for the canary numbers before Friday"
+assert_ui row_draft_t9 hidden=false
+
+# The second decision is the one that removes it, from the section,
+# from its thread row, and from disk.
+click_ui row_draft_t9
+wait_frames 10
+click_ui draft_menu_discard
+wait_frames 10
+click_ui draft_menu_discard_confirm
+wait_frames 12
+expect_reply_draft t9 0 <empty>
+expect_text "DRAFTS (2)"
+expect_no_ui row_draft_t9
+expect_no_ui draft_row_t9
+
+# A new conversation's row opens its composer with the words intact.
+click_ui draft_row_new:fixture-draft
+wait_frames 16
+expect_input_text composer_reply_input "plan a winter workshop for the orchard crew"
+
+# The thread menu reaches the same draft, for a reader who arrived by
+# keyboard or right click rather than the pill.
+right_click_ui chat_row_id_t2
+wait_frames 10
+click_ui row_menu_draft
+wait_frames 8
+click_ui row_menu_draft_open
+wait_frames 16
+expect_open t2
+expect_input_text composer_reply_input "hold the batch and flag the two accounts by hand"
+
+# Discarding the open draft clears the visible field as well as disk.
+click_ui row_draft_t2
+wait_frames 10
+click_ui draft_menu_discard
+wait_frames 10
+click_ui draft_menu_discard_confirm
+wait_frames 14
+expect_reply_draft t2 0 <empty>
+expect_input_text composer_reply_input ""
+expect_no_ui row_draft_t2
+
+# Typing brings the pill and tally back without a relaunch. The writer
+# bumps the draft revision after the file lands, and the sidebar reads
+# the snapshot again only because that number moved.
+click_ui composer_reply_input
+type "a replacement draft"
+wait_frames 16
+expect_reply_draft t2 0 "a replacement draft"
+assert_ui row_draft_t2 hidden=false
+expect_text "DRAFTS (2)"

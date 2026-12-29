@@ -1,0 +1,55 @@
+# The draft menu on the real window, where AppKit owns both menus.
+# Discard is the one transition the drawn arm can't prove: picking it
+# closes one NSMenu and queues the confirmation, with the reader's
+# words still on disk in between. Keeping the draft comes first, then
+# the same path discards it and the sidebar and disk agree.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","session_grouping":"status","starred":["t9"]}
+# env: HANABI_E2E_WINDOWED=1 HANABI_NATIVE_MENU_LOG=1
+require_thread t2
+wait_frames 12
+seed_reply_draft t9 0 "ask for the canary numbers before Friday"
+wait_frames 12
+expect_text "DRAFTS (1)"
+native_mode on
+wait_frames 4
+
+native_click_ui row_draft_t9
+wait_frames 6
+native_menu_expect open
+native_menu_expect action draft_open
+native_menu_expect action draft_copy
+native_menu_expect action draft_discard
+native_menu_walk draft_discard
+wait_frames 2
+native_key 36
+wait_frames 16
+native_menu_expect open
+native_menu_expect action draft_keep
+native_menu_expect action draft_discard_confirm
+expect_reply_draft t9 0 "ask for the canary numbers before Friday"
+native_menu_walk draft_keep
+wait_frames 2
+native_key 36
+wait_frames 16
+native_menu_expect closed
+expect_reply_draft t9 0 "ask for the canary numbers before Friday"
+assert_ui row_draft_t9 hidden=false
+
+native_click_ui row_draft_t9
+wait_frames 6
+native_menu_expect open
+native_menu_walk draft_discard
+wait_frames 2
+native_key 36
+wait_frames 16
+native_menu_expect open
+native_menu_walk draft_discard_confirm
+wait_frames 2
+native_key 36
+wait_frames 16
+native_menu_expect closed
+expect_reply_draft t9 0 <empty>
+expect_no_ui row_draft_t9
+expect_no_ui draft_row_t9
+wait_frames 12
+native_menu_expect drained

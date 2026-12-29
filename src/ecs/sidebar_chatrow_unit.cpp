@@ -113,20 +113,22 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     // The row announces its children too, for a reader who never
     // reaches the small chevron: "<title>, 3 sub-agents, collapsed".
     const std::size_t kids = childIndex_.count_for(s.id);
+    const auto* draft = draft_for(s.id);
     {
         const std::string_view title = display_title_view(s.title);
-        if (kids == 0) {
+        if (kids == 0 && draft == nullptr) {
             hanabi::a11y::set_name(row.ent(), title, hanabi::a11y::Role::Row);
         } else {
-            std::string spoken;
-            spoken.reserve(title.size() + 32);
-            spoken = title;
-            spoken += ", ";
-            spoken += std::to_string(kids);
-            spoken += kids == 1 ? " sub-agent, " : " sub-agents, ";
-            spoken += model::children_shown(app.expandedParents, s.id)
-                          ? "expanded"
-                          : "collapsed";
+            std::string spoken{title};
+            if (kids > 0) {
+                spoken += ", ";
+                spoken += std::to_string(kids);
+                spoken += kids == 1 ? " sub-agent, " : " sub-agents, ";
+                spoken += model::children_shown(app.expandedParents, s.id)
+                              ? "expanded"
+                              : "collapsed";
+            }
+            if (draft != nullptr) spoken += ", draft: " + draft->snippet;
             hanabi::a11y::set_name(row.ent(), spoken, hanabi::a11y::Role::Row);
         }
     }
@@ -267,8 +269,12 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     const float contentW = panelW - 8.0f - 4.0f - 8.0f;
     // The renderer insets a label 5, so a 1pt margin is the 6pt glyph
     // spacing the reader sees, and the title box takes those 5 back.
+    // Unsent words aren't a mark the reader can switch off, and they
+    // don't give way at a narrow width either: the metadata does.
+    if (draft != nullptr) trailing += kDraftPillW;
     const bool marksFit = contentW - kGlyphW - 1.0f - trailing >= 40.0f;
-    if (!marksFit) trailing = ageW;
+    if (!marksFit)
+        trailing = ageW + (draft != nullptr ? kDraftPillW : 0.0f);
     const float rowTitleW =
         std::max(16.0f, contentW - kGlyphW - 1.0f - trailing);
     const std::string_view rawTitle =
@@ -330,6 +336,10 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                        : afterhours::colors::FontWeight::Regular);
         div(ctx, titleEp, cfg);
     }
+    const bool draftClicked =
+        draft != nullptr &&
+        render_draft_pill(ctx, row.ent(), 9, *draft, app,
+                          "row_draft_" + s.id);
     bool bellClicked = false;
     if (marksFit && !threadTheme.accent.empty()) {
         const theme::Color mark = theme::accent_color(threadTheme.accent, theme::mode());
@@ -445,7 +455,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
 
     // Apply the deferred row-open: open the thread on a row click UNLESS the
     // star was what got clicked (starring must not also open the thread).
-    if (rowClicked && !bellClicked && !foldClicked) {
+    if (rowClicked && !bellClicked && !foldClicked && !draftClicked) {
         const bool modified = hanabi::keys::cmd_or_ctrl_down() || hanabi::keys::shift_down();
         if (app.bulk.selecting || modified) {
             auto& b = app.bulk;
