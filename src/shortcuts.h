@@ -76,6 +76,10 @@ enum class Command : int {
     About,
     ExportAsMarkdown,
     CopyConversation,
+    // File > Open in Favourite Editor: the most recent file this
+    // conversation changed that is really on this Mac, at the line it
+    // changed. Cmd+O, because the app has no document to open.
+    OpenFavouriteEditor,
     ChooseModel,
     PreviousDay,
     NextDay,
@@ -459,6 +463,11 @@ inline constexpr std::array<Definition,
          "Copy Conversation",
          "File",
          {afterhours::keys::C, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
+        {Command::OpenFavouriteEditor,
+         "editor.openFavorite",
+         "Open in Favourite Editor",
+         "File",
+         {afterhours::keys::O, CommandModifier},},
         {Command::ChooseModel,
          "choose_model",
          "Choose Model\xe2\x80\xa6",

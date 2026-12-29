@@ -83,6 +83,7 @@ inline const std::vector<Menu>& menus() {
                        {cmd(Command::NewTask), cmd(Command::NewTab), sep(),
                         cmd(Command::CloseTab), cmd(Command::CloseKeptTab), sep(),
                         cmd(Command::ExportAsMarkdown), cmd(Command::CopyConversation),
+                        cmd(Command::OpenFavouriteEditor),
                         sep(), cmd(Command::SettleThread),
                         cmd(Command::ArchiveCurrentConversation)}});
         out.push_back({"Edit",
@@ -215,6 +216,7 @@ inline std::string_view purpose_of(Command c) {
         case C::NewTask:
         case C::ExportAsMarkdown:
         case C::CopyConversation:
+        case C::OpenFavouriteEditor:
         case C::ArchiveCurrentConversation:
         case C::SettleThread:
         case C::FindInThread:

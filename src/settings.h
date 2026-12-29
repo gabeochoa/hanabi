@@ -361,6 +361,12 @@ struct Settings {
     void set_diff_hide_whitespace(bool on);
     bool get_changed_file_rows() const;
     void set_changed_file_rows(bool on);
+    // The editor a local changed file goes to (ui/editor_open.h), by
+    // catalog id. Empty is "never chose", which leaves the choice to
+    // whatever this Mac has; a remembered editor this Mac doesn't have
+    // falls back the same way rather than stranding the chord.
+    const std::string& get_favourite_editor() const;
+    void set_favourite_editor(const std::string& id);
     bool get_send_chords() const;
     void set_send_chords(bool on);
     // The standing boundary for a message sent during a run
@@ -1158,6 +1164,7 @@ struct Settings {
     std::string apply_mode_ = "after_tool_round";
     std::map<std::string, bool> experiments_;
     bool changed_file_rows_ = true;
+    std::string favourite_editor_;
     bool diff_cards_ = true;
     std::string diff_layout_ = "stacked";
     std::string diff_colors_ = "red_green";

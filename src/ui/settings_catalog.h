@@ -594,6 +594,9 @@ inline constexpr auto kRows = std::to_array<Row>({
     {"changed_file_rows", Pane::Companion, "Show as rows",
      "files changed panel added modified mark group docs code tests columns counts",
      Origin::Device, "Changed files"},
+    {"favourite_editor", Pane::Companion, "Favourite editor",
+     "editor open file line vim code cursor zed sublime textmate xcode favourite favorite local",
+     Origin::Device, "Changed files"},
     {"endpoint", Pane::Connection, "Endpoint",
      "endpoint host url backend server address dial mock switch settings.json "
      "staging production local",

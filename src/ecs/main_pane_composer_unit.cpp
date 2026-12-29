@@ -661,6 +661,13 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     const bool tbShowChanges = tbSettings.get_chip_changes() && tbSession &&
                                !providerChat &&
                                !changes_for(*tbSession, ownPane.transcriptMutation.revision).empty();
+    // Cmd+O's target, from the pane a chord would act on. This runs
+    // whether or not the chip shows, because hiding a chip shouldn't
+    // take the chord with it; the fold is memoized and the disk is
+    // only read when the fold moved.
+    if (activeComposer && tbSession && !providerChat)
+        note_editor_target(app, tbSession->summary.id,
+                           changes_for(*tbSession, ownPane.transcriptMutation.revision));
     const bool tbHasPlan = tbSession && tbSession->plan &&
                            !tbSession->plan->steps.empty();
     const bool tbHasGoal = tbSession && tbSession->goal &&

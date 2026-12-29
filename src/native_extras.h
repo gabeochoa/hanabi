@@ -399,6 +399,16 @@ double native_audio_probe(const char* path);
 // no browser to give (hanabi::links::headless() gates that call site).
 void native_open_url(const char* url);
 
+// The editor handover (ui/editor_open.h). The system says where an app
+// lives, a helper runs as its own process with no shell in between, and
+// a terminal editor gets a one-shot command file that removes itself
+// before it replaces its shell with the editor.
+bool native_editor_app_path(const char* bundle_id, char* out, int cap);
+bool native_editor_launch(const char* const* argv, int count);
+bool native_editor_terminal(const char* command);
+bool native_open_file_in_app(const char* app_path, const char* path);
+bool native_reveal_file(const char* path);
+
 // ---- 5. OS appearance (for the "System" theme choice) ----------------------
 
 // True when the OS is in Dark appearance (macOS: AppleInterfaceStyle == Dark).
