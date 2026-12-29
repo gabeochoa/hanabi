@@ -542,9 +542,55 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         ComposerTypeScope(const ComposerTypeScope&) = delete;
         ComposerTypeScope& operator=(const ComposerTypeScope&) = delete;
     };
+    // The reply composer's points, or the reader's prompt size where
+    // they picked one. New Chat keeps its larger step above the reply,
+    // because that step is the form's hierarchy rather than a size
+    // anybody chose for typing.
     static float composer_points() {
-        return composer_kickoff_ref() ? theme::type::HEADING_PT
-                                      : theme::type::INPUT_PT;
+        const int chosen = Settings::get().get_prompt_font_size();
+        const float reply = chosen > 0 ? static_cast<float>(chosen)
+                                       : theme::type::INPUT_PT;
+        return composer_kickoff_ref()
+                   ? reply + (theme::type::HEADING_PT - theme::type::INPUT_PT)
+                   : reply;
+    }
+    // The prompt face where the reader picked one this Mac loaded, and
+    // an empty name where they didn't -- which keeps the app font
+    // exactly, weights and all.
+    static hanabi::fonts::Face prompt_face() {
+        const std::string& key = Settings::get().get_prompt_font();
+        return key.empty() ? hanabi::fonts::Face{}
+                           : hanabi::fonts::family_face(key);
+    }
+    template <typename Config>
+    static Config& with_prompt_font(Config& cfg) {
+        const hanabi::fonts::Face face = prompt_face();
+        if (!face.name.empty()) cfg.with_font(face.name, composer_font_px());
+        else cfg.with_font_size(composer_font_px());
+        return cfg;
+    }
+    // Painted composer text -- the hint, the slash ghost -- in the same
+    // face the field draws. draw_text alone always takes the active
+    // font, so the first keystroke would change typeface under the
+    // reader's hands.
+    static void draw_prompt_text(const char* text, float x, float y,
+                                 float px, theme::Color ink) {
+        const hanabi::fonts::Face face = prompt_face();
+        auto* fm = afterhours::EntityHelper::get_singleton_cmp<
+            afterhours::ui::FontManager>();
+        if (!face.name.empty() && fm != nullptr)
+            afterhours::draw_text_ex(fm->get_font(face.name), text,
+                                     Vector2Type{x, y}, px, 1.0f,
+                                     ink);
+        else
+            afterhours::draw_text(text, x, y, px, ink);
+    }
+    static float prompt_text_px(const std::string& text, float px) {
+        const hanabi::fonts::Face face = prompt_face();
+        if (face.name.empty()) return theme::text_px(text, px);
+        const float w =
+            hanabi::fonts::measure_advance_in(face.name.c_str(), text.c_str(), px);
+        return w > 0.0f ? w : theme::text_px(text, px);
     }
     // The New Chat form's one geometry (reference sheet 07): the welcome
     // page and the composer caller both read it, so the pill, the name
@@ -598,8 +644,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return measured ? *measured : std::round(pt * 1.25f);
     }
     static float composer_font_px() {
-        return theme::type::chrome_points(composer_points()) *
-               static_cast<float>(text_zoom());
+        const hanabi::fonts::Face face = prompt_face();
+        const float px = face.name.empty()
+                             ? theme::type::chrome_points(composer_points())
+                             : composer_points() * face.point_scale;
+        return px * static_cast<float>(text_zoom());
     }
     // Code at a requested point size. Thirteen is a ratio rather than a
     // drawn size, so the request scales by the reader's resolved code size
@@ -5791,7 +5840,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (!applies) return nullptr;
         const bool split = Settings::get().get_diff_layout() == "split";
         const bool hide = Settings::get().get_diff_hide_whitespace();
-        const bool wrap = !(app_singleton() && !app_singleton()->wrapCodeLines);
+        const bool wrap = Settings::get().get_wrap_code_lines();
         const float inner = std::max(40.0f, textW - kCodeChrome);
         // Pairing a run is real work and the draw asks every frame. The
         // source plus everything that can move a row is the whole key, so
@@ -7262,7 +7311,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             .with_corner_radius(12.0f).with_debug_name("ask_history"));
         std::string head=api::ask_history::head(m.ask());
         if(!m.ask().tool.empty()) head+=" \xc2\xb7 "+m.ask().tool;
-        if(m.ask().settled_at>0) head+=" \xe2\x80\x94 "+fmtutil::clock_time_12(m.ask().settled_at);
+        if(m.ask().settled_at>0) head+=" \xe2\x80\x94 "+fmtutil::clock_time(m.ask().settled_at);
         div(ctx,mk(card.ent(),1),ComponentConfig{}.with_label(head)
             .with_size(ComponentSize{pixels(colW-24.0f),pixels(16)}).with_transparent_bg()
             .with_custom_text_color(theme::color::to_color(theme::roles().bot_ink))

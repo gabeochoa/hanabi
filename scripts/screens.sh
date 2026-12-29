@@ -172,6 +172,7 @@ declare -a SUMMARY
 export HANABI_CAPTURE_EPOCH="${HANABI_CAPTURE_EPOCH:-1781524800}"   # 2026-06-15 12:00:00Z
 export HANABI_MOCK_NOW="$HANABI_CAPTURE_EPOCH"
 export TZ="${HANABI_SHOT_TZ:-UTC}"
+export HANABI_LOCALE="${HANABI_LOCALE:-en_US}"
 
 # write settings.json into the isolated HOME
 write_settings() {

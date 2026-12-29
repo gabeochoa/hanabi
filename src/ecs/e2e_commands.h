@@ -7191,6 +7191,47 @@ struct HandleTabKeepFlashCommands
             cmd.consume();
             return;
         }
+        if (cmd.is("locale_override")) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("locale_override requires <identifier|clear>");
+                return;
+            }
+            // The real platform facts for a named locale, so a script can
+            // photograph a German date without changing the machine.
+            if (!hanabi::install_locale(cmd.arg(0) == "clear" ? nullptr
+                                                               : cmd.arg(0).c_str())) {
+                cmd.fail(std::format("locale_override: the platform has no '{}'",
+                                     cmd.arg(0)));
+                return;
+            }
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("expect_sidebar_fold_now")) {
+            if (!cmd.has_args(1) ||
+                (cmd.arg(0) != "moving" && cmd.arg(0) != "settled")) {
+                cmd.fail("expect_sidebar_fold_now requires <moving|settled>");
+                return;
+            }
+            // This frame, with no retry: a fold Reduce Motion suppressed
+            // and a fold that simply finished look the same half a second
+            // later, and only the first one is the feature.
+            const auto* layout = ecs::find_singleton<ecs::LayoutComponent>();
+            const bool moving = layout != nullptr && layout->sidebarAnimT < 1.0f;
+            if (moving == (cmd.arg(0) == "moving")) {
+                cmd.consume();
+                return;
+            }
+            cmd.fail(std::format(
+                "sidebar fold is {} this frame (t={:.3f}, width={:.1f}, "
+                "target={:.1f}), expected {}",
+                moving ? "moving" : "settled",
+                layout != nullptr ? layout->sidebarAnimT : -1.0f,
+                layout != nullptr ? layout->sidebarAnimWidth : -1.0f,
+                layout != nullptr ? layout->sidebarAnimTarget : -1.0f,
+                cmd.arg(0)));
+            return;
+        }
         if (!cmd.is("expect_tab_keep_flash")) return;
         if (!cmd.has_args(2) || (cmd.arg(1) != "lit" && cmd.arg(1) != "resting")) {
             cmd.fail("expect_tab_keep_flash requires <session id> <lit|resting>");

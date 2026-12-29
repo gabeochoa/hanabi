@@ -45,6 +45,10 @@
 #pragma once
 
 #ifdef __cplusplus
+#include "util/locale_format.h"
+#endif
+
+#ifdef __cplusplus
 extern "C" {
 #endif
 
@@ -415,6 +419,28 @@ bool macos_low_power(void);
 
 void macos_set_app_appearance(bool dark);
 
+// What a locale knows about dates, clocks and figures, read once so the
+// formatters never build a platform formatter behind a message footer
+// (util/locale_format.h). date_order carries y, M and d in the order the
+// locale's own template writes them; hour24 comes off its short time
+// format, which is where a reader's 24-hour system choice actually shows.
+typedef struct NativeLocaleFacts {
+    char identifier[64];
+    char decimal[16];
+    char grouping[16];
+    char am[32];
+    char pm[32];
+    char date_order[4];
+    int hour24;
+    char months[12][64];
+    char months_short[12][64];
+    char weekdays[7][64];  // Sunday first
+} NativeLocaleFacts;
+// A null or empty identifier means the machine's current locale, user
+// customizations included. A named one ("de_DE") is for tests, which
+// shouldn't have to change the machine to prove a German date.
+bool native_locale_facts(const char* identifier, NativeLocaleFacts* out);
+
 // One face this Mac really has. `weight` is hanabi's name for it ("light",
 // "regular", ..., "italic", "bold_italic"), `path` is the file CoreText
 // named where it named one, and `point_scale` is the face's own
@@ -519,6 +545,34 @@ inline bool os_window_visible() {
     return macos_window_visible();
 #else
     return true;
+#endif
+}
+// The machine's locale into the formatters, once at boot. A name is for
+// scripted runs, which shouldn't change the machine to photograph a
+// German date. False leaves the defaults standing.
+inline bool install_locale(const char* identifier = nullptr) {
+#if defined(__APPLE__)
+    NativeLocaleFacts raw{};
+    if (!native_locale_facts(identifier, &raw)) return false;
+    locale_format::Facts facts;
+    facts.identifier = raw.identifier;
+    facts.decimal = raw.decimal;
+    facts.grouping = raw.grouping;
+    facts.am = raw.am;
+    facts.pm = raw.pm;
+    facts.date_order = raw.date_order;
+    facts.hour24 = raw.hour24 != 0;
+    for (int i = 0; i < 12; ++i) {
+        facts.months[static_cast<std::size_t>(i)] = raw.months[i];
+        facts.months_short[static_cast<std::size_t>(i)] = raw.months_short[i];
+    }
+    for (int i = 0; i < 7; ++i)
+        facts.weekdays[static_cast<std::size_t>(i)] = raw.weekdays[i];
+    locale_format::install_facts(std::move(facts));
+    return true;
+#else
+    (void)identifier;
+    return false;
 #endif
 }
 }  // namespace hanabi

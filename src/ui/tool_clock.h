@@ -16,6 +16,8 @@
 #include <string>
 #include <string_view>
 
+#include "../util/locale_format.h"
+
 namespace hanabi::tool_clock {
 
 struct Timing {
@@ -98,13 +100,7 @@ inline std::size_t character_count(std::string_view text) {
     return n;
 }
 inline std::string grouped(std::size_t n) {
-    const std::string digits = std::to_string(n);
-    std::string out;
-    for (std::size_t i = 0; i < digits.size(); ++i) {
-        if (i > 0 && (digits.size() - i) % 3 == 0) out += ',';
-        out += digits[i];
-    }
-    return out;
+    return locale_format::grouped_integer(n);
 }
 
 // A settled call's trailing detail: how much came back, then how long

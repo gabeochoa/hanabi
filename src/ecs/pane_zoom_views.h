@@ -11,7 +11,7 @@
 // Afterhours clips rectangles, not corners (#630), so the rounded portal
 // here is drawn the way shell_chrome.h cuts a card's corners: the straight
 // runs are texture rects, and the two radius bands go a row at a time with
-// the curve's own inset. That's about thirty blits a frame for 240ms, which
+// the curve's own inset. That's about thirty blits a frame for the transition, which
 // is cheaper than the transcript relayout a geometry animation would cost.
 
 #include <algorithm>

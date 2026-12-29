@@ -201,7 +201,7 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
     s.timer = s.timer ||
               hanabi::element_clock::fast_due(ecs::pointer_state().frame);
     s.tooltip_dwell = ecs::pending_reveal();
-    // The portal is 240ms of motion nothing else pays for, and a step
+    // The portal is panel motion nothing else pays for, and a step
     // waiting on its snapshot needs the frame that applies it. The minimap
     // only needs a periodic frame to notice its moment is over.
     {

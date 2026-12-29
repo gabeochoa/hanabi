@@ -15699,3 +15699,21 @@ CLASS: TEXT / WRONG
 **Cost of the workaround.** The app reads Sokol's private pools and replaces its uniform rings, so a pin that moves a field breaks this file at compile time. That's the right way for it to break, and it's still a consumer maintaining a piece of the backend. The live resize also needs the third drawable back for its length -- with two throughout, the resize gate painted 182 of 362 applied sizes and lagged the window by 5 points -- so the app raises and lowers the count around a drag, which is a policy the backend could state once.
 
 CLASS: GRAPHICS / PERF
+
+<a id="gap-681"></a>
+
+### #681 — the text rasteriser offers no smoothing control, so an app can't offer one either
+
+**Priority: LOW.** Nothing draws wrong; a reader who wants crisper or softer type simply has nowhere to ask.
+
+**Class:** TEXT / MISSING (cc889090. The Sokol backend builds its fontstash context from a width and a height alone at `backends/sokol/backend.h:323`, and both text draws at `backends/sokol/drawing_helpers.h:39` and :78 set the font, alignment, colour, spacing and size, then draw. Fontstash's own blur state exists underneath -- `plugins/ui/text_effects.h:327` pins it to zero for its raster layers -- but no library surface reaches it for ordinary text, and the atlas's sampling isn't configurable from outside either: the only texture-filter calls for a font in the tree belong to the raylib stroke cache. There is no hinting to toggle, because the rasteriser never ran any.)
+
+**What happens.** Hanabi grew reading preferences a reader can actually feel -- a contrast dial, a prompt face and size, word wrap -- and font smoothing is the one row of that family it can't draw honestly. A switch here could only persist a number nothing obeys, or reach past the library into its fontstash context and set blur state behind the draw calls' backs, where the next text effect would pin it back to zero and the atlas would keep glyphs rasterised under both settings under one key. That second version is worse than the gap: it would look like it worked until a cache hit said otherwise.
+
+**What was wanted.** A smoothing setting on the text stack itself, owned where the atlas is. Concretely: a way to state the rasteriser's blur (or the atlas filter, whichever the library wants to mean by smoothing) for ordinary text, with the value in the glyph cache's key or the atlas cleared when it changes, and the effects path reading the same answer rather than pinning its own. Off should stay exactly today's bytes, because every baseline in every consumer was captured against them.
+
+**Hanabi reference.** Settings carries the admission as a gap note rather than a switch (`src/ui/settings_catalog.h`, `gap_font_smoothing`), beside the terminal it also doesn't have. The prompt, message and code faces are all the reader's now, which covers most of what somebody reaching for smoothing usually wants.
+
+**Cost of the workaround.** Small, and mostly honesty: a reader searching Settings for smoothing learns the rasteriser decides, instead of finding a switch that does nothing. What they don't get is the choice itself, and on a low-density external display -- where glyphs rasterise at one times and smoothing stops being a matter of taste -- that's a real if shrinking audience.
+
+CLASS: TEXT / MISSING

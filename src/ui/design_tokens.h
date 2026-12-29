@@ -754,12 +754,12 @@ inline constexpr double kSidebarPulseRiseSeconds = 0.140;
 inline constexpr double kSidebarPulseSettleSeconds = 0.120;
 inline constexpr double kSidebarPulsePeakScale = 1.28;
 inline constexpr double kSidebarPulseCoalesceSeconds = 2.0;
-// Pane zoom isn't one transition. A 240ms portal rect runs from the real
-// tile to the workspace over a snapshot, and a 120ms crossfade from 55%
-// opacity covers the case with no snapshot (Reduce Motion, or a capture
-// that came back blank). A stored 0.35 still sits in the reference's type;
-// it doesn't describe the drawing, and neither does the 250ms this file
-// used to claim.
+// Pane zoom isn't one transition. A portal rect runs from the real tile
+// to the workspace over a snapshot, and a crossfade from 55% opacity
+// covers a capture that came back blank. Both spend the reader's panel
+// duration (util/reading_prefs.h) when the app builds them, and Reduce
+// Motion spends none of it; the two numbers below are what a transition
+// built without that duration -- a test, mostly -- still falls back to.
 inline constexpr double kPaneZoomPortalSeconds = 0.240;
 inline constexpr double kPaneZoomCrossFadeSeconds = 0.120;
 inline constexpr double kPaneZoomCrossFadeFrom = 0.55;

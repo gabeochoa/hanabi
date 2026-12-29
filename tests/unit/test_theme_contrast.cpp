@@ -129,12 +129,86 @@ static void check_mode(theme::Mode mode, const char* name) {
     if (theme::chrome::RADIUS > theme::chrome::ROW * 0.25f) ++failures;
 }
 
+// The reader's dial over a theme. 100% is every filed byte, harder and
+// softer move prose, code and captions together -- the derivations hold
+// secondary ink and syntax to their own bars, so a dial applied before
+// resolution would have let code climb back while prose washed out --
+// and a pane wearing another theme gets the same number.
+static void check_dial() {
+    const auto same = [](theme::Color a, theme::Color b) {
+        return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
+    };
+    theme::set_contrast_percent(100);
+    theme::set_look("dark");
+    const theme::Color filedCanvas = theme::panel_bg();
+    const theme::Color filedInk = theme::text_primary();
+    const theme::Color filedCode = theme::syntax_plain();
+    const double filed = contrast(filedInk, filedCanvas);
+    const double filedSyntax = contrast(filedCode, theme::code_bg());
+    if (!same(filedCanvas, theme::tokens_for("dark").panel_bg)) ++failures;
+
+    theme::set_contrast_percent(160);
+    const double harder = contrast(theme::text_primary(), theme::panel_bg());
+    const double harderSyntax = contrast(theme::syntax_plain(), theme::code_bg());
+    std::printf("contrast dial dark 100%% %.2f:1, 160%% %.2f:1 (code %.2f -> %.2f)\n",
+                filed, harder, filedSyntax, harderSyntax);
+    if (!(harder > filed)) ++failures;
+    if (!(harderSyntax > filedSyntax)) ++failures;
+    // Alpha isn't contrast: a wash stays the wash it was.
+    if (theme::hover_bg().a != theme::tokens_for("dark").hover_bg.a) ++failures;
+    // The cache key carries the number, so going back is the filed bytes
+    // rather than whichever palette a pane asked for first.
+    theme::set_contrast_percent(100);
+    if (!same(theme::panel_bg(), filedCanvas)) ++failures;
+    if (!same(theme::text_primary(), filedInk)) ++failures;
+
+    theme::set_contrast_percent(50);
+    const double softer = contrast(theme::text_primary(), theme::panel_bg());
+    const double softerSyntax = contrast(theme::syntax_plain(), theme::code_bg());
+    std::printf("contrast dial dark 50%% %.2f:1 (code %.2f)\n", softer, softerSyntax);
+    if (!(softer < filed)) ++failures;
+    if (!(softerSyntax < filedSyntax)) ++failures;
+    // Secondary never overtakes primary on the way down.
+    if (contrast(theme::text_secondary(), theme::panel_bg()) > softer + 0.01)
+        ++failures;
+
+    // A differently themed pane, and the chrome beside it: both under the
+    // dial, neither repainting the other.
+    theme::set_contrast_percent(180);
+    const theme::Color chromeCanvas = theme::chrome_tokens().panel_bg;
+    {
+        const theme::PaneScope light(theme::Mode::Light, "default", "light");
+        if (same(theme::panel_bg(), theme::tokens_for("light").panel_bg))
+            ++failures;
+        if (!(contrast(theme::text_primary(), theme::panel_bg()) >
+              contrast(theme::tokens_for("light").text_primary,
+                       theme::tokens_for("light").panel_bg)))
+            ++failures;
+    }
+    if (!same(theme::chrome_tokens().panel_bg, chromeCanvas)) ++failures;
+    // A chosen accent doesn't lose the dial, and the dial doesn't lose it.
+    theme::set_accent_choice("violet");
+    const theme::Color violetHard = theme::accent();
+    theme::set_contrast_percent(100);
+    if (same(theme::accent(), violetHard)) ++failures;
+    theme::set_accent_choice("default");
+    theme::set_contrast_percent(100);
+    if (!same(theme::panel_bg(), filedCanvas)) ++failures;
+    // The range holds a hand-edited file.
+    theme::set_contrast_percent(9999);
+    if (theme::contrast_percent() != 200) ++failures;
+    theme::set_contrast_percent(-5);
+    if (theme::contrast_percent() != 50) ++failures;
+    theme::set_contrast_percent(100);
+}
+
 int main() {
     check_mode(theme::Mode::Dark, "dark");
     check_mode(theme::Mode::Light, "light");
     check_mode(theme::Mode::Light, "classic");
     check_mode(theme::Mode::Light, "win95");
     theme::set_look("dark");
+    check_dial();
     if (failures == 0) {
         std::puts("status pill contrast: PASS");
         return 0;

@@ -27,6 +27,7 @@
 
 #include "../util/atlas_guard.h"
 #include "../util/prof.h"
+#include "../util/reading_prefs.h"
 #include "../util/text_cache.h"
 #include "appearance_sink.h"
 #include "color_math.h"
@@ -662,6 +663,89 @@ inline constexpr const char* kDefaultChoice = "default";
 
 inline std::string g_accent_choice = kDefaultChoice;
 inline std::string g_highlight_choice = kDefaultChoice;
+// The reader's contrast, in percent. 100 is the theme as filed.
+inline int g_contrast_percent = 100;
+inline int clamp_contrast(int percent) {
+    return hanabi::theme_contrast::clamp(percent);
+}
+
+// One colour under the current dial, for the few surfaces that paint from
+// a filed preset directly -- the theme chips in Settings wear the ground
+// they would paint, so they owe the reader the same contrast the pane
+// would get.
+inline Color contrasted_color(Color c) {
+    if (g_contrast_percent == 100) return c;
+    const Color out = color::to_color(
+        color::contrasted(color::from_color(c), g_contrast_percent / 100.0));
+    return Color{out.r, out.g, out.b, c.a};
+}
+
+// The dial over a whole resolved palette, after resolution rather than
+// before it. Running it over the definition sounds cleaner and isn't:
+// the derivations hold secondary ink, syntax and switch tracks to their
+// own contrast bars, so a reader who turned the theme down would watch
+// prose wash out while code and captions quietly climbed back to the
+// bars -- the one order nobody asked for. Over the resolved tokens the
+// number means the same thing everywhere, and 100% never reaches here.
+// Alpha doesn't move: a 6% wash is still a 6% wash, of a harder colour.
+inline void apply_contrast(Tokens& tokens, int percent) {
+    if (percent == 100) return;
+    const double factor = percent / 100.0;
+    ResolvedColors& r = tokens.resolved;
+    Rgb* rgbs[] = {
+        &r.declared.background, &r.declared.surface,
+        &r.declared.accent_surface, &r.declared.elevated, &r.declared.accent,
+        &r.declared.highlight, &r.declared.success, &r.declared.warning,
+        &r.declared.danger, &r.declared.text_primary, &r.declared.muted,
+        &r.roles.canvas, &r.roles.rail, &r.roles.tab, &r.roles.tab_ink,
+        &r.roles.close, &r.roles.inactive, &r.roles.stripe, &r.roles.header,
+        &r.roles.header_ink, &r.roles.header_icon, &r.roles.bot,
+        &r.roles.user, &r.roles.bot_ink, &r.roles.user_ink, &r.roles.stamp,
+        &r.roles.dock, &r.roles.field, &r.roles.input,
+        &r.roles.placeholder, &r.roles.toolbar, &r.roles.tool_icon,
+        &r.roles.send, &r.roles.send_ink, &r.roles.border,
+        &r.roles.cap_ink, &r.roles.cap_fill, &r.text_secondary, &r.link,
+        &r.accent_fill, &r.danger_fill, &r.highlight_fill,
+        &r.switch_off_track, &r.switch_off_knob, &r.chip_on_ink,
+        &r.on_accent, &r.syntax.background, &r.syntax.plain,
+        &r.syntax.keyword, &r.syntax.string, &r.syntax.comment,
+        &r.syntax.number, &r.syntax.type, &r.syntax.function,
+        &r.syntax.property,
+    };
+    for (Rgb* c : rgbs) *c = color::contrasted(*c, factor);
+    for (ToneColors& tone : r.tones) {
+        tone.tinted_ink = color::contrasted(tone.tinted_ink, factor);
+        tone.filled = color::contrasted(tone.filled, factor);
+    }
+    Color* colors[] = {
+        &tokens.window_bg, &tokens.sidebar_bg, &tokens.panel_bg,
+        &tokens.panel_bg_2, &tokens.border, &tokens.border_soft,
+        &tokens.section_header_bg, &tokens.divider, &tokens.text_primary,
+        &tokens.text_secondary, &tokens.text_faint,
+        &tokens.empty_state_text, &tokens.accent, &tokens.accent_soft,
+        &tokens.find_match, &tokens.selection_bg, &tokens.link,
+        &tokens.button_primary, &tokens.button_secondary, &tokens.hover_bg,
+        &tokens.selected_bg, &tokens.row_separator, &tokens.focus_ring,
+        &tokens.disabled_bg, &tokens.disabled_text, &tokens.destructive,
+        &tokens.dot, &tokens.tag_blocked_fg, &tokens.tag_blocked_bg,
+        &tokens.tag_ready_fg, &tokens.tag_ready_bg, &tokens.tag_done_fg,
+        &tokens.tag_done_bg, &tokens.status_blocked, &tokens.status_review,
+        &tokens.role_user, &tokens.role_assistant, &tokens.role_system,
+        &tokens.role_tool, &tokens.bubble_user_bg,
+        &tokens.bubble_assistant_bg, &tokens.bubble_other_bg,
+        &tokens.status_active, &tokens.status_idle,
+        &tokens.status_archived, &tokens.syntax_plain,
+        &tokens.syntax_keyword, &tokens.syntax_type, &tokens.syntax_string,
+        &tokens.syntax_comment, &tokens.syntax_number,
+        &tokens.syntax_function, &tokens.syntax_property,
+        &tokens.syntax_punct, &tokens.code_bg,
+    };
+    for (Color* c : colors) {
+        const Color out =
+            color::to_color(color::contrasted(color::from_color(*c), factor));
+        *c = Color{out.r, out.g, out.b, c->a};
+    }
+}
 
 inline const Swatch* find_swatch(const Swatch* list, size_t n,
                                  const std::string& key) {
@@ -698,55 +782,57 @@ inline void set_hue(Color& dst, Color hue) {
 // has.
 //
 // Resolving runs a few binary searches, and a pane scope can ask for it every
-// frame, so the answers are kept. The key is the whole input — mode, palette
-// and both choice keys — so an entry can't go stale, and a hit allocates
-// nothing.
+// frame, so the answers are kept. The key is the whole input — palette, both
+// choice keys and the contrast -- so an entry can't go stale, and a hit
+// allocates nothing.
 inline void apply_custom() {
     g_pane_draw_palette.reset();  // the tokens are about to move
     const Swatch* accent = accent_swatch();
-    if (accent == nullptr) {
+    if (accent == nullptr && g_contrast_percent == 100) {
         t = tokens_for(g_preset);
-    } else {
-        struct Entry {
-            std::string preset;
-            std::string accent;
-            std::string find;
-            Tokens tokens;
-        };
-        static std::vector<Entry> cache;
-        const Entry* hit = nullptr;
-        for (const Entry& e : cache)
-            if (e.preset == g_preset &&
-                e.accent == g_accent_choice && e.find == g_highlight_choice)
-                hit = &e;
-        if (hit != nullptr) {
-            t = hit->tokens;
-            if (!g_in_pane) g_chrome = t;
-            return;
-        }
-        const Rgb chosen = color::from_color(
-            g_mode == Mode::Light ? accent->light : accent->dark);
-        {
-            ThemeDefinition definition = definition_for(g_preset);
-            definition.colors.accent = chosen;
-            definition.accent_fill.reset();
-            definition.on_accent.reset();
-            definition.roles.reset();  // a custom accent derives its roles
-            t = tokens_from(definition);
-        }
         if (const Swatch* h = highlight_swatch())
             set_hue(t.find_match, g_mode == Mode::Light ? h->light : h->dark);
-        // The reference clears its memo outright at 32 entries rather than
-        // evicting one at a time. There are only a few dozen combinations
-        // here, so this is a bound and not a policy anyone will feel.
-        if (cache.size() >= 32) cache.clear();
-        cache.push_back(
-            Entry{g_preset, g_accent_choice, g_highlight_choice, t});
         if (!g_in_pane) g_chrome = t;
         return;
     }
+    struct Entry {
+        std::string preset;
+        std::string accent;
+        std::string find;
+        int contrast = 100;
+        Tokens tokens;
+    };
+    static std::vector<Entry> cache;
+    for (const Entry& e : cache) {
+        if (e.preset == g_preset && e.accent == g_accent_choice &&
+            e.find == g_highlight_choice &&
+            e.contrast == g_contrast_percent) {
+            t = e.tokens;
+            if (!g_in_pane) g_chrome = t;
+            return;
+        }
+    }
+    if (accent == nullptr) {
+        t = tokens_for(g_preset);
+    } else {
+        const Rgb chosen = color::from_color(
+            g_mode == Mode::Light ? accent->light : accent->dark);
+        ThemeDefinition definition = definition_for(g_preset);
+        definition.colors.accent = chosen;
+        definition.accent_fill.reset();
+        definition.on_accent.reset();
+        definition.roles.reset();  // a custom accent derives its roles
+        t = tokens_from(definition);
+    }
     if (const Swatch* h = highlight_swatch())
         set_hue(t.find_match, g_mode == Mode::Light ? h->light : h->dark);
+    apply_contrast(t, g_contrast_percent);
+    // The reference clears its memo outright at 32 entries rather than
+    // evicting one at a time. There are only a few dozen combinations
+    // here, so this is a bound and not a policy anyone will feel.
+    if (cache.size() >= 32) cache.clear();
+    cache.push_back(Entry{g_preset, g_accent_choice, g_highlight_choice,
+                          g_contrast_percent, t});
     if (!g_in_pane) g_chrome = t;
 }
 
@@ -778,6 +864,11 @@ inline void set_highlight_choice(const std::string& key) {
     g_highlight_choice = key;
     apply_custom();
 }
+inline void set_contrast_percent(int percent) {
+    g_contrast_percent = clamp_contrast(percent);
+    apply_custom();
+}
+inline int contrast_percent() { return g_contrast_percent; }
 inline const std::string& accent_choice() { return g_accent_choice; }
 
 class PaneScope {

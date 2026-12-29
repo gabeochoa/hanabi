@@ -730,7 +730,8 @@ void SettingsSystem::render_palette_row(UIContext<InputAction>& ctx, Entity& par
                                 static_cast<unsigned char>(v >> 8),
                                 static_cast<unsigned char>(v), 255};
         };
-        entries.push_back({p.key, p.label, paint(p.roles[0]), paint(p.roles[3])});
+        entries.push_back({p.key, p.label, theme::contrasted_color(paint(p.roles[0])),
+                           theme::contrasted_color(paint(p.roles[3]))});
     }
     constexpr float kGap = 6.0f;
     const int kPerRow = std::clamp(static_cast<int>(content_w() / 118.0f), 2, 4);

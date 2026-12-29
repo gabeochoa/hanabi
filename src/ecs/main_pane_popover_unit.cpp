@@ -3297,11 +3297,11 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
                     pixels(h - 14.0f)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_primary())
-                .with_font_size(composer_font_px())
                 .with_line_height(pixels(composer_line_h()))
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("queued_text_" + std::to_string(i)));
+        with_prompt_font(textCfg);
         if (!expanded) textCfg.with_text_overflow(TextOverflow::Ellipsis);
         if (hanabi::composer_queue::expandable(row) && row.input != 0) {
             auto text = button(ctx, mk(card.ent(), 1),

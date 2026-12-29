@@ -617,7 +617,7 @@ float MainPaneSystem::rich_body_h(const std::string& bodyIn, float textW,
                 // the draw makes (tabs are two columns there too).
                 for (size_t t = cl.find('\t'); t != std::string::npos; t = cl.find('\t', t))
                     cl.replace(t, 1, "  ");
-                codeLines += (app_singleton() && !app_singleton()->wrapCodeLines)
+                codeLines += !Settings::get().get_wrap_code_lines()
                                  ? 1
                                  : static_cast<int>(hanabi::code_wrap::count(
                                        cl, code_cols(textW, shell_lang(fence_lang(line)))));
@@ -2342,8 +2342,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
         // changes nothing on screen reads as a press that did nothing.
         //
         if (wrapW > 0.0f) {
-            AppComponent* wapp = app_singleton();
-            const bool wraps = !wapp || wapp->wrapCodeLines;
+            const bool wraps = Settings::get().get_wrap_code_lines();
             auto toggle = button(ctx, mk(bar.ent(), 5),
                 ComponentConfig{}
                     .with_label(wraps ? "Don't wrap lines" : "Wrap lines")
@@ -2360,8 +2359,8 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
                     .with_click_activation(ClickActivationMode::Press)
                     .with_corner_radius(6.0f)
                     .with_debug_name("code_block_wrap"));
-            if (toggle && wapp) {
-                wapp->wrapCodeLines = !wapp->wrapCodeLines;
+            if (toggle) {
+                Settings::get().set_wrap_code_lines(!wraps);
                 invalidate_body_geometry();
             }
         }
@@ -2996,7 +2995,7 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
                         cl.replace(t, 1, "  ");
                     // A long line wraps between tokens (code_wrap.h); the
                     // copy button still copies the source lines.
-                    const auto pieces = (app_singleton() && !app_singleton()->wrapCodeLines)
+                    const auto pieces = !Settings::get().get_wrap_code_lines()
                                             ? std::vector<std::string>{cl}
                                             : hanabi::code_wrap::wrap(cl, code_cols(textW, shell_lang(lang)));
                     for (std::size_t k = 0; k < pieces.size(); ++k) {

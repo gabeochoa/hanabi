@@ -20,6 +20,10 @@
 //   zoom_clock_advance <seconds>
 //                        the test clock, so a script can wait out a cooldown
 //                        or a portal without waiting
+//   expect_pane_zoom_transition_now <live|none>
+//                        whether a portal or crossfade stands this frame,
+//                        with no retry -- suppressed and finished look the
+//                        same half a second later
 //   expect_pane_zoom <node,node|->
 //                        the semantic path on screen, with the focus and the
 //                        drawn root in the failure
@@ -135,7 +139,27 @@ struct HandleExpectPaneZoomCommand
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
         namespace M = ecs::model;
-        if (cmd.is_consumed() || !cmd.is("expect_pane_zoom")) return;
+        if (cmd.is_consumed()) return;
+        if (cmd.is("expect_pane_zoom_transition_now")) {
+            if (!cmd.has_args(1) ||
+                (cmd.arg(0) != "live" && cmd.arg(0) != "none")) {
+                cmd.fail("expect_pane_zoom_transition_now requires <live|none>");
+                return;
+            }
+            const ecs::AppComponent* app = app_component();
+            const bool live = app != nullptr &&
+                              app->paneZoom.transition.running(
+                                  hanabi::ui_clock::now_seconds());
+            if (live == (cmd.arg(0) == "live")) {
+                cmd.consume();
+                return;
+            }
+            cmd.fail(std::format(
+                "pane zoom transition is {} this frame, expected {}",
+                live ? "live" : "none", cmd.arg(0)));
+            return;
+        }
+        if (!cmd.is("expect_pane_zoom")) return;
         if (!cmd.has_args(1)) {
             cmd.fail("expect_pane_zoom requires <node,node|->");
             return;
@@ -173,7 +197,7 @@ struct HandleExpectPaneZoomCommand
 };
 
 // expect_pane_zoom_portal: the portal, in the presented drawable. The
-// transition lasts 240ms, which is too short for one command to notice the
+// transition lasts the panel duration, which is too short for one command to notice the
 // element and another to ask for pixels -- measured, that pair lost it --
 // so this watches for the transition, asks for the drawable in the same
 // frame, and reads the frame the loop serviced it from.

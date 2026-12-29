@@ -782,6 +782,12 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "native_diffs") render_native_diffs_row(ctx, parent, app);
     else if (id == "open_items_in") render_open_items_row(ctx, parent, app);
     else if (id == "timestamps") render_timestamps_row(ctx, parent, app);
+    else if (id == "time_format") render_time_format_row(ctx, parent, app);
+    else if (id == "wrap_code_lines") render_wrap_code_row(ctx, parent, app);
+    else if (id == "theme_contrast") render_contrast_row(ctx, parent, app);
+    else if (id == "panel_animation") render_panel_animation_row(ctx, parent, app);
+    else if (id == "prompt_font") render_prompt_font_row(ctx, parent, app);
+    else if (id == "prompt_font_size") render_prompt_size_row(ctx, parent, app);
     else if (id == "bare_replies")
         render_notify_kind_row(ctx, parent, "Agent replies without bubbles",
                                "settings_bare_replies", Settings::get().get_bare_replies(),

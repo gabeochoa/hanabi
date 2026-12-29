@@ -1,0 +1,38 @@
+# A German machine reads German dates, and the clock row still wins.
+#
+# The runner pins UTC and a fixture clock on the afternoon of 2026-06-15,
+# so the migration thread's days are the 13th to the 15th whatever this
+# runs on. In the suite's own en_US a divider says "Sunday, June 14";
+# under de_DE -- the platform's real facts for it, not a table in the app
+# -- it says "Sonntag, 14 Juni" and the stamps run to 24. Picking 12-hour
+# in Settings then brings the PM back without turning the date around.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_DATES_DEMO=1 HANABI_OPEN=rdates HANABI_MOCK_NOW=1781550000
+
+require_thread rdates
+expect_text "Sunday, June 14"
+expect_text "12:10 PM"
+
+locale_override de_DE
+wait_frames 8
+expect_text "Sonntag, 14 Juni"
+expect_text "12:10"
+expect_no_text "12:10 PM"
+
+click_ui sb_settings
+wait_frames 8
+click_ui settings_search
+wait_frames 4
+type "time format"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 8
+expect_text "Time format"
+click_ui settings_time_format_12
+wait_frames 8
+click_ui tab_rdates
+wait_frames 12
+expect_text "Sonntag, 14 Juni"
+expect_text "12:10 PM"
+locale_override clear

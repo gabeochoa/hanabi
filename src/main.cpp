@@ -316,6 +316,13 @@ static void setup_app_state() {
     if (!appearanceError.empty())
         std::fprintf(stderr, "[settings] %s\n", appearanceError.c_str());
     Settings::get().apply_appearance_file(backend_settings_once().appearance);
+    // The machine's locale, once, and the reader's clock over it. Before
+    // anything draws a stamp, so no surface has to ask twice.
+    // HANABI_LOCALE names one instead, which is how the scripted suite
+    // and the screenshot baselines stay off one machine's region.
+    hanabi::install_locale(std::getenv("HANABI_LOCALE"));
+    hanabi::locale_format::set_choice(hanabi::locale_format::time_format_from_key(
+        Settings::get().get_time_format()));
     api::mock_hooks::set_seed_rss_reader(hanabi::soak::rss_kb);
 
     // Apply persisted theme. "system" resolves against the live OS appearance
@@ -327,6 +334,7 @@ static void setup_app_state() {
         // accent rather than the stock blue for a frame.
         theme::set_accent_choice(Settings::get().get_accent_choice());
         theme::set_highlight_choice(Settings::get().get_highlight_choice());
+        theme::set_contrast_percent(Settings::get().get_theme_contrast());
         const theme::Look look =
             theme::look_for_choice(Settings::get().get_theme(), hanabi::os_is_dark_mode());
         theme::set_look(look);
@@ -345,6 +353,8 @@ static void setup_app_state() {
                                  settings.get_side_font_weight(true));
         hanabi::fonts::side_face(false, settings.get_assistant_font(),
                                  settings.get_side_font_weight(false));
+        if (!settings.get_prompt_font().empty())
+            hanabi::fonts::family_face(settings.get_prompt_font());
     }
 
     ui_imm::initUIContext(Settings::get().get_window_width(),

@@ -2012,9 +2012,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         submitted.chord = hanabi::send_chords::Chord::OtherWay;
         app.composerSubmit = std::move(submitted);
     }
-    auto inputRes = afterhours::ui::imm::text_area(
-        ctx, composerEp, replyDraft,
-        ComponentConfig{}
+    ComponentConfig composerCfg = ComponentConfig{}
             .with_line_height(pixels(composer_line_h()))
             .with_max_lines(composer_max_rows())
             // Enter stays ARMED while a create runs, deliberately. The
@@ -2034,10 +2032,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             .with_margin(Margin{})
             .with_transparent_bg()
             .with_custom_text_color(theme::color::to_color(theme::roles().input))
-            .with_font_size(composer_font_px())
             .with_alignment(TextAlignment::Left)
             .with_corner_radius(7.0f)
-            .with_debug_name(cname("composer_reply_input")));
+            .with_debug_name(cname("composer_reply_input"));
+    with_prompt_font(composerCfg);
+    auto inputRes = afterhours::ui::imm::text_area(ctx, composerEp, replyDraft, composerCfg);
     // The caret the widget placed sits below its line, by the field's
     // padding counted twice (afterhours_gaps.md #644).
     hanabi::ui::field_caret::align_text_area(inputRes.ent(), ctx.theme);
@@ -2176,7 +2175,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                     // The field's size, zoom included, and its glyph
                     // origin: the hint stands in for the text, so the
                     // first keystroke shouldn't move or resize it.
-                    afterhours::draw_text(placeholder,
+                    draw_prompt_text(placeholder,
                                           rect.x + composerGlyph.x,
                                           rect.y + composerGlyph.y, px,
                                           theme::color::to_color(theme::roles().placeholder));
@@ -2602,10 +2601,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                         // The field's origin and size, like the hint:
                         // the ghost continues the draft's own glyphs,
                         // so it stands on their line rather than above it.
-                        afterhours::draw_text(
+                        draw_prompt_text(
                             shown.c_str(),
                             rect.x + composerGlyph.x +
-                                theme::text_px(draftAt, px),
+                                prompt_text_px(draftAt, px),
                             rect.y + composerGlyph.y, px,
                             theme::text_faint());
                     })

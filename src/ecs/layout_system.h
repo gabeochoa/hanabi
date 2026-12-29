@@ -8,6 +8,8 @@
 #include "composer_capsule.h"
 #include "../settings.h"
 #include "../plugins/plugin_host.h"
+#include "../util/reading_prefs.h"
+#include "ui_clock.h"
 
 namespace ecs {
 
@@ -82,11 +84,24 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
         // -- one more way the panels didn't follow the window. A clamp
         // change now snaps, and one that lands mid-fold just retargets
         // the tween already running.
+        // The reader's panel duration, and Reduce Motion over it: zero
+        // here means the fold lands this frame rather than travelling
+        // quickly. Read every frame, so the system setting flipping
+        // mid-fold settles the panel instead of finishing a motion the
+        // reader just said no to.
+        const float panelSeconds = static_cast<float>(
+            hanabi::panel_animation::effective_seconds(
+                Settings::get().get_panel_animation_ms(),
+                hanabi::ui_clock::reduce_motion()));
         if (layout.sidebarCollapsed != layout.sidebarAnimCollapsed) {
             layout.sidebarAnimCollapsed = layout.sidebarCollapsed;
             layout.sidebarAnimFrom = layout.sidebarAnimWidth;
             layout.sidebarAnimTarget = target;
-            layout.sidebarAnimT = 0.0f;
+            layout.sidebarAnimT = panelSeconds <= 0.0f ? 1.0f : 0.0f;
+        } else if (panelSeconds <= 0.0f) {
+            layout.sidebarAnimT = 1.0f;
+            layout.sidebarAnimWidth = layout.sidebarAnimFrom =
+                layout.sidebarAnimTarget = target;
         } else if (layout.sidebarAnimT >= 1.0f) {
             layout.sidebarAnimWidth = layout.sidebarAnimFrom =
                 layout.sidebarAnimTarget = target;
@@ -94,9 +109,8 @@ struct LayoutSystem : afterhours::System<LayoutComponent> {
             layout.sidebarAnimTarget = target;
         }
         if (layout.sidebarAnimT < 1.0f) {
-            // ~0.18s transition.
             layout.sidebarAnimT =
-                std::min(1.0f, layout.sidebarAnimT + dt / 0.18f);
+                std::min(1.0f, layout.sidebarAnimT + dt / panelSeconds);
             float e = smoothstep(layout.sidebarAnimT);
             layout.sidebarAnimWidth =
                 layout.sidebarAnimFrom +

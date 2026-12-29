@@ -327,6 +327,29 @@ int main() {
     CHECK(system_regular);
     CHECK(system_bold);
 
+    // The platform's locale facts, for two locales nobody has to switch
+    // the machine to. German puts the day first, swaps the figure marks
+    // and runs its clock to 24; en_US does none of those things.
+    {
+        NativeLocaleFacts de{};
+        CHECK(native_locale_facts("de_DE", &de));
+        CHECK(std::strcmp(de.date_order, "dMy") == 0);
+        CHECK(std::strcmp(de.decimal, ",") == 0);
+        CHECK(std::strcmp(de.grouping, ".") == 0);
+        CHECK(de.hour24 == 1);
+        CHECK(std::strstr(de.months[2], "rz") != nullptr);  // Maerz
+        CHECK(de.weekdays[1][0] != '\0');
+        NativeLocaleFacts us{};
+        CHECK(native_locale_facts("en_US", &us));
+        CHECK(std::strcmp(us.date_order, "Mdy") == 0);
+        CHECK(std::strcmp(us.decimal, ".") == 0);
+        CHECK(us.hour24 == 0);
+        NativeLocaleFacts here{};
+        CHECK(native_locale_facts(nullptr, &here));
+        CHECK(here.identifier[0] != '\0');
+        CHECK(!native_locale_facts("de_DE", nullptr));
+    }
+
     test_re_enabling_one_chord_after_both_were_off_registers_it();
     test_a_reset_after_a_disable_brings_both_chords_back();
     test_a_switched_off_slot_keeps_its_chord_and_stays_unregistered();

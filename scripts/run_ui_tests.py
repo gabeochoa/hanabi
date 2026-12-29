@@ -171,6 +171,10 @@ class Runner:
         # these.
         self.pin_now = os.environ.get("HANABI_UI_MOCK_NOW", "1781524800")
         self.pin_tz = os.environ.get("HANABI_UI_TZ", "UTC")
+        # And its locale, for the same reason: a stamp reads "1:00 PM"
+        # or "13:00" by region now, and a script asserting one shouldn't
+        # belong to the machine it ran on. A locale script names its own.
+        self.pin_locale = os.environ.get("HANABI_UI_LOCALE", "en_US")
         self.manifest = Path(os.environ.get(
             "HANABI_UI_MANIFEST", "/tmp/hanabi_uitest_manifest.jsonl"))
         # Sibling checkouts routinely run this suite at the same time,
@@ -287,6 +291,7 @@ class Runner:
             "HANABI_CACHE_DIR=%s" % cache,
             "TZ=%s" % self.pin_tz,
             "HANABI_MOCK_NOW=%s" % self.pin_now,
+            "HANABI_LOCALE=%s" % self.pin_locale,
             "HANABI_TOKEN_FILE=%s" % (home / "token.json"),
             "HANABI_BACKEND=mock",
             *job["declared_env"], *policy_env,

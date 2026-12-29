@@ -1,0 +1,37 @@
+# The panel duration is real time, and Reduce Motion takes it away whole.
+#
+# At 400 ms a fold is still travelling five frames in, which is what says
+# the row governs the tween rather than a constant beside it. With Reduce
+# Motion on, the same 400 ms choice lands the sidebar in the frame the
+# reader presses -- the assertion reads that frame with no retry, because
+# a suppressed fold and a finished one look the same half a second later.
+# The stored number survives underneath, so the sheet still says 400 ms
+# and says why nothing is moving.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","panel_animation_ms":400}
+
+reduce_motion_override off
+expect_text "Saved views"
+click_ui sb_collapse
+wait_frames 5
+expect_sidebar_fold_now moving
+wait_frames 40
+expect_sidebar_fold_now settled
+expect_no_text "Saved views"
+
+reduce_motion_override on
+click_ui sb_collapse
+expect_sidebar_fold_now settled
+expect_text "Saved views"
+
+click_ui sb_settings
+wait_frames 8
+click_ui settings_search
+wait_frames 4
+type "panel animations"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 8
+assert_ui settings_panel_animation_value text="400 ms"
+expect_text "Reduce Motion is on, so panels don't move."
+reduce_motion_override clear

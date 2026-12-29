@@ -97,6 +97,7 @@
 #include "../ui/control_state.h"
 #include "../ui/edged_field.h"
 #include "keyboard_focus.h"
+#include "ui_clock.h"
 #include "view_editor_open.h"
 
 namespace ecs {
@@ -1148,6 +1149,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                  settings.get_side_font_weight(true));
         hanabi::fonts::side_face(false, settings.get_assistant_font(),
                                  settings.get_side_font_weight(false));
+        if (!settings.get_prompt_font().empty())
+            hanabi::fonts::family_face(settings.get_prompt_font());
     }
 
     static std::uint64_t& disk_usage_cache() {
@@ -1170,18 +1173,23 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // Human-readable byte size: B / KB / MB.
     static std::string human_bytes(std::uint64_t b) {
         char buf[32];
-        if (b < 1024ull) std::snprintf(buf, sizeof(buf), "%llu B",
+        const char* unit = " B";
+        if (b < 1024ull) std::snprintf(buf, sizeof(buf), "%llu",
                                        (unsigned long long)b);
-        else if (b < 1024ull * 1024)
-            std::snprintf(buf, sizeof(buf), "%.1f KB", b / 1024.0);
-        else if (b < 1024ull * 1024 * 1024)
-            std::snprintf(buf, sizeof(buf), "%.1f MB", b / (1024.0 * 1024.0));
-        else
+        else if (b < 1024ull * 1024) {
+            std::snprintf(buf, sizeof(buf), "%.1f", b / 1024.0);
+            unit = " KB";
+        } else if (b < 1024ull * 1024 * 1024) {
+            std::snprintf(buf, sizeof(buf), "%.1f", b / (1024.0 * 1024.0));
+            unit = " MB";
+        } else {
             // Binary units: a cache at the 1 GiB cap reads "1.0 GB", not
             // "1.07 GB" or "1024.0 MB".
-            std::snprintf(buf, sizeof(buf), "%.1f GB",
+            std::snprintf(buf, sizeof(buf), "%.1f",
                           b / (1024.0 * 1024.0 * 1024.0));
-        return buf;
+            unit = " GB";
+        }
+        return hanabi::locale_format::remark(buf, false) + unit;
     }
 
     // Cache row: on-disk transcript cache usage + a "Clear cache" button
@@ -1318,6 +1326,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         auto& s = Settings::get();
         apply_accent(s.get_accent_choice());
         apply_highlight(s.get_highlight_choice());
+        theme::set_contrast_percent(s.get_theme_contrast());
+        hanabi::locale_format::set_choice(
+            hanabi::locale_format::time_format_from_key(s.get_time_format()));
         apply_theme(app, s.get_theme());
         queue_font_apply();
     }
@@ -2005,6 +2016,40 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     [](bool v) { Settings::get().set_show_timestamps(v); });
     }
 
+    // Dates and figures follow the machine whatever this says; the row
+    // pins only the clock, and it reaches every stamp because they all
+    // come through locale_format::clock.
+    void render_time_format_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Time format",
+                 "settings_time_format_label");
+        static constexpr const char* kKeys[] = {"locale", "12", "24"};
+        int sel = 0;
+        for (int i = 0; i < 3; ++i)
+            if (Settings::get().get_time_format() == kKeys[i]) sel = i;
+        real_segmented(ctx, parent, row_element_id(1),
+                       {"Locale", "12-hour", "24-hour"}, sel,
+                       "settings_time_format", [](int i) {
+                           Settings::get().set_time_format(kKeys[i]);
+                           hanabi::locale_format::set_choice(
+                               hanabi::locale_format::time_format_from_key(
+                                   kKeys[i]));
+                       },
+                       {"locale", "12", "24"});
+    }
+
+    void render_wrap_code_row(UIContext<InputAction>& ctx, Entity& parent,
+                              AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Wrap code lines",
+                 "settings_wrap_code_lines_label");
+        real_switch(ctx, parent, row_element_id(1),
+                    Settings::get().get_wrap_code_lines(),
+                    "settings_wrap_code_lines",
+                    [](bool v) { Settings::get().set_wrap_code_lines(v); });
+    }
+
     // Which key sends. Return by default; Cmd+Return for people who would
     // rather Return stayed harmless. WIRED: persists locally (send_key), no
     // sync — the backend payload has no field for it.
@@ -2281,9 +2326,17 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         for (size_t i = 0; i < kQuietPresets.size(); ++i)
             if (kQuietPresets[i].start == start && kQuietPresets[i].end == end)
                 selIdx = static_cast<int>(i);
+        // The presets keep their short labels on a 12-hour clock and
+        // say their hours plainly on a 24-hour one.
+        const auto quiet_label = [](const QuietPreset& q) {
+            if (!hanabi::locale_format::hour24() || q.start == q.end)
+                return std::string(q.label);
+            return hanabi::locale_format::clock(q.start / 60, q.start % 60) +
+                   "-" + hanabi::locale_format::clock(q.end / 60, q.end % 60);
+        };
         real_segmented(ctx, parent, 133,
-                       {kQuietPresets[0].label, kQuietPresets[1].label,
-                        kQuietPresets[2].label, kQuietPresets[3].label},
+                       {quiet_label(kQuietPresets[0]), quiet_label(kQuietPresets[1]),
+                        quiet_label(kQuietPresets[2]), quiet_label(kQuietPresets[3])},
                        selIdx, "settings_quiet", [](int i) {
                            Settings::get().set_quiet_window(
                                kQuietPresets[static_cast<size_t>(i)].start,
@@ -2850,6 +2903,86 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                              hanabi::fonts::resolve_code_points(s.get_code_font_size()) +
                              dir);
                          queue_font_apply();
+                     });
+    }
+
+    // The dial over whichever theme a pane wears. A stepper rather than a
+    // slider, like every other number in this sheet: the row keeps its
+    // keyboard path and its readout, and the theme chips above repaint
+    // under the same number so the reader sees what they're choosing.
+    void render_contrast_row(UIContext<InputAction>& ctx, Entity& parent,
+                             AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Contrast",
+                 "settings_theme_contrast_label");
+        const int percent = Settings::get().get_theme_contrast();
+        real_stepper(ctx, parent, row_element_id(1),
+                     std::to_string(percent) + "%",
+                     percent > hanabi::theme_contrast::kMin,
+                     percent < hanabi::theme_contrast::kMax,
+                     "settings_theme_contrast", [](int dir) {
+                         auto& s = Settings::get();
+                         s.set_theme_contrast(
+                             s.get_theme_contrast() +
+                             dir * hanabi::theme_contrast::kStep);
+                         theme::set_contrast_percent(s.get_theme_contrast());
+                     });
+    }
+
+    // One duration for the sidebar fold and a pane zoom. The readout
+    // keeps the reader's own number under Reduce Motion, because that's
+    // what comes back when they turn it off; the line under it says why
+    // nothing is moving meanwhile.
+    void render_panel_animation_row(UIContext<InputAction>& ctx,
+                                    Entity& parent, AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Panel animations",
+                 "settings_panel_animation_label");
+        const int ms = Settings::get().get_panel_animation_ms();
+        real_stepper(ctx, parent, row_element_id(1),
+                     ms == 0 ? std::string("Off")
+                             : std::to_string(ms) + " ms",
+                     ms > hanabi::panel_animation::kMinMs,
+                     ms < hanabi::panel_animation::kMaxMs,
+                     "settings_panel_animation", [](int dir) {
+                         auto& s = Settings::get();
+                         s.set_panel_animation_ms(
+                             s.get_panel_animation_ms() +
+                             dir * hanabi::panel_animation::kStepMs);
+                     });
+        if (hanabi::ui_clock::reduce_motion())
+            help_line(ctx, parent, row_element_id(2),
+                      "Reduce Motion is on, so panels don't move.",
+                      "settings_panel_animation_help");
+    }
+
+    // What you're typing, in its own face where you picked one. The
+    // families are the message sides' list, designs included, and "App
+    // font" is the absence of a choice rather than a family.
+    void render_prompt_font_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        render_side_font_row(ctx, parent, row_element_id(), "Prompt font",
+                             "settings_prompt_font",
+                             Settings::get().get_prompt_font(),
+                             [](const std::string& k) {
+                                 Settings::get().set_prompt_font(k);
+                                 queue_font_apply();
+                             });
+    }
+
+    void render_prompt_size_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Prompt size",
+                 "settings_prompt_font_size");
+        const int stored = Settings::get().get_prompt_font_size();
+        const int points = stored > 0 ? stored
+                                      : static_cast<int>(theme::type::INPUT_PT);
+        real_stepper(ctx, parent, row_element_id(1),
+                     std::to_string(points) + "pt", points > 12, points < 20,
+                     "settings_prompt_font_size", [points](int dir) {
+                         Settings::get().set_prompt_font_size(points + dir);
                      });
     }
 

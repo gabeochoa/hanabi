@@ -339,6 +339,48 @@ static void test_line_spacing_round_trips() {
     CHECK(s.get_line_spacing() == 100);
 }
 
+static void test_reading_preferences_round_trip() {
+    std::printf("test_reading_preferences_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    // Every default is the app a reader already has: the theme as filed,
+    // the fold it shipped, the machine's clock, code wrapped, and a
+    // composer in the app font at the stock size.
+    CHECK(s.get_theme_contrast() == 100);
+    CHECK(s.get_panel_animation_ms() == 180);
+    CHECK(s.get_time_format() == "locale");
+    CHECK(s.get_wrap_code_lines());
+    CHECK(s.get_prompt_font().empty() && s.get_prompt_font_size() == 0);
+    s.set_theme_contrast(160);
+    s.set_panel_animation_ms(400);
+    s.set_time_format("24");
+    s.set_wrap_code_lines(false);
+    s.set_prompt_font("serif");
+    s.set_prompt_font_size(17);
+    s.load_save_file();
+    CHECK(s.get_theme_contrast() == 160);
+    CHECK(s.get_panel_animation_ms() == 400);
+    CHECK(s.get_time_format() == "24");
+    CHECK(!s.get_wrap_code_lines());
+    CHECK(s.get_prompt_font() == "serif" && s.get_prompt_font_size() == 17);
+    // A hand-edited file is held to the ranges, and a clock nobody named
+    // reads as the machine's rather than as a third format.
+    s.set_theme_contrast(9999);
+    CHECK(s.get_theme_contrast() == 200);
+    s.set_theme_contrast(1);
+    CHECK(s.get_theme_contrast() == 50);
+    s.set_panel_animation_ms(9999);
+    CHECK(s.get_panel_animation_ms() == 400);
+    s.set_panel_animation_ms(-20);
+    CHECK(s.get_panel_animation_ms() == 0);
+    s.set_time_format("klingon");
+    CHECK(s.get_time_format() == "locale");
+    s.set_prompt_font_size(40);
+    CHECK(s.get_prompt_font_size() == 20);
+    s.set_prompt_font_size(0);
+    CHECK(s.get_prompt_font_size() == 0);
+}
+
 static void test_effort_round_trips() {
     std::printf("test_effort_round_trips\n");
     isolate_settings();
@@ -1750,6 +1792,7 @@ int main() {
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();
+    test_reading_preferences_round_trip();
     test_effort_round_trips();
     test_send_key_round_trips();
     test_shortcuts_round_trip_and_reset();

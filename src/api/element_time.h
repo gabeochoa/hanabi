@@ -12,8 +12,9 @@
 //
 // The clock is an argument everywhere here, so the unit tests pin every
 // boundary without waiting for one. ui/element_clock.h owns the shared
-// half-minute tick that keeps `ago` current on screen. Words are en-US, the
-// language the rest of Hanabi already speaks; the zone is the machine's.
+// half-minute tick that keeps `ago` current on screen. The app's words
+// ("today", "ago") stay English; the date's order and names, the clock
+// and the zone are the machine's (util/locale_format.h).
 
 #include <cstdint>
 #include <cstdio>
@@ -21,6 +22,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+
+#include "../util/locale_format.h"
 
 namespace api::elements::time {
 
@@ -112,21 +115,6 @@ inline int num(std::string_view s) {
     for (const char c : s) v = v * 10 + (c - '0');
     return v;
 }
-inline const char* month_name(int m, bool brief) {
-    static constexpr const char* kFull[] = {
-        "January", "February", "March",     "April",   "May",      "June",
-        "July",    "August",   "September", "October", "November", "December"};
-    static constexpr const char* kBrief[] = {"Jan", "Feb", "Mar", "Apr",
-                                             "May", "Jun", "Jul", "Aug",
-                                             "Sep", "Oct", "Nov", "Dec"};
-    return (brief ? kBrief : kFull)[m - 1];
-}
-inline const char* weekday_name(int w) {
-    static constexpr const char* kNames[] = {"Sunday",    "Monday",   "Tuesday",
-                                             "Wednesday", "Thursday", "Friday",
-                                             "Saturday"};
-    return kNames[((w % 7) + 7) % 7];
-}
 inline std::string pad(int v, int width) {
     std::string s = std::to_string(v);
     if (static_cast<int>(s.size()) < width)
@@ -137,24 +125,21 @@ inline std::string year_text(int y) {
     return y < 1000 ? pad(y, 4) : std::to_string(y);
 }
 inline std::string clock_text(const Civil& c, bool seconds) {
-    const int hour12 = c.hour % 12 == 0 ? 12 : c.hour % 12;
-    std::string out = std::to_string(hour12) + ":" + pad(c.minute, 2);
-    if (seconds) out += ":" + pad(c.second, 2);
-    out += c.hour < 12 ? " AM" : " PM";
-    return out;
+    return hanabi::locale_format::clock(c.hour, c.minute,
+                                        seconds ? c.second : -1);
 }
 inline std::string date_text(const Civil& c, std::string_view style) {
+    // date_num is ISO by name, so it stays ISO in every locale: a reader
+    // who asked a card for 2026-08-19 wants the sortable shape, not a
+    // local one wearing its clothes.
     if (style == "date_num")
         return year_text(c.year) + "-" + pad(c.month, 2) + "-" + pad(c.day, 2);
     if (style == "date_short")
-        return std::string(month_name(c.month, true)) + " " +
-               std::to_string(c.day) + ", " + year_text(c.year);
+        return hanabi::locale_format::date(c.year, c.month, c.day, true);
     if (style == "date_long")
-        return std::string(weekday_name(c.weekday)) + ", " +
-               month_name(c.month, false) + " " + std::to_string(c.day) + ", " +
-               year_text(c.year);
-    return std::string(month_name(c.month, false)) + " " +
-           std::to_string(c.day) + ", " + year_text(c.year);
+        return hanabi::locale_format::weekday_date(c.weekday, c.year,
+                                                   c.month, c.day);
+    return hanabi::locale_format::date(c.year, c.month, c.day, false);
 }
 inline std::int64_t day_of(const Civil& c) {
     return days_from_civil(c.year, c.month, c.day);
@@ -398,10 +383,8 @@ inline std::string step_time_text(std::string_view s, std::int64_t now) {
         Civil c = civil_from_days(
             days_from_civil(date->year, date->month, date->day));
         const Civil today = local_civil(now);
-        const std::string day =
-            std::string(month_name(c.month, true)) + " " +
-            std::to_string(c.day) +
-            (c.year == today.year ? "" : ", " + year_text(c.year));
+        const std::string day = hanabi::locale_format::date(
+            c.year == today.year ? 0 : c.year, c.month, c.day, true);
         if (s.size() == 10) return day;
         if (s.size() >= 16 && s[10] == 'T' && s[13] == ':' &&
             digits(s.substr(11, 2)) && digits(s.substr(14, 2))) {

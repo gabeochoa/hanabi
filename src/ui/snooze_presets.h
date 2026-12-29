@@ -9,6 +9,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../util/locale_format.h"
+
 namespace hanabi::snooze_presets {
 
 using Seconds = std::int64_t;
@@ -152,18 +154,8 @@ inline std::int64_t civil_day(const std::tm& local) {
 }
 
 inline std::string clock_text(const std::tm& local) {
-    const int hour12 = local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12;
-    std::string out = std::to_string(hour12) + ":";
-    if (local.tm_min < 10) out += "0";
-    out += std::to_string(local.tm_min);
-    out += local.tm_hour < 12 ? " AM" : " PM";
-    return out;
+    return locale_format::clock(local.tm_hour, local.tm_min);
 }
-
-inline constexpr const char* kWeekdayNames[] = {"Sunday",   "Monday", "Tuesday", "Wednesday",
-                                                 "Thursday", "Friday", "Saturday"};
-inline constexpr const char* kMonthAbbreviations[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                                       "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
 inline std::string due_text(Seconds until, Seconds now, const LocalCalendar& cal = {}) {
     const std::tm until_local = cal.to_local(until);
@@ -173,8 +165,9 @@ inline std::string due_text(Seconds until, Seconds now, const LocalCalendar& cal
     if (days == 0) return clock;
     if (days == 1) return "tomorrow, " + clock;
     if (days >= 2 && days <= 6)
-        return std::string(kWeekdayNames[until_local.tm_wday]) + ", " + clock;
-    return std::to_string(until_local.tm_mday) + " " + kMonthAbbreviations[until_local.tm_mon] +
+        return locale_format::weekday_name(until_local.tm_wday) + ", " + clock;
+    return locale_format::date(0, until_local.tm_mon + 1, until_local.tm_mday,
+                               true) +
            ", " + clock;
 }
 
