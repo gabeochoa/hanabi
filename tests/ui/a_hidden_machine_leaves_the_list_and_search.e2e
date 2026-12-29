@@ -1,0 +1,29 @@
+# A machine hidden from the filter menu takes the threads that run only
+# there out of Home, the sidebar and sidebar search, and the row above the
+# list says so with the way back. The fixture puts two threads on
+# linux-box and one on shared-mac; hiding the box must leave the third.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","session_grouping":"flat"}
+# env: HANABI_FOLDER_DEMO=1 HANABI_INVERT_SCROLL=1
+wait_frames 20
+expect_text "profiling the disk"
+click_ui sb_search_filter
+wait_frames 8
+mouse_move 300 300
+scroll_wheel 0 20
+wait_frames 8
+hover_ui list_menu_machines
+wait_frames 8
+click_ui list_menu_machine_0
+wait_frames 12
+expect_no_text "profiling the disk"
+expect_no_text "two workers still out"
+expect_text "linux-box hidden on this Mac"
+click_ui sb_search_text
+type "profiling"
+wait_frames 14
+expect_no_text "profiling the disk"
+expect_text "linux-box hidden on this Mac"
+click_ui sb_hidden_machines
+wait_frames 12
+expect_text "profiling the disk"
+expect_no_text "linux-box hidden on this Mac"

@@ -268,7 +268,37 @@ struct VisibilityRules {
     bool showHidden = false;
     std::string hidePattern = std::string(kDefaultHidePattern);
     bool showAutomation = false;
+    // Machines this Mac leaves out, sorted (Settings keeps them that
+    // way). Empty in the rules the alert path builds, on purpose:
+    // hiding a machine is about what the lists show, and a thread that
+    // starts wanting the reader shouldn't go quiet because its box
+    // isn't in the sidebar today.
+    std::vector<std::string> hiddenMachines;
+    bool operator==(const VisibilityRules&) const = default;
 };
+
+// Whether hidden machines account for every place a thread runs. A
+// thread attached to several machines stays while any of them is shown
+// -- it is reachable there, and hiding one box shouldn't make work on
+// another disappear. A thread on no machine isn't a machine's to hide.
+template <typename Row>
+inline bool hidden_by_machine(const Row& s, const VisibilityRules& rules) {
+    if (rules.hiddenMachines.empty()) return false;
+    bool any = false;
+    bool visible = false;
+    const auto take = [&](std::string_view id) {
+        if (id.empty()) return;
+        any = true;
+        if (!std::binary_search(rules.hiddenMachines.begin(),
+                                rules.hiddenMachines.end(), id))
+            visible = true;
+    };
+    if constexpr (std::is_same_v<Row, api::catalog_packed::Probe>)
+        api::catalog_packed::each_attached_node(s, take);
+    else
+        for (const std::string& id : s.attached_nodes) take(id);
+    return any && !visible;
+}
 
 template <typename Row>
 inline bool is_hidden_session(const Row& s,
@@ -300,6 +330,7 @@ inline bool sidebar_visible(const Row& s,
                             const VisibilityRules& rules,
                             bool queryLiftsAutomations = false) {
     if (is_hidden_session(s, rules)) return false;
+    if (hidden_by_machine(s, rules)) return false;
     if (!s.starred && !rules.showAutomation && !queryLiftsAutomations &&
         api::origin::is_automation_born(s.origin_application, s.title,
                                                  s.title_is_human))
@@ -350,9 +381,7 @@ struct ListOptions {
     bool operator==(const ListOptions& o) const {
         return shelf == o.shelf && grouping == o.grouping &&
                onlyUngrouped == o.onlyUngrouped &&
-               visibility.showHidden == o.visibility.showHidden &&
-               visibility.hidePattern == o.visibility.hidePattern &&
-               visibility.showAutomation == o.visibility.showAutomation &&
+               visibility == o.visibility &&
                sortOrder == o.sortOrder && needsYouFirst == o.needsYouFirst &&
                snoozed == o.snoozed && settlement == o.settlement &&
                spaceKeys == o.spaceKeys &&
@@ -546,6 +575,7 @@ class SidebarBuckets {
             const bool automation = api::origin::is_automation_born(
                 row.origin_application, row.title, row.title_is_human);
             if (hidden) return false;
+            if (hidden_by_machine(row, options.visibility)) return false;
             const bool archived = is_archived(row);
             const bool snoozed = !snoozedIds.empty() && snoozedIds.count(row.id) > 0;
             // A packed probe is an archived row by construction, and
@@ -1135,6 +1165,8 @@ class SidebarBuckets {
                           : std::string()) +
             "\x1f" + std::to_string(cold.limit);
         for (const auto& id : options.snoozed) key += "\x1e" + id;
+        for (const auto& id : options.visibility.hiddenMachines)
+            key += "\x1c" + id;
         for (const auto& id : cold.pinned) key += "\x1d" + id;
         if (key != coldKey_) {
             hanabi::prof::Scope _pcold("sidebar.cold_scan");

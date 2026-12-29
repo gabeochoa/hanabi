@@ -41,6 +41,62 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
             close(*app);
             return;
         }
+        if (app->renameInline && app->renameInlineDrawn) {
+            // The row drew the field; this system still owns what a
+            // Return means, and it hangs the refusal or the wait under
+            // the row rather than growing a fixed-height list row.
+            if (app->renameRefusals != refusalsSeen_) {
+                refusalsSeen_ = app->renameRefusals;
+                if (!app->renameError.empty())
+                    app->renameInlineFocusFrames = 2;
+            }
+            const std::string note = app->renamePending
+                                         ? "Renaming\xe2\x80\xa6"
+                                         : app->renameError;
+            if (const auto* spot =
+                    app->sidebar_row_spot(app->renameSessionId);
+                spot != nullptr && !note.empty()) {
+                Entity& root = ui_imm::getUIRootEntity();
+                div(ctx, mk(root, 8220),
+                    ComponentConfig{}
+                        .with_label(note)
+                        .with_size(ComponentSize{
+                            pixels(std::max(120.0f, spot->w - 16.0f)),
+                            pixels(28)})
+                        .with_absolute_position()
+                        .with_translate(spot->x + 8.0f,
+                                        spot->y + spot->h + 2.0f)
+                        .with_text_inset(8.0f, 0.0f)
+                        .with_custom_background(
+                            app->renamePending
+                                ? theme::panel_bg()
+                                : hanabi::surface::destructive_surface())
+                        .with_border(theme::hairline_on(theme::panel_bg()),
+                                     pixels(1.0f))
+                        .with_custom_text_color(
+                            app->renamePending ? theme::text_secondary()
+                                               : theme::destructive())
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Left)
+                        .with_text_overflow(TextOverflow::Wrap)
+                        .with_corner_radius(6.0f)
+                        .with_render_layer(13)
+                        .with_debug_name("rename_error"));
+            }
+            if (app->renameSubmit) {
+                app->renameSubmit = false;
+                confirm(*app);
+            }
+            return;
+        }
+        if (app->renameInline && app->renameInlineGraceFrames > 0) {
+            --app->renameInlineGraceFrames;
+            return;
+        }
+        // An inline target the list didn't draw this frame -- folded,
+        // filtered or scrolled out of the window -- falls back to the
+        // sheet below rather than leaving the keyboard with nowhere
+        // to type.
 
         Entity& uiRoot = ui_imm::getUIRootEntity();
         const float sw =
@@ -368,6 +424,8 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
 
     static void close(AppComponent& app) {
         app.renameOpen = false;
+        app.renameInline = false;
+        app.renameInlineFocusFrames = 0;
         app.renameSessionId.clear();
         app.renameDraft.clear();
         app.renameError.clear();

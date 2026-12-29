@@ -41,7 +41,9 @@ expect_text "Rename"
 
 click_ui row_menu_rename
 wait_frames 4
-expect_text "Rename session"
+# In the row itself: no sheet stands between the reader and the title.
+assert_ui rename_input hidden=false
+expect_no_ui rename_panel
 
 # The field opens focused with the whole title selected, so typing replaces it.
 type "Ship notes"
@@ -52,7 +54,7 @@ wait_frames 30
 expect_text "Ship notes"
 expect_no_text SKU
 
-# A refusal is shown in the modal and nothing local changes: the server has the
+# A refusal is shown under the row and nothing local changes: the server has the
 # last word on the title, so an empty one comes back rejected and the row keeps
 # the name it already had.
 right_click_text "Ship notes" under=sidebar

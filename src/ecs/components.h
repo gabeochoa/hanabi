@@ -1638,7 +1638,10 @@ struct AppComponent : public afterhours::BaseComponent {
     bool requestFocusSidebarSearch = false;
     std::string searchCursorId;
     int searchSuggestionIndex = -1;
-    std::string searchSuggestionsClosedFor;
+    // Optional, because the empty field has a popover of its own now
+    // (recent searches) and "" can't mean both "nothing closed" and
+    // "Escape closed it for the empty query".
+    std::optional<std::string> searchSuggestionsClosedFor;
     std::vector<std::string> searchDrawnIds;
     // Search panel tabs, keyed by the tab id that carries the query they
     // were opened with. Editing changes the draft, never the identity, so
@@ -1661,6 +1664,7 @@ struct AppComponent : public afterhours::BaseComponent {
             std::string draft;
             std::uint64_t sessions = 0, children = 0, index = 0, spaces = 0;
             std::string grouping;
+            std::vector<std::string> hiddenMachines;
             bool operator==(const HitsKey&) const = default;
         };
         std::optional<HitsKey> hitsKey;
@@ -1781,6 +1785,34 @@ struct AppComponent : public afterhours::BaseComponent {
     float listCursorRectY = 0.0f;
     float listCursorRectW = 0.0f;
     float listCursorRectH = 0.0f;
+    // The actionable sidebar rows as the last frame drew them.
+    // F2 and Shift+F10 run before the sidebar does, so this is the
+    // frame the reader is still looking at; a row that wasn't drawn
+    // isn't a target, because an editor or a menu needs a place to be.
+    struct SidebarRowSpot {
+        std::string id;
+        float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    };
+    std::vector<SidebarRowSpot> sidebarRowSpots;
+    [[nodiscard]] const SidebarRowSpot* sidebar_row_spot(
+        const std::string& id) const {
+        if (id.empty()) return nullptr;
+        for (const auto& spot : sidebarRowSpots)
+            if (spot.id == id && spot.w > 0.0f) return &spot;
+        return nullptr;
+    }
+    // Which sidebar row the keyboard means: the search cursor while a
+    // search stands, then the list cursor when the sidebar drew it,
+    // then the row the focused pane has open. Hanabi has no separate
+    // sidebar focus to ask, and these are the three rows a reader can
+    // already see the app treating as current.
+    [[nodiscard]] const SidebarRowSpot* sidebar_keyboard_row() const {
+        if (!searchQuery.empty())
+            if (const auto* spot = sidebar_row_spot(searchCursorId))
+                return spot;
+        if (const auto* spot = sidebar_row_spot(listCursorId)) return spot;
+        return sidebar_row_spot(pane().selectedId);
+    }
     // Test/screenshot only: a run of text to pre-select in the transcript, so
     // the selection band can be captured without a live drag. Empty normally.
     std::string selectDemo;
@@ -2910,6 +2942,27 @@ struct AppComponent : public afterhours::BaseComponent {
     }
 
     bool renameOpen = false;
+    // A conversation renamed from its sidebar row edits in that row.
+    // Every other prompt this state carries -- a tab, a folder, a view,
+    // a workspace, a date -- keeps the sheet, because none of them has
+    // a sidebar title to stand in for.
+    bool renameInline = false;
+    bool renameInlineDrawn = false;  // one field, however many sections repeat the row
+    int renameInlineFocusFrames = 0;
+    // Frames the sheet waits before standing in for a row the list
+    // didn't draw. The menu opens the rename after the rows ran, so
+    // the opening frame alone can't tell "not yet" from "nowhere".
+    int renameInlineGraceFrames = 0;
+    void open_inline_rename(const std::string& id, const std::string& title) {
+        renameOpen = true;
+        renameInline = true;
+        renameSessionId = id;
+        renameDraft = title;
+        renameError.clear();
+        renameSubmit = false;
+        renameInlineFocusFrames = 3;
+        renameInlineGraceFrames = 2;
+    }
     std::string renameSessionId;
     std::string renameDraft;
     std::string renameError;
@@ -4014,8 +4067,9 @@ inline bool web_views_hidden(const AppComponent& app,
         (app.messageMenuOpen && !app.nativeMessageMenu.open()) ||
         (strip != nullptr && strip->menuOpen && !strip->nativeMenu.open()) ||
         app.gridMenuOpen;
-    const bool suggestions = !app.searchQuery.empty() && app.searchFieldFocused &&
-                             app.searchSuggestionsClosedFor != app.searchQuery;
+    const bool suggestions = app.searchFieldFocused &&
+                             app.searchSuggestionsClosedFor !=
+                                 std::optional<std::string>(app.searchQuery);
     return overlay_up(app) || drawnMenu || composer_strip_surface_up(app) ||
            app.mentionMenuOpen || suggestions || app.boards.catchOpen ||
            app.boards.liveOpen || app.companionRosterOpen;

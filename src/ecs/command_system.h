@@ -126,6 +126,7 @@ inline void step_conversation(AppComponent& app, int delta, bool unread_only) {
     rules.showHidden = Settings::get().get_show_hidden_sessions();
     rules.hidePattern = Settings::get().get_hide_sessions_matching();
     rules.showAutomation = app.showAutomation;
+    rules.hiddenMachines = Settings::get().get_hidden_machines();
     std::vector<const api::SessionSummary*> rows;
     for (const auto& s : app.sessions)
         if (s.parent_id.empty() && model::sidebar_visible(s, rules) &&
@@ -608,6 +609,7 @@ inline hanabi::keybindings::Context keybinding_context(
     out.set("viewerOpen", !app.viewerImagePath.empty());
     out.set("paletteOpen", app.paletteOpen);
     out.set("listCursor", !app.listCursorId.empty());
+    out.set("sidebarRow", app.sidebar_keyboard_row() != nullptr);
     out.set("chatOpen", !conversation_on_screen(app).empty());
     out.set("draftThread", model::is_new_panel(app.pane().selectedId));
     out.set("composerEmpty", !app.composerHasContent);
@@ -646,15 +648,42 @@ inline bool dispatch_extra(std::string_view id, AppComponent& app) {
         return true;
     }
     if (id == "show_row_menu") {
-        if (app.listCursorId.empty() || app.listCursorRectW <= 0.0f) return false;
+        // A standing search names its own row. Away from one, the
+        // digest cursor keeps the place it always had, and a sidebar
+        // row answers when no digest cursor exists.
+        const auto* sidebar = app.sidebar_keyboard_row();
+        const bool fromSidebar =
+            sidebar != nullptr &&
+            (!app.searchQuery.empty() || app.listCursorId.empty() ||
+             app.listCursorRectW <= 0.0f);
+        if (!fromSidebar &&
+            (app.listCursorId.empty() || app.listCursorRectW <= 0.0f))
+            return false;
         app.close_row_menu();
         app.rowMenuOpen = true;
-        app.rowMenuSessionId = app.listCursorId;
+        app.rowMenuSessionId =
+            fromSidebar ? sidebar->id : app.listCursorId;
         // From the row, not from a pointer that may be anywhere: the
         // menu drops from the cursor row's lower left, and the menu
         // placement keeps it on screen from there.
-        app.rowMenuX = app.listCursorRectX + 24.0f;
-        app.rowMenuY = app.listCursorRectY + app.listCursorRectH;
+        app.rowMenuX = (fromSidebar ? sidebar->x : app.listCursorRectX) +
+                       24.0f;
+        app.rowMenuY = fromSidebar
+                           ? sidebar->y + sidebar->h
+                           : app.listCursorRectY + app.listCursorRectH;
+        return true;
+    }
+    if (id == "rename_row") {
+        if (app.bulk.selecting) return false;
+        const auto* spot = app.sidebar_keyboard_row();
+        if (spot == nullptr) return false;
+        const auto* target = app.find_summary(spot->id);
+        const api::Client* owner =
+            target != nullptr ? app.client_for(target->id) : nullptr;
+        if (target == nullptr || owner == nullptr ||
+            !owner->supports_rename())
+            return false;
+        app.open_inline_rename(target->id, target->title);
         return true;
     }
     if (id == "star_current_conversation") {

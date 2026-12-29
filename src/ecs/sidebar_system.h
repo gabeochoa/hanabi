@@ -176,8 +176,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
        }
        {
        hanabi::prof::Scope collectScope("sidebar.subagent_collect");
+       model::VisibilityRules machineRules;
+       machineRules.hiddenMachines = Settings::get().get_hidden_machines();
        for (const auto* childPtr : subagentAll_) {
            const auto& child = *childPtr;
+           if (model::hidden_by_machine(child, machineRules)) continue;
            const auto* parentSummary =
                q.empty() ? nullptr : indexed_summary(app, child.parent_id);
            const std::string parentTitle =
@@ -207,7 +210,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
        // and replayed, so an idle frame allocates nothing.
        {
            const std::int64_t now = capture_clock::inbox_now();
-           const SubagentOrderKey key{app.subagentCatalogRevision, q, now / 15};
+           const SubagentOrderKey key{app.subagentCatalogRevision, q, now / 15,
+                                      Settings::get().get_hidden_machines()};
            if (!(key == subagentOrderKey_) || subagentOrdered_.size() != subagentMembers_.size()) {
                subagentOrderKey_ = key;
                hanabi::sidebar_hysteresis::apply(
@@ -496,6 +500,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             hanabi::views::derived_name(*current, app.currentWorkspace, app.searchQuery);
         app.renameError.clear();
         app.renameOpen = true;
+        app.renameInline = false;
     }
 
     // Manage, from the hidden line: bring a panel back, or restore the
@@ -939,9 +944,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
             viewCountsRevision_ == app.sessionCatalogRevision &&
             viewCountsSnoozed_ == snoozed &&
             viewCountsSettlement_ == settlement &&
-            viewCountsRules_.showHidden == rules.showHidden &&
-            viewCountsRules_.hidePattern == rules.hidePattern &&
-            viewCountsRules_.showAutomation == rules.showAutomation)
+            viewCountsRules_ == rules)
             return viewCounts_;
         ViewCounts c;
         for (const auto& s : app.sessions) {
@@ -1093,6 +1096,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         rules.showHidden = Settings::get().get_show_hidden_sessions();
         rules.hidePattern = Settings::get().get_hide_sessions_matching();
         rules.showAutomation = app.showAutomation;
+        rules.hiddenMachines = Settings::get().get_hidden_machines();
         return rules;
     }
 
@@ -1546,14 +1550,18 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         std::uint64_t catalog = 0;
         std::string hooks;
         std::vector<hanabi::views::SavedView> shelves;
+        std::vector<std::string> hiddenMachines;
         bool valid = false;
         bool matches(std::uint64_t c, const std::string& h,
                      const std::vector<hanabi::views::SavedView>& v) const {
-            return valid && catalog == c && hooks == h && shelves == v;
+            return valid && catalog == c && hooks == h && shelves == v &&
+                   hiddenMachines == Settings::get().get_hidden_machines();
         }
         void store(std::uint64_t c, const std::string& h,
                    const std::vector<hanabi::views::SavedView>& v) {
-            catalog = c; hooks = h; shelves = v; valid = true;
+            catalog = c; hooks = h; shelves = v;
+            hiddenMachines = Settings::get().get_hidden_machines();
+            valid = true;
         }
     };
     SavedCacheKey savedMenuKey_;
@@ -1563,6 +1571,13 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         std::vector<const api::SessionSummary*> rows;
         int unread = 0;
     };
+    // Machines the filter menu can hide: every one a hot row is on,
+    // the roster's, and any already hidden (a hidden box with no live
+    // rows still has to be unhideable). Keyed like the answers above,
+    // because the menu rebuilds itself every frame it stands open.
+    std::vector<std::string> menuMachines_;
+    std::uint64_t menuMachinesRevision_ = ~0ull;
+    std::uint64_t menuMachinesRoster_ = ~0ull;
     SavedCacheKey savedSectionKey_;
     std::vector<SavedSectionAnswer> savedSections_;
     std::deque<api::SessionSummary> savedCold_;
@@ -1589,6 +1604,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::vector<std::string> railSessions_;
     std::uint64_t railRevision_ = 0;
     bool railShowAuto_ = false;
+    std::vector<std::string> railHiddenMachines_;
     hanabi::settlement::Inputs railSettlement_;
     rail::Scroll railScroll_;
     RectangleType railViewRect_{};
@@ -1617,6 +1633,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         std::uint64_t revision = ~0ull;
         std::string query;
         std::int64_t bucket = -1;
+        std::vector<std::string> hiddenMachines;
         bool operator==(const SubagentOrderKey&) const = default;
     };
     SubagentOrderKey subagentOrderKey_;
@@ -2127,6 +2144,10 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // its coverage is the failure the index exists to avoid.
     void render_search_notes(UIContext<InputAction>& ctx, Entity& parent,
                              AppComponent& app, float panelW);
+    // A hidden machine says so above the list, with the way back in the
+    // same row: a filter nobody can see reads as missing work.
+    void render_hidden_machines(UIContext<InputAction>& ctx, Entity& parent,
+                                float panelW);
 
     // Include settings: up to five live settings under the thread results,
     // each opening its pane with the row revealed. Gaps don't draw here --
@@ -2140,6 +2161,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         for (const auto& sp : app.spaces)
             if (!sp.name.empty()) ctx.sections.push_back(sp.name);
         for (const auto& f : app.webFolders.folders) ctx.sections.push_back(f.name);
+        if (hanabi::search::trimmed_query(app.searchQuery).empty())
+            return hanabi::search::history_suggestions(
+                app.searchQuery, Settings::get().get_search_history());
         return hanabi::search::suggestions(app.searchQuery, ctx);
     }
 

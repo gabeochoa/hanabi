@@ -673,7 +673,8 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
         // pinned-prefix cap are not draggable: their new place could not be
         // recorded, and a gesture that silently does nothing is worse than
         // one that never starts.
-        if (ctx.mouse.left_down && ctx.is_active(rowEnt) &&
+        if (!(app.renameOpen && app.renameInline) && ctx.mouse.left_down &&
+            ctx.is_active(rowEnt) &&
             static_cast<size_t>(slot) < model::kRowOrderMax) {
             if (drag.sessionId != s->id) {
                 drag = AppComponent::RowDrag{};

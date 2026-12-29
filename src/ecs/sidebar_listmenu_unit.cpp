@@ -31,7 +31,10 @@ void SidebarSystem::render_saved_menu(UIContext<InputAction>& ctx, Entity& uiRoo
         for (const auto& v : store.shelves())
             if (!v.builtIn && !v.hidden) views.push_back(&v);
         const auto now = static_cast<std::int64_t>(std::time(nullptr));
+        model::VisibilityRules machineRules;
+        machineRules.hiddenMachines = Settings::get().get_hidden_machines();
         const auto count_row = [&](const auto& row) {
+            if (model::hidden_by_machine(row, machineRules)) return;
             auto facts = model::search_facts(row);
             if constexpr (std::is_same_v<
                               std::decay_t<decltype(row)>,
@@ -245,6 +248,61 @@ void SidebarSystem::render_list_menu(UIContext<InputAction>& ctx, Entity& uiRoot
         "list_menu_include_settings", "include_settings");
     add(tick("Include archived", Settings::get().get_search_include_archived()),
         "list_menu_include_archived", "include_archived");
+    {
+        if (menuMachinesRevision_ != app.sessionCatalogRevision ||
+            menuMachinesRoster_ != app.nodeRosterRevision) {
+            menuMachinesRevision_ = app.sessionCatalogRevision;
+            menuMachinesRoster_ = app.nodeRosterRevision;
+            std::set<std::string> machines;
+            for (const auto& row : app.sessions)
+                for (const std::string& id : row.attached_nodes)
+                    if (!id.empty()) machines.insert(id);
+            for (const auto& node : app.nodeRoster)
+                if (!node.id.empty()) machines.insert(node.id);
+            menuMachines_.assign(machines.begin(), machines.end());
+        }
+        const auto& hidden = Settings::get().get_hidden_machines();
+        std::set<std::string> offered(menuMachines_.begin(),
+                                      menuMachines_.end());
+        offered.insert(hidden.begin(), hidden.end());
+        if (!offered.empty()) {
+            hanabi::surface::MenuItem m{
+                hidden.empty()
+                    ? std::string("Machines")
+                    : "Machines \xc2\xb7 " + std::to_string(hidden.size()) +
+                          " hidden on this Mac",
+                "list_menu_machines", false, false};
+            m.action_id = "machines";
+            int at = 0;
+            for (const std::string& id : offered) {
+                const bool shown =
+                    std::find(hidden.begin(), hidden.end(), id) ==
+                    hidden.end();
+                hanabi::surface::MenuLeaf leaf;
+                leaf.label = id;
+                leaf.debug_name =
+                    "list_menu_machine_" + std::to_string(at++);
+                // The direction rides the action, the way Archive's
+                // does: a pick made under an old snapshot can't invert
+                // a choice that moved since the menu opened.
+                leaf.action_id =
+                    std::string(shown ? "machine_hide:" : "machine_show:") +
+                    id;
+                leaf.checked = shown;
+                m.children.push_back(std::move(leaf));
+            }
+            if (!hidden.empty()) {
+                m.children.push_back(hanabi::surface::MenuLeaf::divider(
+                    "list_menu_machines_divider"));
+                hanabi::surface::MenuLeaf all;
+                all.label = "Show every machine";
+                all.debug_name = "list_menu_machines_all";
+                all.action_id = "machines_all";
+                m.children.push_back(std::move(all));
+            }
+            items.push_back(std::move(m));
+        }
+    }
     section("Show on rows", "list_menu_show_on_rows");
     {
         const Settings& marks = Settings::get();
@@ -346,6 +404,12 @@ void SidebarSystem::render_list_menu(UIContext<InputAction>& ctx, Entity& uiRoot
     } else if (a == "include_archived") {
         Settings::get().set_search_include_archived(
             !Settings::get().get_search_include_archived());
+    } else if (a.rfind("machine_hide:", 0) == 0) {
+        Settings::get().set_machine_hidden(a.substr(13), true);
+    } else if (a.rfind("machine_show:", 0) == 0) {
+        Settings::get().set_machine_hidden(a.substr(13), false);
+    } else if (a == "machines_all") {
+        Settings::get().clear_hidden_machines();
     } else if (a.rfind("last:", 0) == 0) {
         app.searchQuery = sq::with_last_active(app.searchQuery, a.substr(5));
     } else if (a == "search_panel") {
@@ -367,6 +431,7 @@ void SidebarSystem::render_list_menu(UIContext<InputAction>& ctx, Entity& uiRoot
         app.searchQuery = sq::with_last_active(app.searchQuery, a);
     } else if (a == "date") {
         app.renameOpen = true;
+        app.renameInline = false;
         app.renameSessionId = std::string(model::kLastActiveDatePrompt);
         app.renameDraft = isDate ? active : std::string();
         app.renameError.clear();
@@ -427,6 +492,7 @@ void SidebarSystem::render_folder_menu(UIContext<InputAction>& ctx, Entity& uiRo
     if (result.activated != hanabi::surface::kNoMenuRow) {
         if (pickedAction == "rename") {
             app.renameOpen = true;
+            app.renameInline = false;
             app.renameSessionId = std::string(model::kRenameFolderPrefix) + folderId;
             app.renameDraft = folderName;
             app.renameError.clear();
@@ -496,6 +562,7 @@ void SidebarSystem::render_view_menu(UIContext<InputAction>& ctx, Entity& uiRoot
     if (!picked || picked->empty()) return;
     if (*picked == "rename") {
         app.renameOpen = true;
+        app.renameInline = false;
         app.renameSessionId = std::string(model::kRenameViewPrefix) + viewId;
         app.renameDraft = viewName;
         app.renameError.clear();

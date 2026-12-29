@@ -132,6 +132,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
         app.renameDraft = st.draft.empty() ? "Filter" : st.draft;
         app.renameError.clear();
         app.renameOpen = true;
+        app.renameInline = false;
     }
     if (control("Refresh", false, "search_panel_refresh")) st.frozenFor.clear();
     if (control("Live", live, "search_panel_live")) {
@@ -253,7 +254,8 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
     const AppComponent::SearchPanel::HitsKey hitsKey{
         st.draft, app.sessionCatalogRevision, app.subagentCatalogRevision,
         app.searchIndex.index.version(), app.spacesRevision,
-        Settings::get().get_session_grouping()};
+        Settings::get().get_session_grouping(),
+        Settings::get().get_hidden_machines()};
     if (st.hitsKey == hitsKey) {
         for (const std::string& id : st.hitIds)
             if (const auto* row = app.find_summary(id)) hits.push_back(row);
@@ -265,6 +267,8 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
             Settings::get().get_show_hidden_sessions();
         options.visibility.hidePattern =
             Settings::get().get_hide_sessions_matching();
+        options.visibility.hiddenMachines =
+            Settings::get().get_hidden_machines();
         options.searchContent = Settings::get().get_search_content();
         options.includeSubagents =
             Settings::get().get_search_include_subagents();
@@ -436,7 +440,7 @@ inline void render_search_panel(UIContext<InputAction>& ctx, Entity& parent,
                         .with_debug_name("search_panel_snippet"));
             }
             if (card.ent().get<afterhours::ui::HasClickListener>().down)
-                open_search_hit(app, row->id, parsed);
+                open_search_hit(app, row->id, parsed, st.draft);
             if (snippet && snippet->more > 0) {
                 const bool open = st.expanded.count(row->id) > 0;
                 auto b = button(

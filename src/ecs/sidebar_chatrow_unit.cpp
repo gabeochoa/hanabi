@@ -7,6 +7,7 @@
 #include "system_prelude.h"
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "sidebar_system.h"
+#include "../ui/edged_field.h"
 
 namespace ecs {
 
@@ -110,6 +111,29 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     // thread opened over it). Capture the row-click now, but only actually
     // open below IF the star wasn't the thing clicked this frame.
     bool rowClicked = pointer_click(ctx, row.ent());
+    // Only rows somebody may act on from the keyboard or a menu: a
+    // spot a drawn row would allocate an id a row a frame, and the
+    // bulk order already pays that bill once.
+    if ((s.id == app.searchCursorId || s.id == app.listCursorId ||
+         s.id == app.pane().selectedId || s.id == app.renameSessionId ||
+         s.id == app.rowMenuSessionId) &&
+        row.ent().has<afterhours::ui::UIComponent>()) {
+        // Screen space, the way render and hit-test place it: the raw
+        // rect is scroll content, and a menu hung from it lands below
+        // the window once the list has scrolled.
+        const RectangleType rr = afterhours::ui::detail::apply_ancestor_transform(
+            row.ent(), row.ent().get<afterhours::ui::UIComponent>().rect());
+        if (rr.width > 0.0f && app.sidebar_row_spot(s.id) == nullptr)
+            app.sidebarRowSpots.push_back(
+                {s.id, rr.x, rr.y, rr.width, rr.height});
+    }
+    const bool inlineRename = app.renameOpen && app.renameInline &&
+                              app.renameSessionId == s.id &&
+                              !app.renameInlineDrawn;
+    // The editor owns the list while it's up, the way the sheet owned
+    // the window: a row press behind it shouldn't open a thread and
+    // leave a half-typed title stranded on a row that's gone.
+    if (app.renameOpen && app.renameInline) rowClicked = false;
     // The row announces its children too, for a reader who never
     // reaches the small chevron: "<title>, 3 sub-agents, collapsed".
     const std::size_t kids = childIndex_.count_for(s.id);
@@ -240,7 +264,8 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     // timestamps, which meant the only way to quieten this list was to
     // lose the times in the conversation as well.
     const std::string age =
-        marks.last_updated
+        inlineRename ? std::string()
+        : marks.last_updated
             ? (s.updated_at > 0
                    ? ecs::model::sidebar_age(s.updated_at, capture_clock::inbox_now())
                    : std::string("\xe2\x80\x93"))
@@ -267,7 +292,8 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     const float contentW = panelW - 8.0f - 4.0f - 8.0f;
     // The renderer insets a label 5, so a 1pt margin is the 6pt glyph
     // spacing the reader sees, and the title box takes those 5 back.
-    const bool marksFit = contentW - kGlyphW - 1.0f - trailing >= 40.0f;
+    const bool marksFit =
+        !inlineRename && contentW - kGlyphW - 1.0f - trailing >= 40.0f;
     if (!marksFit) trailing = ageW;
     const float rowTitleW =
         std::max(16.0f, contentW - kGlyphW - 1.0f - trailing);
@@ -281,7 +307,30 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
             : display_title_view(s.title);
     const std::string_view rowTitle =
         model::display_title_without_hide_prefix(rawTitle);
-    {
+    if (inlineRename) {
+        app.renameInlineDrawn = true;
+        // The title's own box, as a field. Return hands the draft to
+        // the rename system, which keeps the pending and refusal rules
+        // the sheet always had; nothing here shows the new title as
+        // fact before the server echoes it.
+        auto field = hanabi::ui::edged_text_input(
+            ctx, mk(row.ent(), 2), app.renameDraft,
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(rowTitleW), pixels(22)})
+                .with_margin(Margin{.left = pixels(1)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(5.0f)
+                .with_disabled(app.renamePending),
+            "rename_input", theme::type::LIST_ROW);
+        if (app.renameInlineFocusFrames > 0) {
+            --app.renameInlineFocusFrames;
+            ctx.set_focus(focusable_field(field.ent()));
+        }
+        field.ent().addComponentIfMissing<
+            afterhours::text_input::HasTextInputListener>(
+            nullptr, [&app](Entity&) { app.renameSubmit = true; });
+    } else {
         const std::string& fitted = fit_to_width(
             rowTitle, theme::type::LIST_ROW, rowTitleW - kAhTextInset);
         auto titleEp = mk(row.ent(), 2);
@@ -436,7 +485,8 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     // show even against a backend with no rename verb.
     // offered now: Mute is machine-local, so the menu has an item to show
     // even against a backend with no rename verb.
-    if (right_pressed_in(ctx, app, row.ent())) {
+    if (!(app.renameOpen && app.renameInline) &&
+        right_pressed_in(ctx, app, row.ent())) {
         app.rowMenuOpen = true;
         app.rowMenuSessionId = s.id;
         app.rowMenuX = ctx.mouse.pos.x;
@@ -467,7 +517,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
             app.requestSplitOpen = s.id;
         } else if (!app.searchQuery.empty()) {
             app.bulk.lastOpened = s.id;
-            open_search_hit(app, s.id, buckets_.parsed_query());
+            open_search_hit(app, s.id, buckets_.parsed_query(), app.searchQuery);
         } else {
             app.bulk.lastOpened = s.id;
             app.requestOpenTab = s.id;

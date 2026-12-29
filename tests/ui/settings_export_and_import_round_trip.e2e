@@ -3,7 +3,7 @@
 wait_frames 20
 expect_text "Move to another Mac"
 expect_text "Export settings"
-expect_text "Settings, shortcuts and templates. No tabs or drafts."
+expect_text "hand-arranged sidebar order"
 expect_text "Import settings"
 expect_theme dark
 wait_frames 6

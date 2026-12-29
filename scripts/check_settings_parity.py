@@ -226,6 +226,8 @@ CLASS = {
     "acknowledged_blocked": ("ui_state", "dismissed blocked badges"),
     "expanded_parents": ("ui_state", "sidebar expansion"),
     "row_order": ("ui_state", "sidebar drag order"),
+    "search_history": ("ui_state", "recent sidebar searches, cleared in the popover"),
+    "hidden_machines": ("ui_state", "machines the filter menu leaves out on this Mac"),
     "artifacts_scope": ("ui_state", "the Artifacts pane's scope switch"),
     "artifacts_sort": ("ui_state", "the Artifacts pane's sort menu"),
     "artifacts_kinds": ("ui_state", "the Artifacts pane's kind filter"),

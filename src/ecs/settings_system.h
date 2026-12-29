@@ -806,7 +806,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // Always here, rules or not: it's the one chord with no menu
         // row, and the only pointer to the rules file in the app.
         help_line(ctx, card, 959,
-                  "Shift F10 opens the menu for the row the keyboard is on. "
+                  "F2 renames the sidebar row in place, and Shift F10 opens its menu. "
                   "Rules in settings.json can give a chord a different "
                   "command by focus; docs/KEYBINDINGS.md has the format.",
                   "settings_keybinding_intro");
@@ -1280,7 +1280,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         (void)app;
         static std::string s_note;
         const std::string line = s_note.empty()
-            ? "Settings, shortcuts and templates. No tabs or drafts."
+            ? "Settings, shortcuts, templates and your hand-arranged "
+              "sidebar order. No tabs, drafts or search history."
             : s_note;
         Entity& buttons = transfer_row(ctx, parent, 62, "Export settings to another Mac",
                                        "settings_export_prefs", line, "settings_export_prefs_line",
@@ -1316,6 +1317,23 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     static void reapply_imported(AppComponent& app) {
         auto& s = Settings::get();
+        // The sidebar seeded its order once at launch, so an import
+        // that only changed the store would arrive at the next launch
+        // and read as an import that did nothing. Pinned keeps the
+        // account's arrangement when one has been read: the file is a
+        // snapshot, and it doesn't outrank the live answer.
+        const auto pinned = app.rowOrder.find("pinned");
+        const bool keepPinned = app.pinSync.orderRead &&
+                                pinned != app.rowOrder.end();
+        const std::vector<std::string> accountPinned =
+            keepPinned ? pinned->second : std::vector<std::string>{};
+        app.rowOrder = s.get_all_row_order();
+        if (keepPinned) {
+            app.rowOrder["pinned"] = accountPinned;
+            s.set_row_order("pinned", accountPinned);
+        }
+        app.rowOrderSeeded = true;
+        ++app.rowOrderRevision;
         apply_accent(s.get_accent_choice());
         apply_highlight(s.get_highlight_choice());
         apply_theme(app, s.get_theme());

@@ -131,6 +131,11 @@ struct Probe {
     int sub_agent_count = 0;
     int catalog_order = 0;
     std::uint32_t attached_nodes = 0;
+    // The node ids as they sit in the packed bytes, length-prefixed one
+    // after another. Keeping the span rather than a vector of views is
+    // what lets a whole-archive scan ask which machines a row is on
+    // without allocating for every row that has one.
+    std::string_view attached_node_bytes;
     std::optional<bool> archive_override;
     bool starred = false;
     bool muted = false;
@@ -197,13 +202,26 @@ inline Probe probe(std::string_view packed) {
     out.space_group = detail::text_view(s);
     for (int i = 0; i < 4; ++i) (void)detail::text_view(s);
     out.attached_nodes = detail::take<std::uint32_t>(s);
+    const std::string_view nodesStart = s;
     for (std::uint32_t i = 0; i < out.attached_nodes; ++i)
         (void)detail::text_view(s);
+    out.attached_node_bytes =
+        nodesStart.substr(0, nodesStart.size() - s.size());
     const std::uint32_t modes = detail::take<std::uint32_t>(s);
     // session_modes_refuse_storage, over the counts: an unreadable set,
     // or a set that arrived and isn't empty.
     out.refuses_storage = bit(5) || (bit(15) && modes > 0);
     return out;
+}
+
+// Every machine a probe is attached to, as views into the packed
+// bytes. The walk stops where the span does, so a truncated record
+// names the ids it actually holds and nothing past them.
+template <typename Fn>
+inline void each_attached_node(const Probe& row, Fn&& fn) {
+    std::string_view s = row.attached_node_bytes;
+    for (std::uint32_t i = 0; i < row.attached_nodes && !s.empty(); ++i)
+        fn(detail::text_view(s));
 }
 
 // Just the parent: a binary search over the parent index asks this

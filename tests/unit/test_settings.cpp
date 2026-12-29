@@ -1589,6 +1589,48 @@ static void test_pane_zoom_switches_and_path_round_trip() {
     load(R"({})");
 }
 
+static void test_sidebar_memory_round_trips_and_keeps_secrets_out() {
+    std::printf("test_sidebar_memory_round_trips_and_keeps_secrets_out\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto load = [&](const std::string& body) {
+        s.write_save_file();
+        std::ofstream out(s.get_settings_path());
+        out << body;
+        out.close();
+        CHECK(s.load_save_file());
+    };
+    load("{}");
+    s.remember_search("harbor lights");
+    // A recognised key in a query is not history, however it got typed.
+    s.remember_search("sk-live-0123456789abcdef0123456789abcdef");
+    s.remember_search("is:unread quota");
+    s.set_machine_hidden("linux-box", true);
+    s.set_machine_hidden("quiet-box", true);
+    s.set_machine_hidden("quiet-box", false);
+    s.set_row_order("recent", {"b", "a"});
+    CHECK(s.load_save_file());
+    CHECK(s.get_search_history() ==
+          (std::vector<std::string>{"is:unread quota", "harbor lights"}));
+    CHECK(s.get_hidden_machines() == std::vector<std::string>{"linux-box"});
+    CHECK(s.get_row_order("recent") == (std::vector<std::string>{"b", "a"}));
+    // An imported order reads under the drag's own bound: duplicates,
+    // empty ids and anything past the prefix don't survive the file.
+    std::string ids;
+    for (int i = 0; i < 80; ++i) {
+        if (i) ids += ",";
+        ids += "\"id" + std::to_string(i) + "\"";
+    }
+    load("{\"row_order\":{\"recent\":[\"a\",\"a\",\"\"," +
+                        ids + "]}}");
+    CHECK(s.get_row_order("recent").size() == 64);
+    CHECK(s.get_row_order("recent").front() == "a");
+    s.clear_search_history();
+    s.clear_hidden_machines();
+    CHECK(s.get_search_history().empty());
+    CHECK(s.get_hidden_machines().empty());
+}
+
 // One burst, one write, and the write carries the final state. The file
 // is also never read stale: a reload, a preview and an export all flush
 // first, while undoing an import is the one door that replaces a pending
@@ -1774,6 +1816,7 @@ int main() {
     test_transcript_cache_counts_round_trip_and_clamp();
     test_labs_choices_live_in_the_experiments_map();
     test_pane_zoom_switches_and_path_round_trip();
+    test_sidebar_memory_round_trips_and_keeps_secrets_out();
     test_a_burst_of_settings_changes_writes_the_file_once();
     test_message_index_size_round_trips();
     // Last: it writes five thousand entries and reloads the file, so anything

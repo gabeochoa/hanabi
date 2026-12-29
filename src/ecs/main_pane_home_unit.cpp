@@ -699,7 +699,8 @@ void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
         return;
     }
 
-    homeBuckets_.update(app.sessionCatalogRevision, app.sessions);
+    homeBuckets_.update(app.sessionCatalogRevision, app.sessions,
+                        Settings::get().get_hidden_machines());
     const auto& waiting = homeBuckets_.waiting();
     const auto& finished = homeBuckets_.finished();
     const auto& selfRunning = homeBuckets_.running();

@@ -586,6 +586,18 @@ struct Settings {
     void set_search_include_archived(bool on);
     bool get_search_panel_live() const;
     void set_search_panel_live(bool on);
+    // Recent sidebar searches, newest first. This Mac only: a query can
+    // name work nobody asked to move, so the export file never carries
+    // it, and the popover can clear the whole list in one press.
+    const std::vector<std::string>& get_search_history() const;
+    void remember_search(const std::string& query);  // no secrets, auto-persists
+    void clear_search_history();
+    // Machines this Mac's sidebar and search leave out, sorted. A device
+    // choice by design -- the Mac beside the quiet box may want exactly
+    // that box -- so it isn't exported either.
+    const std::vector<std::string>& get_hidden_machines() const;
+    void set_machine_hidden(const std::string& id, bool hidden);
+    void clear_hidden_machines();
 
     const hanabi::views::Store& saved_views() const;
     hanabi::views::Store& saved_views_mut();
@@ -681,8 +693,10 @@ struct Settings {
 
     // Manual sidebar row order, per folder key: the ids the user has arranged,
     // in the order they left them (see ecs::model::apply_row_order for what a
-    // manual order means). Machine-local like mute — it says how THIS list
-    // should read here, and no server field carries it. The caller bounds each
+    // manual order means). No server field carries an ordinary section's
+    // order, so the settings file a reader exports is how it reaches
+    // another Mac; Pinned has its own account order and that one wins.
+    // The caller bounds each
     // list at ecs::model::kRowOrderMax, so this never grows with the session
     // count. Auto-persists.
     const std::vector<std::string>& get_row_order(
@@ -1245,6 +1259,8 @@ struct Settings {
     bool search_include_settings_ = false;
     bool search_include_archived_ = false;  // fresh; a file without it reads on
     bool search_panel_live_ = false;
+    std::vector<std::string> search_history_;
+    std::vector<std::string> hidden_machines_;
     hanabi::views::Store saved_views_;
     std::optional<std::string> saved_views_unreadable_;
     std::map<std::string, int64_t, std::less<>> last_read_;

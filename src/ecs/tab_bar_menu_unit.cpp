@@ -667,6 +667,7 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 break;
             case Rename: {
                 app.renameOpen = true;
+                app.renameInline = false;
                 app.renameSessionId = keepId;
                 const auto* sum = app.find_summary(keepId);
                 app.renameDraft = sum != nullptr ? sum->title : tab.label;

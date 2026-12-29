@@ -1,0 +1,30 @@
+# F2 edits the current sidebar row where it stands, Escape leaves the
+# title alone, and a second try renames for real: the row and the tab both
+# take the server's echo. Shift+F10 then opens that row's menu.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 20
+key F2
+wait_frames 8
+assert_ui rename_input hidden=false
+expect_no_ui rename_panel
+expect_focused rename_input
+expect_input_text rename_input "needs a decision before it can go on"
+type "Cancelled name"
+key ESCAPE
+wait_frames 8
+expect_no_ui rename_input
+expect_text "needs a decision before it can go on"
+key F2
+wait_frames 8
+type "Harvest decision"
+key ENTER
+wait_frames 30
+expect_no_ui rename_input
+expect_text "Harvest decision"
+expect_no_text "needs a decision before it can go on"
+key SHIFT+F10
+wait_frames 8
+expect_text "Rename"
+key ESCAPE
+wait_frames 8

@@ -165,6 +165,10 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
     // because when it did not the main pane's score moved 0.14 points on
     // a change that touched only the sidebar (gap #90).
     ctx.theme.font_muted = theme::text_secondary();
+    // This frame's drawn rows replace the last frame's, which is the
+    // set the keyboard commands just read.
+    app->sidebarRowSpots.clear();
+    app->renameInlineDrawn = false;
 
     if (!app->subagentSidebarSeeded) {
         app->subagentSidebarOpen =
@@ -524,6 +528,7 @@ void SidebarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float dt
         subagentAllRevision_ = 0;
         subagentOrderKey_ = {};
     }
+    render_hidden_machines(ctx, scroll.ent(), r.width);
     if (app->subagentSidebarOpen) {
         shown += render_subagent_sidebar(ctx, scroll.ent(), *app, q, r.width);
     } else {
@@ -776,6 +781,7 @@ void SidebarSystem::render_rail_dots(UIContext<InputAction>& ctx, Entity& parent
     const auto& settlement = settlement_inputs();
     if (railRevision_ != app.sessionCatalogRevision ||
         railShowAuto_ != app.showAutomation ||
+        railHiddenMachines_ != Settings::get().get_hidden_machines() ||
         !(railSettlement_ == settlement)) {
         railSessions_.clear();
         const auto snoozed = parked_snoozes(app);
@@ -786,6 +792,7 @@ void SidebarSystem::render_rail_dots(UIContext<InputAction>& ctx, Entity& parent
                 railSessions_.push_back(s.id);
         railRevision_ = app.sessionCatalogRevision;
         railShowAuto_ = app.showAutomation;
+        railHiddenMachines_ = Settings::get().get_hidden_machines();
         railSettlement_ = settlement;
     }
     const std::size_t n = railSessions_.size();

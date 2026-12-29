@@ -33,7 +33,67 @@ struct Suggestion {
 struct SuggestionList {
     std::vector<Suggestion> rows;
     bool values = false;  // preselect row zero
+    bool history = false;  // recent searches, with their own heading
 };
+
+// Recent searches, newest first. A query joins the list only when a hit
+// opens, so the half-typed forms a reader passed through never become
+// history. The list stays short enough to read at a glance, and choosing
+// an old search moves it to the front rather than keeping both spellings
+// of the same intent.
+inline constexpr std::size_t kSearchHistoryMax = 12;
+inline constexpr std::size_t kSearchHistoryQueryMax = 240;
+
+inline std::string trimmed_query(std::string_view query) {
+    while (!query.empty() && (query.front() == ' ' || query.front() == '\t'))
+        query.remove_prefix(1);
+    while (!query.empty() && (query.back() == ' ' || query.back() == '\t' ||
+                              query.back() == '\n' || query.back() == '\r'))
+        query.remove_suffix(1);
+    return std::string(query);
+}
+
+inline std::vector<std::string> normalized_history(
+    const std::vector<std::string>& queries) {
+    std::vector<std::string> out;
+    for (const std::string& raw : queries) {
+        const std::string query = trimmed_query(raw);
+        if (query.empty() || query.size() > kSearchHistoryQueryMax ||
+            query.find_first_of("\n\r") != std::string::npos)
+            continue;
+        const std::string low = sidebar_query::lowered_str(query);
+        if (std::any_of(out.begin(), out.end(), [&](const std::string& held) {
+                return sidebar_query::lowered_str(held) == low;
+            }))
+            continue;
+        out.push_back(query);
+        if (out.size() == kSearchHistoryMax) break;
+    }
+    return out;
+}
+
+inline std::vector<std::string> remembered(
+    const std::vector<std::string>& history, std::string_view query) {
+    std::vector<std::string> next{std::string(query)};
+    next.insert(next.end(), history.begin(), history.end());
+    return normalized_history(next);
+}
+
+// Recent searches belong to the empty field. Once something is typed
+// the arrows and Return belong to the results and the operator help,
+// and a history row standing between the reader and the first hit
+// would take keys the search already promised elsewhere.
+inline SuggestionList history_suggestions(
+    std::string_view query, const std::vector<std::string>& history) {
+    SuggestionList out;
+    if (!trimmed_query(query).empty()) return out;
+    for (const std::string& held : normalized_history(history)) {
+        out.rows.push_back({held, "", held});
+        if (out.rows.size() >= 8) break;
+    }
+    out.history = !out.rows.empty();
+    return out;
+}
 
 struct SuggestionContext {
     std::vector<std::string> sections;  // shelf and section labels

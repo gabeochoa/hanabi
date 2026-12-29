@@ -81,6 +81,10 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "triage_bindings",
     "session_grouping",
     "session_sort_order",
+    // The hand-arranged sections. No account field carries an ordinary
+    // section's order, so this file is the one honest way it reaches
+    // another Mac; the export row says so before anybody writes it.
+    "row_order",
     "only_ungrouped",
     "notifications_enabled",
     "notify_finished",

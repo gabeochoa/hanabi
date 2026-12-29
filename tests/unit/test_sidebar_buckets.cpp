@@ -973,6 +973,69 @@ int main() {
               std::vector<std::string>{"pinned-done"});
     }
 
+    {
+        // Hiding a machine hides the threads that run only there, in
+        // the list, in a search, in the badges, and in the packed
+        // archive. A thread on a shown machine as well stays, and so
+        // does one on no machine: neither is the hidden box's to hide.
+        std::vector<SessionSummary> rows;
+        rows.push_back(sess("only-box", 90));
+        rows.back().title = "harbor only";
+        rows.back().attached_nodes = {"linux-box"};
+        rows.back().tag = api::ThreadTag::Blocked;
+        rows.push_back(sess("both", 80));
+        rows.back().title = "harbor both";
+        rows.back().attached_nodes = {"linux-box", "shared-mac"};
+        rows.push_back(sess("nowhere", 70));
+        rows.back().title = "harbor nowhere";
+        std::vector<SessionSummary> archive;
+        archive.push_back(sess("cold-box", 60));
+        archive.back().title = "harbor cold";
+        archive.back().attached_nodes = {"linux-box"};
+        archive.back().archive_override = true;
+        archive.push_back(sess("cold-mac", 50));
+        archive.back().title = "harbor kept";
+        archive.back().attached_nodes = {"shared-mac"};
+        archive.back().archive_override = true;
+        std::vector<std::string> packed;
+        for (const auto& row : archive)
+            packed.push_back(api::catalog_packed::pack(row));
+        ColdRows cold;
+        cold.generation = 9;
+        cold.scanProbes = [&](const std::function<void(
+                                  const api::catalog_packed::Probe&)>& fn) {
+            for (const auto& bytes : packed)
+                fn(api::catalog_packed::probe(bytes));
+        };
+        cold.hydrate = [&](std::string_view id, bool)
+            -> std::optional<SessionSummary> {
+            for (const auto& row : archive)
+                if (row.id == id) return row;
+            return std::nullopt;
+        };
+        ListOptions c;
+        c.grouping = Grouping::Status;
+        c.includeArchived = true;
+        SidebarBuckets got;
+        got.rebuild(300, rows, "", c, kNone, {}, {}, nullptr, &cold);
+        CHECK(got.total_rows() == 5);
+        c.visibility.hiddenMachines = {"linux-box"};
+        got.rebuild(300, rows, "", c, kNone, {}, {}, nullptr, &cold);
+        CHECK(got.total_rows() == 3);
+        CHECK(panel_counts(rows, c.visibility, {}).blocked == 0);
+        CHECK(sidebar_visible(rows[1], c.visibility));
+        CHECK(!sidebar_visible(rows[0], c.visibility));
+        got.rebuild(300, rows, "harbor", c, kNone, {}, {}, nullptr, &cold);
+        CHECK(got.total_rows() == 3);
+        CHECK(ids(find(got, "archived")) ==
+              std::vector<std::string>{"cold-mac"});
+        // The cold memo names the machines too: showing the box again
+        // on the same revision brings its archived row back.
+        c.visibility.hiddenMachines.clear();
+        got.rebuild(300, rows, "harbor", c, kNone, {}, {}, nullptr, &cold);
+        CHECK(got.total_rows() == 5);
+    }
+
     std::printf("test_sidebar_buckets: %d failures\n", failures);
     return failures ? 1 : 0;
 }

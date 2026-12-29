@@ -9,6 +9,7 @@
 #include "util/acknowledged.h"
 #include "util/prof.h"
 #include "ecs/redact_secrets.h"
+#include "search/suggestions.h"
 #include <branding.h>
 
 #include <afterhours/src/plugins/files.h>
@@ -663,6 +664,25 @@ bool Settings::load_save_file_from_disk() {
         search_include_settings_ = j.value("search_include_settings", false);
         search_include_archived_ = j.value("search_include_archived", true);
         search_panel_live_ = j.value("search_panel_live", false);
+        search_history_.clear();
+        if (j.contains("search_history") && j["search_history"].is_array()) {
+            std::vector<std::string> queries;
+            for (const auto& e : j["search_history"])
+                if (e.is_string()) queries.push_back(e.get<std::string>());
+            search_history_ = hanabi::search::normalized_history(queries);
+        }
+        hidden_machines_.clear();
+        if (j.contains("hidden_machines") && j["hidden_machines"].is_array()) {
+            for (const auto& e : j["hidden_machines"])
+                if (e.is_string() && !e.get<std::string>().empty() &&
+                    e.get<std::string>().size() <= 255)
+                    hidden_machines_.push_back(e.get<std::string>());
+            std::sort(hidden_machines_.begin(), hidden_machines_.end());
+            hidden_machines_.erase(
+                std::unique(hidden_machines_.begin(), hidden_machines_.end()),
+                hidden_machines_.end());
+            if (hidden_machines_.size() > 128) hidden_machines_.resize(128);
+        }
         collapsed_sections_.clear();
         if (j.contains("collapsed_sections") && j["collapsed_sections"].is_array())
             for (const auto& e : j["collapsed_sections"])
@@ -705,10 +725,23 @@ bool Settings::load_save_file_from_disk() {
         if (j.contains("row_order") && j["row_order"].is_object()) {
             for (const auto& [k, v] : j["row_order"].items()) {
                 if (!v.is_array()) continue;
+                if (k.empty() || k.size() > 255) continue;
                 std::vector<std::string> ids;
-                for (const auto& e : v)
-                    if (e.is_string()) ids.push_back(e.get<std::string>());
-                if (!ids.empty()) row_order_[k] = std::move(ids);
+                for (const auto& e : v) {
+                    // An imported order is somebody else's file until the
+                    // reader applies it, so it reads under the same bound
+                    // a drag writes: no duplicates, no empty ids, and no
+                    // section longer than the hand-arranged prefix.
+                    if (!e.is_string()) continue;
+                    const std::string id = e.get<std::string>();
+                    if (id.empty() || id.size() > 255 ||
+                        std::find(ids.begin(), ids.end(), id) != ids.end())
+                        continue;
+                    ids.push_back(id);
+                    if (ids.size() == 64) break;
+                }
+                if (!ids.empty() && row_order_.size() < 256)
+                    row_order_[k] = std::move(ids);
             }
         }
     } catch (...) {
@@ -992,6 +1025,8 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["search_include_settings"] = search_include_settings_;
     j["search_include_archived"] = search_include_archived_;
     j["search_panel_live"] = search_panel_live_;
+    j["search_history"] = search_history_;
+    j["hidden_machines"] = hidden_machines_;
     hanabi::views::save(j, saved_views_, saved_views_unreadable_);
     j["appearance_file_applied"] = appearance_file_applied_;
     j["thread_colours"] = thread_colours_;
@@ -2133,6 +2168,50 @@ bool Settings::get_search_panel_live() const { return search_panel_live_; }
 void Settings::set_search_panel_live(bool on) {
     if (on == search_panel_live_) return;
     search_panel_live_ = on;
+    request_save();
+}
+const std::vector<std::string>& Settings::get_search_history() const {
+    return search_history_;
+}
+void Settings::remember_search(const std::string& query) {
+    const std::string trimmed = hanabi::search::trimmed_query(query);
+    // The scanner that masks a transcript decides what may be kept: a
+    // recognised key never enters history, and while broadcast mode is
+    // on neither does an address somebody searched for on a shared call.
+    if (trimmed.empty() ||
+        hanabi::redact::redact_secrets(trimmed) != trimmed)
+        return;
+    std::vector<std::string> next =
+        hanabi::search::remembered(search_history_, trimmed);
+    if (next == search_history_) return;
+    search_history_ = std::move(next);
+    request_save();
+}
+void Settings::clear_search_history() {
+    if (search_history_.empty()) return;
+    search_history_.clear();
+    request_save();
+}
+const std::vector<std::string>& Settings::get_hidden_machines() const {
+    return hidden_machines_;
+}
+void Settings::set_machine_hidden(const std::string& id, bool hidden) {
+    if (id.empty() || id.size() > 255) return;
+    const auto at = std::lower_bound(hidden_machines_.begin(),
+                                     hidden_machines_.end(), id);
+    const bool held = at != hidden_machines_.end() && *at == id;
+    if (hidden == held) return;
+    if (hidden) {
+        if (hidden_machines_.size() >= 128) return;
+        hidden_machines_.insert(at, id);
+    } else {
+        hidden_machines_.erase(at);
+    }
+    request_save();
+}
+void Settings::clear_hidden_machines() {
+    if (hidden_machines_.empty()) return;
+    hidden_machines_.clear();
     request_save();
 }
 

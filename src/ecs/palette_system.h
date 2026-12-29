@@ -615,6 +615,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         bool showHidden = false;
         bool spacesHold = false;
         std::string hidePattern;
+        std::vector<std::string> hiddenMachines;
         std::vector<hanabi::shortcuts::Command> commands;
         std::vector<std::string> openTabs;
         std::vector<std::array<std::string, 3>> shelves;  // id, name, query
@@ -633,6 +634,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         key.showHidden = Settings::get().get_show_hidden_sessions();
         key.spacesHold = spaces_hold_data(app);
         key.hidePattern = Settings::get().get_hide_sessions_matching();
+        key.hiddenMachines = Settings::get().get_hidden_machines();
         key.commands = hanabi::menu_catalog::palette_commands([](auto c) {
             return menubar_command_enabled(static_cast<int>(c));
         });
@@ -761,6 +763,7 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
         rules.showHidden = key.showHidden;
         rules.hidePattern = key.hidePattern;
         rules.showAutomation = key.showAutomation;
+        rules.hiddenMachines = key.hiddenMachines;
         // Sessions as the rows they'll become, plus the three facts the
         // order reads. The archived half comes off packed probes: an
         // open used to unpack and copy the whole archive to learn its
