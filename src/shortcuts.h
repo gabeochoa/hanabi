@@ -64,6 +64,16 @@ enum class Command : int {
     // because settling is the reversible filing: new activity undoes
     // it on its own, so a key pressed by mistake costs nothing.
     SettleThread,
+    // File > Pin Thread, on Cmd+Shift+P beside settle's Cmd+Shift+S.
+    // Pinning used to need a menu or the opt-in triage keys, which made
+    // the commonest filing act the one with no chord of its own. It
+    // toggles, where settle doesn't: a pin is visible at the top of the
+    // list, so a second press can't hide anything by mistake.
+    PinThread,
+    // File > Mark Read or Unread. Unassigned, the way it ships
+    // elsewhere: it's a command you can give a chord to, not one that
+    // should claim a letter from everyone who never triages by key.
+    ToggleThreadRead,
     // Help > Report a Bug (the reference's 0.8.9 bug report). Unassigned.
     ReportBug,
     FocusPreviousPane,
@@ -125,16 +135,6 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
-    // File > Pin Thread, on Cmd+Shift+P beside settle's Cmd+Shift+S.
-    // Pinning used to need a menu or the opt-in triage keys, which made
-    // the commonest filing act the one with no chord of its own. It
-    // toggles, where settle doesn't: a pin is visible at the top of the
-    // list, so a second press can't hide anything by mistake.
-    PinThread,
-    // File > Mark Read or Unread. Unassigned, the way it ships
-    // elsewhere: it's a command you can give a chord to, not one that
-    // should claim a letter from everyone who never triages by key.
-    ToggleThreadRead,
     Count,
 };
 
@@ -402,6 +402,17 @@ inline constexpr std::array<Definition,
          "File",
          {afterhours::keys::S,
           static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
+        {Command::PinThread,
+         "thread.pin",
+         "Pin Thread",
+         "File",
+         {afterhours::keys::P,
+          static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
+        {Command::ToggleThreadRead,
+         "thread.toggleRead",
+         "Mark Read or Unread",
+         "File",
+         {},},
         {Command::ReportBug,
          "report_bug",
          "Report a Bug\xe2\x80\xa6",
@@ -652,17 +663,6 @@ inline constexpr std::array<Definition,
          "toggle_web_panel",
          "Open Web Panel",
          "View",
-         {},},
-        {Command::PinThread,
-         "thread.pin",
-         "Pin Thread",
-         "File",
-         {afterhours::keys::P,
-          static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
-        {Command::ToggleThreadRead,
-         "thread.toggleRead",
-         "Mark Read or Unread",
-         "File",
          {},},
     }};
 
