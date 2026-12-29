@@ -399,6 +399,13 @@ struct OutgoingMessage {
     Apply apply = Apply::AfterToolRound;
     [[nodiscard]] bool interrupt() const { return apply == Apply::Interrupt; }
     bool attachment_delivery_started = false;
+    // A create started in the background: when it lands, the reader
+    // stays on the fresh draft instead of following it into the new
+    // thread. Local only, like the target -- the server is never
+    // told, because where a window sits isn't its fact to keep. A
+    // refused create still restores the draft and brings the reader
+    // back in front of it, background or not.
+    bool stay_on_draft = false;
     OutgoingTarget target;
 };
 

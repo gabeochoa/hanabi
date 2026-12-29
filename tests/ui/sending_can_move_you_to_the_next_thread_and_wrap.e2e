@@ -1,0 +1,74 @@
+# Command-Return in an idle thread sends and opens the next thread in
+# the list's own order, the same order Option-Down steps through.
+# Past the last thread it wraps to a new one instead of going nowhere.
+# The send is read back from the backend each time: opening the right
+# thread wouldn't mean much if the words hadn't left first.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","send_chords":true}
+require_thread t2
+wait_frames 14
+click_ui composer_reply_input
+type "take it from here"
+key CMD+ENTER
+wait_frames 60
+expect_backend_message t2 take it from here
+expect_open t4
+# Walk to the end of the list the ordinary way, then send past it.
+wait_frames 10
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+key ALT+DOWN
+wait_frames 8
+expect_open r11
+click_ui composer_reply_input
+type "last one for today"
+key CMD+ENTER
+wait_frames 60
+expect_backend_message r11 last one for today
+expect_open -
+expect_text "Thread name (optional)"
+expect_input_text composer_reply_input ""

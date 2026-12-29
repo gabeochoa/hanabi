@@ -170,14 +170,22 @@ struct CommandInfo {
 // putting the caret back in the composer, and opening the row menu
 // from the keyboard are all things the app already does for a mouse or
 // an Escape press; before this registry there was no command to bind
-// them to, because the bindable set was the menu. Only the row menu
-// ships with a chord, and only while a list cursor exists to open it
-// for -- the rest are there to be bound, not to claim keys.
+// them to, because the bindable set was the menu. The composer
+// sends join them for the same reason: a rule may put "send and go
+// to the next thread" on a key of its own. Only the row menu and
+// editing a queued message ship with a chord here, each only while
+// the thing it acts on exists -- the Return chords stay with the
+// composer, which is the one place that knows what Return means.
 inline const std::vector<CommandInfo>& extra_commands() {
     static const std::vector<CommandInfo> all{
         {"close_panel", "Close Panel", "Keyboard", std::nullopt},
         {"close_find", "Close Find Bar", "Keyboard", std::nullopt},
         {"focus_composer", "Focus Composer", "Keyboard", std::nullopt},
+        {"send_in_background", "Start in Background", "Keyboard", std::nullopt},
+        {"send_and_new_thread", "Send and Open a New Thread", "Keyboard", std::nullopt},
+        {"send_and_next_thread", "Send and Go to the Next Thread", "Keyboard", std::nullopt},
+        {"steer_queued_message", "Steer the Queued Message Now", "Keyboard", std::nullopt},
+        {"edit_queued_message", "Edit the Queued Message", "Keyboard", std::nullopt},
         {"show_row_menu", "Menu for the Focused Row", "Keyboard", std::nullopt},
         {"star_current_conversation", "Star or Unstar Current Conversation", "Keyboard",
          std::nullopt},
@@ -345,6 +353,15 @@ inline Registry build(const shortcuts::Bindings& bindings,
     }
     out.rules.push_back({{afterhours::keys::F10, shortcuts::ShiftModifier},
                          "show_row_menu", *parse_when("listCursor"), false});
+    // Option-Up is Previous Conversation everywhere except the one
+    // place a queued message is waiting under the caret, where the
+    // send chords give it the message instead. Plain Up already
+    // edits the queue from the first line; this chord reaches it
+    // from anywhere in a longer draft.
+    out.rules.push_back({{afterhours::keys::UP, shortcuts::OptionModifier},
+                         "edit_queued_message",
+                         *parse_when("composerFocus && queuedMessage && sendChords"),
+                         false});
     for (const auto& rule : reader) out.rules.push_back(rule);
     return out;
 }

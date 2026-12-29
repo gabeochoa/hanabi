@@ -18,8 +18,12 @@ TARGET = ", ".join(TARGETS)
 COMPONENTS = "src/ecs/components.h"
 # render_composer: the @ picker's one catalog read, memoised on the draft and
 # sessionCatalogRevision (ui/thread_mention.h) -- not a per-frame walk.
-ACCESS_BASELINE = {"render_digest": 1, "render_home": 1, "render_composer": 1}
-WALK_BASELINE = {"render_digest": 1}
+# route_submission: the list's order, read only on the frame a chord sends
+# and moves on, because sorting after the send touched the thread would
+# move "next" somewhere the reader never saw.
+ACCESS_BASELINE = {"render_digest": 1, "render_home": 1, "render_composer": 1,
+                   "route_submission": 1}
+WALK_BASELINE = {"render_digest": 1, "route_submission": 1}
 
 SIGNATURE = re.compile(
     r"^(?:    )?(?:[A-Za-z_][\w:<>,*& ]*?[ *&])?(?:\w+::)?([A-Za-z_]\w*)\(", re.M

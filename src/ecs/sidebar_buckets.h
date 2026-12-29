@@ -307,6 +307,21 @@ inline bool sidebar_visible(const Row& s,
     return true;
 }
 
+// The visible roots in the list's own order: what the conversation
+// chords step through, and what a send that moves on takes its next
+// thread from. One list, so Next Conversation and sending-and-moving
+// can't disagree about what comes after here.
+inline std::vector<const api::SessionSummary*> conversation_order(
+    const std::vector<api::SessionSummary>& sessions,
+    const VisibilityRules& rules) {
+    std::vector<const api::SessionSummary*> rows;
+    for (const auto& s : sessions)
+        if (s.parent_id.empty() && sidebar_visible(s, rules) && !is_archived(s))
+            rows.push_back(&s);
+    std::sort(rows.begin(), rows.end(), sidebar_before<>);
+    return rows;
+}
+
 inline bool title_matches(const std::string& title, const std::string& q) {
     return q.empty() || fmtutil::contains_lower(title, q);
 }

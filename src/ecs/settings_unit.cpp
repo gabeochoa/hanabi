@@ -1119,8 +1119,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "usage_data")
         help = "Chime, finished banner and sidebar sort only.";
     else if (id == "send_chords")
-        help = "Command-Shift-Return swaps Steer and Queue; "
-               "Command-Option-Return sends now.";
+        help = "Command-Return sends and moves on, or starts a "
+               "thread in the background.";
     else if (id == "escape_stops") help = "Off, Esc clears the composer.";
     else if (id == "native_diffs") help = "Off, diffs open in your browser.";
     else if (id == "jump_latest") help = "Only if you left at the bottom.";

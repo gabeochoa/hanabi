@@ -430,6 +430,23 @@ static void test_last_matching_rule_wins_and_defaults_carry_over() {
     kb::Context cursor;
     cursor.set("listCursor", true);
     CHECK(registry.resolve(menu, cursor)->id == "show_row_menu");
+    // Option-Up edits the queue only in the composer, with something
+    // queued and the experiment on. Everywhere else the menu keeps it.
+    const Shortcut optUp{afterhours::keys::UP, OptionModifier};
+    CHECK(registry.resolve(optUp, plain)->id == "previous_conversation");
+    kb::Context queue;
+    queue.set("composerFocus", true);
+    queue.set("queuedMessage", true);
+    CHECK(registry.resolve(optUp, queue)->id == "previous_conversation");
+    queue.set("sendChords", true);
+    CHECK(registry.resolve(optUp, queue)->id == "edit_queued_message");
+    queue.set("composerFocus", false);
+    CHECK(registry.resolve(optUp, queue)->id == "previous_conversation");
+    // The sends a rule can name are all in the registry.
+    for (const char* id : {"send_in_background", "send_and_new_thread",
+                           "send_and_next_thread", "steer_queued_message",
+                           "edit_queued_message"})
+        CHECK(kb::find_command(registry.commands, id) != nullptr);
     // chord_for never advertises a chord a later rule took away.
     CHECK(!registry.chord_for("close_panel", both));
     CHECK(registry.chord_for("close_find", both) == std::optional(cmdW));

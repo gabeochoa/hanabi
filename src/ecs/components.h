@@ -1968,8 +1968,23 @@ struct AppComponent : public afterhours::BaseComponent {
         bool withShift = false;
         bool withOption = false;
         SendChord chord = SendChord::None;
+        // Set only by a named keybinding command, which says where
+        // the send should leave you outright instead of asking the
+        // chord table. The router still refuses a destination the
+        // place can't honour, like a background start with no draft.
+        std::optional<hanabi::send_chords::Destination> destination;
     };
     std::optional<ComposerSubmission> composerSubmit;
+    // A send or queue command a keybinding rule asked for, with the
+    // pane it was asked in. The command system can't snapshot a
+    // composer -- the draft, its files and its queue are the
+    // composer's -- so it parks the ask here and that pane's
+    // composer takes it on the frame it builds.
+    struct ComposerAction {
+        hanabi::send_chords::Action action;
+        int pane = 0;
+    };
+    std::optional<ComposerAction> requestComposerAction;
     // Each pane's composer field entity, filed by the build that made
     // it, so the send router can find the caret before anything builds.
     std::vector<long long> composerFieldEntities;

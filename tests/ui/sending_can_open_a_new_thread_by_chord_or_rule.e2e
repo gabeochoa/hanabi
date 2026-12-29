@@ -1,0 +1,22 @@
+# Command-Option-Return in an idle thread sends and opens a new
+# thread. A keybinding rule can name the same send, which matters
+# because the rule is its own opt-in: this script's experiment is on
+# for the chord, and the rule still has to reach the composer through
+# the registry rather than a second implementation.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","send_chords":true,"keybindings":[{"key":"cmd+shift+g","command":"send_and_next_thread","when":"composerFocus"}]}
+require_thread t2
+wait_frames 14
+click_ui composer_reply_input
+type "by rule"
+key CMD+SHIFT+G
+wait_frames 60
+expect_backend_message t2 by rule
+expect_open t4
+click_ui composer_reply_input
+type "fresh page please"
+key CMD+ALT+ENTER
+wait_frames 60
+expect_backend_message t4 fresh page please
+expect_open -
+expect_text "Thread name (optional)"

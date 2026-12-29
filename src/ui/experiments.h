@@ -48,7 +48,7 @@ struct Case {
 
 inline constexpr std::array<Case, 10> kCases{{
     {"sendChords", "Send chords",
-     "Modifier chords that queue or send a message now while a turn runs.",
+     "Chords that send and move on, start a thread in the background, or act on the queue.",
      false, Availability::Live, Place::Labs, "", "get_send_chords()"},
     {"nodePickerKinds", "Node picker kinds", "Kinds in the node picker.",
      true, Availability::Live, Place::Labs, "", "get_node_picker_kinds()"},

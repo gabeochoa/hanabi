@@ -1049,11 +1049,14 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         api::OutgoingMessage message = std::move(*app.requestKickoff);
         app.requestKickoff.reset();
         // Only the nodes this create actually took leave staging. A
-        // launcher create carries none and must not clear New Chat's.
-        if (!message.node_ids.empty() && message.node_ids == app.pendingNodeIds) {
+        // launcher create carries none and must not clear New Chat's,
+        // and a background start leaves its nodes staged on purpose:
+        // the fresh draft keeps the same setup, nodes included.
+        if (!message.stay_on_draft && !message.node_ids.empty() &&
+            message.node_ids == app.pendingNodeIds) {
             app.pendingNodeId.clear();
             app.pendingNodeIds.clear();
-        } else if (message.node_ids.size() == 1 &&
+        } else if (!message.stay_on_draft && message.node_ids.size() == 1 &&
                    message.node_ids.front() == app.pendingNodeId &&
                    app.pendingNodeIds.empty()) {
             app.pendingNodeId.clear();
@@ -1110,7 +1113,11 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
             if (verdict.ok()) release_sent_attachments(message);
             if (sessionExists) {
                 // The name was spent by the create that made a thread.
-                if (!message.title.empty()) app.newThreadName.clear();
+                // A background start spent it at dispatch, so a name
+                // typed for the fresh draft while the create ran is
+                // not this create's to clear.
+                if (!message.title.empty() && !message.stay_on_draft)
+                    app.newThreadName.clear();
                 // An unnamed create under automatic naming sent no
                 // title, so the server may still be naming this thread:
                 // surfaces draw the pending label until a name lands
@@ -1136,9 +1143,15 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                     app.nodeAttachQueue.emplace_back(verdict.session_id,
                                                      message.node_ids[i]);
                 app.requestListRefresh = true;
-                app.requestOpenTab = verdict.session_id;
-                app.requestOpenTabPane = app.kickoffPaneIndex;
-                app.requestOpenTabKeep = true;
+                // A clean background create doesn't open what it made.
+                // Any other ending does, background or not, because a
+                // refused or unheard first message needs the reader
+                // in front of it more than it needs a fresh draft.
+                if (!(message.stay_on_draft && verdict.ok())) {
+                    app.requestOpenTab = verdict.session_id;
+                    app.requestOpenTabPane = app.kickoffPaneIndex;
+                    app.requestOpenTabKeep = true;
+                }
                 message.target.session_id = verdict.session_id;
                 message.target.draft_key = verdict.session_id;
             }
@@ -1153,6 +1166,9 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 app.pendingNodeId = message.node_id;
             }
             if (verdict.restore_draft) {
+                if (message.stay_on_draft && !sessionExists &&
+                    app.newThreadName.empty())
+                    app.newThreadName = message.title;
                 restore_to_composer(app.kickoffPaneIndex,
                                     message.target.draft_key, message,
                                     verdict.notice);

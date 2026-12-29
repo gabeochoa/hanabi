@@ -116,16 +116,33 @@ struct TooltipSystem : afterhours::System<UIContext<InputAction>> {
 
    private:
     static constexpr float kHintRowH = 22.0f;
-    static constexpr float kHintW = 230.0f;
-    static constexpr float kHintChordW = 132.0f;
+    static constexpr float kHintW = 242.0f;
+    static constexpr float kHintChordW = 88.0f;
 
     static void draw_send_hint_card(UIContext<InputAction>& ctx,
                                     const hanabi::surface::Rect& anchor,
                                     const std::string& control) {
         auto* app = find_singleton<AppComponent>();
-        const bool running = app != nullptr && app->should_steer_open();
+        hanabi::send_chords::Place place;
+        if (app != nullptr) {
+            const auto target = app->current_composer_target();
+            place.draft = target.session_id.empty();
+            place.running = !place.draft &&
+                            (app->sending_for(target.session_id) ||
+                             app->should_steer(target));
+            place.editing_queued = app->held_edit(target.session_id) != nullptr;
+            place.cmd_return_sends =
+                Settings::get().get_send_key() == hanabi::kSendKeyCmdReturn;
+            if (!place.draft)
+                for (const auto& row : app->queue_rows(
+                         target.session_id,
+                         app->pane().openSession ? &*app->pane().openSession
+                                                 : nullptr))
+                    place.queued = place.queued ||
+                                   row.kind == hanabi::composer_queue::Kind::Server;
+        }
         const auto rows = hanabi::send_chords::hint_rows(
-            running, hanabi::send_chords::mode_from_key(Settings::get().get_apply_mode()));
+            place, hanabi::send_chords::mode_from_key(Settings::get().get_apply_mode()));
         const float h = kHintRowH * static_cast<float>(rows.size()) + 8.0f;
         const auto at = hanabi::surface::place_tooltip(anchor, kHintW, h, ctx.screen_width,
                                                        ctx.screen_height);
