@@ -3635,7 +3635,7 @@ class MockClient : public Client {
         "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_STRESS_ARCHIVED_COUNT", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
         "HANABI_BRAKES_DEMO",      "HANABI_PLAN_DEMO",
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
-        "HANABI_MODEL_DEMO",       "HANABI_COMPACT_DEMO", "HANABI_COMPOSER_DEMO",
+        "HANABI_MODEL_DEMO", "HANABI_DISPLAY_DEMO", "HANABI_COMPACT_DEMO", "HANABI_COMPOSER_DEMO",
         "HANABI_ARTIFACT_DEMO",    "HANABI_MOCK_ARTIFACT_FAIL_ONCE",
         "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
         "HANABI_ELEMENTS_DEMO", "HANABI_ELEMENTS_KINDS", "HANABI_ELEMENTS_CHART", "HANABI_ELEMENTS_TREE",
@@ -5347,6 +5347,134 @@ class MockClient : public Client {
             v.push_back(std::move(s));
         }
 
+        // DISPLAY-MODE FIXTURE: one ordinary turn with every row a display
+        // mode has an opinion about -- thinking, successful calls, a short
+        // sub-agent update a later reply replaces, an approval, and a call
+        // that timed out -- plus a second thread whose turns are taller
+        // than a window, so turn stepping and the landing position can be
+        // told apart from a scroll that merely moved. Invented data, seeded
+        // only under HANABI_DISPLAY_DEMO.
+        if (const char* dd = std::getenv("HANABI_DISPLAY_DEMO");
+            dd && *dd && std::string(dd) != "0") {
+            Session s;
+            s.summary = calm("rdisplay", "fix the empty-album export",
+                             hrs_ago(1), "active", ThreadState::Unknown,
+                             "display mode fixture");
+            const auto call = [](const char* id, const char* name,
+                                 const char* text, const char* result,
+                                 const char* status, int64_t at,
+                                 int64_t ms) {
+                Message m{id, Role::Tool, text, at, name};
+                m.kind = EventKind::ToolCall;
+                m.tool_result = result;
+                m.tool_status = status;
+                m.tool_duration_ms = ms;
+                m.tool_intent_ms = at * 1000;
+                m.tool_settled_ms = at * 1000 + ms;
+                return m;
+            };
+            Message think{"dm2", Role::Assistant,
+                          "The exporter probably waits for a first photo "
+                          "that never arrives. I'll read the queue before "
+                          "touching it.",
+                          hrs_ago(2) + 60, "thinking"};
+            think.kind = EventKind::Thinking;
+            think.thinking_duration_ms = 9000;
+            Message wake{"dm7", Role::System,
+                         "The probe reproduced the stall with an empty "
+                         "album and no other changes.",
+                         hrs_ago(2) + 420,
+                         "sub-agent 'export probe' finished (completed)"};
+            wake.kind = EventKind::Delivery;
+            wake.wake_detail = "subscription: sub-7\nkind: child";
+            Message ask{"dm10", Role::System,
+                        "Run the full export suite against the sample "
+                        "library? It rewrites the sample thumbnails.",
+                        hrs_ago(2) + 600, "bash"};
+            ask.kind = EventKind::Ask;
+            ask.ask_mut().kind = "approval";
+            ask.ask_mut().tool = "bash";
+            ask.ask_mut().action = "accept";
+            ask.ask_mut().by = "user";
+            ask.ask_mut().answer = "Approved for this run.";
+            ask.ask_mut().settled_at = hrs_ago(2) + 660;
+            s.messages = {
+                {"dm1", Role::User,
+                 "The photo export stalls whenever an album is empty. Can "
+                 "you find why and fix it without changing non-empty "
+                 "exports?",
+                 hrs_ago(2), ""},
+                think,
+                {"dm3", Role::Assistant,
+                 "I'll trace the queue first, then check what an empty "
+                 "album hands it.",
+                 hrs_ago(2) + 120, ""},
+                call("dm4", "grep", "wait_for_first_photo",
+                     "src/export/album_queue.cpp:88", "completed",
+                     hrs_ago(2) + 180, 400),
+                {"dm5", Role::Assistant,
+                 "The queue waits for a first photo before it will close "
+                 "the album, so an empty one never closes.",
+                 hrs_ago(2) + 240, ""},
+                call("dm6", "read", "src/export/album_queue.cpp",
+                     "void AlbumQueue::close_album()", "completed",
+                     hrs_ago(2) + 300, 900),
+                {"dm6a", Role::Assistant,
+                 "The close path confirms it: no first photo, no close.",
+                 hrs_ago(2) + 360, ""},
+                wake,
+                {"dm8", Role::Assistant,
+                 "The probe agrees, so I'll close empty albums at once "
+                 "and leave the photo path alone.",
+                 hrs_ago(2) + 480, ""},
+                call("dm9", "edit", "src/export/album_queue.cpp",
+                     "@@ -84,6 +84,8 @@\n+  if (album.empty()) return "
+                     "finish(album);",
+                     "completed", hrs_ago(2) + 540, 700),
+                ask,
+                call("dm11", "bash", "zig build test -- export-full",
+                     "[timed out] thumbnail cache did not answer in 120s",
+                     "failed", hrs_ago(2) + 720, 120000),
+                {"dm12", Role::Assistant,
+                 "The empty case is fixed, and the queue's own tests "
+                 "pass. The full suite timed out in the thumbnail cache, "
+                 "though, so I haven't called that green.",
+                 hrs_ago(1), ""},
+            };
+            s.messages.back().run_outcome = "completed";
+            v.push_back(std::move(s));
+
+            Session turns;
+            turns.summary = calm("rturns", "plan the reading room",
+                                 hrs_ago(1), "active", ThreadState::Unknown,
+                                 "turn stepping fixture");
+            const char* prompts[] = {
+                "First prompt: where should the shelves go?",
+                "Second prompt: what about the light?",
+                "Third prompt: can the desk stay?",
+                "Fourth prompt: what does it cost?",
+                "Fifth prompt: when can we start?",
+            };
+            for (int t = 0; t < 5; ++t) {
+                turns.messages.push_back(
+                    {"rt-u" + std::to_string(t), Role::User, prompts[t],
+                     hrs_ago(6 - t), ""});
+                std::string reply =
+                    "Answer " + std::to_string(t + 1) + " begins here.\n\n";
+                for (int k = 0; k < 14; ++k)
+                    reply +=
+                        "The room keeps its easy chair by the window, and "
+                        "the shelves carry the wall without crowding the "
+                        "door or stealing the morning light from the desk."
+                        "\n\n";
+                reply += "Answer " + std::to_string(t + 1) + " ends here.";
+                turns.messages.push_back(
+                    {"rt-a" + std::to_string(t), Role::Assistant, reply,
+                     hrs_ago(6 - t) + 600, ""});
+            }
+            v.push_back(std::move(turns));
+        }
+
         // SERVING-MODEL FIXTURE: one thread answered by a fallback model,
         // one pinned to a model of its own. Seeded only under
         // HANABI_MODEL_DEMO.
@@ -5674,6 +5802,73 @@ class MockClient : public Client {
                  "@@ -1,3 +1,4 @@\n fn retry_budget() -> u32 {\n-    5\n+    8\n"
                  "+    // room for the fifth attempt\n }\n```\n\n"
                  "And a plain block for comparison:\n\n```rust\nfn a() {}\n```",
+                 hrs_ago(1), ""},
+            };
+            v.push_back(std::move(s));
+        }
+        if (const char* dd = std::getenv("HANABI_DIFF_DEMO"); dd && *dd == '2') {
+            // One function the formatter reindented whole, with a handful
+            // of real changes inside the noise: the patch a reader needs
+            // split layout and hidden whitespace for. Thirteen of its
+            // twenty changed lines differ only in whitespace.
+            Session s;
+            s.summary = calm("rdiffwide", "the retry policy refactor", hrs_ago(1), "active",
+                             ThreadState::Unknown, "diff card fixture");
+            s.messages = {
+                {"dw1", Role::User, "show me the refactor", hrs_ago(2), ""},
+                {"dw2", Role::Assistant,
+                 "The formatter touched the whole function. The real changes are the "
+                 "ceiling, the backoff cap, and the metrics.\n\n```diff\n"
+                 "--- a/harvest/retry_policy.cpp\n"
+                 "+++ b/harvest/retry_policy.cpp\n"
+                 "@@ -5,26 +5,26 @@\n"
+                 " namespace harvest {\n"
+                 " \n"
+                 " RetryPlan retry_plan_for(const Batch& batch, const Clock& clock, const Limits& limits) {\n"
+                 "-  const int attempts   = batch.attempts_so_far();\n"
+                 "-  const auto age       = clock.now() - batch.created_at();\n"
+                 "-  const auto ceiling   = std::chrono::seconds(30);\n"
+                 "-  const auto window    = limits.window_for(batch.kind(), batch.region());\n"
+                 "-  const bool exhausted = attempts >= limits.max_attempts;\n"
+                 "-  if (exhausted || age > ceiling) {\n"
+                 "-    return RetryPlan::give_up(batch.id(), \"retry budget exhausted\");\n"
+                 "-  }\n"
+                 "-  if (!window.contains(clock.now())) {\n"
+                 "-    return RetryPlan::wait_until(batch.id(), window.next_open(clock.now()));\n"
+                 "-  }\n"
+                 "-  const auto base      = std::chrono::milliseconds(250<<attempts);\n"
+                 "-  const auto jitter    = jitter_for(batch.id(), attempts, limits.jitter_seed);\n"
+                 "-  const auto delay     = std::min(base+jitter, ceiling);\n"
+                 "-  const auto deadline  = clock.now() + delay;\n"
+                 "-  // Legacy batches predate the deadline field and need the old path.\n"
+                 "-  const bool legacy    = batch.version() < 3;\n"
+                 "-  const auto priority  = priority_for(batch.kind(), attempts, age);\n"
+                 "-  log_retry(batch.id(), attempts+1, delay, priority);\n"
+                 "-  return RetryPlan{batch.id(), attempts + 1, deadline, priority, legacy, \"scheduled\"};\n"
+                 "+    const int attempts = batch.attempts_so_far();\n"
+                 "+    const auto age = clock.now() - batch.created_at();\n"
+                 "+    const auto ceiling = std::chrono::seconds(45);\n"
+                 "+    const auto window = limits.window_for(batch.kind(), batch.region());\n"
+                 "+    const bool exhausted = attempts >= limits.max_attempts || batch.cancelled();\n"
+                 "+    if (exhausted || age > ceiling) {\n"
+                 "+        return RetryPlan::give_up(batch.id(), \"retry budget exhausted\");\n"
+                 "+    }\n"
+                 "+    if (!window.contains(clock.now())) {\n"
+                 "+        return RetryPlan::wait_until(batch.id(), window.next_open(clock.now()));\n"
+                 "+    }\n"
+                 "+    const auto base = std::chrono::milliseconds(250 << std::min(attempts, 6));\n"
+                 "+    const auto jitter = jitter_for(batch.id(), attempts, limits.jitter_seed);\n"
+                 "+    const auto delay = std::min(base + jitter, ceiling - age);\n"
+                 "+    const auto deadline = clock.now() + delay;\n"
+                 "+    const auto priority = priority_for(batch.kind(), attempts, age);\n"
+                 "+    metrics::count(\"retry.scheduled\", batch.kind(), batch.region());\n"
+                 "+    metrics::gauge(\"retry.delay_ms\", delay.count(), batch.kind());\n"
+                 "+    log_retry(batch.id(), attempts + 1, delay, priority);\n"
+                 "+    return RetryPlan{batch.id(), attempts + 1, deadline, priority, \"scheduled after backoff\"};\n"
+                 " }\n"
+                 " \n"
+                 " bool should_retry(const Batch& batch) {\n"
+                 "```",
                  hrs_ago(1), ""},
             };
             v.push_back(std::move(s));

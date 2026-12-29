@@ -1,0 +1,29 @@
+# NATIVE ARM, real input: a reader's rule makes Cmd+W close the find
+# bar while find holds the caret, and the same chord keeps closing the
+# tab everywhere else. A bad rule in the same list drops on its own
+# with a warning, and the good rule beside it still works -- that's
+# the whole point of judging rules one at a time.
+#
+# This only proves anything in a real window. AppKit answers a Cmd
+# chord through the main menu before the app can poll it, so the
+# headless arm would pass against an implementation whose chords
+# never arrive on a Mac.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark","keybindings":[{"key":"cmd+w","command":"close_the_moon"},{"key":"cmd+w","command":"close_find","when":"findFocus"}]}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 16
+native_mode on
+wait_frames 4
+expect_text "Keybinding rule 1 was ignored"
+native_key 3 f cmd
+wait_frames 12
+expect_focused find_input
+assert_ui find_bar hidden=false
+native_key 13 w cmd
+wait_frames 12
+expect_no_ui find_bar
+expect_open t2
+# The clause doesn't hold any more, so the chord is the menu's again.
+native_key 13 w cmd
+wait_frames 16
+expect_open t6

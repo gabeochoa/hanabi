@@ -1,0 +1,19 @@
+# NATIVE ARM, real input: with the quit shortcut set to press twice,
+# one Cmd+Q says what it wants, and a second press after the window
+# has passed starts over instead of quitting.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","quit_shortcut_mode":"double"}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 16
+native_mode on
+wait_frames 4
+native_key 12 q cmd
+wait_frames 8
+expect_text "Press Cmd+Q again to quit"
+expect_open t2
+wait_wall 1.2
+native_key 12 q cmd
+wait_frames 8
+expect_text "Press Cmd+Q again to quit"
+expect_open t2
+quit_sheet_expect closed

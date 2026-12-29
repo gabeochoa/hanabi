@@ -1127,6 +1127,28 @@ static void test_appearance_context_and_chip_defaults_round_trip() {
     s.set_tool_fold("t-chose", 0);
     CHECK(s.has_tool_fold("t-chose"));
     CHECK(s.get_tool_fold("t-chose") == 0);
+    // The display modes default to what Hanabi has always drawn, round-trip,
+    // and refuse a mode this build doesn't have.
+    CHECK(s.get_tool_calls_in_chat() == "show_all");
+    CHECK(s.get_response_streaming() == "live");
+    CHECK(!s.get_fold_background_updates());
+    CHECK(s.get_render_math());
+    CHECK(!s.get_open_at_last_message());
+    s.set_tool_calls_in_chat("zen");
+    s.set_response_streaming("paragraph");
+    s.set_fold_background_updates(true);
+    s.set_render_math(false);
+    s.set_open_at_last_message(true);
+    s.load_save_file();
+    CHECK(s.get_tool_calls_in_chat() == "zen");
+    CHECK(s.get_response_streaming() == "paragraph");
+    CHECK(s.get_fold_background_updates());
+    CHECK(!s.get_render_math());
+    CHECK(s.get_open_at_last_message());
+    s.set_tool_calls_in_chat("whisper");
+    s.set_response_streaming("sentence");
+    CHECK(s.get_tool_calls_in_chat() == "show_all");
+    CHECK(s.get_response_streaming() == "live");
 }
 
 // The settings file applies once per value. This is the whole precedence
@@ -1371,6 +1393,19 @@ static void test_pin_prompt_at_top_starts_off_and_round_trips() {
     s.set_pin_prompt_at_top(false);
     s.load_save_file();
     CHECK(!s.get_pin_prompt_at_top());
+}
+
+static void test_broadcast_mode_starts_off_and_round_trips() {
+    std::printf("test_broadcast_mode_starts_off_and_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(!s.get_broadcast_mode());
+    s.set_broadcast_mode(true);
+    s.load_save_file();
+    CHECK(s.get_broadcast_mode());
+    s.set_broadcast_mode(false);
+    s.load_save_file();
+    CHECK(!s.get_broadcast_mode());
 }
 
 // Every composer chip starts visible, and hiding one survives a reload
@@ -1711,6 +1746,7 @@ int main() {
     test_tasks_in_companion_round_trips();
     test_load_earlier_automatically_round_trips();
     test_pin_prompt_at_top_starts_off_and_round_trips();
+    test_broadcast_mode_starts_off_and_round_trips();
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();

@@ -209,7 +209,7 @@ std::vector<std::string> MainPaneSystem::paintable_lines(const api::Message& m,
             continue;
         }
         // Display math is painted as its typeset (or preserved) lines.
-        if (const auto math = hanabi::display_math::block_at(body, start)) {
+        if (const auto math = display_math_at(body, start)) {
             for (const std::string& drawn : display_math_drawn(math->source))
                 out.push_back(drawn);
             start = math->after;

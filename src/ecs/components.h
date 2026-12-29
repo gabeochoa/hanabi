@@ -116,6 +116,7 @@ enum class EscapeIntent {
     CloseShortcuts,
     CloseBugReport,
     CloseMarkup,
+    CloseCaptureHelper,
     CloseCompanion,
     CloseSettings,
     CloseFind,
@@ -1506,9 +1507,20 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string app;
     };
     std::optional<CapturePress> requestCapture;
-    std::future<std::pair<int, std::string>> captureFuture;  // {code, path-or-detail}
-    std::string capturePath, captureApp;
+    struct CaptureOutcome {
+        int code = 0;       // native_capture_window's
+        std::string detail;
+        int textCode = -1;  // -1 text wasn't asked for; else native_capture_app_text's
+        std::string text;   // the app-text file's contents, on success
+    };
+    std::future<CaptureOutcome> captureFuture;
+    std::string capturePath, captureTextPath, captureApp;
     bool captureRefusedOnce = false;
+    bool captureTextRefusedOnce = false;
+    // The guided permission helper (ecs/capture_helper_system.h): opened by a
+    // refusal granting can fix, by switching app text on without its grant,
+    // or from Settings > Permissions.
+    bool captureHelperOpen = false;
     // People's photos (person_id -> a local file, or none), asked for by whoever
     // draws a person: at most four in flight, each asked once a launch.
     struct PeoplePhotos {
@@ -1580,6 +1592,7 @@ struct AppComponent : public afterhours::BaseComponent {
     std::map<int, std::vector<std::string>> paneJourney;
     std::map<int, int> paneJourneyAt;
     int requestDayStep = 0;
+    int requestTurnStep = 0;
 
     // The command palette (Cmd+K): a query and a cursor over the rows it
     // ranks. Its state lives here rather than in the system's own locals
@@ -1764,6 +1777,14 @@ struct AppComponent : public afterhours::BaseComponent {
     // Home and the smart views. Empty = no cursor; the first arrow press puts
     // one on the nearest end of the list.
     std::string listCursorId;
+    // Where that row sat on screen last frame, published by the card
+    // that drew it. Shift+F10 opens the row's menu from the row
+    // itself, the way a right-click opens it from the pointer; a
+    // width of zero means no frame has drawn the cursor row yet.
+    float listCursorRectX = 0.0f;
+    float listCursorRectY = 0.0f;
+    float listCursorRectW = 0.0f;
+    float listCursorRectH = 0.0f;
     // Test/screenshot only: a run of text to pre-select in the transcript, so
     // the selection band can be captured without a live drag. Empty normally.
     std::string selectDemo;
@@ -3969,7 +3990,8 @@ inline bool overlay_up(const AppComponent& app) {
     return app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
            app.connectService.open ||
            app.showShortcuts || app.showAuth || app.paletteOpen ||
-           app.showBugReport || app.markupOpen || app.companionCovers;
+           app.showBugReport || app.markupOpen || app.captureHelperOpen ||
+           app.companionCovers;
 }
 
 inline bool composer_strip_surface_up(const AppComponent& app) {

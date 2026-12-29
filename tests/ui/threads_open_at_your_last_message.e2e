@@ -1,0 +1,9 @@
+# With the landing choice on, a first open stands on the reader's newest
+# prompt rather than the bottom of a reply taller than the window.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","background":"off","open_at_last_message":true}
+# env: HANABI_DISPLAY_DEMO=1 HANABI_OPEN=rturns
+require_thread rturns
+wait_frames 24
+expect_text "Fifth prompt"
+expect_text "Answer 5 begins here."
+expect_no_text "Answer 5 ends here."
