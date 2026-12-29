@@ -668,8 +668,9 @@ bool run(AppComponent& app, const std::string& sessionId,
 // Everything build() read, folded into one number a cache key can carry
 // a frame without building a menu to find out whether it changed. It
 // lives beside build() on purpose: a verb that starts reading new
-// state has to add that state here in the same edit, or the palette
-// will hold the old row until something else moves.
+// state has to add that state here in the same edit, or count it into
+// the per-thread revision below, or the palette will hold the old row
+// until something else moves.
 std::uint64_t signature(AppComponent& app, const std::string& sessionId,
                         const std::string& orderKey) {
     const auto* target = app.find_summary(sessionId);
