@@ -618,11 +618,39 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
         : 0.0f;
     const float actionsW =
         24.0f * 4.0f + 8.0f * 3.0f + (running ? workingW + 8.0f : 0.0f);
+    // Which machine this is, beside the title. The theme already says
+    // it to somebody who's learned the colours, and the pill is how
+    // they learn them; the swatch is the same fact for a reader who'd
+    // rather not carry a hostname in every pane. A narrow pane keeps
+    // the swatch and drops the words, because the title still wins.
+    namespace mt = hanabi::machine_theme;
+    const std::vector<std::string> machines =
+        thread_look::machines_for(app, sum.id);
+    const std::string marked =
+        mt::marked_machine(machines, Settings::get().get_machine_themes());
+    mt::Mark markKind =
+        mt::mark_from_key(Settings::get().get_machine_mark());
+    const float pillW =
+        marked.empty()
+            ? 0.0f
+            : std::min(180.0f, theme::text_px(marked, theme::type::CHROME_BODY) +
+                                   18.0f);
+    constexpr float kSwatchW = 24.0f;
+    const float room = paneW - 32.0f - markW - markGap - actionsW;
+    if (marked.empty()) markKind = mt::Mark::Off;
+    else if (markKind == mt::Mark::Pill && room - pillW - 8.0f < 120.0f)
+        markKind = room - kSwatchW - 8.0f >= 80.0f ? mt::Mark::Swatch
+                                                    : mt::Mark::Off;
+    else if (markKind == mt::Mark::Swatch && room - kSwatchW - 8.0f < 80.0f)
+        markKind = mt::Mark::Off;
+    const float machineW = markKind == mt::Mark::Pill    ? pillW + 8.0f
+                           : markKind == mt::Mark::Swatch ? kSwatchW + 8.0f
+                                                          : 0.0f;
     const std::string headerTitle = fmtutil::display_title(sum.title);
     ComponentConfig titleCfg = hanabi::ui::built_config(ComponentConfig{}
             .with_label(headerTitle)
             .with_size(ComponentSize{
-                pixels(std::max(0.0f, paneW - 32.0f - markW - markGap - actionsW)), pixels(24)})
+                pixels(std::max(0.0f, paneW - 32.0f - markW - markGap - actionsW - machineW)), pixels(24)})
             .with_text_inset(0.0f, 0.0f)
             .with_transparent_bg()
             .with_custom_text_color(theme::color::to_color(theme::roles().header_ink))
@@ -641,6 +669,58 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
         theme::color::to_color(theme::roles().header_ink),
         theme::type::EMPHASIS);
     div(ctx, mk(band.ent(), 2), titleCfg);
+    if (markKind != mt::Mark::Off) {
+        // The machine's own palette, read from the preset rather than
+        // the live scope: a thread dressed by hand still shows its
+        // machine's colours here, not its own twice. Unthemed boxes
+        // take the header they sit on.
+        const auto paint = [](std::uint32_t v) {
+            return theme::Color{static_cast<unsigned char>(v >> 16),
+                                static_cast<unsigned char>(v >> 8),
+                                static_cast<unsigned char>(v), 255};
+        };
+        theme::Color ground = theme::over_opacity(
+            theme::roles().canvas, theme::header(), 0.40);
+        theme::Color ink = theme::text_primary();
+        theme::Color stripe = theme::color::to_color(theme::roles().stripe);
+        if (const auto* preset = hanabi::theme_presets::find(mt::palette_key(
+                hanabi::session_theme::parse(
+                    Settings::get().get_machine_theme(marked))))) {
+            ground = paint(preset->roles[0]);
+            ink = paint(preset->roles[3]);
+            stripe = paint(preset->roles[6]);
+        }
+        auto marker = div(ctx, mk(band.ent(), 8),
+            ComponentConfig{}
+                .with_label(markKind == mt::Mark::Pill ? marked : std::string())
+                .with_size(ComponentSize{pixels(markKind == mt::Mark::Pill
+                                                    ? pillW
+                                                    : kSwatchW),
+                                         pixels(19)})
+                .with_margin(Margin{.right = pixels(8)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_custom_background(ground)
+                .with_custom_text_color(ink)
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Center)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(9.5f)
+                .with_on_draw_fg([markKind, stripe](RectangleType rc) {
+                    if (markKind != mt::Mark::Swatch) return;
+                    // The palette's stripe across its canvas, the same
+                    // pairing a tab shows, at a size that reads as a
+                    // mark rather than a button.
+                    afterhours::draw_circle_v(
+                        {rc.x + rc.width * 0.5f, rc.y + rc.height * 0.5f},
+                        4.0f, stripe);
+                })
+                .with_debug_name("pane_machine_" +
+                                 std::to_string(pane_index(app, pane))));
+        hanabi::a11y::set_name(marker.ent(), "Machine: " + marked);
+    }
     if (running)
         div(ctx, mk(band.ent(), 3),
             ComponentConfig{}

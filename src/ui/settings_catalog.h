@@ -348,6 +348,12 @@ inline constexpr auto kRows = std::to_array<Row>({
      "palette theme dark light system named preview appearance colour color "
      "mode night",
      Origin::Device, "Theme"},
+    {"machine_themes", Pane::Appearance, "Machine themes",
+     "machine theme node environment per-machine assigned box laptop server colours colors palette",
+     Origin::Device, "Theme"},
+    {"machine_mark", Pane::Appearance, "Machine in the pane header",
+     "machine pill swatch artwork identification node environment header name label",
+     Origin::Device, "Theme"},
     {"theme_rotate", Pane::Appearance, "Rotate app theme",
      "rotate theme cycle interval timer automatic switch", Origin::Device, "Theme"},
     {"accent", Pane::Appearance, "Accent",

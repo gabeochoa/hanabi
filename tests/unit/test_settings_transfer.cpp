@@ -21,6 +21,7 @@ int main() {
     CHECK(st::export_path("/Users/x/Desktop/") == "/Users/x/Desktop/hanabi-settings.json");
     CHECK(st::is_allowed("theme") && st::is_allowed("sound_override") && st::is_allowed("session_theme"));
     CHECK(st::is_allowed("preview_tabs"));
+    CHECK(st::is_allowed("machine_theme") && st::is_allowed("machine_mark"));
     for (const char* k : {"mark_status", "mark_pin", "mark_muted_bell", "mark_archive",
                           "mark_last_updated", "mark_subagent_total", "mark_working_subagents"})
         CHECK(st::is_allowed(k));

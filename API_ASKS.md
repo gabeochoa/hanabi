@@ -91,3 +91,25 @@ returns identity + counts, not the editable preference values. Ask:
    these to the chat-action WRITE side; this is the client READ + write-endpoint.)
 Result: hanabi's Settings screen reflects the user's real web setup on open, and
 edits sync back — "verify + change my setup" from the native client.
+
+## A machine publishing its own theme
+
+Hanabi lets the reader assign a theme to a machine locally, and threads
+attached to that machine open in it. The assignment stays on the Mac that
+made it, which is the honest limit of a client-only table: a second
+computer knows nothing about it, and the machine itself has no say.
+
+The server half is a theme that rides with the node. A node would publish
+a preset key (and optionally its own palette, once clients agree on a
+shape for one), the roster and the catalog row's attached nodes would
+carry it, and a command on the machine could set, clear, and show it:
+
+```text
+theme set <preset>    # this machine publishes this theme
+theme clear           # back to whatever each client chooses
+theme show            # what this machine publishes now
+```
+
+A client should still let the reader overrule a published theme locally,
+and a thread's own theme should keep winning over both. Until the wire
+carries any of this, Hanabi doesn't pretend its local assignments travel.

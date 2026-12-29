@@ -3632,6 +3632,7 @@ class MockClient : public Client {
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_BIG_TALL_TURN",
         "HANABI_BIG_METADATA",    "HANABI_FOLDER_DEMO",
+        "HANABI_MACHINE_THEME_DEMO",
         "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_STRESS_ARCHIVED_COUNT", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
         "HANABI_BRAKES_DEMO",      "HANABI_PLAN_DEMO",
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
@@ -6925,6 +6926,24 @@ class MockClient : public Client {
             v[0].summary.attached_nodes = {"linux-box"};
             v[1].summary.attached_nodes = {"linux-box"};
             v[2].summary.attached_nodes = {"shared-mac"};
+        }
+
+        // Work on two machines, on demand: one thread each, plus one
+        // holding both, since which machine supplies a theme then is a
+        // decision a script should be able to hold us to. The names are
+        // the roster's own, so Settings and the threads agree about
+        // which boxes exist.
+        if (const char* machines = std::getenv("HANABI_MACHINE_THEME_DEMO");
+            machines != nullptr && *machines != '\0') {
+            for (Session& s : v) {
+                if (s.summary.id == "t2") s.attached_nodes = {"linux-box"};
+                else if (s.summary.id == "t6")
+                    s.attached_nodes = {"shared-mac.local"};
+                else if (s.summary.id == "t1")
+                    s.attached_nodes = {"box-7f3a", "shared-mac.local"};
+                else continue;
+                s.summary.attached_nodes = s.attached_nodes;
+            }
         }
 
         // THE BRAKES AND THE TWO NEW MARKS, on demand.

@@ -8,6 +8,7 @@
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
 #include "sidebar_system.h"
+#include "thread_look.h"
 
 namespace ecs {
 
@@ -243,7 +244,13 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             l.disabled = off;
             m.children.push_back(std::move(l));
         };
-        leaf("Default", "row_menu_theme_inherit", "inherit", now.inherits());
+        // What inheriting means here, said plainly. "Default" on a
+        // thread whose machine carries a theme would promise the app
+        // theme and deliver something else.
+        const auto machine = thread_look::machine_for(app, target->id);
+        leaf(machine ? "Machine theme (" + machine->machine + ")"
+                     : std::string("Default"),
+             "row_menu_theme_inherit", "inherit", now.inherits());
         for (const auto& preset : hanabi::theme_presets::kPresets) {
             const bool current =
                 now.palette == preset.key ||

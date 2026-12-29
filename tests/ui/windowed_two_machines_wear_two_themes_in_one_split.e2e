@@ -1,0 +1,20 @@
+# Two threads on two machines, side by side in the real window, each
+# pane and strip in its own machine's palette with the machine named in
+# its header. The presented checks read the drawable, because a pane
+# scope that leaks into its neighbour is exactly the kind of thing
+# geometry reports as fine.
+#
+# settings: {"window_width":1400,"window_height":900,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark","background":"off","visual_migration":1,"split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":0,"machine_theme":{"linux-box":"dracula+dark","shared-mac.local":"solarized-light+light"}}
+# env: HANABI_E2E_WINDOWED=1 HANABI_MACHINE_THEME_DEMO=1 HANABI_WIN_W=1400 HANABI_WIN_H=900
+
+presented_begin
+require_thread t2
+require_thread t6
+wait_frames 40
+expect_thread_look t2 dracula
+expect_thread_look t6 solarized-light
+expect_text "linux-box"
+expect_text "shared-mac.local"
+assert_ui pane_machine_0 hidden=false
+assert_ui pane_machine_1 hidden=false
+expect_presented split tab_strip tab_strip_2 pane_header_0 pane_header_1 pane_machine_0 pane_machine_1 composer_bar composer_bar_other transcript_scroll transcript_scroll_2

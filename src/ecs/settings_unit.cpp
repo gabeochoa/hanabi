@@ -803,6 +803,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "text_size") render_text_size_row(ctx, parent, app);
     else if (id == "icon_set") render_icon_set_row(ctx, parent, app);
     else if (id == "palette") render_palette_row(ctx, parent, app);
+    else if (id == "machine_themes") render_machine_themes_row(ctx, parent, app);
+    else if (id == "machine_mark") render_machine_mark_row(ctx, parent, app);
     else if (id == "user_font") render_user_font_row(ctx, parent, app);
     else if (id == "user_text_size") render_side_size_row(ctx, parent, app, true);
     else if (id == "assistant_text_size") render_side_size_row(ctx, parent, app, false);

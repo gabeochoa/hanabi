@@ -147,6 +147,7 @@
 #include "../ui/read_cursor.h"
 #include "../ui/slash_extras.h"
 #include "../ui/session_theme.h"
+#include "thread_look.h"
 #include "../util/switch_probe.h"
 #include "../util/send_diag.h"
 #include "../util/clipboard.h"
@@ -2001,7 +2002,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     // One card's ground: the shadow, then the pane body below its strip.
     // The strip itself belongs to the tab bar, which paints the solid rail.
-    void shell_card(UIContext<InputAction>& ctx, Entity& uiRoot, int id,
+    void shell_card(UIContext<InputAction>& ctx, Entity& uiRoot,
+                    const AppComponent& app, int id,
                     RectangleType card, float stripH, bool mini,
                     bool settings, const std::string& selected = "");
 
@@ -2605,9 +2607,10 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                               float ledgerOriginY, float scrollY,
                               float listTop, float gutter, float colW);
 
-    static theme::PaneScope pane_theme_scope(const std::string& sessionId) {
+    static theme::PaneScope pane_theme_scope(const AppComponent& app,
+                                             const std::string& sessionId) {
         const hanabi::session_theme::Resolved r = hanabi::session_theme::resolve(
-            hanabi::session_theme::parse(Settings::get().get_session_theme(sessionId)),
+            thread_look::choice_for(app, sessionId),
             theme::mode() == theme::Mode::Light, theme::accent_choice());
         return theme::PaneScope(r.light ? theme::Mode::Light : theme::Mode::Dark, r.accent, r.palette);
     }

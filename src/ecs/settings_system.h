@@ -2675,6 +2675,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // the point of naming a palette is that it can be recognised.
     void render_palette_row(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app);
+    void render_machine_themes_row(UIContext<InputAction>& ctx, Entity& parent,
+                                   AppComponent& app);
+    void render_machine_mark_row(UIContext<InputAction>& ctx, Entity& parent,
+                                 AppComponent& app);
 
     void render_background_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app);
 
@@ -3301,6 +3305,13 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     float pendingRowH_ = 44.0f;
     bool formRuled_ = false;
     std::string openPicker_;
+    // The machines the catalog and roster held at these revisions. The
+    // catalog can run to six figures, and a settings row has no business
+    // walking it every frame to learn the same three names.
+    std::vector<std::string> machineNames_;
+    std::uint64_t machineCatalogAt_ = 0;
+    std::uint64_t machineRosterAt_ = 0;
+    bool machineNamesSeen_ = false;
     std::string editingTemplate_;
     int cardRowAt_ = 0;
     int rowCatalogAt_ = 0;

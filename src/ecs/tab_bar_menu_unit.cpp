@@ -65,7 +65,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
         // does; without this scope a light conversation in a
         // Multiplex kept a dark rail over its light header.
         const theme::PaneScope miniTheme = thread_scope(
-            leaf.pane >= 0 && leaf.pane < static_cast<int>(app.panes.size())
+            app, leaf.pane >= 0 && leaf.pane < static_cast<int>(app.panes.size())
                 ? app.panes[static_cast<std::size_t>(leaf.pane)].selectedId
                 : leaf.selected);
         const model::LayoutNode* node = model::layout_find(window->root, leaf.tabs);
@@ -191,7 +191,7 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                 y + (isDragged ? strip.dragCurY - strip.dragStartY : 0.0f);
             const std::string title = model::tab_label_for(app, id);
             const auto stripeInk =
-                stripe_ink(id, tab_ground(shown, hovered, bg));
+                stripe_ink(app, id, tab_ground(shown, hovered, bg));
             note_join(leaf.pane, RectangleType{drawX, drawY, tw, h},
                       shown, isDragged, flush,
                       theme::radius::kTabMini, theme::radius::kTile,

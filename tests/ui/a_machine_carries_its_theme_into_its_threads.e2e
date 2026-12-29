@@ -1,0 +1,79 @@
+# Assigning a machine a theme in Settings dresses the threads that run
+# there, and only those. A thread the reader gave a theme itself keeps
+# it, a thread holding an unthemed helper beside a themed box takes the
+# themed box's look, and clearing the assignment hands the thread back
+# to the app theme.
+#
+# settings: {"window_width":1100,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","background":"off","visual_migration":1,"session_theme":{"t6":"win95+light"}}
+# env: HANABI_MACHINE_THEME_DEMO=1
+
+wait_frames 30
+# The pane already says where this runs, themed or not.
+expect_text "linux-box"
+assert_ui pane_machine_0 hidden=false
+expect_thread_look t2 -
+
+click_ui sb_settings
+wait_frames 12
+click_ui settings_search
+wait_frames 4
+type "machine themes"
+wait_frames 8
+expect_text "Machine themes"
+click_ui settings_result_0
+wait_frames 16
+# Every machine this client knows gets a row, including the one no
+# thread in the catalog is attached to.
+expect_text "box-7f3a"
+expect_text "linux-box"
+expect_text "shared-mac.local"
+
+click_ui settings_machine_linux-box_picker
+wait_frames 8
+click_ui settings_machine_linux-box_theme_gerudo
+wait_frames 8
+expect_machine_theme linux-box gerudo+dark
+expect_thread_look t2 gerudo
+
+click_ui settings_machine_shared-mac.local_picker
+wait_frames 8
+click_ui settings_machine_shared-mac.local_theme_daylight
+wait_frames 8
+expect_machine_theme shared-mac.local daylight+light
+# t6 was dressed by hand, so its machine doesn't overrule it. t1 holds
+# an unthemed container first and this Mac second, and still takes the
+# Mac's theme.
+expect_thread_look t6 win95
+expect_thread_look t1 daylight
+
+# The header marker is the reader's to quieten.
+click_ui settings_machine_mark_swatch
+wait_frames 8
+expect_machine_mark swatch
+click_ui tab_close
+wait_frames 16
+assert_ui pane_machine_0 hidden=false
+
+# Back in Settings: off, and the assignment cleared through the same
+# picker that made it.
+click_ui sb_settings
+wait_frames 16
+click_ui settings_search
+wait_frames 4
+type "machine themes"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 16
+click_ui settings_machine_mark_off
+wait_frames 8
+expect_machine_mark off
+click_ui settings_machine_linux-box_picker
+wait_frames 8
+click_ui settings_machine_linux-box_theme_app
+wait_frames 8
+expect_machine_theme linux-box -
+expect_thread_look t2 -
+expect_machine_theme shared-mac.local daylight+light
+click_ui tab_close
+wait_frames 16
+expect_no_ui pane_machine_0

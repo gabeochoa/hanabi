@@ -319,7 +319,8 @@ void MainPaneSystem::render_chat_welcome(UIContext<InputAction>& ctx, Entity& pa
         pick(id++, sp->name, sp->id, "new_chat_space_" + sp->id);
 }
 
-void MainPaneSystem::shell_card(UIContext<InputAction>& ctx, Entity& uiRoot, int id,
+void MainPaneSystem::shell_card(UIContext<InputAction>& ctx, Entity& uiRoot,
+                const AppComponent& app, int id,
                 RectangleType card, float stripH, bool mini,
                 bool settings, const std::string& selected) {
     // A pane draws the field in its own palette. The geometry and
@@ -332,7 +333,7 @@ void MainPaneSystem::shell_card(UIContext<InputAction>& ctx, Entity& uiRoot, int
     // stage stands behind its card.
     shell::FieldPalette palette = shell::chrome_palette();
     if (!settings && !selected.empty()) {
-        const theme::PaneScope scope = pane_theme_scope(selected);
+        const theme::PaneScope scope = pane_theme_scope(app, selected);
         palette = shell::active_palette();
     }
     theme::Color settingsGround = theme::color::to_color(
@@ -415,7 +416,7 @@ void MainPaneSystem::render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
                 ? app.panes[static_cast<std::size_t>(leaf.pane)].selectedId
                 : leaf.selected;
         if (!leaf.group_selected)
-            shell_card(ctx, uiRoot, 2100 + leaf.pane, card, stripH, leaf.mini,
+            shell_card(ctx, uiRoot, app, 2100 + leaf.pane, card, stripH, leaf.mini,
                        leaf.pane == settingsPane, shown);
     }
     for (const model::ShellLeaf& leaf : shellFrame_.leaves) {
@@ -565,7 +566,7 @@ void MainPaneSystem::render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
         // theme there gave every pane the chrome palette's blue.
         const theme::Color ringInk = [&] {
             const theme::PaneScope own = pane_theme_scope(
-                leaf->pane >= 0 &&
+                app, leaf->pane >= 0 &&
                         leaf->pane < static_cast<int>(app.panes.size())
                     ? app.panes[static_cast<std::size_t>(leaf->pane)]
                           .selectedId

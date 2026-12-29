@@ -21,7 +21,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                      float absX, float absY) {
     (void)kickoff;  // the target below is this pane's own answer
     const theme::PaneScope paneTheme =
-        pane_theme_scope(app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))].selectedId);
+        pane_theme_scope(app, app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))].selectedId);
     // THIS pane's composer. In a split there are two, one under each
     // pane, each with its own draft, attachments and target; the one in
     // the focused pane is "active" and keeps the unsuffixed debug names
