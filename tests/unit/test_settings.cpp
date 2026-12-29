@@ -1728,6 +1728,43 @@ static void test_message_index_size_round_trips() {
     load(R"({})");
 }
 
+static void test_thread_row_layout_and_learned_facts_round_trip() {
+    std::printf("test_thread_row_layout_and_learned_facts_round_trip\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    namespace rows = hanabi::thread_rows;
+    CHECK(!s.get_thread_row_layout().two_line());
+    CHECK(s.get_thread_hover_cards());
+    CHECK(s.get_thread_row_facts("t1") == nullptr);
+    rows::Layout layout =
+        rows::move(s.get_thread_row_layout(), rows::Item::Changes,
+                   rows::Lane::Second, 0);
+    layout = rows::move(layout, rows::Item::Model, rows::Lane::Second, 1);
+    s.set_thread_row_layout(layout);
+    s.set_thread_hover_cards(false);
+    rows::Learned facts;
+    facts.model = "model-a";
+    facts.effort = "high";
+    facts.files = 3;
+    facts.additions = 41;
+    facts.deletions = 7;
+    facts.learned_at = 123;
+    s.remember_thread_row_facts("t1", facts);
+    // Nothing learned isn't a record, so an unknown thread stays unknown.
+    s.remember_thread_row_facts("t2", rows::Learned{});
+    s.load_save_file();
+    CHECK(s.get_thread_row_layout() == layout);
+    CHECK(!s.get_thread_hover_cards());
+    CHECK(s.get_thread_row_facts("t1") != nullptr);
+    CHECK(*s.get_thread_row_facts("t1") == facts);
+    CHECK(s.get_thread_row_facts("t2") == nullptr);
+    s.forget_thread_row_facts("t1");
+    s.load_save_file();
+    CHECK(s.get_thread_row_facts("t1") == nullptr);
+    s.set_thread_row_layout(rows::default_layout());
+    s.set_thread_hover_cards(true);
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_only_a_fresh_install_has_not_seen_the_welcome();
@@ -1741,6 +1778,7 @@ int main() {
     test_confirm_quit_round_trips();
     test_preview_tabs_round_trips();
     test_row_marks_round_trip_and_the_age_inherits_timestamps();
+    test_thread_row_layout_and_learned_facts_round_trip();
     test_spotlight_indexing_round_trips();
     test_the_pane_focus_ring_round_trips_and_clamps();
     test_tasks_in_companion_round_trips();

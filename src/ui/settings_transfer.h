@@ -45,6 +45,8 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "mark_last_updated",
     "mark_subagent_total",
     "mark_working_subagents",
+    "thread_row_layout",
+    "thread_hover_cards",
     "show_date_dividers",
     "show_reasoning",
     "tool_calls_in_chat",

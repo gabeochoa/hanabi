@@ -134,6 +134,10 @@ struct Hover {
     std::string hovered;
     std::string shown;
     double pendingAt = -1.0;  // when `shown` becomes `hovered`; < 0 = nothing pending
+    // A dot needs its card quickly, because the dot itself says nothing.
+    // A full row already reads, so its card waits longer before covering
+    // the conversation beside it.
+    double delay = kHoverDelayS;
 
     void step(const std::string& under, double now) {
         if (under != hovered) {
@@ -142,7 +146,7 @@ struct Hover {
                 shown = hovered;  // a card already up follows at once
                 pendingAt = -1.0;
             } else {
-                pendingAt = now + (hovered.empty() ? kSwitchGraceS : kHoverDelayS);
+                pendingAt = now + (hovered.empty() ? kSwitchGraceS : delay);
             }
         }
         if (pendingAt >= 0.0 && now >= pendingAt) {

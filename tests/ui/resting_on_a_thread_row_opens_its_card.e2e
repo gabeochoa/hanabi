@@ -1,0 +1,40 @@
+# A full row's hover card carries what the row hasn't got room for, and
+# only what this Mac knows. t2 has been opened, so its card names the model
+# and the files the conversation changed beside the machines and folder the
+# catalog row carried. A thread nobody opened gets a shorter card rather
+# than a model somebody guessed, and no card anywhere names a branch.
+#
+# settings: {"window_width":1280,"window_height":900,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","session_grouping":"flat","starred":["t2","t1"],"thread_row_layout":"first:subagents,age;second:changes,model,machines;hidden:folder,status,preview"}
+# env: HANABI_COMPOSER_DEMO=1 HANABI_FOLDER_DEMO=1 HANABI_TIP_FIXED_CLOCK=1 HANABI_MOCK_TITLES="t1=watering config ready for a decision;t2=harvest totals need a decision"
+require_thread t2
+wait_frames 16
+mouse_move 900 500
+wait_frames 6
+assert_any_ui row_second_line hidden=false
+expect_text "12 files"
+
+# Resting takes a moment, because a row already reads and a card that
+# opened on the way past would cover the conversation all day.
+hover_ui chat_row_id_t2
+wait_frames 8
+expect_no_ui thread_hover_card
+wait_frames 30
+assert_ui thread_hover_card hidden=false
+assert_ui_text "harvest totals need a decision" under=thread_hover_card
+assert_ui_text "Model" under=thread_hover_card
+assert_ui_text "File changes" under=thread_hover_card
+assert_ui_text "Machines" under=thread_hover_card
+assert_ui_text "linux-box, shared-mac" under=thread_hover_card
+expect_no_text "Branch"
+
+# A card that's up follows the pointer to the next row at once. This one
+# was never opened here, so it doesn't claim a model.
+hover_ui chat_row_id_t1
+wait_frames 4
+assert_ui_text "watering config ready for a decision" under=thread_hover_card
+expect_no_text "File changes"
+
+# Leaving the rows closes it.
+mouse_move 900 500
+wait_frames 20
+expect_no_ui thread_hover_card
