@@ -226,7 +226,6 @@ inline std::string_view purpose_of(Command c) {
         case C::PreviousTurn:
         case C::NextTurn:
         case C::ChooseModel:
-        case C::ToggleThreadDetails:
         case C::PreviousConversation:
         case C::NextConversation:
         case C::PreviousUnread:

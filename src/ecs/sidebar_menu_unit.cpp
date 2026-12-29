@@ -89,7 +89,6 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         MoveSpace,
         MoveFolder,
         Companion,
-        ThreadDetails,
         DeleteChat,
         Divider,  // a group hairline; never activates
     };
@@ -130,11 +129,10 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     if (!providerChat)
         add("Companion", "row_menu_companion", Action::Companion, "companion",
             !alreadyOpen);
-    // Details need the conversation showing in a pane, not merely
-    // open in a tab: the panel reads the attach that pane holds and
-    // hangs off its header. A tab nobody's looking at has neither.
-    add("Thread Details", "row_menu_thread_details", Action::ThreadDetails,
-        "thread_details", app.session_with_messages(target->id) == nullptr);
+    // Thread Details isn't a row here, though the Companion is: this
+    // menu already fills a 760pt window, and one more row pushed
+    // Archive and Reset Order off the bottom of it (measured). The
+    // View menu, the palette and Cmd+Shift+B carry it instead.
     divider("row_menu_divider_split");
     add("Rename\xe2\x80\xa6", "row_menu_rename", Action::Rename, "rename",
         !(owner && owner->supports_rename()));
@@ -466,11 +464,6 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 break;
             case Action::Companion:
                 app.companionRosterOpen = true;
-                break;
-            case Action::ThreadDetails:
-                app.threadDetailsOpen = true;
-                app.threadDetailsArranging = false;
-                app.threadDetailsSession = targetId;
                 break;
             case Action::Rename:
                 app.renameOpen = true;
