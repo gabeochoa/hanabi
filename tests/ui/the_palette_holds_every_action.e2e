@@ -1,0 +1,70 @@
+# The palette holds the actions, not just the menu: > keeps actions
+# alone, the current thread's verbs are a page whose leaves answer to
+# their names from the top, a command with no menu row is searchable
+# with the chord a rule gave it, and Escape backs out of a submenu
+# before it closes the panel.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","keybindings":[{"key":"cmd+shift+p","command":"focus_composer"}]}
+require_thread t2
+wait_frames 16
+key CMD+K
+wait_frames 12
+expect_text "Current Thread"
+click_ui palette_input
+# > drops threads, settings and Start session, and the leaf two
+# pages deep is in the list with its trail as the detail.
+type "> copy session id"
+wait_frames 12
+expect_text "Copy Session ID"
+expect_no_text "Start session"
+reset_clipboard_probe
+key ENTER
+wait_frames 12
+expect_clipboard "t2"
+expect_no_text "Search Hanabi or start a session"
+
+# A registry command with no menu row, chorded by the reader's rule.
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> focus composer"
+wait_frames 12
+expect_text "Focus Composer"
+expect_text "Keyboard"
+key ENTER
+wait_frames 12
+expect_no_text "Search Hanabi or start a session"
+
+# The thread's own page carries the row menu's verbs, and typing
+# inside it searches its submenus without leaking to the catalog.
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> current thread"
+wait_frames 12
+key ENTER
+wait_frames 12
+expect_text "Search Current Thread"
+expect_text "Fork Session"
+expect_text "Rename…"
+type "snooze"
+wait_frames 12
+expect_text "In 1 Hour"
+expect_no_text "Start session"
+# Escape backs out to the top; the panel is still up.
+key ESCAPE
+wait_frames 12
+expect_text "Search Hanabi or start a session"
+expect_text "Current Thread"
+
+# A verb picked from the page lands: Pin stars the open thread.
+click_ui palette_input
+type "> current thread"
+wait_frames 12
+key ENTER
+wait_frames 12
+type "pin"
+wait_frames 12
+key ENTER
+wait_frames 20
+expect_starred t2 yes

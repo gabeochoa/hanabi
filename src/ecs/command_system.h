@@ -20,6 +20,7 @@
 #include "../util/clipboard.h"
 #include "companion_open.h"
 #include "sidebar_buckets.h"
+#include "theme_apply.h"
 #include "../ui/link_detect.h"
 #include <algorithm>
 #include <fstream>
@@ -287,6 +288,8 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             app.paletteOpen = !app.paletteOpen;
             app.paletteQuery.clear();
             app.paletteIndex = 0;
+            app.paletteCursorId.clear();
+            app.palettePages.clear();
             break;
         case Command::FindInThread:
             // An open artifact owns Cmd+F. Searching the transcript behind
@@ -620,21 +623,54 @@ inline hanabi::keybindings::Context keybinding_context(
     return out;
 }
 
+// The palette pages a command can open straight into. The palette
+// builds rows under these ids and the chords land on them, so the
+// spelling lives once, here, where both can see it.
+inline constexpr const char* kThemePage = "theme";
+inline constexpr const char* kThemeEditorPage = "theme-editor";
+inline constexpr const char* kCurrentThreadPage = "current-thread";
+
+inline void open_palette_page(AppComponent& app, const char* id,
+                              const char* title) {
+    app.paletteOpen = true;
+    app.paletteQuery.clear();
+    app.paletteIndex = 0;
+    app.paletteCursorId.clear();
+    app.palettePages = {{id, title}};
+}
+
+// Whether a command with no menu row can act now. The palette lists by
+// this and the dispatch re-checks it, so a command can't be offered in
+// one place and refused for a different reason in the other. Commands
+// with no target are absent from the palette rather than greyed, which
+// is the rule the menu commands always had.
+inline bool extra_available(std::string_view id, AppComponent& app) {
+    if (id == "close_panel") {
+        const auto* record =
+            companion_open::record(app, companion_open::focused_session(app));
+        return (record != nullptr && record->open) ||
+               !app.viewerImagePath.empty();
+    }
+    if (id == "close_find") return app.pane().findOpen || app.viewerFindOpen;
+    if (id == "show_row_menu")
+        return !app.listCursorId.empty() && app.listCursorRectW > 0.0f;
+    if (id == "star_current_conversation")
+        return !conversation_on_screen(app).empty();
+    return id == "focus_composer" || id == "select_theme" ||
+           id == "cycle_appearance" || id == "toggle_theme_editor";
+}
+
 // The registry commands with no menu row. Each re-checks its own
 // target, the way the menu dispatch does, so a rule that fires in a
 // context its author didn't picture no-ops rather than acting on
 // whatever happens to be nearby.
 inline bool dispatch_extra(std::string_view id, AppComponent& app) {
+    if (!extra_available(id, app)) return false;
     if (id == "close_panel") {
-        const auto* record =
-            companion_open::record(app, companion_open::focused_session(app));
-        if ((record == nullptr || !record->open) && app.viewerImagePath.empty())
-            return false;
         companion_open::close_panel(app);
         return true;
     }
     if (id == "close_find") {
-        if (!app.pane().findOpen && !app.viewerFindOpen) return false;
         app.pane().findOpen = false;
         app.viewerFindOpen = false;
         app.refocusComposer = true;
@@ -646,7 +682,6 @@ inline bool dispatch_extra(std::string_view id, AppComponent& app) {
         return true;
     }
     if (id == "show_row_menu") {
-        if (app.listCursorId.empty() || app.listCursorRectW <= 0.0f) return false;
         app.close_row_menu();
         app.rowMenuOpen = true;
         app.rowMenuSessionId = app.listCursorId;
@@ -658,12 +693,49 @@ inline bool dispatch_extra(std::string_view id, AppComponent& app) {
         return true;
     }
     if (id == "star_current_conversation") {
-        const std::string here = conversation_on_screen(app);
-        if (here.empty()) return false;
-        app.requestToggleStar = here;
+        app.requestToggleStar = conversation_on_screen(app);
+        return true;
+    }
+    if (id == "select_theme") {
+        open_palette_page(app, kThemePage, "Change Theme");
+        return true;
+    }
+    if (id == "toggle_theme_editor") {
+        // The editor is a palette page now, so toggling it from that
+        // page closes the palette and anywhere else opens it there.
+        if (app.paletteOpen && !app.palettePages.empty() &&
+            app.palettePages.front().id == kThemeEditorPage) {
+            app.paletteOpen = false;
+            app.palettePages.clear();
+            return true;
+        }
+        open_palette_page(app, kThemeEditorPage, "Theme Editor");
+        return true;
+    }
+    if (id == "cycle_appearance") {
+        const std::string next = theme_apply::next_appearance(app.themeChoice);
+        theme_apply::theme(app, next);
+        const auto* preset = hanabi::theme_presets::find(next);
+        app.raise_toast(std::string("Appearance: ") +
+                            (preset != nullptr ? preset->label : "System"),
+                        "", AppComponent::ToastUndo::None);
         return true;
     }
     return false;
+}
+
+// Run one registry command the reader picked by name. A switched-off
+// chord doesn't switch the command off, so this skips the chord gates
+// and keeps only the one that says whether the command can act now.
+inline bool run_registered(const hanabi::keybindings::CommandInfo& command,
+                           AppComponent& app, LayoutComponent* layout) {
+    if (command.menu) {
+        if (!menubar_command_enabled(static_cast<int>(*command.menu)))
+            return false;
+        dispatch(*command.menu, app, layout);
+        return true;
+    }
+    return dispatch_extra(command.id, app);
 }
 
 // Run one registry command if the app can run it now. Menu commands
@@ -676,9 +748,7 @@ inline bool dispatch_registered(const hanabi::keybindings::CommandInfo& command,
     if (command.menu) {
         if (command_blocked_by_sheet(app, *command.menu)) return false;
         if (!Settings::get().get_shortcut_enabled(*command.menu)) return false;
-        if (!menubar_command_enabled(static_cast<int>(*command.menu))) return false;
-        dispatch(*command.menu, app, layout);
-        return true;
+        return run_registered(command, app, layout);
     }
     if (command_blocked_by_sheet(app, hanabi::shortcuts::Command::Count))
         return false;

@@ -443,6 +443,9 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                          AppComponent& app);
+    void render_thread_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
+                            AppComponent& app,
+                            const api::SessionSummary& target);
 
     static hanabi::surface::MenuKeys menu_keys_for(AppComponent& app) {
         return take_menu_keys(app);

@@ -190,6 +190,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.paletteOpen = false;
     app.paletteQuery.clear();
     app.paletteCursorId.clear();
+    app.palettePages.clear();
     app.viewerImagePath.clear();
     app.viewerImageName.clear();
     app.viewerPreviewKind.clear();

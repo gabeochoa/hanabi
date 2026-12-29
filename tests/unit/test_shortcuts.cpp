@@ -258,18 +258,34 @@ static void test_archive_current_conversation_ships_without_a_key() {
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{E, 0}, bindings).ok);
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{W, CommandModifier},
                     bindings).ok);
-    // Archive and Report a Bug ship unassigned as the reference has them;
-    // About and the Companion pair have no chord to copy, the search panel
-    // gave Cmd+Shift+F to Capture, neither board nor the welcome tour earned a chord,
-    // and the web panel is disabled until somebody configures one. The turn
-    // pair joins them: day jumping already holds the obvious chords.
+    // The commands that ship without a key, named rather than counted.
+    // A spelled-out total is wrong the day a command lands beside it,
+    // and it says nothing about which command lost its chord; the list
+    // is the claim, and the tally only has to agree with it. Why each
+    // one waits is written beside its command in shortcuts.h.
+    const Command shipsWithoutKey[] = {
+        Command::ArchiveCurrentConversation,
+        Command::ReportBug,
+        Command::PreviousTurn,
+        Command::NextTurn,
+        Command::SearchThreads,
+        Command::About,
+        Command::ToggleCompanion,
+        Command::DockCompanion,
+        Command::CatchUp,
+        Command::LiveAgents,
+        Command::OpenWelcome,
+        Command::ToggleWebPanel,
+    };
     int unassigned = 0;
     for (const auto& item : kDefinitions)
         if (unassigned_by_default(item.command)) ++unassigned;
-    CHECK(unassigned == 12);
-    CHECK(unassigned_by_default(Command::PreviousTurn));
-    CHECK(unassigned_by_default(Command::NextTurn));
-    CHECK(unassigned_by_default(Command::ReportBug));
+    int named = 0;
+    for (const Command command : shipsWithoutKey) {
+        ++named;
+        CHECK(unassigned_by_default(command));
+    }
+    CHECK(unassigned == named);
 }
 
 static void test_workspace_slots_name_their_position() {
@@ -441,6 +457,23 @@ static void test_last_matching_rule_wins_and_defaults_carry_over() {
     for (const auto& def : kDefinitions)
         if (!def.shortcut.empty())
             CHECK(bare.resolve(def.shortcut, plain)->id == def.key);
+    // The appearance verbs ship bound, and the registry can name the
+    // chord that reaches each one for the palette to print.
+    for (const char* id : {"select_theme", "cycle_appearance",
+                           "toggle_theme_editor"}) {
+        const auto chord = bare.chord_for(id, plain);
+        CHECK(chord.has_value());
+        CHECK(bare.resolve(*chord, plain)->id == id);
+    }
+    // A new default can't take a chord the reader already gave a menu
+    // command: recording New Task onto the theme chord drops the
+    // default, not the reader's binding.
+    auto recorded = defaults();
+    recorded[index(Command::NewTask)] = *bare.chord_for("select_theme", plain);
+    const auto kept = kb::build(recorded, {});
+    CHECK(kept.resolve(recorded[index(Command::NewTask)], plain)->id ==
+          "new_task");
+    CHECK(!kept.chord_for("select_theme", plain));
 }
 
 static void test_bad_rules_drop_on_their_own() {

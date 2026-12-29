@@ -8,6 +8,7 @@
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
 #include "sidebar_system.h"
+#include "thread_actions.h"
 
 namespace ecs {
 
@@ -64,7 +65,19 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         app.close_row_menu();
         return;
     }
+    render_thread_menu(ctx, uiRoot, app, *target);
+}
 
+// The builder and the dispatch stay where the row menu always had
+// them, with the menu's own rendering between the two. That is the
+// order a reader meets them in, and it means a verb somebody adds to
+// either half lands in the half it belongs to rather than in a copy.
+namespace thread_actions {
+namespace {
+
+    // The verb behind a row, kept beside the items rather than on
+    // them: the menu item is what AppKit and the drawn menu share, and
+    // what a pick means in this app isn't theirs to know.
     enum class Action {
         Open,
         OpenPinned,
@@ -92,8 +105,24 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         DeleteChat,
         Divider,  // a group hairline; never activates
     };
-    std::vector<Action> actions;
-    std::vector<hanabi::surface::MenuItem> items;
+    struct Built {
+        std::vector<hanabi::surface::MenuItem> items;
+        std::vector<Action> actions;  // one a row, in the same order
+        std::string targetId;
+        std::string orderKey;
+    };
+
+bool run_built(AppComponent& app, const Built& built,
+               const std::string& pickedAction);
+
+Built build(AppComponent& app, const api::SessionSummary& targetRow,
+            const std::string& orderKey) {
+    const api::SessionSummary* target = &targetRow;
+    Built built;
+    built.targetId = target->id;
+    built.orderKey = orderKey;
+    std::vector<Action>& actions = built.actions;
+    std::vector<hanabi::surface::MenuItem>& items = built.items;
     std::string haltSubtreeLabel;
     // Every row carries a stable action_id: the native menu's pick lands a
     // frame or more after this list was built, and is resolved against
@@ -373,11 +402,24 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     if (providerChat)
         add("Delete chat", "row_menu_delete_chat", Action::DeleteChat,
             "delete_chat", false, true);
-    const std::string orderKey = group_key_for(*target);
     if (app.rowOrder.count(orderKey) != 0) {
         divider("row_menu_divider_archive");
         add("Reset Order", "row_menu_reset_order", Action::ResetOrder, "reset_order");
     }
+
+    return built;
+}
+
+}  // namespace
+}  // namespace thread_actions
+
+void SidebarSystem::render_thread_menu(UIContext<InputAction>& ctx,
+                                       Entity& uiRoot, AppComponent& app,
+                                       const api::SessionSummary& targetRow) {
+    const api::SessionSummary* target = &targetRow;
+    const std::string orderKey = group_key_for(*target);
+    thread_actions::Built built = thread_actions::build(app, *target, orderKey);
+    std::vector<hanabi::surface::MenuItem>& items = built.items;
 
     hanabi::surface::MenuMetrics metrics;
     metrics.width = hanabi::surface::kContextMenuW;
@@ -429,6 +471,39 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         // index belonged to the snapshot; the action belongs to the id. A
         // toggle whose direction no longer matches the target's state is
         // absent from this frame's items and so is refused, not inverted.
+        (void)thread_actions::run_built(app, built, pickedAction);
+        if (!app.nativeRowMenu.open())
+            hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
+                                                      result.activated_entity);
+        app.close_row_menu();
+        return;
+    }
+    if (result.dismissed || result.cancelled) {
+        if (!app.nativeRowMenu.open())
+            hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
+                                                      result.activated_entity);
+        if (hanabi::latency::trace_on())
+            std::fprintf(stderr, "[latency] row menu closed (presented=%llu dismissed=%d cancelled=%d)\n",
+                         static_cast<unsigned long long>(hanabi::latency::presented_frames()),
+                         result.dismissed ? 1 : 0, result.cancelled ? 1 : 0);
+        app.close_row_menu();
+    } else if (hanabi::latency::trace_on()) {
+        std::fprintf(stderr, "[latency] row menu built (presented=%llu)\n",
+                     static_cast<unsigned long long>(hanabi::latency::presented_frames()));
+    }
+}
+
+namespace thread_actions {
+namespace {
+
+bool run_built(AppComponent& app, const Built& built,
+               const std::string& pickedAction) {
+    const std::vector<hanabi::surface::MenuItem>& items = built.items;
+    const std::vector<Action>& actions = built.actions;
+    const std::string& targetId = built.targetId;
+    const std::string& orderKey = built.orderKey;
+    const api::SessionSummary* target = app.find_summary(targetId);
+    if (target != nullptr) {
         std::size_t row = hanabi::surface::kNoMenuRow;
         for (std::size_t i = 0; i < items.size(); ++i) {
             if (pickedAction.empty()) break;
@@ -436,13 +511,8 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             for (const hanabi::surface::MenuLeaf& leaf : items[i].children)
                 if (!leaf.disabled && leaf.action_id == pickedAction) row = i;
         }
-        if (row == hanabi::surface::kNoMenuRow || items[row].disabled) {
-            if (!app.nativeRowMenu.open())
-            hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
-                                                      result.activated_entity);
-        app.close_row_menu();
-            return;
-        }
+        if (row == hanabi::surface::kNoMenuRow || items[row].disabled)
+            return false;
         switch (actions[row]) {
             case Action::Open:
                 app.requestOpenTab = targetId;
@@ -613,26 +683,88 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             case Action::Divider:
                 break;
         }
-        if (!app.nativeRowMenu.open())
-            hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
-                                                      result.activated_entity);
-        app.close_row_menu();
-        return;
+        return true;
     }
-    if (result.dismissed || result.cancelled) {
-        if (!app.nativeRowMenu.open())
-            hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, result.eater_id,
-                                                      result.activated_entity);
-        if (hanabi::latency::trace_on())
-            std::fprintf(stderr, "[latency] row menu closed (presented=%llu dismissed=%d cancelled=%d)\n",
-                         static_cast<unsigned long long>(hanabi::latency::presented_frames()),
-                         result.dismissed ? 1 : 0, result.cancelled ? 1 : 0);
-        app.close_row_menu();
-    } else if (hanabi::latency::trace_on()) {
-        std::fprintf(stderr, "[latency] row menu built (presented=%llu)\n",
-                     static_cast<unsigned long long>(hanabi::latency::presented_frames()));
-    }
+    return false;
 }
+
+}  // namespace
+
+std::vector<hanabi::surface::MenuItem> items_for(AppComponent& app,
+                                                 const std::string& sessionId,
+                                                 const std::string& orderKey) {
+    const auto* target = app.find_summary(sessionId);
+    if (target == nullptr) return {};
+    return build(app, *target, orderKey).items;
+}
+
+bool run(AppComponent& app, const std::string& sessionId,
+         const std::string& orderKey, const std::string& actionId) {
+    const auto* target = app.find_summary(sessionId);
+    if (target == nullptr) return false;
+    // Rebuilt at pick time, never the snapshot the palette ranked: a
+    // toggle whose direction moved under the open palette is absent
+    // here and refused, the same rule a native menu pick gets.
+    return run_built(app, build(app, *target, orderKey), actionId);
+}
+
+// Everything build() read, folded into one number a cache key can carry
+// a frame without building a menu to find out whether it changed. It
+// lives beside build() on purpose: a verb that starts reading new
+// state has to add that state here in the same edit, or count it into
+// the per-thread revision below, or the palette will hold the old row
+// until something else moves.
+std::uint64_t signature(AppComponent& app, const std::string& sessionId,
+                        const std::string& orderKey) {
+    const auto* target = app.find_summary(sessionId);
+    if (target == nullptr) return 0;
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto mix = [&](std::string_view v) {
+        for (const unsigned char c : v) { h ^= c; h *= 1099511628211ULL; }
+        h ^= 0xff; h *= 1099511628211ULL;
+    };
+    const auto num = [&](std::int64_t v) { mix(std::to_string(v)); };
+    mix(target->id); mix(target->title); mix(target->space_group);
+    mix(target->web_folder); mix(api::fork_source_of(*target));
+    mix(orderKey); mix(app.webBaseUrl);
+    num(target->starred); num(target->muted);
+    num(model::is_archived(*target));
+    num(target->last_event_unix_ms.value_or(0));
+    num(target->last_run_complete_unix_ms.value_or(0));
+    num(static_cast<std::int64_t>(app.rowOrderRevision));
+    num(!app.refiles.empty()); num(app.snooze_available());
+    num(app.snooze_busy(target->id)); num(app.halt_in_flight_for(target->id));
+    if (const auto snoozed = app.snooze_of(target->id)) {
+        num(snoozed->snoozed_until);
+        num(snoozed->snoozed_at.value_or(0));
+    }
+    // Snooze labels are clock text. A minute is the finest thing they
+    // say, so a minute is how often they may move the corpus.
+    num(capture_clock::inbox_now() / 60000);
+    if (const auto* attached = app.session_with_messages(target->id)) {
+        num(1); num(attached->halted); num(api::session_may_halt(*attached));
+        num(static_cast<std::int64_t>(attached->sub_agents.size()));
+        mix(attached->halted_by); mix(attached->halted_reason);
+    }
+    const api::Client* owner = app.client_for(target->id);
+    num(owner != nullptr && owner->supports_rename());
+    num(owner != nullptr && owner->supports_fork());
+    num(owner != nullptr && owner->supports_halt());
+    num(owner != nullptr && owner->supports_inbox_state());
+    num(owner != nullptr && owner->supports_refile());
+    num(app.client && app.client->supports_web_routes());
+    // The deliberate per-thread choices this Mac holds, as one
+    // revision. A verb that starts reading another such store counts
+    // that store into the revision in the same edit, and this
+    // signature doesn't have to learn the store's name.
+    num(static_cast<std::int64_t>(Settings::get().thread_state_revision()));
+    num(Settings::get().get_notification_sound());
+    for (const auto& sp : app.spaces) { mix(sp.id); mix(sp.name); }
+    for (const auto& f : app.webFolders.folders) { mix(f.id); mix(f.name); }
+    return h;
+}
+
+}  // namespace thread_actions
 
 std::optional<std::string> SidebarSystem::run_simple_menu(
     UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app,

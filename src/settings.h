@@ -716,6 +716,12 @@ struct Settings {
     int64_t get_read_seq(std::string_view id) const;
     void set_read_seq(const std::string& id, int64_t seq);
     std::uint64_t read_revision() const;
+    // One number for the deliberate per-thread choices this Mac holds
+    // -- a thread's theme, sound and finish watch, and whatever filing
+    // state joins them. A cache that lists a thread's verbs can carry
+    // this instead of asking each store separately, and a store added
+    // later only has to count itself here to reach every such cache.
+    std::uint64_t thread_state_revision() const;
 
     // The read-stamp map is the ONE per-thread record this app writes without
     // being asked. Star, mute, archive and tool-fold are all a deliberate act
@@ -1347,6 +1353,7 @@ struct Settings {
     std::uint64_t shortcut_revision_ = 0;
     std::uint64_t read_revision_ = 0;
     std::uint64_t font_revision_ = 0;
+    std::uint64_t thread_state_revision_ = 0;
     // In-memory only: set on any preference change, cleared by the loader
     // after a successful (or best-effort) backend push.
     bool settings_dirty_ = false;

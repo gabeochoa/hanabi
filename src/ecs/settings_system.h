@@ -67,6 +67,7 @@
 #include "../ui/font_system.h"
 #include "global_hotkey_apply.h"
 #include "theme_rotation_system.h"  // theme_rotation::restart (interval clock)
+#include "theme_apply.h"
 #include "scroll_keep.h"
 #include "sidebar_buckets.h"
 #include "ui_imports.h"
@@ -803,8 +804,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const auto& rules = Settings::get().keybinding_rules();
         const auto& warnings = Settings::get().keybinding_warnings();
         Entity& card = form_card(ctx, parent, 960, "Keybinding rules");
-        // Always here, rules or not: it's the one chord with no menu
-        // row, and the only pointer to the rules file in the app.
+        // Always here, rules or not: these chords have no menu row,
+        // and this is the only pointer to the rules file in the app.
         help_line(ctx, card, 959,
                   "Shift F10 opens the menu for the row the keyboard is on. "
                   "Rules in settings.json can give a chord a different "
@@ -2310,21 +2311,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static void apply_theme(AppComponent& app, const std::string& value) {
-        app.themeChoice = value;
-        // "System" now tracks the real macOS appearance (macos_is_dark_mode,
-        // AppleInterfaceStyle) instead of always falling back to Dark — gap #16
-        // resolved. Light/Dark are explicit; System resolves live.
-        const theme::Look look = theme::look_for_choice(value, hanabi::os_is_dark_mode());
-        auto& s = Settings::get();
-        // Persist the CHOICE (light/dark/system) so System stays System across
-        // relaunch and re-resolves against the OS each launch.
-        // The setter asks for the coalesced save. Writing here too put
-        // the whole file back inside the click that picked the theme.
-        s.set_theme(value);
-        theme::set_look(look);
-        // Picking a theme by hand buys a WHOLE interval of it, rather than
-        // however many seconds were left on the rotation clock.
-        theme_rotation::restart();
+        theme_apply::theme(app, value);
     }
 
     // ── Custom colours (the theme editor) ───────────────────────────────────
@@ -2437,15 +2424,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             apply(entries[static_cast<size_t>(stepped)].key);
     }
 
-    // Apply + persist a colour choice. theme::set_*_choice re-layers the token
-    // over the ACTIVE palette immediately, so the sheet retints this frame.
-    static void apply_accent(const std::string& key) {
-        theme::set_accent_choice(key);
-        Settings::get().set_accent_choice(key);  // auto-persists
-    }
+    static void apply_accent(const std::string& key) { theme_apply::accent(key); }
     static void apply_highlight(const std::string& key) {
-        theme::set_highlight_choice(key);
-        Settings::get().set_highlight_choice(key);  // auto-persists
+        theme_apply::highlight(key);
     }
 
     static float pw_title() { return 300.0f; }

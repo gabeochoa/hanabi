@@ -130,6 +130,16 @@ std::string SidebarSystem::rebuild_list_buckets(AppComponent& app,
                     app.searchDrawnIds.push_back(row->id);
     }
     app.automationCount = buckets_.automation_count();
+    // The focused conversation's group, for the palette's Reset Order.
+    // Only when the carve or the selection moved: finding one row scans
+    // the sections, and that scan a frame is what the buckets exist to
+    // have already paid for.
+    if (carved || app.selectedRowGroupFor != app.pane().selectedId) {
+        app.selectedRowGroupFor = app.pane().selectedId;
+        const auto* selected = app.find_summary(app.selectedRowGroupFor);
+        app.selectedRowGroupKey =
+            selected != nullptr ? group_key_for(*selected) : "recent";
+    }
     listCarved_ = true;
     return options.shelf;
 }

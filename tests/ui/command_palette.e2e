@@ -15,7 +15,7 @@
 wait_frames 10
 expect_text "New conversation"
 expect_text "About Hanabi"
-expect_text "term:  chat:  file:  site:"
+expect_text "> actions  term:  chat:  file:  site:"
 assert_ui palette_row_8 hidden=false
 
 # A strongly named thread outranks Start session, and Return opens it.

@@ -31,7 +31,16 @@
 // to one kind and drop the synthetic Start session row. This client has
 // no terminals, touched files, past chats or browser panes yet, so those
 // corpora are empty here rather than faked; chat: still keeps the threads
-// and tabs the preview says it keeps, and a bare prefix lists its kind.
+// and tabs the preview says it keeps, and a bare prefix lists its kind. A
+// leading > is the command habit instead: actions only, with no threads,
+// settings or synthetic rows, and no scoped-prefix cap, because the action
+// list is longer than sixty by design.
+//
+// Submenus are pages in the same corpus. A row names the page it sits on
+// and, when it is a parent, the page it opens; page ids nest with slashes,
+// so an empty query lists exactly one page while a typed query searches
+// that page's whole subtree. That is what lets a leaf two menus deep answer
+// to its name from the top without a second index built for the purpose.
 // ---------------------------------------------------------------------------
 
 #include <algorithm>
@@ -92,6 +101,13 @@ struct Row {
     std::string chord;
     int source = 0;       // source order across every corpus
     double score = 0;
+    std::string page;     // the submenu page this row sits on; "" is the top
+    std::string opens;    // the page a parent row opens; "" is a leaf
+    // The pages above the one a parent opens, id and title a page,
+    // because a parent found by typing at the top still has to land
+    // with its whole trail behind it. Only parents carry one.
+    std::vector<std::pair<std::string, std::string>> trail;
+    bool destructive = false;
 };
 
 inline std::string folded(std::string_view s) {
@@ -331,8 +347,14 @@ inline bool strongly_names(std::string_view title_raw, std::string_view query_ra
 struct Scoped {
     std::string prefix;  // term|chat|file|site, "" for plain
     std::string query;
+    bool actions_only = false;  // a leading >
 };
 inline Scoped scoped_query(std::string_view raw) {
+    std::string_view head = raw;
+    while (!head.empty() && (head.front() == ' ' || head.front() == '\t'))
+        head.remove_prefix(1);
+    if (!head.empty() && head.front() == '>')
+        return {"", std::string(head.substr(1)), true};
     for (const std::string_view p : {"term:", "chat:", "file:", "site:"})
         if (raw.size() >= p.size() && folded(raw.substr(0, p.size())) == p) {
             std::string rest(raw.substr(p.size()));
@@ -366,7 +388,8 @@ struct RankedRow {
 };
 inline std::vector<RankedRow> rank_prepared_refs(
     const std::vector<Candidate>& candidates, std::string_view raw,
-    const Row* start, const Row* link = nullptr) {
+    const Row* start, const Row* link = nullptr,
+    std::string_view page = "") {
     const Scoped scoped = scoped_query(raw);
     const std::string query = [&] {
         std::string q = scoped.query;
@@ -377,7 +400,18 @@ inline std::vector<RankedRow> rank_prepared_refs(
     const bool typed =
         raw.find_first_not_of(" \t") != std::string_view::npos;
     const auto admits = [&](const Candidate& c) {
-        return in_scope(c.row.kind, scoped.prefix) &&
+        // Empty lists one page; typed searches its subtree, which at the
+        // top is everything. Page ids carry their parents, so the test
+        // is a prefix rather than a walk over parents nobody stored.
+        const bool here =
+            query.empty()
+                ? c.row.page == page
+                : page.empty() || c.row.page == page ||
+                      (c.row.page.size() > page.size() &&
+                       c.row.page.compare(0, page.size(), page) == 0 &&
+                       c.row.page[page.size()] == '/');
+        return here && in_scope(c.row.kind, scoped.prefix) &&
+               (!scoped.actions_only || c.row.kind == Kind::Command) &&
                (typed || !c.typed_only);
     };
     const auto by_score = [](double a_score, const Candidate* a,
@@ -402,7 +436,8 @@ inline std::vector<RankedRow> rank_prepared_refs(
         if (!scoped.prefix.empty() && kept.size() > 60) kept.resize(60);
         std::vector<RankedRow> rows;
         rows.reserve(kept.size() + 1);
-        if (scoped.prefix.empty() && start != nullptr)
+        if (scoped.prefix.empty() && !scoped.actions_only && page.empty() &&
+            start != nullptr)
             rows.push_back({start, start->score});
         for (const Candidate* c : kept)
             rows.push_back({&c->row, kind_bias(c->row.kind)});
@@ -430,8 +465,11 @@ inline std::vector<RankedRow> rank_prepared_refs(
     const auto copy = [](std::vector<RankedRow>& out, const Matched& m) {
         out.push_back({&m.candidate->row, m.score});
     };
-    if (!scoped.prefix.empty()) {
-        if (matched.size() > 60) matched.resize(60);
+    if (!scoped.prefix.empty() || scoped.actions_only || !page.empty()) {
+        // The scoped prefixes keep their cap; actions and a submenu page
+        // don't take it, because both are lists the reader asked for by
+        // name and neither is sixty rows long by accident.
+        if (!scoped.prefix.empty() && matched.size() > 60) matched.resize(60);
         std::vector<RankedRow> out;
         out.reserve(matched.size());
         for (const Matched& m : matched) copy(out, m);
@@ -486,11 +524,12 @@ inline std::vector<RankedRow> rank_prepared_refs(
 inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
                                       std::string_view raw,
                                       std::optional<Row> start,
-                                      std::optional<Row> link = std::nullopt) {
+                                      std::optional<Row> link = std::nullopt,
+                                      std::string_view page = "") {
     std::vector<Row> out;
     for (const RankedRow& r : rank_prepared_refs(
              candidates, raw, start ? &*start : nullptr,
-             link ? &*link : nullptr)) {
+             link ? &*link : nullptr, page)) {
         out.push_back(*r.row);
         out.back().score = r.score;
     }
@@ -499,9 +538,10 @@ inline std::vector<Row> rank_prepared(const std::vector<Candidate>& candidates,
 
 inline std::vector<Row> rank(std::vector<Row> rows, std::string_view raw,
                              std::optional<Row> start,
-                             std::optional<Row> link = std::nullopt) {
+                             std::optional<Row> link = std::nullopt,
+                             std::string_view page = "") {
     return rank_prepared(prepare(std::move(rows)), raw, std::move(start),
-                         std::move(link));
+                         std::move(link), page);
 }
 
 // A whole typed diff or task number. The caller supplies the URL, because

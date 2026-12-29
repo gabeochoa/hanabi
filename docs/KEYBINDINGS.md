@@ -35,10 +35,20 @@ The keys are `composerFocus`, `editableFocus`, `findOpen`,
 ## Commands
 
 Every menu command answers to the id settings already uses for it
-(`close_tab`, `open_palette`, and so on). Five commands have no menu
-row: `close_panel`, `close_find`, `focus_composer`, `show_row_menu`
-(Shift+F10 by default, while a list cursor exists) and
-`star_current_conversation`.
+(`close_tab`, `open_palette`, and so on). The rest have no menu row:
+`close_panel`, `close_find`, `focus_composer`, `show_row_menu`
+(Shift+F10 by default, while a list cursor exists),
+`star_current_conversation`, `select_theme` (Cmd+Option+A, which
+opens the palette on its Change Theme page), `cycle_appearance`
+(Cmd+Option+Shift+A, through System, the light preset you last wore,
+the dark one, and back) and `toggle_theme_editor`
+(Cmd+Option+Shift+T, the palette's theme editor page). A default
+chord here never takes one you've recorded for a menu command.
+
+The command palette reads this registry, so every command that can
+act now is searchable there whether it has a menu row or not, and the
+chord beside it is the one your rules actually left it in the context
+the palette opened over.
 
 ## What rules can't do
 

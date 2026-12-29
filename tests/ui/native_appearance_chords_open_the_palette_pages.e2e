@@ -1,0 +1,46 @@
+# NATIVE ARM, real input: the appearance chords have no menu row, so
+# they only arrive because the chord monitor claims them before the
+# menu can swallow them. Cmd+Option+A lands on the Change Theme page,
+# Escape backs out to the top of the palette and then closes it,
+# Cmd+Option+Shift+A cycles the appearance for real, and > typed with
+# real keys keeps the palette to actions.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"light"}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 16
+native_mode on
+wait_frames 4
+expect_theme light
+native_key 0 a cmd alt
+wait_frames 14
+expect_text "Search Change Theme"
+expect_text "Dark Themes"
+native_key 53 -
+wait_frames 12
+expect_text "Search Hanabi or start a session"
+native_key 53 -
+wait_frames 12
+expect_no_text "Search Hanabi or start a session"
+native_key 0 A cmd alt shift
+wait_frames 16
+expect_theme dark
+native_key 17 T cmd alt shift
+wait_frames 14
+expect_text "Search Theme Editor"
+native_key 53 -
+wait_frames 12
+native_key 47 > shift
+native_key 49 -
+native_key 0 a
+native_key 15 r
+native_key 8 c
+native_key 4 h
+native_key 34 i
+native_key 9 v
+native_key 14 e
+wait_frames 14
+expect_text "Archive Current Conversation"
+expect_no_text "Start session"
+native_key 53 -
+wait_frames 12
+expect_no_text "Search Hanabi or start a session"

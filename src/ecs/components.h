@@ -1599,6 +1599,19 @@ struct AppComponent : public afterhours::BaseComponent {
     int paletteIndex = 0;
     std::string paletteNotice;     // a failed pick, above the field
     std::string paletteCursorId;   // selection follows identity, not place
+    // The submenus the reader has walked into, outermost first. Empty
+    // is the top of the palette; Escape pops one before it closes the
+    // panel, so a child search is never a trap. Titles ride along
+    // because a page's name is the parent row that opened it, and some
+    // of those (a snooze state, a Space) aren't in the page id.
+    struct PalettePage { std::string id, title; };
+    std::vector<PalettePage> palettePages;
+    // Which sidebar group the focused conversation sits in, published
+    // by the sidebar when its carve or the selection moves. Reset Order
+    // resets a group, so the palette needs the same answer the row
+    // menu reads off the buckets it owns.
+    std::string selectedRowGroupKey = "recent";
+    std::string selectedRowGroupFor;
 
     std::string viewerImagePath;
     std::string viewerImageName;

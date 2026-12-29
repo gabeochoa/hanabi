@@ -1,0 +1,85 @@
+# Appearance from the palette: a theme two pages deep answers to its
+# name at the top, the editor's swatches do the same, and Change
+# Appearance cycles System, the light preset last worn, the dark one,
+# and back without throwing a named preset away.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"light"}
+require_thread t2
+wait_frames 16
+expect_theme light
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> change theme"
+wait_frames 12
+key ENTER
+wait_frames 12
+expect_text "Search Change Theme"
+expect_text "Light Themes"
+expect_text "Dark Themes"
+# Typing on the page reaches into both halves.
+type "dracula"
+wait_frames 12
+expect_text "Dracula"
+key ENTER
+wait_frames 16
+expect_theme dracula
+
+# Cycling from a dark preset goes to System, then back to the light
+# preset that was worn before Dracula, not to a default.
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> change appearance"
+wait_frames 12
+key ENTER
+wait_frames 16
+expect_theme system
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> change appearance"
+wait_frames 12
+key ENTER
+wait_frames 16
+expect_theme light
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> change appearance"
+wait_frames 12
+key ENTER
+wait_frames 16
+expect_theme dracula
+
+# The editor is pages of the same swatches Settings offers.
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> theme editor"
+wait_frames 12
+key ENTER
+wait_frames 12
+expect_text "Search Theme Editor"
+expect_text "Accent"
+expect_text "Find Highlight"
+type "violet"
+wait_frames 12
+key ENTER
+wait_frames 16
+key CMD+K
+wait_frames 12
+click_ui palette_input
+type "> theme editor"
+wait_frames 12
+key ENTER
+wait_frames 12
+type "violet"
+wait_frames 12
+expect_text "current"
+key ESCAPE
+wait_frames 12
+expect_text "Search Hanabi or start a session"
+key ESCAPE
+wait_frames 12
+expect_no_text "Search Hanabi or start a session"

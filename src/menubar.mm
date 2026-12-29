@@ -481,6 +481,17 @@ static void install_chord_monitor(void) {
         bool claimed = false;
         for (const auto& rule : Settings::get().keybinding_rules())
             claimed = claimed || rule.chord == *chord;
+        // The bound commands with no menu row, unless a recorded menu
+        // binding names the chord -- then the menu keeps it, which is
+        // what keybindings::build decides for the same reason.
+        if (!claimed) {
+            bool named = false;
+            for (const auto binding : Settings::get().get_shortcuts())
+                named = named || binding == *chord;
+            if (!named)
+                for (const auto& rule : hanabi::keybindings::default_extra_rules())
+                    claimed = claimed || rule.chord == *chord;
+        }
         if (!claimed) return event;
         g_rule_modifiers.store(chord->modifiers);
         g_rule_key.store(chord->key);
