@@ -729,14 +729,13 @@ static void test_clock_time() {
     std::printf("test_clock_time\n");
     CHECK(fmtutil::clock_time(0).empty());     // unset stamp prints nothing
     CHECK(fmtutil::clock_time(-5).empty());
+    // The clock is the reader's now (util/locale_format.h, held in
+    // test_reading_prefs), so what stands here is that a stamp reads as
+    // a clock at all and an hour later reads differently.
     const std::string t = fmtutil::clock_time(1700000000);
-    CHECK(t.size() == 5);                      // HH:MM
-    CHECK(t[2] == ':');
-    CHECK(t[0] >= '0' && t[0] <= '2');
-    // Whatever the machine's zone, an hour later reads an hour later.
+    CHECK(t.find(':') != std::string::npos);
     const std::string later = fmtutil::clock_time(1700000000 + 3600);
     CHECK(later != t);
-    CHECK(later.substr(3) == t.substr(3));     // same minute-of-hour
 }
 
 // --- (6) find-in-conversation match scanning --------------------------------

@@ -16,6 +16,11 @@ expect_text "Dracula"
 click_ui settings_palette_dracula
 wait_frames 10
 expect_theme dracula
+# The rows above the grid grew, so its foot needs a little more scroll.
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -8
+wait_frames 8
 click_ui settings_palette_classic
 wait_frames 10
 expect_theme classic

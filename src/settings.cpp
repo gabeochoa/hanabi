@@ -258,6 +258,25 @@ bool Settings::load_save_file_from_disk() {
             code_font_size_ =
                 stored <= 0 ? 0 : hanabi::fonts::resolve_code_points(stored);
         }
+        prompt_font_ = j.contains("prompt_font") && j["prompt_font"].is_string()
+                           ? j["prompt_font"].get<std::string>()
+                           : std::string();
+        {
+            const int stored = j.contains("prompt_font_size") &&
+                                       j["prompt_font_size"].is_number_integer()
+                                   ? j["prompt_font_size"].get<int>()
+                                   : 0;
+            prompt_font_size_ = stored <= 0 ? 0 : std::clamp(stored, 12, 20);
+        }
+        theme_contrast_ = hanabi::theme_contrast::clamp(
+            j.contains("theme_contrast") && j["theme_contrast"].is_number_integer()
+                ? j["theme_contrast"].get<int>()
+                : hanabi::theme_contrast::kDefault);
+        panel_animation_ms_ = hanabi::panel_animation::clamp_ms(
+            j.contains("panel_animation_ms") &&
+                    j["panel_animation_ms"].is_number_integer()
+                ? j["panel_animation_ms"].get<int>()
+                : hanabi::panel_animation::kDefaultMs);
         // This file existed, so this install did too. Kinds it does not
         // name keep the on they always had here; only a reader with no file
         // at all gets the fresh-install default (settings.h).
@@ -316,6 +335,9 @@ bool Settings::load_save_file_from_disk() {
         notification_sound_ =
             j.value("notification_sound", notification_sound_);
         show_timestamps_ = j.value("show_timestamps", show_timestamps_);
+        time_format_ = j.value("time_format", std::string("locale"));
+        if (time_format_ != "12" && time_format_ != "24") time_format_ = "locale";
+        wrap_code_lines_ = j.value("wrap_code_lines", true);
         mark_status_ = j.value("mark_status", mark_status_);
         mark_pin_ = j.value("mark_pin", mark_pin_);
         mark_muted_bell_ = j.value("mark_muted_bell", mark_muted_bell_);
@@ -813,6 +835,10 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["assistant_font_weight"] = assistant_font_weight_;
     j["code_font"] = code_font_;
     j["code_font_size"] = code_font_size_;
+    j["prompt_font"] = prompt_font_;
+    j["prompt_font_size"] = prompt_font_size_;
+    j["theme_contrast"] = theme_contrast_;
+    j["panel_animation_ms"] = panel_animation_ms_;
     j["notifications_enabled"] = notifications_enabled_;
     j["run_chime"] = run_chime_;
     j["notify_subagents"] = notify_subagents_;
@@ -867,6 +893,8 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     }
     j["notification_sound"] = notification_sound_;
     j["show_timestamps"] = show_timestamps_;
+    j["time_format"] = time_format_;
+    j["wrap_code_lines"] = wrap_code_lines_;
     j["mark_status"] = mark_status_;
     j["mark_pin"] = mark_pin_;
     j["mark_muted_bell"] = mark_muted_bell_;
@@ -1846,6 +1874,49 @@ void Settings::set_code_font_size(int points) {
     if (next == code_font_size_) return;
     code_font_size_ = next;
     ++font_revision_;
+    request_save();
+}
+
+const std::string& Settings::get_prompt_font() const { return prompt_font_; }
+void Settings::set_prompt_font(const std::string& key) {
+    if (key == prompt_font_) return;
+    prompt_font_ = key;
+    ++font_revision_;
+    request_save();
+}
+int Settings::get_prompt_font_size() const { return prompt_font_size_; }
+void Settings::set_prompt_font_size(int points) {
+    const int next = points <= 0 ? 0 : std::clamp(points, 12, 20);
+    if (next == prompt_font_size_) return;
+    prompt_font_size_ = next;
+    ++font_revision_;
+    request_save();
+}
+int Settings::get_theme_contrast() const { return theme_contrast_; }
+void Settings::set_theme_contrast(int percent) {
+    const int next = hanabi::theme_contrast::clamp(percent);
+    if (next == theme_contrast_) return;
+    theme_contrast_ = next;
+    request_save();
+}
+int Settings::get_panel_animation_ms() const { return panel_animation_ms_; }
+void Settings::set_panel_animation_ms(int ms) {
+    const int next = hanabi::panel_animation::clamp_ms(ms);
+    if (next == panel_animation_ms_) return;
+    panel_animation_ms_ = next;
+    request_save();
+}
+const std::string& Settings::get_time_format() const { return time_format_; }
+void Settings::set_time_format(const std::string& key) {
+    const std::string next = key == "12" || key == "24" ? key : "locale";
+    if (next == time_format_) return;
+    time_format_ = next;
+    request_save();
+}
+bool Settings::get_wrap_code_lines() const { return wrap_code_lines_; }
+void Settings::set_wrap_code_lines(bool on) {
+    if (on == wrap_code_lines_) return;
+    wrap_code_lines_ = on;
     request_save();
 }
 

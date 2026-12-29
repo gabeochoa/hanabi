@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "../../vendor/nlohmann/json.hpp"
+#include "../util/locale_format.h"
 
 namespace hanabi::chart {
 
@@ -217,15 +218,7 @@ inline std::string tick_label(double v) {
         sign = "-";
         s.erase(0, 1);
     }
-    const std::size_t dot = s.find('.');
-    std::string whole = s.substr(0, dot);
-    const std::string frac = dot == std::string::npos ? std::string() : s.substr(dot);
-    std::string grouped;
-    for (std::size_t i = 0; i < whole.size(); ++i) {
-        if (i > 0 && (whole.size() - i) % 3 == 0) grouped += ',';
-        grouped += whole[i];
-    }
-    return sign + grouped + frac;
+    return sign + locale_format::remark(s);
 }
 
 inline Parse parse(const std::string& source) {

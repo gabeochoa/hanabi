@@ -1,0 +1,33 @@
+# A pane zoom under Reduce Motion has no transition at all.
+#
+# The zoom used to answer Reduce Motion with a crossfade standing in for
+# travel, which is still motion. At the reader's 400 ms the same pinch
+# leaves a live transition this frame; with Reduce Motion on it leaves
+# none, and the path is just as zoomed. Both assertions read the frame
+# they're on, with no retry.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","visual_migration":1,"panel_animation_ms":400}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/layout/drag.settings.json
+wait_frames 60
+reduce_motion_override off
+pane_pinch 700 300 0.3 began
+pane_pinch 700 300 0 ended
+wait_frames 2
+expect_pane_zoom g1
+expect_pane_zoom_transition_now live
+
+zoom_clock_advance 1
+pane_pinch 450 300 -0.3 began
+pane_pinch 450 300 0 ended
+wait_frames 5
+expect_pane_zoom -
+
+zoom_clock_advance 1
+reduce_motion_override on
+pane_pinch 700 300 0.3 began
+pane_pinch 700 300 0 ended
+wait_frames 2
+expect_pane_zoom g1
+expect_pane_zoom_transition_now none
+expect_no_ui pane_zoom_crossfade
+reduce_motion_override clear

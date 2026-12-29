@@ -2,7 +2,8 @@
 
 // How a table column reads its figures, and how its rows sort.
 //
-// Ten formats, en-US: grouped numbers to two decimals, K/M/B, dollars exact
+// Ten formats: grouped numbers to two decimals in the locale's marks,
+// K/M/B, dollars exact
 // below a million, p-values to two significant digits with their stars,
 // signed deltas with a true minus, intervals, durations, and a sparkline the
 // renderer draws from the numbers this file hands back. Sorting puts numbers
@@ -21,6 +22,7 @@
 
 #include "../api/element_time.h"
 #include "../api/element_tree.h"
+#include "../util/locale_format.h"
 
 namespace hanabi::element_formats {
 
@@ -33,15 +35,12 @@ inline std::string grouped(double v, int decimals) {
     std::string raw = buf;
     const std::size_t dot = raw.find('.');
     std::string whole = raw.substr(0, dot);
-    std::string out;
-    for (std::size_t i = 0; i < whole.size(); ++i) {
-        if (i > 0 && (whole.size() - i) % 3 == 0) out += ',';
-        out += whole[i];
-    }
+    std::string out = hanabi::locale_format::grouped_digits(whole);
     if (dot != std::string::npos) {
         std::string frac = raw.substr(dot + 1);
         while (!frac.empty() && frac.back() == '0') frac.pop_back();
-        if (!frac.empty()) out += "." + frac;
+        if (!frac.empty())
+            out += hanabi::locale_format::facts().decimal + frac;
     }
     return negative && out != "0" ? "\xe2\x88\x92" + out : out;
 }
@@ -76,7 +75,7 @@ inline std::string pvalue(double v) {
     } else if (v < 0.001) {
         char buf[32];
         std::snprintf(buf, sizeof(buf), "%.1e", v);  // two significant digits
-        body = buf;
+        body = hanabi::locale_format::remark(buf, false);
     } else {
         // Two significant digits, plainly: 0.042, 0.13, 1
         const int places = v < 0.01 ? 4 : v < 0.1 ? 3 : 2;

@@ -309,7 +309,7 @@ Entity& MainPaneSystem::run_header_row(UIContext<InputAction>& ctx, Entity& pare
         }).with_debug_name("run_chev"));
     std::string line = text;
     if (at > 0 && show_times()) {
-        const std::string c = fmtutil::clock_time_12(at);
+        const std::string c = fmtutil::clock_time(at);
         if (!c.empty()) line += " \xe2\x80\x94 " + c;
     }
     // Full stamp, held over a backdrop. The reference keeps a work

@@ -1,0 +1,65 @@
+# The contrast dial, the prompt face and word wrap, driven from the sheet.
+#
+# Colours aren't in the text registry, so the dial's arithmetic lives in
+# test_theme_contrast; what this holds is that the control writes the
+# choice and the readout follows it in both directions. The prompt rows
+# are the same claim for the composer, and word wrap is the one with a
+# visible answer: the long call that wrapped between its tokens stops
+# wrapping when the switch goes off, and the block's own toggle then
+# offers to wrap it again -- one choice, two doors.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_CODE_WRAP_DEMO=1 HANABI_OPEN=rcodewrap
+
+require_thread rcodewrap
+expect_text "Don't wrap lines"
+
+click_ui sb_settings
+wait_frames 8
+click_ui settings_search
+wait_frames 4
+type "contrast"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 8
+assert_ui settings_theme_contrast_value text="100%"
+click_ui settings_theme_contrast_up
+wait_frames 6
+click_ui settings_theme_contrast_up
+wait_frames 6
+assert_ui settings_theme_contrast_value text="120%"
+click_ui settings_theme_contrast_down
+wait_frames 6
+assert_ui settings_theme_contrast_value text="110%"
+
+click_ui settings_search
+wait_frames 4
+type "prompt font"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 8
+expect_text "Prompt font"
+assert_ui settings_prompt_font_size_value text="12pt"
+click_ui settings_prompt_font_size_up
+wait_frames 6
+click_ui settings_prompt_font_size_up
+wait_frames 6
+assert_ui settings_prompt_font_size_value text="14pt"
+
+click_ui settings_search
+wait_frames 4
+type "wrap code"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 8
+expect_text "Wrap code lines"
+click_ui settings_wrap_code_lines
+wait_frames 8
+click_ui tab_rcodewrap
+wait_frames 12
+expect_text "Wrap lines"
+
+# The block's own toggle writes the same choice back.
+click_ui code_block_wrap
+wait_frames 10
+expect_text "Don't wrap lines"

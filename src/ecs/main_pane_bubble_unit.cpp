@@ -78,7 +78,7 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
         if (avail < 36.0f) return;
         if (pending.empty() &&
             numeric_text::width(stamp, theme::type::CAPTION_PT, true) > avail)
-            stamp = fmtutil::clock_time_12(sentAt);
+            stamp = fmtutil::clock_time(sentAt);
         const float stampW = std::min(
             avail + 8.0f,
             numeric_text::width(stamp, theme::type::CAPTION_PT, true) + 8.0f);

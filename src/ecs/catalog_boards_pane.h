@@ -306,7 +306,7 @@ inline void render_nodes_pane(UIContext<InputAction>& ctx, Entity& parent,
         : !app.nodeRosterError.empty()
             ? "The roster didn\xe2\x80\x99t answer."
             : app.nodeRosterReadAt > 0
-                  ? "Read at " + fmtutil::clock_time_12(app.nodeRosterReadAt)
+                  ? "Read at " + fmtutil::clock_time(app.nodeRosterReadAt)
                   : "";
     label(ctx, tools.ent(), 1, read, std::max(12.0f, paneW - 2.0f * kPad - 104.0f),
           18.0f, theme::text_faint(), theme::type::CHROME_BODY, "nodes_read_at");

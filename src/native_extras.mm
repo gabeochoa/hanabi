@@ -3238,3 +3238,103 @@ int native_emoji_rgba(const char* cluster, int side, unsigned char* out) {
     }
     return ink ? 1 : 0;
 }
+
+
+// ===========================================================================
+// The machine's locale, as facts the formatters can keep
+// ===========================================================================
+//
+// Everything here comes off NSLocale and one NSDateFormatter built for the
+// question, once. The app's own formatters (util/locale_format.h) hold the
+// answers from then on, because a transcript asks what a stamp reads
+// several times a frame and a platform formatter per ask is exactly the
+// kind of cost that only shows up in a profile of a long thread.
+static void locale_copy(char* dst, std::size_t cap, NSString* value) {
+    dst[0] = '\0';
+    if (value == nil) return;
+    const char* utf8 = [value UTF8String];
+    if (utf8 == nullptr) return;
+    std::strncpy(dst, utf8, cap - 1);
+    dst[cap - 1] = '\0';
+}
+
+// The pattern letters outside quotes, in order. A quoted literal can hold
+// any letter it likes ("'at' h:mm"), so pattern reading that ignores the
+// quotes finds fields that aren't there.
+static std::string locale_pattern_letters(NSString* pattern) {
+    std::string out;
+    if (pattern == nil) return out;
+    bool quoted = false;
+    for (const char* at = [pattern UTF8String]; at != nullptr && *at != '\0';
+         ++at) {
+        if (*at == '\'') {
+            quoted = !quoted;
+            continue;
+        }
+        if (!quoted) out.push_back(*at);
+    }
+    return out;
+}
+
+bool native_locale_facts(const char* identifier, NativeLocaleFacts* out) {
+    if (out == nullptr) return false;
+    *out = {};
+    @autoreleasepool {
+        NSLocale* locale =
+            identifier != nullptr && identifier[0] != '\0'
+                ? [NSLocale localeWithLocaleIdentifier:
+                                [NSString stringWithUTF8String:identifier]]
+                : [NSLocale currentLocale];
+        if (locale == nil) return false;
+        locale_copy(out->identifier, sizeof(out->identifier),
+                    [locale localeIdentifier]);
+        locale_copy(out->decimal, sizeof(out->decimal),
+                    [locale objectForKey:NSLocaleDecimalSeparator]);
+        locale_copy(out->grouping, sizeof(out->grouping),
+                    [locale objectForKey:NSLocaleGroupingSeparator]);
+
+        NSDateFormatter* formatter = [[[NSDateFormatter alloc] init] autorelease];
+        formatter.locale = locale;
+        locale_copy(out->am, sizeof(out->am), formatter.AMSymbol);
+        locale_copy(out->pm, sizeof(out->pm), formatter.PMSymbol);
+        // The short time format is the honest source for the hour cycle:
+        // it carries the reader's own 12/24 choice from System Settings,
+        // where the locale identifier alone would only say what their
+        // region usually does. H and k are the 24-hour fields.
+        formatter.dateStyle = NSDateFormatterNoStyle;
+        formatter.timeStyle = NSDateFormatterShortStyle;
+        const std::string time =
+            locale_pattern_letters(formatter.dateFormat);
+        out->hour24 =
+            time.find_first_of("Hk") != std::string::npos ? 1 : 0;
+        // Date order off the template for the pieces this app draws, so a
+        // locale nobody here speaks still lands in its own order.
+        const std::string pattern = locale_pattern_letters(
+            [NSDateFormatter dateFormatFromTemplate:@"yMMMd"
+                                            options:0
+                                             locale:locale]);
+        std::string order;
+        for (const char c : pattern)
+            if ((c == 'y' || c == 'M' || c == 'd') &&
+                order.find(c) == std::string::npos)
+                order.push_back(c);
+        if (order.size() == 3)
+            locale_copy(out->date_order, sizeof(out->date_order),
+                        [NSString stringWithUTF8String:order.c_str()]);
+        NSArray<NSString*>* months = formatter.standaloneMonthSymbols;
+        NSArray<NSString*>* brief = formatter.shortStandaloneMonthSymbols;
+        NSArray<NSString*>* days = formatter.standaloneWeekdaySymbols;
+        for (int i = 0; i < 12; ++i) {
+            if (i < (int)months.count)
+                locale_copy(out->months[i], sizeof(out->months[i]), months[i]);
+            if (i < (int)brief.count)
+                locale_copy(out->months_short[i],
+                            sizeof(out->months_short[i]), brief[i]);
+        }
+        for (int i = 0; i < 7; ++i)
+            if (i < (int)days.count)
+                locale_copy(out->weekdays[i], sizeof(out->weekdays[i]),
+                            days[i]);
+        return out->identifier[0] != '\0';
+    }
+}

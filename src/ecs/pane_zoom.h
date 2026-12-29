@@ -371,11 +371,17 @@ struct PaneZoomTransition {
     double pointW = 0.0;  // the window in points when the pixels were read
     double pointH = 0.0;
     std::uint64_t generation = 0;
+    // The reader's panel duration as it stood when this zoom began, so a
+    // change mid-flight doesn't stretch a portal already travelling.
+    // Negative is a transition built without one -- tests, mostly -- and
+    // those keep the tokens' own timings.
+    double panelSeconds = -1.0;
 
     [[nodiscard]] bool has_snapshot() const {
         return !rgba.empty() && pixelW > 0;
     }
     [[nodiscard]] double seconds() const {
+        if (panelSeconds >= 0.0) return panelSeconds;
         return has_snapshot() ? theme::motion::kPaneZoomPortalSeconds
                               : theme::motion::kPaneZoomCrossFadeSeconds;
     }

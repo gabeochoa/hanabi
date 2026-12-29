@@ -81,13 +81,15 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     for (Pane& p : app->panes) hanabi::tab_find::sync_pane(app->findStates, p, p.selectedId);
     const double zoomSignature =
         text_zoom() + side_zoom(true) * 1000.0 + side_zoom(false) * 1000000.0;
-    // A diff setting changes how tall a card is, so the ledgers re-measure
+    // A diff setting, and code wrapping with it, changes how tall a
+    // card is, so the ledgers re-measure
     // the way they do for a zoom. Colours ride along; dirtying for a colour
     // costs one re-measure and keeps this to one signature.
     const std::string diffSettings = Settings::get().get_diff_layout() + "/" +
                                      Settings::get().get_diff_colors() +
                                      (Settings::get().get_diff_hide_whitespace() ? "/hide" : "") +
-                                     (Settings::get().get_diff_cards() ? "/cards" : "");
+                                     (Settings::get().get_diff_cards() ? "/cards" : "") +
+                                     (Settings::get().get_wrap_code_lines() ? "/wrap" : "");
     if (diffSettings != lastDiffSettings_) {
         const bool first = lastDiffSettings_.empty();
         lastDiffSettings_ = diffSettings;

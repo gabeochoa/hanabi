@@ -12,6 +12,7 @@
 #include "quit_confirmation.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
+#include "util/reading_prefs.h"
 
 #include <array>
 #include <chrono>
@@ -294,6 +295,22 @@ struct Settings {
     void set_code_font(const std::string& key);        // auto-persists
     int get_code_font_size() const;                    // 0 when unset
     void set_code_font_size(int points);               // held to 10-20, 0 clears
+    // What you're typing, separate from what you sent. Empty follows the
+    // app font and 0 keeps the stock size, so an unset pair draws exactly
+    // the composer every reader has today. The size is the reply
+    // composer's points (12-20); New Chat keeps its larger step above it.
+    const std::string& get_prompt_font() const;
+    void set_prompt_font(const std::string& key);      // auto-persists
+    int get_prompt_font_size() const;                  // 0 when unset
+    void set_prompt_font_size(int points);             // held to 12-20, 0 clears
+    // The reader's contrast over whichever theme a pane wears, percent
+    // (util/reading_prefs.h). 100 is the theme as filed.
+    int get_theme_contrast() const;
+    void set_theme_contrast(int percent);
+    // How long panels take to move, milliseconds. Reduce Motion suppresses
+    // the motion at the caller, never by rewriting this choice.
+    int get_panel_animation_ms() const;
+    void set_panel_animation_ms(int ms);
 
     // Custom colours: which NAMED swatch the accent family and the find
     // highlight use ("default" = the palette's own colour). A key, not a hex
@@ -797,6 +814,15 @@ struct Settings {
 
     bool get_show_timestamps() const;
     void set_show_timestamps(bool on);  // auto-persists
+    // "locale", "12" or "24" (util/locale_format.h). Dates and figures
+    // follow the machine either way; this pins only the clock.
+    const std::string& get_time_format() const;
+    void set_time_format(const std::string& key);
+    // Wrap long code and diff lines inside their block. The block's own
+    // toggle writes this same choice now, so it survives a relaunch and
+    // Settings can find it -- it used to live for one run in app state.
+    bool get_wrap_code_lines() const;
+    void set_wrap_code_lines(bool on);
 
     // The marks a sidebar thread row may draw, one choice each. All on by
     // default, which is the row as it has always read. Last updated used to
@@ -1137,6 +1163,10 @@ struct Settings {
     std::string assistant_font_weight_ = "regular";
     std::string code_font_;
     int code_font_size_ = 0;
+    std::string prompt_font_;
+    int prompt_font_size_ = 0;
+    int theme_contrast_ = hanabi::theme_contrast::kDefault;
+    int panel_animation_ms_ = hanabi::panel_animation::kDefaultMs;
     double user_text_scale_ = 1.0;
     double assistant_text_scale_ = 1.0;
     std::string accent_choice_ = "default";
@@ -1265,6 +1295,8 @@ struct Settings {
     int auto_archive_days_ = 5;
     bool notification_sound_ = true;
     bool show_timestamps_ = true;
+    std::string time_format_ = "locale";
+    bool wrap_code_lines_ = true;
     bool mark_status_ = true;
     bool mark_pin_ = true;
     bool mark_muted_bell_ = true;

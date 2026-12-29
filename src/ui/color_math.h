@@ -95,6 +95,22 @@ inline Rgb tinted(Rgb c, Rgb surface, double o) {
             surface.b + (c.b - surface.b) * o};
 }
 
+// The reader's contrast dial, as the channel arithmetic a contrast
+// filter has always meant: each sRGB channel moves away from (or toward)
+// mid grey by the factor, clamped. 1 is the identity exactly, so a reader
+// who never touched the row keeps every filed byte. Hue shifts a little
+// at the extremes where one channel clamps before the others -- that's
+// what asking for twice the contrast of a saturated accent means, and a
+// hue-preserving version would quietly give back less contrast than the
+// number on the row.
+inline Rgb contrasted(Rgb c, double factor) {
+    if (factor == 1.0) return c;
+    const auto channel = [factor](double v) {
+        return std::clamp((v - 0.5) * factor + 0.5, 0.0, 1.0);
+    };
+    return {channel(c.r), channel(c.g), channel(c.b)};
+}
+
 inline Rgb mixed(Rgb c, Rgb toward, double a) {
     return {c.r + (toward.r - c.r) * a, c.g + (toward.g - c.g) * a,
             c.b + (toward.b - c.b) * a};

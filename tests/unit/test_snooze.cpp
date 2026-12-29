@@ -217,8 +217,8 @@ static void test_due_wording_buckets_by_calendar_day() {
     CHECK_EQ(presets::due_text(ny::sat_0030, ny::fri_2330), std::string("tomorrow, 12:30 AM"));
     CHECK_EQ(presets::due_text(ny::mon_0800, now), std::string("Monday, 8:00 AM"));
     CHECK_EQ(presets::due_text(ny::thu24_0900, now), std::string("Thursday, 9:00 AM"));
-    CHECK_EQ(presets::due_text(ny::fri25_0900, now), std::string("25 Sep, 9:00 AM"));
-    CHECK_EQ(presets::due_text(ny::dec3_1645, now), std::string("3 Dec, 4:45 PM"));
+    CHECK_EQ(presets::due_text(ny::fri25_0900, now), std::string("Sep 25, 9:00 AM"));
+    CHECK_EQ(presets::due_text(ny::dec3_1645, now), std::string("Dec 3, 4:45 PM"));
     CHECK_EQ(presets::due_text(ny::fall_sun_0800, ny::fall_sat_1000), std::string("tomorrow, 8:00 AM"));
     CHECK_EQ(presets::due_text(ny::spring_sun_0800, ny::spring_sat_1000), std::string("tomorrow, 8:00 AM"));
     CHECK_EQ(presets::option_text(Option{Choice::Tomorrow8am, ny::sat_0800}, now),

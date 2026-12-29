@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include "../util/locale_format.h"
+
 namespace hanabi::artifact_models {
 
 inline constexpr std::size_t kTableRowCap = 500;
@@ -21,11 +23,12 @@ inline constexpr std::size_t kInflateCap = 64u * 1024u * 1024u;
 
 inline std::string byte_label(std::uint64_t n) {
     char buf[32];
-    if (n < 1024) std::snprintf(buf, sizeof buf, "%llu B", static_cast<unsigned long long>(n));
-    else if (n < 1024ull * 1024) std::snprintf(buf, sizeof buf, "%.0f KB", static_cast<double>(n) / 1024.0);
-    else if (n < 1024ull * 1024 * 1024) std::snprintf(buf, sizeof buf, "%.1f MB", static_cast<double>(n) / (1024.0 * 1024.0));
-    else std::snprintf(buf, sizeof buf, "%.2f GB", static_cast<double>(n) / (1024.0 * 1024.0 * 1024.0));
-    return buf;
+    const char* unit = " B";
+    if (n < 1024) std::snprintf(buf, sizeof buf, "%llu", static_cast<unsigned long long>(n));
+    else if (n < 1024ull * 1024) { std::snprintf(buf, sizeof buf, "%.0f", static_cast<double>(n) / 1024.0); unit = " KB"; }
+    else if (n < 1024ull * 1024 * 1024) { std::snprintf(buf, sizeof buf, "%.1f", static_cast<double>(n) / (1024.0 * 1024.0)); unit = " MB"; }
+    else { std::snprintf(buf, sizeof buf, "%.2f", static_cast<double>(n) / (1024.0 * 1024.0 * 1024.0)); unit = " GB"; }
+    return locale_format::remark(buf, false) + unit;
 }
 
 struct Table {

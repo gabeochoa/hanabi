@@ -22,6 +22,7 @@
 #include "../pinch_bridge.h"
 #include "../resize_drive.h"
 #include "../ui/viewport.h"
+#include "../util/reading_prefs.h"
 #include "tab_model.h"
 #include "ui_clock.h"
 #include "ui_imports.h"
@@ -115,6 +116,14 @@ inline void pane_zoom_apply(AppComponent& app, const LayoutComponent& layout,
     t.pointW = hanabi::viewport::width();
     t.pointH = hanabi::viewport::height();
     t.generation = ++app.paneZoom.generation;
+    t.panelSeconds = hanabi::panel_animation::effective_seconds(
+        Settings::get().get_panel_animation_ms(),
+        hanabi::ui_clock::reduce_motion());
+    // No duration, no transition. Reduce Motion used to leave the
+    // crossfade standing in for travel; the reader said no motion, and a
+    // veil fading over the new root is motion with better manners, not
+    // an answer. The layout above is already final either way.
+    if (t.panelSeconds <= 0.0) t.live = false;
     app.paneZoom.changedAt = t.startedAt;
     if (pane_zoom_logging())
         std::fprintf(stderr,
@@ -174,7 +183,10 @@ inline void request_pane_zoom(AppComponent& app, const LayoutComponent& layout,
                                    current.nodes.back()))
             tile = *rect;
     }
-    if (hanabi::ui_clock::headless_run() || hanabi::ui_clock::reduce_motion()) {
+    if (hanabi::ui_clock::headless_run() ||
+        hanabi::panel_animation::effective_ms(
+            Settings::get().get_panel_animation_ms(),
+            hanabi::ui_clock::reduce_motion()) <= 0) {
         pane_zoom_apply(app, layout, strip, next, tile, deeper, focusTabs);
         return;
     }
