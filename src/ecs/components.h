@@ -2050,6 +2050,10 @@ struct AppComponent : public afterhours::BaseComponent {
     // The composer strip's effort picker. One flag: the popover is a list of
     // levels and a click, with nothing in flight behind it.
     bool planPopoverOpen = false;
+    // A goal verb pressed inside the popover isn't a dismissal: the
+    // reader pressed it to see the server answer, so the panel
+    // reopens itself the way the changes panel does.
+    bool planStayOpen = false;
     // The files-changed panel (api/session_changes.h): open, which file it is
     // showing ("" = the list), and whether that file shows whole or as diffs.
     bool changesPopoverOpen = false;
@@ -3061,6 +3065,37 @@ struct AppComponent : public afterhours::BaseComponent {
         tuningOutcomeSessionId.clear();
     }
 
+    // A goal verb from the chip: one ask at a time, owned by the
+    // session it was pressed in. The ask carries the verb, never free
+    // text, and the chip draws the goal the session holds -- which
+    // only the server's durable echo (or a fresh attach) may move.
+    struct GoalAsk {
+        std::string sessionId;
+        int pane = 0;
+        hanabi::goal::Verb verb = hanabi::goal::Verb::Pause;
+    };
+    std::optional<GoalAsk> requestGoalVerb;  // one-shot
+    std::optional<GoalAsk> goalInFlight;
+    std::future<api::Result<api::SessionGoal>> goalFuture;
+    // Refused is the server's typed no, so the buttons may act again.
+    // Unconfirmed means the words may still be queued, so that
+    // session's buttons stay closed until a fresh attach re-reads
+    // the goal. Never retried blind.
+    enum class GoalOutcome { None, Refused, Unconfirmed };
+    GoalOutcome goalOutcome = GoalOutcome::None;
+    std::string goalOutcomeText;
+    std::string goalOutcomeSessionId;
+    void note_goal_outcome(GoalOutcome o, std::string text, std::string sid) {
+        goalOutcome = o;
+        goalOutcomeText = std::move(text);
+        goalOutcomeSessionId = std::move(sid);
+    }
+    void clear_goal_outcome() {
+        goalOutcome = GoalOutcome::None;
+        goalOutcomeText.clear();
+        goalOutcomeSessionId.clear();
+    }
+
     // "Compact now" (ClientCmd `compact`, spec 155/314). One ask per gesture,
     // owned by the session and pane it was pressed in. The KEY is minted at
     // the press and kept on the gesture: a retry of that gesture reuses it,
@@ -3356,6 +3391,19 @@ struct AppComponent : public afterhours::BaseComponent {
             m.fallback = false;
             ++applied;
         }
+        return applied;
+    }
+
+    // The echoed goal, onto every pane showing that session. The
+    // transcript cache keeps its own copy until a refetch replaces
+    // it, which is fine: a reopened thread re-attaches first.
+    int apply_goal(const std::string& id, const api::SessionGoal& goal) {
+        int applied = 0;
+        for (Pane& p : panes)
+            if (p.openSession && p.openSession->summary.id == id) {
+                p.openSession->goal = goal;
+                ++applied;
+            }
         return applied;
     }
 

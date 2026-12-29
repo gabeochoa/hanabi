@@ -536,6 +536,9 @@ class MockClient : public Client {
             out.push_back(catalog_row(s.summary));
         }
         for (auto& s : created_) {
+            // A materialized child is a real session, not a root: it
+            // rides list_subagents, where its parent link belongs.
+            if (!s.summary.parent_id.empty()) continue;
             fill_sub_agent_counts(s);
             out.push_back(catalog_row(s.summary));
         }
@@ -1283,9 +1286,19 @@ class MockClient : public Client {
         std::vector<SessionSummary> out;
         if (limit == 0)
             return Result<std::vector<SessionSummary>>::success(std::move(out));
+        // Children a write materialized (a halt, say) outrank the
+        // seed's note about them, the way a catalog refresh after a
+        // real halt reports the child the server holds now.
+        std::set<std::string> materialized;
+        for (const auto& s : created_)
+            if (!s.summary.parent_id.empty() && out.size() < limit) {
+                materialized.insert(s.summary.id);
+                out.push_back(s.summary);
+            }
         const auto append = [&](const Session& parent) {
             for (const auto& sa : parent.sub_agents) {
                 if (out.size() == limit) return;
+                if (materialized.count(sa.id)) continue;
                 SessionSummary child;
                 child.id = sa.id;
                 child.title = sa.title;
@@ -2045,6 +2058,43 @@ class MockClient : public Client {
         return Result<SessionOptionsEcho>::success(echo);
     }
 
+    // A goal verb offline, echo-shaped like rename: the fixture
+    // journals the exact slash words and the goal row, then answers
+    // with the goal it now holds. This is fixture data exercising
+    // the client's send and fold, not evidence about a real server's
+    // ingress -- the journal client's wait for a durable echo is
+    // what keeps that distinction honest.
+    bool supports_goal_verbs() const override { return true; }
+    Result<SessionGoal> send_goal_verb(const std::string& session_id,
+                                       hanabi::goal::Verb verb) override {
+        Session* target = find_mutable(session_id);
+        if (target == nullptr || !target->goal)
+            return Result<SessionGoal>::failure(
+                "no goal on session: " + session_id);
+        const std::string text = hanabi::goal::text_for(verb);
+        journal_send(session_id, text);
+        const std::uint64_t input = next_input() += 2;
+        Message user;
+        user.id = std::to_string(input);
+        user.role = Role::User;
+        user.text = text;
+        user.created_at = mock_now();
+        target->messages.push_back(std::move(user));
+        target->goal->phase = verb == hanabi::goal::Verb::Pause
+                                  ? GoalPhase::Paused
+                                  : GoalPhase::Active;
+        target->goal->revision += 1;
+        Message row = event_row(
+            EventKind::Goal, "",
+            std::string(verb == hanabi::goal::Verb::Pause ? "paused — "
+                                                           : "") +
+                target->goal->objective,
+            mock_now());
+        row.id = std::to_string(input + 1);
+        target->messages.push_back(std::move(row));
+        return Result<SessionGoal>::success(*target->goal);
+    }
+
     // Rename offline, echo-shaped: the reply carries the title the "server"
     // settled on (trimmed), so the caller applies the echo rather than its own
     // request. Refusals are real refusals — an empty or over-long title comes
@@ -2063,6 +2113,7 @@ class MockClient : public Client {
         Outcome out;
         out.intent = intent;
         Session* target = find_mutable(session_id);
+        if (target == nullptr) target = materialize_child(session_id);
         if (!target) {
             out.status = Status::Failed;
             out.detail = "no such session: " + session_id;
@@ -3457,6 +3508,37 @@ class MockClient : public Client {
                 materialize_stress(created_.back());
                 return &created_.back();
             }
+        }
+        return nullptr;
+    }
+
+    // A delegated child as the session it is. The seed keeps children
+    // as notes on their parent, which was enough to draw a roster and
+    // not enough to halt one: a write needs somewhere for the brake
+    // and the refreshed catalog row to live.
+    Session* materialize_child(const std::string& id) {
+        const auto children = list_subagents(20000);
+        if (!children.ok) return nullptr;
+        for (const auto& child : children.value) {
+            if (child.id != id) continue;
+            Session session;
+            session.summary = child;
+            session.access = SessionAccess::Owner;
+            if (const char* a = std::getenv("HANABI_MOCK_ACCESS"); a && *a)
+                session.access = session_access_from_wire(a);
+            session.can_halt = session.access == SessionAccess::Owner &&
+                               std::getenv("HANABI_MOCK_NO_HALT") == nullptr &&
+                               std::getenv("HANABI_MOCK_NO_HALT_ADVERT") == nullptr;
+            Message message;
+            message.id = id + "-status";
+            message.role = Role::Assistant;
+            message.text = child.preview.empty()
+                               ? std::string("Sub-agent session")
+                               : child.preview.str();
+            message.created_at = child.updated_at;
+            session.messages.push_back(std::move(message));
+            created_.push_back(std::move(session));
+            return &created_.back();
         }
         return nullptr;
     }

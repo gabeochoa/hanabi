@@ -71,6 +71,9 @@ class JournalClient : public Client {
     // rename_session re-checks the hello it actually got before sending.
     bool supports_rename() const override { return ready(); }
     bool supports_interrupt() const override { return ready(); }
+    bool supports_goal_verbs() const override { return ready(); }
+    Result<SessionGoal> send_goal_verb(const std::string& session_id,
+                                       hanabi::goal::Verb verb) override;
     bool supports_halt() const override { return ready(); }
     hanabi::halt::Outcome set_halt_state(const std::string& session_id,
                                          hanabi::halt::Intent intent) override;

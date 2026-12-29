@@ -2685,14 +2685,6 @@ SessionPlanStep::Status plan_status(const std::string& value) {
     return SessionPlanStep::Status::Unknown;
 }
 
-GoalPhase goal_phase(const std::string& value) {
-    if (value == "active") return GoalPhase::Active;
-    if (value == "paused") return GoalPhase::Paused;
-    if (value == "blocked") return GoalPhase::Blocked;
-    if (value == "completed") return GoalPhase::Completed;
-    if (value == "cleared") return GoalPhase::Cleared;
-    return GoalPhase::Unknown;
-}
 
 std::optional<SessionPlan> plan_from_json(const json& value) {
     if (!value.is_object() || !value.contains("steps") ||
@@ -2714,19 +2706,6 @@ std::optional<SessionPlan> plan_from_json(const json& value) {
     return plan;
 }
 
-std::optional<SessionGoal> goal_from_json(const json& value) {
-    if (!value.is_object()) return std::nullopt;
-    SessionGoal goal;
-    goal.objective = str_or(value, "objective", "");
-    goal.done_when = str_or(value, "done_when", "");
-    goal.phase = goal_phase(str_or(value, "phase", ""));
-    goal.note = str_or(value, "note", "");
-    goal.set_by = str_or(value, "set_by", "");
-    goal.revision = int_or(value, "revision", 0);
-    if (goal.objective.empty() && goal.phase == GoalPhase::Unknown)
-        return std::nullopt;
-    return goal;
-}
 
 std::string plan_line(const SessionPlan& plan, const std::string& explanation = "") {
     std::string out;
@@ -2757,7 +2736,7 @@ std::string goal_line(const SessionGoal& goal) {
 void apply_plan_goal_state(const json& state, Session& out) {
     out.plan = state.contains("plan") ? plan_from_json(state.at("plan"))
                                       : std::nullopt;
-    out.goal = state.contains("goal") ? goal_from_json(state.at("goal"))
+    out.goal = state.contains("goal") ? hanabi::goal::from_json(state.at("goal"))
                                       : std::nullopt;
 }
 
@@ -3509,7 +3488,7 @@ std::vector<Message> parse_page_frames(const std::string& msg_json) {
                 push_event(EventKind::Plan, "",
                            plan_line(*plan, str_or(e, "explanation", "")));
         } else if (type == "goal_updated") {
-            if (auto goal = goal_from_json(obj_at(e, "goal")))
+            if (auto goal = hanabi::goal::from_json(obj_at(e, "goal")))
                 push_event(EventKind::Goal, "", goal_line(*goal));
         } else if (type == "artifact_created" ||
                    type == "artifact_version_added") {
@@ -4835,6 +4814,89 @@ Result<Message> JournalClient::steer(const std::string& session_id,
     };
     run_turn(session_id, message, apply_wire(message.apply), sink);
     return result;
+}
+
+
+// A goal verb rides the ordinary input command, because that's the
+// only door the server offers for it -- no goal command exists on this
+// socket, and inventing one would either fail three systems later or
+// teach a fixture a verb the real server never agreed to. A fresh
+// attach fixes the boundary first, so the durable `goal_updated` that
+// settles the ask can't be history. The apply boundary stays the
+// default a typed message carries: what a pause does to running work
+// is the server's call, and this client has no evidence it may ask
+// for anything sharper. Silence comes back unconfirmed rather than
+// refused, because the words may still be queued when the wait ends.
+Result<SessionGoal> JournalClient::send_goal_verb(
+    const std::string& session_id, hanabi::goal::Verb verb) {
+    const auto fail = [](const std::string& why) {
+        return Result<SessionGoal>::failure(why);
+    };
+    if (session_id.empty()) return fail("no conversation holds this goal");
+
+    const auto& cfg = auth_.config();
+    std::string auth_err;
+    const auto token = auth_.get(&auth_err);
+    if (token.empty()) return fail(auth_err);
+
+    const auto qOwned = std::make_shared<FrameQueue>();
+    FrameQueue& q = *qOwned;
+    const std::string url = ws_chat_url(cfg);
+    ws_conn* conn = open_chat_socket(cfg, url, qOwned);
+    if (conn == nullptr) return fail("could not parse " + url);
+    struct Closer { ws_conn* c; ~Closer() { ws_close(c); } } closer{conn};
+
+    const json attach_env = {
+        {"sub", 1},
+        {"payload",
+         {{"cmd", "attach"},
+          {"session_id", session_id},
+          {"auth", credential_auth(cfg, token.value)}}}};
+    const std::string attach_wire = attach_env.dump();
+    if (!send_wire(conn, q, attach_wire))
+        return fail("socket closed before attach was sent");
+
+    const json hello = q.wait_for_type("hello", kReplyTimeoutSecs);
+    if (hello.is_discarded()) {
+        auth_.invalidate();
+        return fail("no hello for " + session_id + " (" + q.why_closed() + ")");
+    }
+    if (str_or(hello, "type", "") == "error") {
+        auth_.invalidate();
+        return Result<SessionGoal>::refusal(
+            "attach refused: " + str_or(hello, "message", "(no message)"));
+    }
+    const int64_t boundary = int_or(hello, "boundary", 0);
+    const std::string text = hanabi::goal::text_for(verb);
+    const json input_env = {
+        {"sub", 1},
+        {"payload", json::parse(journal::input_command_json(
+                        text, apply_wire(Apply::AfterToolRound),
+                        attachments::make_local_id(),
+                        wire::capabilities_from(hello).has(
+                            "input_idempotency")))}};
+    const std::string input_wire = input_env.dump();
+    if (!send_wire(conn, q, input_wire))
+        return fail("socket closed before the goal words were sent");
+
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(kReplyTimeoutSecs);
+    for (;;) {
+        const json msg = q.wait_for_next(deadline);
+        if (msg.is_discarded())
+            return fail(q.closed_note(text + " sent to " + session_id +
+                                      ", not confirmed"));
+        std::optional<SessionGoal> echoed;
+        std::string refusal;
+        switch (hanabi::goal::settle(msg, boundary, &echoed, &refusal)) {
+            case hanabi::goal::Settle::Echo:
+                return Result<SessionGoal>::success(*echoed);
+            case hanabi::goal::Settle::Refused:
+                return Result<SessionGoal>::refusal(refusal);
+            case hanabi::goal::Settle::Ignore:
+                break;
+        }
+    }
 }
 
 Result<std::string> JournalClient::rename_session(

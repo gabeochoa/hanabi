@@ -1114,12 +1114,20 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         auto subChip = button(ctx, mk(leftMeta.ent(), 21),
             strip_chip_cfg(label, "subagents", tint, cname("composer_subagents")));
         strip_chip_label(ctx, subChip.ent(), label, tint);
-        // The roster lands beside the conversation rather than over it:
-        // the lanes are what the reader is about to talk about in there.
+        // Beside by default, because the lanes are what the reader is
+        // about to talk about in the conversation. A reader who chose
+        // the main pane gets the roster where they already are.
         if (subChip) {
             app.focusedPane = paneIndex;
-            app.requestSplitOpen = model::surface_tab_id(
+            const std::string roster = model::surface_tab_id(
                 model::Surface::Subagents, stripSession->summary.id);
+            if (Settings::get().get_subagents_open_in() == "main") {
+                app.requestOpenTab = roster;
+                app.requestOpenTabPane = paneIndex;
+                app.requestOpenTabKeep = true;
+            } else {
+                app.requestSplitOpen = roster;
+            }
             app.view = SmartView::Chat;
         }
     }
@@ -1803,7 +1811,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         if (app.escape == EscapeIntent::ClosePlanPicker)
             app.planPopoverOpen = false;
         if (ownsPopovers)
-            render_plan_popover(ctx, parent, app, planChip.ent(), *stripSession);
+            render_plan_popover(ctx, parent, app, planChip.ent(), *stripSession, paneIndex);
     }
     auto row = div(ctx, mk(fieldBand.ent(), 2),
         ComponentConfig{}

@@ -591,6 +591,8 @@ inline constexpr auto kRows = std::to_array<Row>({
      "tasks companion browser open", Origin::Device, "Opening"},
     {"open_items_in", Pane::Companion, "Open items",
      "diff task project split pane overlay browser companion destination", Origin::Device, "Opening"},
+    {"subagents_open_in", Pane::Companion, "Open sub-agents",
+     "subagent sub-agent child roster panel split beside main pane open", Origin::Device, "Opening"},
     {"changed_file_rows", Pane::Companion, "Show as rows",
      "files changed panel added modified mark group docs code tests columns counts",
      Origin::Device, "Changed files"},

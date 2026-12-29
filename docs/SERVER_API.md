@@ -924,6 +924,19 @@ Plan steps take `pending`, `in_progress`, `completed`, `cancelled`, with
 Goal phases are `active`, `paused`, `blocked`, `completed`, `cleared`. An
 unknown word in either keeps the row and loses only the label.
 
+There is no goal command, and the client doesn't invent one. Changing a
+goal is ordinary input: the chip's Pause and Resume send exactly
+`/goal pause` and `/goal resume` over a fresh attach, at the default
+apply boundary, and a durable `goal_updated` past that attach's boundary
+is the only thing that settles the ask. A typed error is a refusal;
+silence is unconfirmed, and the buttons stay closed until a fresh attach
+re-reads the goal. Edit sends nothing -- it puts `/goal <objective>`
+back in the composer, because the objective shape is recorded and an
+argument shape for `edit` isn't. A server that wants real goal controls
+can either contract those text verbs (arguments, what happens to running
+work, refusal words) or offer a command with an acknowledgement; until
+then the durable echo is doing that job.
+
 The rest of the snapshot — pending asks, pending compaction and its
 idempotency keys, element seeds and sends, input keys — is covered with the
 features that read it.
@@ -1465,6 +1478,15 @@ failed, and the client won't issue another halt intent until a fresh attach
 tells it where things stand. That serializer is worth respecting: if your
 server is slow to journal a halt, the person sees an unconfirmed state rather
 than a queue of competing commands.
+
+The roster halts a delegated child the same way, without the child being
+open: the transport attaches to the child itself and reads `halt_v1` off
+that hello. Children here are catalog sessions with a `parent`. The
+read-only hosted kind arrives only as event names
+(`harness_binding.subagent_started` and friends) with no recorded fields,
+so the client doesn't draw hosted rows at all -- a server that documents
+what identifies one, its title, its state and when it ends would unblock
+the other half of the roster.
 
 ### 11.7 Archive and moving between groups
 

@@ -55,6 +55,18 @@ fleet_title = ["source"]
 fleet_asks = []
 list_asks = []
 live_attaches = [0]
+# One goal, held the way a server holds it: the attach reports it, slash
+# text arriving as ordinary input moves it, and a durable goal_updated
+# past the boundary is the only answer. The harness records every input
+# it was sent, so the test reads what left the client rather than what
+# the client believes it sent. This fixture speaks the documented wire;
+# it proves nothing about a real server's ingress.
+goal_held = {"objective": "Ship a harvest batch that matches the ledger",
+             "done_when": "Every account reconciles", "phase": "active",
+             "revision": 2}
+goal_inputs = []
+goal_seq = [10]
+halt_commands = []
 
 
 _scale_rows = None
@@ -617,6 +629,28 @@ def _serve(conn):
                     continue
                 attached = True
             if kind == "input":
+                if session_of_sub.get(sub) == "goal-local":
+                    with _probe_lock:
+                        goal_inputs.append(dict(command))
+                        text = command.get("text", "")
+                        require(text in ("/goal pause", "/goal resume"), command)
+                        require(command.get("apply") == "after_tool_round", command)
+                        goal_held["phase"] = (
+                            "paused" if text == "/goal pause" else "active")
+                        goal_held["revision"] += 1
+                        goal_seq[0] += 1
+                        seq = goal_seq[0]
+                        held = dict(goal_held)
+                    # The input's own echo first: words arriving settle
+                    # nothing, and a client that took this frame as its
+                    # answer would move the chip on its own say-so.
+                    send_frame(conn, {"sub": sub, "msg": {
+                        "type": "frame", "frame": "durable", "seq": seq,
+                        "event": {"type": "user_input", "text": text}}})
+                    send_frame(conn, {"sub": sub, "msg": {
+                        "type": "frame", "frame": "durable", "seq": seq + 100,
+                        "event": {"type": "goal_updated", "goal": held}}})
+                    continue
                 if session_of_sub.get(sub) == "turn-retract":
                     send_frame(conn, {"sub": sub, "msg": {
                         "type": "frame", "frame": "durable", "seq": 90,
@@ -765,7 +799,19 @@ def _serve(conn):
                             "requested_schema": "",
                         },
                     }]
-                if command.get("session_id") == "wired-local":
+                if command.get("session_id") in ("goal-local", "child-local"):
+                    with _probe_lock:
+                        state = ({"title": "Harvest batch", "running": False,
+                                  "control_modes": [], "goal": dict(goal_held)}
+                                 if command.get("session_id") == "goal-local"
+                                 else {"title": "Ledger diff scan",
+                                       "running": True, "control_modes": []})
+                        boundary = goal_seq[0] + 100
+                    msg = {"type": "hello", "boundary": boundary,
+                           "access": "owner",
+                           "capabilities": ["halt_v1", "input_idempotency"],
+                           "state": state}
+                elif command.get("session_id") == "wired-local":
                     state = {
                         "title": "acme_run_" + "a" * 32, "running": False,
                         "control_modes": [], "harness": "acme_code",
@@ -811,6 +857,22 @@ def _serve(conn):
                               "content": json.dumps(command["content"]),
                               "by": {"by": "user"}}}})
                 continue
+            elif kind in ("halt", "resume"):
+                with _probe_lock:
+                    halt_commands.append({"session": session_of_sub.get(sub),
+                                          **dict(command)})
+                    boundary = goal_seq[0] + 100
+                require(session_of_sub.get(sub) == "child-local", command)
+                send_frame(conn, {"sub": sub, "msg": {
+                    "type": "frame", "frame": "durable", "seq": boundary + 1,
+                    "event": {"type": "session_halted" if kind == "halt"
+                              else "session_resumed", "reason": ""}}})
+                continue
+            elif kind == "probe_goal":
+                with _probe_lock:
+                    msg = {"type": "probe_catalog",
+                           "goal_inputs": list(goal_inputs),
+                           "halt_commands": list(halt_commands)}
             elif kind == "page":
                 if session_of_sub.get(sub) == "wired-local":
                     msg = {"type": "page", "frames": wired_frames(), "done": True}

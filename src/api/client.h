@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 
+#include "goal_state.h"
 #include "halt_state.h"
 #include "memory_wire.h"
 #include "spaces_wire.h"
@@ -939,6 +940,21 @@ class Client {
                                            const OutgoingMessage& message) {
         (void)session_id; (void)message;
         return Result<std::string>::failure("this backend cannot clear a conversation");
+    }
+
+    // A goal verb, sent as the exact slash text a reader could type.
+    // There is no goal command on the socket, so a backend either
+    // carries this text to the server's ingress and answers with the
+    // goal the durable echo reported, or it doesn't offer the
+    // controls at all. Success never means "sent": it's the echo.
+    // A refusal is typed; silence is unconfirmed, and the caller
+    // must not retry it blind.
+    virtual bool supports_goal_verbs() const { return false; }
+    virtual Result<SessionGoal> send_goal_verb(const std::string& session_id,
+                                               hanabi::goal::Verb verb) {
+        (void)session_id; (void)verb;
+        return Result<SessionGoal>::failure(
+            "this backend cannot change a goal");
     }
 
     virtual bool supports_halt() const { return false; }

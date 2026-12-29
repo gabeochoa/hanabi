@@ -1,0 +1,18 @@
+# "Open sub-agents in: Main pane" governs both doors: the chip's
+# roster and the roster's rows stay in the pane that asked, so no
+# split ever appears.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","subagents_open_in":"main"}
+
+require_thread t2
+wait_frames 30
+click_ui composer_subagents
+wait_frames 16
+assert_ui roster_pane hidden=false
+expect_no_ui split_right
+expect_text "WORKING (1)"
+
+click_ui roster_row_t2s1
+wait_frames 30
+expect_no_ui split_right
+expect_text "comparing 4,812 rows against the ledger"

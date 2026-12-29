@@ -2566,11 +2566,15 @@ void MainPaneSystem::render_drafts_menu(UIContext<InputAction>& ctx, Entity& par
 
 void MainPaneSystem::render_plan_popover(UIContext<InputAction>& ctx, Entity& parent,
                          AppComponent& app, Entity& anchorEnt,
-                         const api::Session& session) {
+                         const api::Session& session, int paneIndex) {
     const bool hasPlan = session.plan && !session.plan->steps.empty();
     const bool hasGoal = session.goal &&
                          session.goal->phase != api::GoalPhase::Cleared;
     if (!hasPlan && !hasGoal) app.planPopoverOpen = false;
+    if (!app.planPopoverOpen && app.planStayOpen && (hasPlan || hasGoal)) {
+        app.planStayOpen = false;
+        app.planPopoverOpen = true;
+    }
     if (!app.planPopoverOpen && !planPopoverWasOpen_) return;
 
     auto popRoot = mk(parent, 3400);
@@ -2586,6 +2590,48 @@ void MainPaneSystem::render_plan_popover(UIContext<InputAction>& ctx, Entity& pa
     }
     planPopoverWasOpen_ = true;
 
+    // The controls, decided before pricing and read again by drawing
+    // below, like the chips themselves. A reader who can't write, a
+    // provider chat and a backend without the text door all keep the
+    // read-only popover they had.
+    const std::string goalId = session.summary.id;
+    const hanabi::goal::Controls goalControls =
+        hasGoal ? hanabi::goal::controls_for(*session.goal)
+                : hanabi::goal::Controls{};
+    const api::Client* goalOwner = app.client_for(goalId);
+    const bool showGoalControls =
+        hasGoal && goalControls.any() && goalOwner != nullptr &&
+        goalOwner->supports_goal_verbs() &&
+        !api::chat_provider::is_id(goalId) &&
+        !api::access_is_read_only(session.access);
+    const bool goalPending =
+        (app.goalInFlight && app.goalInFlight->sessionId == goalId) ||
+        (app.requestGoalVerb && app.requestGoalVerb->sessionId == goalId);
+    const bool goalOutcomeHere = app.goalOutcomeSessionId == goalId &&
+                                 app.goalOutcome != AppComponent::GoalOutcome::None;
+    const bool goalUnconfirmed =
+        goalOutcomeHere &&
+        app.goalOutcome == AppComponent::GoalOutcome::Unconfirmed;
+    const api::OutgoingTarget goalTarget = app.composer_target_for(paneIndex);
+    const bool draftHeld =
+        goalTarget.valid() && !staged_state(goalTarget).replyDraft.empty();
+    std::string goalNote;
+    if (showGoalControls) {
+        if (goalPending)
+            goalNote = "Waiting for the server to confirm\xe2\x80\xa6";
+        else if (goalUnconfirmed)
+            goalNote = "Sent, not confirmed. Reopen the thread to see "
+                       "what the server holds.";
+        else if (goalOutcomeHere)
+            goalNote = app.goalOutcomeText;
+        else if (goalControls.verb)
+            goalNote = std::string("Sends ") +
+                       hanabi::goal::text_for(*goalControls.verb) +
+                       " as text; the chip moves when the server echoes it.";
+        if (draftHeld && goalControls.edit && !goalPending && !goalUnconfirmed)
+            goalNote = "Edit needs an empty composer, so your draft stays yours.";
+    }
+
     constexpr float kPopW = 372.0f;
     constexpr float kRowH = 30.0f;
     float popH = 42.0f;
@@ -2593,6 +2639,7 @@ void MainPaneSystem::render_plan_popover(UIContext<InputAction>& ctx, Entity& pa
         popH += 46.0f;
         if (!session.goal->done_when.empty()) popH += 20.0f;
         if (!session.goal->note.empty()) popH += 20.0f;
+        if (showGoalControls) popH += 42.0f + (goalNote.empty() ? 0.0f : 30.0f);
     }
     if (hasPlan)
         popH += 30.0f + kRowH * static_cast<float>(session.plan->steps.size());
@@ -2610,7 +2657,13 @@ void MainPaneSystem::render_plan_popover(UIContext<InputAction>& ctx, Entity& pa
                                   .left = pixels(10)})
             .with_debug_name("plan_popover"));
     ctx.theme.surface = previousSurface;
-    if (!pop) return;
+    if (!pop) {
+        if (app.planStayOpen) {
+            app.planStayOpen = false;
+            app.planPopoverOpen = true;
+        }
+        return;
+    }
     publish_popover_occluder(pop.ent());
 
     const std::string title = hasGoal && hasPlan
@@ -2679,6 +2732,77 @@ void MainPaneSystem::render_plan_popover(UIContext<InputAction>& ctx, Entity& pa
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_debug_name("goal_note"));
+        }
+        if (showGoalControls) {
+            auto actions = div(ctx, mk(pop.ent(), key++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{percent(1.0f), pixels(42)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_debug_name("goal_actions"));
+            int slot = 1;
+            const auto goal_button = [&](const std::string& label,
+                                         const char* dbg, bool enabled,
+                                         float width) {
+                hanabi::control::State state;
+                state.disabled = !enabled;
+                auto b = button(ctx, mk(actions.ent(), slot++),
+                    hanabi::surface::action_button(width, false, 8, state)
+                        .with_label(label)
+                        .with_margin(Margin{.right = pixels(8)})
+                        .with_font_size(theme::type::CHROME_BODY)
+                        .with_alignment(TextAlignment::Center)
+                        .with_debug_name(dbg));
+                hanabi::a11y::set_name(b.ent(), label);
+                return b;
+            };
+            const bool mayAct = !goalPending && !goalUnconfirmed;
+            if (goalControls.edit) {
+                auto edit = goal_button("Edit", "goal_edit",
+                                        mayAct && !draftHeld, 76.0f);
+                if (mayAct && !draftHeld)
+                    hanabi::ui::act_on_press(
+                        edit, [&app, target = goalTarget,
+                               text = hanabi::goal::edit_text(goal)] {
+                            // Words in the composer, nothing sent: the
+                            // objective shape is the recorded one, and
+                            // Return stays the reader's move.
+                            set_composer_field(app, target, text);
+                            app.planPopoverOpen = false;
+                            app.request_composer_focus();
+                        });
+            }
+            if (goalControls.verb) {
+                const hanabi::goal::Verb verb = *goalControls.verb;
+                auto act = goal_button(
+                    verb == hanabi::goal::Verb::Pause ? "Pause" : "Resume",
+                    verb == hanabi::goal::Verb::Pause ? "goal_pause"
+                                                       : "goal_resume",
+                    mayAct, 96.0f);
+                if (mayAct)
+                    hanabi::ui::act_on_press(
+                        act, [&app, id = goalId, paneIndex, verb] {
+                            app.requestGoalVerb =
+                                AppComponent::GoalAsk{id, paneIndex, verb};
+                            app.planStayOpen = true;
+                        });
+            }
+            if (!goalNote.empty())
+                div(ctx, mk(pop.ent(), key++),
+                    ComponentConfig{}
+                        .with_label(goalNote)
+                        .with_size(ComponentSize{percent(1.0f), pixels(30)})
+                        .with_transparent_bg()
+                        .with_custom_text_color(
+                            goalOutcomeHere && !goalPending
+                                ? theme::status_blocked()
+                                : theme::text_faint())
+                        .with_font_size(theme::type::CAPTION)
+                        .with_alignment(TextAlignment::Left)
+                        .with_text_overflow(TextOverflow::Wrap)
+                        .with_debug_name("goal_controls_note"));
         }
     }
 

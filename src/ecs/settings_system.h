@@ -2553,6 +2553,19 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        });
     }
 
+    void render_subagents_open_row(UIContext<InputAction>& ctx, Entity& parent,
+                                   AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Open sub-agents in",
+                 "settings_subagents_open");
+        real_segmented(ctx, parent, row_element_id(1), {"Beside", "Main pane"},
+                       Settings::get().get_subagents_open_in() == "main" ? 1 : 0,
+                       "settings_subagents_open", [](int i) {
+                           Settings::get().set_subagents_open_in(
+                               i == 1 ? "main" : "beside");
+                       });
+    }
+
     void render_jump_latest_row(UIContext<InputAction>& ctx, Entity& parent,
                                 AppComponent& app) {
         (void)app;
