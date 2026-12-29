@@ -412,6 +412,21 @@ static void test_focus_survives_a_pane_switch_to_a_smaller_pane() {
     CHECK(cat::clamp_focus(deep, small) == (Focus{Zone::Content, 1}));
 }
 
+static void test_home_end_and_pages_stay_inside_the_zone() {
+    Stops s;
+    s.content = 240;  // the Keyboard pane, roughly
+    Focus at{Zone::Content, 0};
+    CHECK(cat::focus_jump_in_zone(at, s, +1, false) == (Focus{Zone::Content, 10}));
+    CHECK(cat::focus_jump_in_zone(at, s, +1, true) == (Focus{Zone::Content, 239}));
+    CHECK(cat::focus_jump_in_zone(Focus{Zone::Content, 239}, s, +1, false) ==
+          (Focus{Zone::Content, 239}));
+    CHECK(cat::focus_jump_in_zone(Focus{Zone::Content, 239}, s, -1, true) ==
+          (Focus{Zone::Content, 0}));
+    // The search field keeps these keys for its caret.
+    Focus field{Zone::Search, 0};
+    CHECK(cat::focus_jump_in_zone(field, s, +1, true) == field);
+}
+
 static void test_reveal_centres_a_row_and_clamps_at_the_top() {
     CHECK(cat::reveal_offset(195.0f, 195.0f, 52.0f, 312.0f, 0.0f) == 0.0f);
     CHECK(cat::reveal_offset(615.0f, 195.0f, 52.0f, 312.0f, 0.0f) == 290.0f);
@@ -499,6 +514,7 @@ int main() {
     test_a_zero_result_search_keeps_focus_in_the_field();
     test_arrows_clamp_where_tab_wraps();
     test_focus_survives_a_pane_switch_to_a_smaller_pane();
+    test_home_end_and_pages_stay_inside_the_zone();
     test_reveal_centres_a_row_and_clamps_at_the_top();
 
     if (g_failures != 0) {

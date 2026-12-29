@@ -1,0 +1,67 @@
+# F6 walks the window's areas, and each one remembers where it was left.
+#
+# Tab walks every control, which puts a whole sidebar between the
+# composer and the tabs. F6 is the coarse move: sidebar, tabs, pane,
+# composer, and a panel when one is open. The part worth asserting is
+# the landing. This script leaves the composer on its attach button and
+# the sidebar on New chat, walks away, and requires F6 to bring back
+# exactly those controls rather than each area's first one.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_FOCUS_AUDIT=1
+
+require_thread t2
+wait_frames 12
+
+# Leave the composer somewhere that isn't its field.
+focus_ui composer_attach
+wait_frames 8
+expect_focused composer_attach
+
+# Forward from the composer wraps to the sidebar's search, then the
+# strip's active tab, then the pane.
+key F6
+wait_frames 8
+expect_focused sb_search_text
+expect_text "ring on"
+key F6
+wait_frames 8
+expect_focused tab_active
+key F6
+wait_frames 8
+expect_focused pane_header_search
+
+# And back into the composer, on the button it was left on.
+key F6
+wait_frames 8
+expect_focused composer_attach
+
+# Shift+F6 is the same walk backwards.
+key SHIFT+F6
+wait_frames 8
+expect_focused pane_header_search
+key SHIFT+F6
+wait_frames 8
+expect_focused tab_active
+
+# A click moves the memory too. Leave the sidebar on New chat, walk to
+# the tabs and back, and land on New chat rather than the search field.
+key SHIFT+F6
+wait_frames 8
+expect_focused sb_search_text
+focus_ui sb_new_chat
+wait_frames 8
+key F6
+wait_frames 8
+expect_focused tab_active
+key SHIFT+F6
+wait_frames 8
+expect_focused sb_new_chat
+
+# Cmd+F6 walks too, while F6 keeps its default binding.
+key CMD+F6
+wait_frames 8
+expect_focused tab_active
+key CMD+SHIFT+F6
+wait_frames 8
+expect_focused sb_new_chat

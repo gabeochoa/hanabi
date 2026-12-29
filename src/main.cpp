@@ -981,6 +981,9 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(
         ecs::make_accessibility_action_system());
     sm.register_update_system(ecs::make_keyboard_claim_system());
+    // After the tree is finished: where the reader is, and any F6 step
+    // waiting for a tree to walk (ecs/workspace_areas.h).
+    sm.register_update_system(ecs::make_workspace_area_system());
     sm.register_update_system(ecs::make_char_backlog_system());
     marker("seg.post");
 

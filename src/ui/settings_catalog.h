@@ -1025,4 +1025,21 @@ inline Focus focus_step_in_zone(Focus f, const Stops& s, int delta) {
     return f;
 }
 
+// Home, End and the page keys, inside the zone the reader is already
+// in. The Keyboard pane holds a recorder and a switch for every
+// command, so reaching its foot one Tab at a time was never a real
+// option; a page is ten stops, clamped at either end the way an arrow
+// is. Search has one stop and hands these keys to its caret instead.
+inline constexpr int kFocusPage = 10;
+inline Focus focus_jump_in_zone(Focus f, const Stops& s, int delta,
+                                bool toEnd) {
+    f = clamp_focus(f, s);
+    if (f.zone == Zone::Search) return f;
+    const int n = f.zone == Zone::Nav ? s.nav_stops() : s.content_stops();
+    if (n <= 0) return Focus{Zone::Search, 0};
+    f.index = toEnd ? (delta < 0 ? 0 : n - 1)
+                    : std::clamp(f.index + delta * kFocusPage, 0, n - 1);
+    return f;
+}
+
 }  // namespace hanabi::settings_catalog

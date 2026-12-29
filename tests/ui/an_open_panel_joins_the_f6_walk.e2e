@@ -1,0 +1,18 @@
+# An open panel is an area of its own, after the composer.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+open_companion T555
+wait_frames 20
+focus_ui companion_page_related
+wait_frames 8
+expect_focused companion_page_related
+# Forward from the panel wraps to the sidebar; backwards returns to the
+# control the panel was left on.
+key F6
+wait_frames 8
+expect_focused sb_search_text
+key SHIFT+F6
+wait_frames 8
+expect_focused companion_page_related

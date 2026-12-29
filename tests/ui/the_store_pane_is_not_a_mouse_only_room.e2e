@@ -1,0 +1,30 @@
+# The Store pane's field and button are keyboard stops.
+#
+# The pane draws as a block because a catalog isn't a fixed set of
+# controls, and that used to mean Tab skipped it entirely: its catalog
+# rows are names to search for, not drawn controls. With no store
+# configured the pane holds exactly a URL field and its button, which
+# is the smallest honest version of the claim.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"store"}
+
+click_ui sb_settings
+wait_frames 10
+expect_focused settings_search
+expect_text "Plugin stores"
+
+shift_tab
+wait_frames 8
+expect_focused settings_store_add
+shift_tab
+wait_frames 8
+expect_focused settings_store_new_url
+type "https://example.com/store"
+wait_frames 6
+key TAB
+wait_frames 6
+expect_focused settings_store_add
+# Tab off the foot of the form comes back to the search field.
+key TAB
+wait_frames 8
+expect_focused settings_search

@@ -15,6 +15,7 @@
 #include "activate_system.h"
 #include "focus_visible_system.h"
 #include "focus_routing_system.h"
+#include "workspace_area_system.h"
 #include "text_edit_chords_system.h"
 #include "attachment_intake_system.h"
 #include "scrollbar_occlusion_system.h"
@@ -56,6 +57,10 @@ std::unique_ptr<afterhours::SystemBase> make_char_backlog_system() {
 
 std::unique_ptr<afterhours::SystemBase> make_keyboard_claim_system() {
     return std::make_unique<KeyboardClaimSystem>();
+}
+
+std::unique_ptr<afterhours::SystemBase> make_workspace_area_system() {
+    return std::make_unique<WorkspaceAreaSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_text_edit_chords_system() {

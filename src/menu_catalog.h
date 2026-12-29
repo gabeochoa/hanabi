@@ -132,7 +132,8 @@ inline const std::vector<Menu>& menus() {
         window.items.push_back(sep());
         for (const Command c :
              {Command::FocusPreviousPane, Command::FocusNextPane, Command::CycleToNextPane,
-              Command::CycleToPreviousPane, Command::SplitRight, Command::SplitDown,
+              Command::CycleToPreviousPane, Command::FocusNextWorkspaceArea,
+              Command::FocusPreviousWorkspaceArea, Command::SplitRight, Command::SplitDown,
               Command::MovePaneLeft, Command::MovePaneRight, Command::ResizePaneLeft,
               Command::ResizePaneRight, Command::ResizePaneUp, Command::ResizePaneDown,
               Command::ResizePaneLeftFine, Command::ResizePaneRightFine,

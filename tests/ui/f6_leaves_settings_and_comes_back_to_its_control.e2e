@@ -1,0 +1,34 @@
+# F6 leaves Settings, Settings stops answering keys it doesn't own,
+# and coming back lands on the control that was left.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","settings_pane":"shortcuts"}
+
+require_thread t2
+click_ui sb_settings
+wait_frames 10
+expect_focused settings_search
+shift_tab
+wait_frames 8
+key HOME
+wait_frames 8
+key TAB
+wait_frames 6
+key TAB
+wait_frames 6
+key TAB
+wait_frames 6
+expect_focused settings_global_switch_global_new_task
+
+# The pane is Settings here, so the walk is sidebar, tabs, Settings.
+key F6
+wait_frames 8
+expect_focused sb_settings
+# Tab in the sidebar must not walk a hidden focus through Settings.
+key TAB
+wait_frames 8
+key F6
+wait_frames 8
+expect_focused tab_active
+key F6
+wait_frames 10
+expect_focused settings_global_switch_global_new_task
