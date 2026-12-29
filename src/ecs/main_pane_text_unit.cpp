@@ -230,9 +230,33 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
         const std::string picture = attachment_picture(a);
         const chip::Kind kind = chip::kind_of(a.name, a.media_type);
         const std::string route = chip::view_path(a.file_id);
-        const std::string opens = !a.path.empty() ? chip::file_url(a.path)
-                                  : !route.empty() ? md_web_base() + route
-                                                   : std::string{};
+        std::error_code fileEc;
+        const bool local = !a.path.empty() &&
+                           std::filesystem::is_regular_file(a.path, fileEc);
+        const std::string web = !route.empty() && !md_web_base().empty()
+                                    ? md_web_base() + route
+                                    : std::string{};
+        const bool opens = local || !web.empty();
+        // What this attachment can hand over. A fetched picture's bytes
+        // are a cache entry, so Copy and the drag work while Reveal
+        // doesn't pretend the cache is the reader's filing; the PDF beside
+        // it has no bytes here at all, and its download goes back through
+        // the checked attachment route.
+        hanabi::media_exit::Target media;
+        media.image = kind == chip::Kind::Image;
+        media.name = a.name;
+        media.media_type = a.media_type;
+        media.bytes_path = !picture.empty() ? picture : (local ? a.path : "");
+        media.reveal_path = local ? a.path : "";
+        media.url = web;
+        media.web_path = route;
+        media.open = local ? hanabi::media_exit::Open::Path
+                     : !web.empty() ? hanabi::media_exit::Open::Url
+                                    : hanabi::media_exit::Open::None;
+        const auto open_it = [&] {
+            if (local) (void)hand_media_path(a.path, false);
+            else if (!web.empty()) hanabi::links::open(web);
+        };
         if (!picture.empty()) {
             const auto size = attachment_picture_size(picture, available);
             auto cfg = hanabi::ui::built_config(ComponentConfig{}
@@ -249,15 +273,14 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
                 })
                 .with_debug_name("message_attachment_picture_" +
                                  std::to_string(i)));
-            if (!opens.empty())
-                cfg.with_cursor(afterhours::ui::CursorType::Pointer);
+            cfg.with_click_activation(ClickActivationMode::Release);
+            if (opens) cfg.with_cursor(afterhours::ui::CursorType::Pointer);
             auto row = div(ctx, mk(parent, 40 + static_cast<int>(i)), cfg);
-            if (!opens.empty()) {
-                row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
-                    [](Entity&) {});
-                if (row.ent().get<afterhours::ui::HasClickListener>().down)
-                    hanabi::links::open(opens);
-            }
+            row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+                [](Entity&) {});
+            offer_media_exits(ctx, row.ent(), media);
+            if (opens && row.ent().get<afterhours::ui::HasClickListener>().down)
+                open_it();
             hanabi::a11y::set_name(row.ent(), a.name);
             continue;
         }
@@ -276,17 +299,17 @@ void MainPaneSystem::render_attachment_chips(UIContext<InputAction>& ctx, Entity
             .with_custom_background(ground)
             .with_corner_radius(h * 0.5f)
             .with_debug_name("message_attachment_chip_" + std::to_string(i)));
-        if (!opens.empty()) {
+        cfg.with_click_activation(ClickActivationMode::Release);
+        if (opens) {
             cfg.with_cursor(afterhours::ui::CursorType::Pointer)
                       .with_custom_hover_bg(theme::hover_over(ground));
         }
         auto row = div(ctx, mk(parent, 40 + static_cast<int>(i)), cfg);
-        if (!opens.empty()) {
-            row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
-                [](Entity&) {});
-            if (row.ent().get<afterhours::ui::HasClickListener>().down)
-                hanabi::links::open(opens);
-        }
+        row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+            [](Entity&) {});
+        offer_media_exits(ctx, row.ent(), media);
+        if (opens && row.ent().get<afterhours::ui::HasClickListener>().down)
+            open_it();
         hanabi::a11y::set_name(row.ent(), a.name);
         div(ctx, mk(row.ent(), 1),
             ComponentConfig{}
@@ -2782,6 +2805,7 @@ void MainPaneSystem::render_md_image(UIContext<InputAction>& ctx, Entity& parent
                 .with_transparent_bg()
                 .with_roundness(0.0f)
                 .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Release)
                 .with_on_draw_fg([path, textW, imgH](RectangleType r) {
                     hanabi::inline_image::draw(path, r.x, r.y, textW, imgH);
                 })
@@ -2790,6 +2814,23 @@ void MainPaneSystem::render_md_image(UIContext<InputAction>& ctx, Entity& parent
         // not the browser (the reference's D123456789, iss-xxxx) -- the
         // same viewer an artifact picture opens in.
         img.ent().addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
+        {
+            // A picture fetched into the cache keeps the name the message
+            // gave it; one already on this Mac keeps its own, and Finder
+            // can reveal it because it really lives there.
+            const bool fetched = im.source.rfind("/api/", 0) == 0 ||
+                                 im.source.rfind("http", 0) == 0;
+            hanabi::media_exit::Target media;
+            media.image = true;
+            media.name = fetched ? hanabi::md_image::name(im)
+                                 : std::filesystem::path(path).filename().string();
+            media.media_type = api::attachments::media_type_for_path(path);
+            media.bytes_path = path;
+            media.reveal_path = fetched ? "" : path;
+            if (im.source.rfind("/api/", 0) == 0) media.web_path = im.source;
+            media.open = hanabi::media_exit::Open::Viewer;
+            offer_media_exits(ctx, img.ent(), media);
+        }
         if (img.ent().get<afterhours::ui::HasClickListener>().down) {
             if (AppComponent* app = app_singleton()) {
                 if (app->viewerImagePath.empty()) {
@@ -2831,9 +2872,28 @@ void MainPaneSystem::render_md_image(UIContext<InputAction>& ctx, Entity& parent
         div(ctx, mk(parent, id), chip());
         return;
     }
-    if (button(ctx, mk(parent, id),
-               chip().with_cursor(afterhours::ui::CursorType::Pointer)
-                   .with_click_activation(ClickActivationMode::Press))) {
+    auto chipRow = button(ctx, mk(parent, id),
+                          chip().with_cursor(afterhours::ui::CursorType::Pointer)
+                              .with_click_activation(ClickActivationMode::Press));
+    {
+        // A picture Hanabi won't fetch just because markdown named it can
+        // still be downloaded when the reader asks by name. A code
+        // browser's address names a page about the file, so that chip
+        // offers the page and its address, not a download of the page.
+        hanabi::media_exit::Target media;
+        media.image = true;
+        const std::string named = hanabi::media_exit::url_file_name(t.where);
+        media.name = named.find('.') != std::string::npos
+                         ? named
+                         : hanabi::md_image::name(im);
+        media.media_type = api::attachments::media_type_for_path(named);
+        media.url = t.where;
+        if (im.source.rfind("/api/", 0) == 0) media.web_path = im.source;
+        media.open = hanabi::media_exit::Open::Url;
+        media.can_download = t.kind != hanabi::md_image::Kind::Repo;
+        offer_media_exits(ctx, chipRow.ent(), media);
+    }
+    if (chipRow) {
         hanabi::links::open(t.where);
         if (AppComponent* app = app_singleton())
             app->raise_toast("Opened " + hanabi::md_image::name(im), "", AppComponent::ToastUndo::None);

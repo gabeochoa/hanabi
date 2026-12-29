@@ -9,6 +9,10 @@
 #include <fstream>
 #include <sstream>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <thread>
 
 #import <AppKit/AppKit.h>
 #include "../../src/native_extras.h"
@@ -326,6 +330,85 @@ int main() {
     }
     CHECK(system_regular);
     CHECK(system_bold);
+
+    // Media exits against the real pasteboard and a real loopback file
+    // server. The pasteboard is a named one, so the gate never takes the
+    // reader's clipboard; the server records what it was asked, which is
+    // how "no credential rides along" gets proved rather than claimed.
+    {
+        setenv("HANABI_PASTEBOARD_NAME", "hanabi-media-exit-test", 1);
+        const std::string png =
+            (std::filesystem::current_path() / "tests/fixtures/attachments/sample.png")
+                .string();
+        char held[4096] = {};
+        bool image = false;
+        CHECK(native_copy_file(png.c_str()));
+        CHECK(native_pasteboard_probe(held, sizeof held, &image));
+        CHECK(std::filesystem::path(held).filename() == "sample.png");
+        CHECK(!image);
+        CHECK(native_copy_image(png.c_str()));
+        CHECK(native_pasteboard_probe(held, sizeof held, &image));
+        CHECK(std::filesystem::path(held).filename() == "sample.png");
+        CHECK(image);
+        CHECK(!native_copy_file("/tmp/hanabi-no-such-file.png"));
+        CHECK(!native_begin_file_drag(png.c_str(), true, 0, 0, 64, 64));
+
+        const int listener = socket(AF_INET, SOCK_STREAM, 0);
+        CHECK(listener >= 0);
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_port = 0;
+        CHECK(bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
+        CHECK(listen(listener, 4) == 0);
+        socklen_t len = sizeof addr;
+        getsockname(listener, reinterpret_cast<sockaddr*>(&addr), &len);
+        const int port = ntohs(addr.sin_port);
+        std::string seen;
+        std::thread server([&] {
+            for (int i = 0; i < 2; ++i) {
+                const int c = accept(listener, nullptr, nullptr);
+                if (c < 0) return;
+                char buf[4096] = {};
+                const ssize_t n = recv(c, buf, sizeof buf - 1, 0);
+                const std::string request(buf, n > 0 ? static_cast<std::size_t>(n) : 0);
+                seen += request.substr(0, request.find("\r\n\r\n")) + "\n---\n";
+                const bool missing = request.find("/missing") != std::string::npos;
+                const std::string body = missing ? "nope" : "680 crates, counted twice\n";
+                const std::string reply =
+                    std::string("HTTP/1.1 ") + (missing ? "404 Not Found" : "200 OK") +
+                    "\r\nContent-Type: text/plain\r\nContent-Length: " +
+                    std::to_string(body.size()) + "\r\nConnection: close\r\n\r\n" + body;
+                (void)send(c, reply.data(), reply.size(), 0);
+                close(c);
+            }
+        });
+        const auto dir = std::filesystem::temp_directory_path() / "hanabi-download-test";
+        std::filesystem::remove_all(dir);
+        std::filesystem::create_directories(dir);
+        char err[256] = {};
+        const std::string base = "http://127.0.0.1:" + std::to_string(port);
+        CHECK(native_download_url((base + "/reports/harvest-report.txt").c_str(),
+                                  (dir / "harvest-report.txt").string().c_str(), err,
+                                  sizeof err) == 26);
+        std::ifstream got(dir / "harvest-report.txt", std::ios::binary);
+        CHECK(std::string(std::istreambuf_iterator<char>(got),
+                          std::istreambuf_iterator<char>()) ==
+              "680 crates, counted twice\n");
+        CHECK(native_download_url((base + "/missing").c_str(),
+                                  (dir / "missing").string().c_str(), err,
+                                  sizeof err) == -1);
+        CHECK(std::string(err) == "The server answered 404.");
+        CHECK(!std::filesystem::exists(dir / "missing"));
+        server.join();
+        close(listener);
+        CHECK(seen.find("GET /reports/harvest-report.txt") != std::string::npos);
+        CHECK(seen.find("Cookie:") == std::string::npos);
+        CHECK(seen.find("Authorization:") == std::string::npos);
+        CHECK(native_download_url("file:///etc/hosts", (dir / "x").string().c_str(),
+                                  err, sizeof err) == -1);
+        unsetenv("HANABI_PASTEBOARD_NAME");
+    }
 
     test_re_enabling_one_chord_after_both_were_off_registers_it();
     test_a_reset_after_a_disable_brings_both_chords_back();

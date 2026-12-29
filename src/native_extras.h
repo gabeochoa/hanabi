@@ -399,6 +399,50 @@ double native_audio_probe(const char* path);
 // no browser to give (hanabi::links::headless() gates that call site).
 void native_open_url(const char* url);
 
+// ---- 4c. Media exits: open, reveal, copy, download, drag out ---------------
+//
+// The transcript's pictures and files leave through AppKit, because Finder
+// and the pasteboard are AppKit facts. Paths here are always ones the app
+// itself resolved (a local attachment, a cache entry, a markdown picture
+// on this Mac); a path that arrived as message text never reaches these
+// calls as anything but a picture the client already drew.
+//
+// The copies go to the same pasteboard a paste reads, which the scripted
+// runner names privately per script, so a script can read back exactly
+// what a reader would paste without taking their clipboard away.
+
+// Hand a local file to the system, or show it selected in Finder.
+bool native_open_path(const char* path);
+bool native_reveal_path(const char* path);
+// Copy File pastes the file itself; Copy Image pastes the pixels, with the
+// file riding along for destinations that would rather have it.
+bool native_copy_file(const char* path);
+bool native_copy_image(const char* path);
+// What the pasteboard the copies used now holds, for scripts: the file
+// path it carries (empty when it carries none) and whether it holds image
+// data. Never reads the reader's clipboard unless the copies would have
+// written there, which in a script they don't.
+bool native_pasteboard_probe(char* out, int cap, bool* has_image);
+// One http(s) download, streamed to `dest` by the system. Ephemeral and
+// credential-free: this is the reader asking for a public address a
+// message named, and the backend's cookie doesn't belong on it. A failure
+// leaves no partial file. Blocks; run it off the frame. Returns the byte
+// count, or -1 with `err` filled.
+long long native_download_url(const char* url, const char* dest, char* err,
+                              int errcap);
+// Begin a real dragging session carrying one file, from the press the
+// reader is still holding. The rectangle is in content points with a
+// top-left origin, the space the UI lays out in. False when there's no
+// Metal window, no live press to drag from, or no file -- a headless run
+// simply doesn't drag. Main thread only.
+bool native_begin_file_drag(const char* path, bool image, float x, float y,
+                            float w, float h);
+// How the last dragging session ended: the operation the destination took
+// (1 is copy, 0 is nobody took it), or -1 while one is still in flight or
+// none has run. Scripts read this rather than trusting that a session
+// merely began.
+int native_file_drag_operation(void);
+
 // ---- 5. OS appearance (for the "System" theme choice) ----------------------
 
 // True when the OS is in Dark appearance (macOS: AppleInterfaceStyle == Dark).

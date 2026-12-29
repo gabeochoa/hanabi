@@ -50,6 +50,7 @@
 #include "../ui/fold_menu.h"
 #include "../ui/send_chords.h"
 #include "../ui/menu_keys.h"
+#include "../ui/media_exit.h"
 #include "ask_card.h"
 #include "composer_escape.h"
 #include "focus_routing.h"
@@ -2756,6 +2757,10 @@ struct AppComponent : public afterhours::BaseComponent {
     std::string messageMenuMessageId;
     std::string messageMenuLinkId;
     std::string messageMenuLinkUrl;
+    // The picture or file the press was actually on, bound the way the
+    // link and the table are: the row opens the menu, then the media
+    // underneath the pointer says what it is before the menu draws.
+    hanabi::media_exit::Target menuMedia;
     float messageMenuX = 0.0f;
     float messageMenuY = 0.0f;
     bool messageMenuNativeTried = false;
@@ -2768,6 +2773,7 @@ struct AppComponent : public afterhours::BaseComponent {
         messageMenuMessageId = std::move(messageId);
         messageMenuLinkId.clear();
         messageMenuLinkUrl.clear();
+        menuMedia = {};
         messageMenuX = x;
         messageMenuY = y;
         menuCursor = {};
@@ -2782,6 +2788,7 @@ struct AppComponent : public afterhours::BaseComponent {
         menuTableRows.clear();
         messageMenuLinkId.clear();
         messageMenuLinkUrl.clear();
+        menuMedia = {};
         menuCursor = {};
         if (nativeMessageMenu.open()) hanabi::native_menu::cancel(nativeMessageMenu.generation);
         messageMenuNativeTried = false;

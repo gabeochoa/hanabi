@@ -1345,28 +1345,51 @@ class MockClient : public Client {
     // route the real backend uses. A sent screenshot's local copy is
     // released on purpose, so the thumbnail has to come from here or
     // nowhere -- which is exactly the path that went untested.
-    Result<WebReply> fetch_web_image(const std::string& path) override {
+    std::string stored_file(const std::string& path) {
         const std::string prefix = "/api/attachments/view?file_id=";
-        if (path.rfind(prefix, 0) != 0)
-            return Result<WebReply>::failure("not a mock picture route");
+        if (path.rfind(prefix, 0) != 0) return {};
         std::lock_guard<std::mutex> lock(stored_files_mutex());
         const std::string id = path.substr(prefix.size());
-        if (id == "fixture-shot" && stored_files().count(id) == 0) {
-            std::ifstream in("tests/fixtures/attachments/sample.png",
-                             std::ios::binary);
+        const auto seed = [&](const char* file) {
+            std::ifstream in(file, std::ios::binary);
             stored_files()[id] = {std::istreambuf_iterator<char>(in),
                                   std::istreambuf_iterator<char>()};
+        };
+        if (stored_files().count(id) == 0) {
+            if (id == "fixture-shot") seed("tests/fixtures/attachments/sample.png");
+            else if (id == "fixture-pdf" ||
+                     id == hanabi::message_fixture::kNotesFileId)
+                seed("tests/fixtures/attachments/sample.pdf");
+            // The message fixture's picture, generated from its rectangle
+            // table (api/message_fixture.h) rather than read from a binary
+            // somebody would have to take on faith.
+            else if (id == hanabi::message_fixture::kImageFileId)
+                stored_files()[id] = hanabi::message_fixture::north_field_png();
         }
-        // The message fixture's picture, generated from its rectangle
-        // table (api/message_fixture.h) rather than read from a binary
-        // somebody would have to take on faith.
-        if (id == hanabi::message_fixture::kImageFileId &&
-            stored_files().count(id) == 0)
-            stored_files()[id] = hanabi::message_fixture::north_field_png();
         const auto it = stored_files().find(id);
-        if (it == stored_files().end() || it->second.empty())
-            return Result<WebReply>::failure("no such mock file");
-        return Result<WebReply>::success(WebReply{200, it->second});
+        return it == stored_files().end() ? std::string() : it->second;
+    }
+    Result<WebReply> fetch_web_image(const std::string& path) override {
+        const std::string bytes = stored_file(path);
+        if (bytes.empty()) return Result<WebReply>::failure("no such mock file");
+        return Result<WebReply>::success(WebReply{200, bytes});
+    }
+    Result<std::uint64_t> download_attachment(const std::string& path,
+                                              const std::string& dest) override {
+        const std::string bytes = stored_file(path);
+        if (bytes.empty())
+            return Result<std::uint64_t>::failure("no such mock file");
+        std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+        if (!out)
+            return Result<std::uint64_t>::failure("That folder couldn't be written to.");
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        if (!out) {
+            out.close();
+            std::error_code ec;
+            std::filesystem::remove(dest, ec);
+            return Result<std::uint64_t>::failure("The download stopped before it finished.");
+        }
+        return Result<std::uint64_t>::success(bytes.size());
     }
 
     // The mock supports steering unconditionally (offline demo) so the
@@ -3624,7 +3647,7 @@ class MockClient : public Client {
     // here too. That coupling is the price of the cache; the alternative was
     // rebuilding a 2000-row catalog on every get_session().
     static constexpr const char* kFixtureEnv[] = {
-        "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
+        "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MEDIA_DEMO", "HANABI_MATH_DEMO",
         "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO", "HANABI_PREVIEW_DEMO", "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
         "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO", "HANABI_SETTLEMENT_DEMO",
@@ -5886,6 +5909,41 @@ class MockClient : public Client {
                  "Here it is.\n\n![Fixture chart](" + png + ")\n\n"
                  "And the one on the web:\n\n![Zoom test chart](/api/attachments/view?file_id=123)\n\n"
                  "- ![app logo](apps/hanabi/logo.png)",
+                 hrs_ago(1), ""},
+            };
+            v.push_back(std::move(s));
+        }
+        // Media exits: a durable picture and PDF, a linked report, the
+        // same picture at full width, and a chart on somebody else's host.
+        // The value may be 1, or the base address a proof's loopback file
+        // server is answering on, which is how a linked-file download gets
+        // real bytes without the app ever calling the public internet.
+        if (const char* md = std::getenv("HANABI_MEDIA_DEMO"); md && *md && std::string(md) != "0") {
+            const std::string base =
+                std::string(md).rfind("http", 0) == 0 ? std::string(md)
+                                                       : "https://files.example.test";
+            Session s;
+            s.summary = calm("rmedia", "file the north field picture", hrs_ago(1),
+                             "active", ThreadState::Unknown, "media fixture");
+            Message sent{"me1", Role::User,
+                         "Can you file the north field picture with the notes?",
+                         hrs_ago(2), ""};
+            sent.attachments = {
+                Attachment{"", hanabi::message_fixture::kImageName, "image/png",
+                           hanabi::message_fixture::kImageFileId, 0},
+                Attachment{"", hanabi::message_fixture::kNotesName,
+                           "application/pdf", hanabi::message_fixture::kNotesFileId, 0},
+            };
+            s.messages = {
+                sent,
+                {"me2", Role::Assistant,
+                 "Done. The full counting sheet is in the [harvest report](" + base +
+                     "/reports/harvest-report.txt), and the picture is below at "
+                     "full width.\n\n![North field at dusk](/api/attachments/view?file_id=" +
+                     std::string(hanabi::message_fixture::kImageFileId) +
+                     ")\n\nA chart somebody else hosts stays a chip until you ask "
+                     "for it:\n\n![Remote crate chart](" + base +
+                     "/charts/crate-chart.png)",
                  hrs_ago(1), ""},
             };
             v.push_back(std::move(s));

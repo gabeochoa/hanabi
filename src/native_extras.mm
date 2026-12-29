@@ -2079,24 +2079,47 @@ static std::string hanabi_image_file_from_pasteboard(NSPasteboard* board) {
 
 @end
 
+// The Metal window, found by what it IS rather than by where it stood in
+// the window order on the first frame. Main and key come first only to keep
+// a second Metal window, if one ever exists, from winning by list order.
+static NSWindow* hanabi_metal_window(void) {
+    NSMutableArray<NSWindow*>* candidates = [NSMutableArray array];
+    if ([NSApp mainWindow] != nil) [candidates addObject:[NSApp mainWindow]];
+    if ([NSApp keyWindow] != nil) [candidates addObject:[NSApp keyWindow]];
+    [candidates addObjectsFromArray:[NSApp windows]];
+    for (NSWindow* candidate in candidates)
+        if ([[candidate contentView] isKindOfClass:[MTKView class]])
+            return candidate;
+    return nil;
+}
+
+// The press a drag out can begin from. AppKit wants the event that started
+// the gesture, and the UI only decides a press has become a drag a frame
+// or two later, by which time the event is gone unless somebody kept it.
+// A local monitor is that somebody: it holds the last press or drag on the
+// Metal window and changes nothing about how the event is delivered.
+static NSEvent* g_press_event = nil;
+static void hanabi_keep_press_events(void) {
+    static id monitor = nil;
+    if (monitor != nil) return;
+    monitor = [[NSEvent
+        addLocalMonitorForEventsMatchingMask:(NSEventMaskLeftMouseDown |
+                                              NSEventMaskLeftMouseDragged)
+                                     handler:^NSEvent*(NSEvent* event) {
+                                         if ([[[event window] contentView]
+                                                 isKindOfClass:[MTKView class]]) {
+                                             [g_press_event release];
+                                             g_press_event = [event retain];
+                                         }
+                                         return event;
+                                     }] retain];
+}
+
 void native_filedrop_install(void) {
     static bool installed = false;
     if (installed) return;
     @autoreleasepool {
-        // The Metal window, found by what it IS rather than by where it stood
-        // in the window order on the first frame. Main and key come first only
-        // to keep a second Metal window, if one ever exists, from winning by
-        // list order.
-        NSMutableArray<NSWindow*>* candidates = [NSMutableArray array];
-        if ([NSApp mainWindow] != nil) [candidates addObject:[NSApp mainWindow]];
-        if ([NSApp keyWindow] != nil) [candidates addObject:[NSApp keyWindow]];
-        [candidates addObjectsFromArray:[NSApp windows]];
-        NSWindow* window = nil;
-        for (NSWindow* candidate in candidates)
-            if ([[candidate contentView] isKindOfClass:[MTKView class]]) {
-                window = candidate;
-                break;
-            }
+        NSWindow* window = hanabi_metal_window();
         if (window == nil) {
             HLOG(@"native_extras: filedrop install deferred (no Metal window yet)");
             return;  // not installed -- the caller retries next frame
@@ -2111,6 +2134,7 @@ void native_filedrop_install(void) {
             [types addObject:[NSString stringWithUTF8String:std::string(k.uti).c_str()]];
         [types addObject:NSPasteboardTypeTIFF];
         [[window contentView] registerForDraggedTypes:types];
+        hanabi_keep_press_events();
         installed = true;
         NSLog(@"native_extras: file-drop destination installed (attachments)");
     }
@@ -2643,6 +2667,214 @@ void native_open_url(const char* url) {
     if (u == nil) return;
     [[NSWorkspace sharedWorkspace] openURL:u];
 }
+
+// ===========================================================================
+// Media exits (see native_extras.h): a file the transcript already holds,
+// handed to Finder, the pasteboard, or a dragging session.
+// ===========================================================================
+
+static NSURL* hanabi_file_url(const char* path) {
+    if (path == nullptr || *path == '\0') return nil;
+    NSString* s = [NSString stringWithUTF8String:path];
+    if (s == nil || ![[NSFileManager defaultManager] fileExistsAtPath:s])
+        return nil;
+    return [NSURL fileURLWithPath:s];
+}
+
+
+bool native_open_path(const char* path) {
+    @autoreleasepool {
+        NSURL* url = hanabi_file_url(path);
+        return url != nil && [[NSWorkspace sharedWorkspace] openURL:url];
+    }
+}
+
+bool native_reveal_path(const char* path) {
+    @autoreleasepool {
+        NSURL* url = hanabi_file_url(path);
+        if (url == nil) return false;
+        [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]];
+        return true;
+    }
+}
+
+bool native_copy_file(const char* path) {
+    @autoreleasepool {
+        NSURL* url = hanabi_file_url(path);
+        if (url == nil) return false;
+        NSPasteboard* board = hanabi_paste_source();
+        [board clearContents];
+        return [board writeObjects:@[ url ]];
+    }
+}
+
+bool native_copy_image(const char* path) {
+    @autoreleasepool {
+        NSURL* url = hanabi_file_url(path);
+        if (url == nil) return false;
+        NSImage* image = [[[NSImage alloc] initWithContentsOfURL:url] autorelease];
+        if (image == nil) return false;
+        NSPasteboard* board = hanabi_paste_source();
+        [board clearContents];
+        // Pixels first, the file behind them: a chat box takes the picture,
+        // Finder still finds a file to paste.
+        return [board writeObjects:@[ image, url ]];
+    }
+}
+
+bool native_pasteboard_probe(char* out, int cap, bool* has_image) {
+    @autoreleasepool {
+        NSPasteboard* board = hanabi_paste_source();
+        if (has_image != nullptr)
+            *has_image = [board dataForType:NSPasteboardTypeTIFF] != nil ||
+                         [board dataForType:NSPasteboardTypePNG] != nil;
+        NSArray<NSURL*>* urls = [board
+            readObjectsForClasses:@[ [NSURL class] ]
+                          options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+        const char* path = [urls count] > 0 ? [[[urls firstObject] path] UTF8String]
+                                            : nullptr;
+        if (out != nullptr && cap > 0) {
+            std::strncpy(out, path != nullptr ? path : "",
+                         static_cast<size_t>(cap - 1));
+            out[cap - 1] = '\0';
+        }
+        return path != nullptr;
+    }
+}
+
+long long native_download_url(const char* url, const char* dest, char* err,
+                              int errcap) {
+    const auto fail = [&](const char* why) -> long long {
+        if (err != nullptr && errcap > 0) {
+            std::strncpy(err, why, static_cast<size_t>(errcap - 1));
+            err[errcap - 1] = '\0';
+        }
+        return -1;
+    };
+    if (url == nullptr || dest == nullptr || *dest == '\0')
+        return fail("That download has no address.");
+    NSString* text = [NSString stringWithUTF8String:url];
+    if (text == nil || (![text hasPrefix:@"http://"] && ![text hasPrefix:@"https://"]))
+        return fail("That download has no address Hanabi can fetch.");
+    NSURL* address = [NSURL URLWithString:text];
+    if (address == nil) return fail("That download has no address Hanabi can fetch.");
+    __block long long written = -1;
+    __block NSString* why = nil;
+    dispatch_semaphore_t done = dispatch_semaphore_create(0);
+    NSURLSessionConfiguration* config =
+        [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    config.HTTPCookieStorage = nil;
+    config.URLCredentialStorage = nil;
+    config.requestCachePolicy = NSURLRequestReloadIgnoringLocalCacheData;
+    config.timeoutIntervalForRequest = 30;
+    NSURLSession* session = [NSURLSession sessionWithConfiguration:config];
+    NSString* destination = [NSString stringWithUTF8String:dest];
+    NSURLSessionDownloadTask* task = [session
+        downloadTaskWithURL:address
+          completionHandler:^(NSURL* landed, NSURLResponse* response, NSError* error) {
+              NSFileManager* files = [NSFileManager defaultManager];
+              const NSInteger status =
+                  [response isKindOfClass:[NSHTTPURLResponse class]]
+                      ? [(NSHTTPURLResponse*)response statusCode]
+                      : 0;
+              if (error != nil || landed == nil) {
+                  why = [@"That download couldn't be reached." retain];
+              } else if (status < 200 || status >= 300) {
+                  why = [[NSString stringWithFormat:@"The server answered %ld.",
+                                                     (long)status] retain];
+              } else {
+                  [files removeItemAtPath:destination error:nil];
+                  NSError* moved = nil;
+                  if (![files moveItemAtPath:[landed path]
+                                      toPath:destination
+                                       error:&moved]) {
+                      why = [@"That folder couldn't be written to." retain];
+                  } else {
+                      NSDictionary* attrs =
+                          [files attributesOfItemAtPath:destination error:nil];
+                      written = attrs != nil
+                                    ? static_cast<long long>([attrs fileSize])
+                                    : 0;
+                  }
+              }
+              dispatch_semaphore_signal(done);
+          }];
+    [task resume];
+    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+    [session finishTasksAndInvalidate];
+    if (written < 0)
+        return fail(why != nil ? [why UTF8String]
+                               : "That download couldn't be reached.");
+    return written;
+}
+
+// One dragging session at a time, and how it ended kept where a script can
+// ask. The source offers Copy and nothing else: Hanabi is showing the file,
+// not moving it out from under the thread that named it.
+static std::atomic<int> g_drag_operation{-1};
+
+@interface HanabiFileDragSource : NSObject <NSDraggingSource>
+@end
+@implementation HanabiFileDragSource
+- (NSDragOperation)draggingSession:(NSDraggingSession*)session
+    sourceOperationMaskForDraggingContext:(NSDraggingContext)context {
+    (void)session; (void)context;
+    return NSDragOperationCopy;
+}
+- (void)draggingSession:(NSDraggingSession*)session
+           endedAtPoint:(NSPoint)point
+              operation:(NSDragOperation)operation {
+    (void)session; (void)point;
+    g_drag_operation = static_cast<int>(operation);
+    if (getenv("HANABI_DRAG_LOG"))
+        NSLog(@"[drag] out ended operation=%lu", (unsigned long)operation);
+}
+@end
+
+bool native_begin_file_drag(const char* path, bool image, float x, float y,
+                            float w, float h) {
+    if (![NSThread isMainThread]) return false;
+    @autoreleasepool {
+        NSURL* url = hanabi_file_url(path);
+        NSWindow* window = hanabi_metal_window();
+        // No press, no drag. The button has to still be down and the kept
+        // event has to belong to this window, or the session would be
+        // inventing a gesture the reader never made.
+        if (url == nil || window == nil || g_press_event == nil ||
+            [g_press_event window] != window ||
+            ([NSEvent pressedMouseButtons] & 1) == 0)
+            return false;
+        NSView* view = [window contentView];
+        const CGFloat height = [view bounds].size.height;
+        // The picture itself when there is one, at the size it stands in
+        // the transcript; a file carries its system icon instead.
+        id contents = nil;
+        NSRect frame = NSMakeRect(x, height - y - h, w, h);
+        if (image) contents = [[[NSImage alloc] initWithContentsOfURL:url] autorelease];
+        if (contents == nil) {
+            contents = [[NSWorkspace sharedWorkspace] iconForFile:[url path]];
+            const CGFloat side = 48;
+            frame = NSMakeRect(x + w / 2 - side / 2,
+                               height - y - h / 2 - side / 2, side, side);
+        }
+        NSDraggingItem* item =
+            [[[NSDraggingItem alloc] initWithPasteboardWriter:url] autorelease];
+        [item setDraggingFrame:frame contents:contents];
+        static HanabiFileDragSource* source = [[HanabiFileDragSource alloc] init];
+        g_drag_operation = -1;
+        NSDraggingSession* session = [view beginDraggingSessionWithItems:@[ item ]
+                                                                    event:g_press_event
+                                                                   source:source];
+        if (session == nil) return false;
+        session.animatesToStartingPositionsOnCancelOrFail = YES;
+        if (getenv("HANABI_DRAG_LOG"))
+            NSLog(@"[drag] out began file=%@ frame=%@", [url lastPathComponent],
+                  NSStringFromRect(frame));
+        return true;
+    }
+}
+
+int native_file_drag_operation(void) { return g_drag_operation.load(); }
 
 // ===========================================================================
 // 9. The faces this Mac has

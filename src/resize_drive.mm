@@ -1313,6 +1313,8 @@ void cg_post(int phase, NSPoint screen) {
 }
 pid_t g_source_pid = 0;
 std::string g_source_ready, g_source_result;
+pid_t g_destination_pid = 0;
+std::string g_destination_ready;
 }  // namespace
 
 extern "C" void hanabi_native_raise_window(void) {
@@ -1507,6 +1509,147 @@ extern "C" int hanabi_native_drag_source_main(int argc, char* argv[]) {
                                           encoding:NSUTF8StringEncoding error:nil];
                        });
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC),
+                       dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
+        [NSApp run];
+    }
+    return 0;
+}
+
+extern "C" int hanabi_native_drop_destination_start(const char* directory,
+                                                     float cx, float cy) {
+    NSWindow* win = the_window();
+    if (!win || directory == nullptr || *directory == '\0') return 0;
+    char self[4096] = {};
+    uint32_t size = sizeof(self);
+    if (_NSGetExecutablePath(self, &size) != 0) return 0;
+    g_destination_ready = "/tmp/hanabi-drag-destination-" +
+                          std::to_string(getpid()) + "-" +
+                          std::to_string((long long)time(nullptr)) + ".ready";
+    const NSPoint centre = content_to_screen(win, cx, cy);
+    std::vector<std::string> args = {self, "--hanabi-drag-destination",
+                                     g_destination_ready, directory,
+                                     std::to_string(centre.x),
+                                     std::to_string(centre.y)};
+    std::vector<char*> argv;
+    for (std::string& a : args) argv.push_back(a.data());
+    argv.push_back(nullptr);
+    g_destination_pid = 0;
+    return posix_spawn(&g_destination_pid, self, nullptr, nullptr, argv.data(),
+                       environ) == 0;
+}
+extern "C" int hanabi_native_drop_destination_ready(void) {
+    return !g_destination_ready.empty() &&
+           access(g_destination_ready.c_str(), F_OK) == 0;
+}
+extern "C" void hanabi_native_drop_destination_stop(void) {
+    if (g_destination_pid > 0) {
+        kill(g_destination_pid, SIGTERM);
+        int status = 0;
+        waitpid(g_destination_pid, &status, 0);
+        g_destination_pid = 0;
+    }
+    if (!g_destination_ready.empty()) unlink(g_destination_ready.c_str());
+    g_destination_ready.clear();
+}
+
+// The destination process. One plain window that takes file URLs and
+// copies them where it was told, highlighting while a drag is over it the
+// way a folder does. It leaves on its own if nobody drops anything.
+@interface HanabiDragDestinationView : NSView <NSDraggingDestination>
+@property(nonatomic, strong) NSString* directory;
+@property(nonatomic, assign) BOOL over;
+@property(nonatomic, strong) NSString* landed;
+@end
+@implementation HanabiDragDestinationView
+- (void)drawRect:(NSRect)rect {
+    [(self.over ? [NSColor selectedContentBackgroundColor]
+                : [NSColor windowBackgroundColor]) setFill];
+    NSRectFill(rect);
+    NSString* words = self.landed.length > 0 ? self.landed : @"Drop files here";
+    NSColor* ink = self.over ? [NSColor whiteColor] : [NSColor labelColor];
+    NSDictionary* attrs = @{
+        NSForegroundColorAttributeName : ink,
+        NSFontAttributeName : [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold],
+    };
+    const NSSize size = [words sizeWithAttributes:attrs];
+    [words drawAtPoint:NSMakePoint((rect.size.width - size.width) / 2,
+                                   (rect.size.height - size.height) / 2)
+        withAttributes:attrs];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
+    (void)sender;
+    self.over = YES;
+    [self setNeedsDisplay:YES];
+    return NSDragOperationCopy;
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    (void)sender;
+    return NSDragOperationCopy;
+}
+- (void)draggingExited:(id<NSDraggingInfo>)sender {
+    (void)sender;
+    self.over = NO;
+    [self setNeedsDisplay:YES];
+}
+- (BOOL)prepareForDragOperation:(id<NSDraggingInfo>)sender {
+    (void)sender;
+    return YES;
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
+    self.over = NO;
+    NSPasteboard* board = [sender draggingPasteboard];
+    NSArray<NSURL*>* urls = [board
+        readObjectsForClasses:@[ [NSURL class] ]
+                      options:@{NSPasteboardURLReadingFileURLsOnlyKey : @YES}];
+    NSFileManager* files = [NSFileManager defaultManager];
+    [files createDirectoryAtPath:self.directory
+     withIntermediateDirectories:YES
+                      attributes:nil
+                           error:nil];
+    int copied = 0;
+    for (NSURL* url in urls) {
+        NSString* dest = [self.directory
+            stringByAppendingPathComponent:[url lastPathComponent]];
+        [files removeItemAtPath:dest error:nil];
+        if ([files copyItemAtPath:[url path] toPath:dest error:nil]) {
+            ++copied;
+            self.landed = [url lastPathComponent];
+        }
+    }
+    [self setNeedsDisplay:YES];
+    return copied > 0;
+}
+@end
+
+extern "C" int hanabi_native_drag_destination_main(int argc, char* argv[]) {
+    // --hanabi-drag-destination <ready> <directory> <screen x> <screen y>
+    if (argc < 6) return 2;
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        const CGFloat cx = atof(argv[4]), cy = atof(argv[5]);
+        NSWindow* win = [[NSWindow alloc]
+            initWithContentRect:NSMakeRect(cx - 130, cy - 90, 260, 180)
+                      styleMask:(NSWindowStyleMaskTitled |
+                                 NSWindowStyleMaskClosable)
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
+        win.title = @"Filed pictures";
+        win.level = NSFloatingWindowLevel;
+        win.hasShadow = YES;
+        HanabiDragDestinationView* view =
+            [[HanabiDragDestinationView alloc] initWithFrame:NSMakeRect(0, 0, 260, 180)];
+        view.directory = [NSString stringWithUTF8String:argv[3]];
+        [view registerForDraggedTypes:@[ NSPasteboardTypeFileURL ]];
+        win.contentView = view;
+        [win makeKeyAndOrderFront:nil];
+        NSString* ready = [NSString stringWithUTF8String:argv[2]];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC),
+                       dispatch_get_main_queue(), ^{
+                           [@"ready\n" writeToFile:ready atomically:YES
+                                          encoding:NSUTF8StringEncoding error:nil];
+                       });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC),
                        dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
         [NSApp run];
     }

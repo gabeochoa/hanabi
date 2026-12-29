@@ -1072,6 +1072,18 @@ class Client {
         (void)path;
         return Result<WebReply>::failure("This backend serves no pictures.");
     }
+    // One first-party attachment, streamed to `dest` whole. The picture
+    // read above is capped and refuses anything that isn't an image, which
+    // is right for a thumbnail and wrong for the PDF beside it; this is
+    // the download the reader asked for by name, on the same checked route
+    // with the same credential, and it leaves no partial file behind.
+    virtual Result<std::uint64_t> download_attachment(const std::string& path,
+                                                      const std::string& dest) {
+        (void)path;
+        (void)dest;
+        return Result<std::uint64_t>::failure(
+            "This backend serves no attachment files.");
+    }
 
     // Move a thread into a Space, or out of every Space (empty
     // `space_id`): the reference's refile (spec 573), over an attach with

@@ -5629,6 +5629,82 @@ struct HandleExpectFileCommand
     }
 };
 
+// expect_pasteboard_file <name> [image] / native_drop_destination <x> <y>
+// <dir> / native_drop_destination_stop / expect_drag_operation <n>: what a
+// media exit actually handed the system. The pasteboard is the named one
+// the script asked for, read back through AppKit; the destination is
+// another process with its own window, and the operation is what AppKit
+// told Hanabi's dragging session when it ended (1 is copy).
+struct HandleMediaExitCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    bool started_ = false;
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        if (cmd.is("expect_pasteboard_file")) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("expect_pasteboard_file requires <name> [image]");
+                return;
+            }
+            char path[4096] = {};
+            bool image = false;
+            const bool held = native_pasteboard_probe(path, sizeof path, &image);
+            const std::string name =
+                std::filesystem::path(path).filename().string();
+            const bool wantImage = cmd.has_args(2) && cmd.arg(1) == "image";
+            if (held && name == cmd.arg(0) && (!wantImage || image)) {
+                cmd.consume();
+                return;
+            }
+            if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+            cmd.fail(std::format(
+                "expect_pasteboard_file {}: the pasteboard holds '{}' (image={})",
+                cmd.arg(0), path, image ? 1 : 0));
+            return;
+        }
+        if (cmd.is("expect_drag_operation")) {
+            const int want = cmd.has_args(1) ? std::atoi(cmd.arg(0).c_str()) : 1;
+            if (native_file_drag_operation() == want) { cmd.consume(); return; }
+            if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+            cmd.fail(std::format("expect_drag_operation {}: the session ended {}",
+                                 want, native_file_drag_operation()));
+            return;
+        }
+        if (cmd.is("native_drop_destination_stop")) {
+            hanabi_native_drop_destination_stop();
+            started_ = false;
+            cmd.consume();
+            return;
+        }
+        if (!cmd.is("native_drop_destination")) return;
+        if (!hanabi_native_has_window() || !native_mode_on()) {
+            cmd.fail("native_drop_destination needs `native_mode on` in a windowed run");
+            return;
+        }
+        if (!cmd.has_args(3)) {
+            cmd.fail("native_drop_destination requires x y <dir>");
+            return;
+        }
+        if (!started_) {
+            std::error_code ec;
+            std::filesystem::create_directories(cmd.arg(2), ec);
+            if (!hanabi_native_drop_destination_start(
+                    std::filesystem::absolute(cmd.arg(2), ec).string().c_str(),
+                    std::strtof(cmd.arg(0).c_str(), nullptr),
+                    std::strtof(cmd.arg(1).c_str(), nullptr))) {
+                cmd.fail("native_drop_destination: couldn't start the other process");
+                return;
+            }
+            started_ = true;
+            cmd.start_running(10.0f);
+        }
+        if (hanabi_native_drop_destination_ready()) { cmd.consume(); return; }
+        if (cmd.frames_alive < kGiveUpFrame) { cmd.retry(); return; }
+        cmd.fail("native_drop_destination: the other process never came up");
+    }
+};
+
 // open_companion <D123|T456>: the Companion on that entity, as a click on its
 // link does.
 struct HandleOpenCompanionCommand
@@ -7906,6 +7982,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleOpenCompanionCommand>());
     sm.register_update_system(std::make_unique<HandleExpectScrollYCommand>());
     sm.register_update_system(std::make_unique<HandleExpectFileCommand>());
+    sm.register_update_system(std::make_unique<HandleMediaExitCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCacheWipedCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCachedCommand>());
     sm.register_update_system(std::make_unique<HandleDetachThreadCommand>());

@@ -149,6 +149,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.expandedCompaction.clear();
     app.expandedTables.clear();
     app.menuTableRows.clear();
+    app.menuMedia = {};
 
     reset(app.memory);
     app.memoryNewKeyDraft.clear();

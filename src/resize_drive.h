@@ -206,6 +206,17 @@ int hanabi_native_file_source_finished(char* out, int cap);
 void hanabi_native_file_source_stop(void);
 int hanabi_native_drag_source_main(int argc, char* argv[]);
 
+// The other direction: this binary re-exec'd as a tiny drop destination,
+// the way the file manager receives a picture dragged out of the
+// transcript. It asks AppKit for file URLs, copies what lands into the
+// folder it was handed, and knows nothing about Hanabi's dragging session
+// beyond what the NSDraggingInfo says. A script then compares the bytes.
+int hanabi_native_drop_destination_start(const char* directory, float content_x,
+                                         float content_y);
+int hanabi_native_drop_destination_ready(void);
+void hanabi_native_drop_destination_stop(void);
+int hanabi_native_drag_destination_main(int argc, char* argv[]);
+
 // A sheet on a real window, read and pressed as AppKit has it.
 //
 // Nothing the app draws can say whether Cmd+Q asked anything, and the

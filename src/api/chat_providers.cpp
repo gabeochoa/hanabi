@@ -1843,6 +1843,10 @@ class RoutingClient : public Client {
     Result<WebReply> fetch_web_image(const std::string& path) override {
         return primary_->fetch_web_image(path);
     }
+    Result<std::uint64_t> download_attachment(const std::string& path,
+                                              const std::string& dest) override {
+        return primary_->download_attachment(path, dest);
+    }
     Result<json> graphql(const std::string& body) override {
         return primary_->graphql(body);
     }

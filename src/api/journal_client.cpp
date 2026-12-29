@@ -5039,6 +5039,69 @@ Result<Client::WebReply> JournalClient::fetch_web_image(const std::string& path)
     return Result<WebReply>::success(WebReply{res->status,res->body});
 }
 
+Result<std::uint64_t> JournalClient::download_attachment(const std::string& path,
+                                                          const std::string& dest) {
+    if (!supports_inbox_state() || dest.empty())
+        return Result<std::uint64_t>::failure("The web app is not addressable.");
+    const auto& cfg = web_auth_.config();
+    // The same two routes the picture read trusts, and no others: the path
+    // was built from a checked file id, but the credential shouldn't have
+    // to take that on faith.
+    if (path.rfind("/api/attachments/view", 0) != 0 &&
+        path.rfind(cfg.file_image_path, 0) != 0)
+        return Result<std::uint64_t>::failure("That isn't a first-party file route.");
+    std::string auth_error;
+    const auto token = web_auth_.get(&auth_error);
+    if (token.empty()) return Result<std::uint64_t>::failure(auth_error);
+    httplib::Client client(("http://" + cfg.host).c_str());
+    hanabi::net::no_sigpipe(client);
+    if (!cfg.proxy_host.empty() && cfg.proxy_port > 0)
+        client.set_proxy(cfg.proxy_host.c_str(), cfg.proxy_port);
+    client.set_follow_location(false);
+    client.set_connection_timeout(5, 0);
+    client.set_read_timeout(60, 0);
+    httplib::Headers headers{{"Cookie", cfg.auth_cookie + "=" + token.value},
+                             {cfg.csrf_header, inbox_state::kCsrfHeaderValue}};
+    add_app_id_header(headers, cfg);
+    std::uint64_t written = 0;
+    std::uint64_t total = 0;
+    int status = 0;
+    bool answered = false;
+    bool wrote = true;
+    {
+        std::ofstream out(dest, std::ios::binary | std::ios::trunc);
+        if (!out)
+            return Result<std::uint64_t>::failure("That folder couldn't be written to.");
+        (void)client.Get(
+            path.c_str(), headers,
+            [&](const httplib::Response& r) {
+                answered = true;
+                status = r.status;
+                if (r.has_header("Content-Length"))
+                    total = std::strtoull(
+                        r.get_header_value("Content-Length").c_str(), nullptr, 10);
+                return true;
+            },
+            [&](const char* data, std::size_t n) {
+                if (status != 200) return false;
+                out.write(data, static_cast<std::streamsize>(n));
+                written += n;
+                wrote = static_cast<bool>(out);
+                return wrote;
+            });
+    }
+    if (status == 401 || status == 403) web_auth_.invalidate();
+    if (answered && status == 200 && wrote && (total == 0 || written == total))
+        return Result<std::uint64_t>::success(written);
+    std::error_code ec;
+    std::filesystem::remove(dest, ec);
+    if (!answered)
+        return Result<std::uint64_t>::failure("That file couldn't be reached.");
+    return Result<std::uint64_t>::failure(
+        status == 200 ? "The download stopped before it finished."
+                      : "The file route answered " + std::to_string(status) + ".");
+}
+
 // The web sidebar's pin: POST /api/session-overlay {sessionId, isPinned},
 // on the same origin, cookie and CSRF header as the inbox state route.
 // Never the Inbox star (inbox_session_state.starred_at): that is the Inbox's

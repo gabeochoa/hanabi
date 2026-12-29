@@ -49,6 +49,7 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_MATH_DEMO` | `src/api/mock_client.h:3408` | 1 |  |
 | `HANABI_MD_DEMO` | `src/api/mock_client.h:3409` | 5 |  |
 | `HANABI_MD_IMAGE_DEMO` | `src/api/mock_client.h:3408` | 2 |  |
+| `HANABI_MEDIA_DEMO` | `src/api/mock_client.h:3650` | 1 |  |
 | `HANABI_MESSAGE_FIXTURE_DEMO` | `src/api/mock_client.h:3411` | 11 | 1: the synthetic harvest in api/message_fixture.h, settled -- attachments, a notice, folded work, a long reply, an element card and an unknown element in rmessages, plus the short first exchange in rmessageshort |
 | `HANABI_MESSAGE_LIVE_DEMO` | `src/api/mock_client.h:3411` | 3 | reply or work: the same harvest with a run in flight in rmessagelive, its rows offset before the mock's now -- thinking, a finished, a failed and a running tool with partial output, and (reply) a streaming answer stopped inside its fence; the headless paths also open the run and hold the real stream state on the reply |
 | `HANABI_MODEL_DEMO` | `src/api/mock_client.h:3418` | 1 |  |

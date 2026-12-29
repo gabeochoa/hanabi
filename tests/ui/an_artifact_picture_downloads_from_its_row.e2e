@@ -1,0 +1,25 @@
+# An artifact's exits used to live only in its viewer, and its row had no
+# menu at all. The picture itself now copies and downloads whole from the
+# backend, while the name above it carries the same rows for the files
+# that never draw.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=1 HANABI_OPEN=t1 HANABI_DOWNLOADS_TEST=/tmp/hanabi-artifact-media-e2e
+require_thread t1
+clean_test_path /tmp/hanabi-artifact-media-e2e
+wait_frames 20
+assert_ui artifact_image hidden=false
+right_click_ui artifact_image
+wait_frames 8
+expect_text "Open Image"
+expect_text "Copy Image"
+expect_text "Download Image"
+click_ui message_menu_media_download
+wait_frames 20
+expect_text "Downloaded price-rows.png"
+expect_same_file /tmp/hanabi-artifact-media-e2e/price-rows.png tests/fixtures/artifacts/chart.png
+right_click_ui artifact_image
+wait_frames 8
+click_ui message_menu_media_copy_image
+wait_frames 8
+expect_pasteboard_file price-rows.png image
