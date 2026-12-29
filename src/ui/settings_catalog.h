@@ -673,11 +673,36 @@ inline constexpr auto kRows = std::to_array<Row>({
      Origin::Device, "Diagnostics", true},
     {"version", Pane::About, "Version",
      "version build about release number commit copy", Origin::Device, "Hanabi", true},
+    {"settings_file", Pane::Sync, "Settings file",
+     "settings.json file path corrupt broken bad key dropped ignored unknown parse reset",
+     Origin::Device, "Settings file", true},
     {"export_prefs", Pane::Sync, "Export settings",
      "export settings backup transfer json file another mac", Origin::Device, "Move to another Mac"},
     {"import_prefs", Pane::Sync, "Import settings",
      "import settings restore transfer json file another mac merge undo preview",
      Origin::Device, "Move to another Mac"},
+    // In files on purpose (ui/settings_keys.h): addresses, credentials,
+    // paths and rules, none of which a form should hold. The rows carry
+    // no control; they exist so search can answer where the thing lives
+    // instead of implying the app can't do it.
+    {"file_backends", Pane::Sync, "Backends",
+     "endpoints backend hosts credentials tokens default endpoint settings.json file",
+     Origin::Device, "In files", true},
+    {"file_web_panels", Pane::Sync, "Web panels",
+     "web panels pages addresses links settings.json file",
+     Origin::Device, "In files", true},
+    {"file_chat_providers", Pane::Sync, "Chat providers",
+     "chat providers models api key local models settings.json file",
+     Origin::Device, "In files", true},
+    {"file_stores", Pane::Sync, "Plugin stores with tokens",
+     "plugin stores token credential settings.json file",
+     Origin::Device, "In files", true},
+    {"file_layout", Pane::Sync, "Imported layout and look",
+     "layout file imported windows theme background shader text scale icon per thread themes settings.json",
+     Origin::Device, "In files", true},
+    {"file_keybindings", Pane::Sync, "Keybinding rules",
+     "keybinding rules when clauses chords commands settings.json file",
+     Origin::Device, "In files", true},
 });
 
 // A setting Hanabi does not have, admitted outside the form. The badge says

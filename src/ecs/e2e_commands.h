@@ -4743,6 +4743,25 @@ struct HandleSettingsFileCommand
         if (cmd.is_consumed()) return;
         const bool exp = cmd.is("export_settings");
         const bool theme = cmd.is("expect_theme");
+        if (cmd.is("expect_settings_row")) {
+            // expect_settings_row <row> changed|default [<overrides>]
+            if (!cmd.has_args(2)) {
+                cmd.fail("expect_settings_row requires <row> changed|default [overrides]");
+                return;
+            }
+            auto& settings = Settings::get();
+            const bool want = cmd.arg(1) == "changed";
+            if (settings.row_changed(cmd.arg(0)) != want)
+                cmd.fail(std::format("expect_settings_row {}: changed is {}, wanted {}",
+                                     cmd.arg(0), settings.row_changed(cmd.arg(0)), want));
+            else if (cmd.has_args(3) &&
+                     settings.row_override_count(cmd.arg(0)) != std::atoi(cmd.arg(2).c_str()))
+                cmd.fail(std::format("expect_settings_row {}: {} overrides, wanted {}",
+                                     cmd.arg(0), settings.row_override_count(cmd.arg(0)),
+                                     cmd.arg(2)));
+            cmd.consume();
+            return;
+        }
         if (!exp && !theme && !cmd.is("import_settings")) return;
         if (!cmd.has_args(1)) {
             cmd.fail(std::string(exp ? "export_settings" : theme ? "expect_theme" : "import_settings") +

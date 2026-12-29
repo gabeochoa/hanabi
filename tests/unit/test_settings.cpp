@@ -1728,6 +1728,138 @@ static void test_message_index_size_round_trips() {
     load(R"({})");
 }
 
+// --- The settings chassis ---------------------------------------------------
+
+static void chassis_load(Settings& s, const std::string& body, bool ok = true) {
+    s.write_save_file();  // no pending burst over the hand-written file
+    std::ofstream out(s.get_settings_path());
+    out << body;
+    out.close();
+    CHECK(s.load_save_file() == ok);
+}
+
+static bool dropped(Settings& s, const std::string& key) {
+    for (const auto& d : s.dropped_keys())
+        if (d.key == key) return true;
+    return false;
+}
+
+// One bad value used to cost every setting the loader hadn't reached yet,
+// because nlohmann throws on a wrong type and the catch wrapped the whole
+// file. Text scale sits early; the reply length, the templates and the
+// read positions all sit after it.
+static void test_one_bad_key_drops_only_itself() {
+    std::printf("test_one_bad_key_drops_only_itself\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    chassis_load(s, R"({"text_scale": 1.0})");
+    chassis_load(s, R"({
+        "theme": "light",
+        "text_scale": "enormous",
+        "yap_level": 1,
+        "experiments": {"nodePickerKinds": false, "pinchPaneZoom": "yes"},
+        "composer_templates": [{"name": 7, "text": "x"},
+                               {"name": "standup", "text": "What moved?"}],
+        "open_tabs": "t1",
+        "last_read": {"t1": 1234},
+        "a_future_builds_key": {"kept": [1, 2]}
+    })");
+    CHECK(s.get_theme() == "light");
+    CHECK(s.get_text_scale() == 1.0);
+    CHECK(s.get_yap_level() == 1);
+    CHECK(!s.get_node_picker_kinds());
+    CHECK(s.get_pinch_pane_zoom());  // its own default, not the typo
+    CHECK(s.get_templates().size() == 1);
+    CHECK(s.get_last_read("t1") == 1234);
+    CHECK(dropped(s, "text_scale"));
+    CHECK(dropped(s, "experiments.pinchPaneZoom"));
+    CHECK(dropped(s, "composer_templates"));
+    CHECK(dropped(s, "open_tabs"));
+    // No dropped sentence carries a value somebody might paste anywhere.
+    for (const auto& d : s.dropped_keys())
+        CHECK(d.problem.find("enormous") == std::string::npos);
+    // A key from a newer build rides through a save here, whole.
+    CHECK(s.unknown_keys().size() == 1);
+    s.write_save_file();
+    std::ifstream in(s.get_settings_path());
+    const std::string bytes((std::istreambuf_iterator<char>(in)),
+                            std::istreambuf_iterator<char>());
+    CHECK(bytes.find("a_future_builds_key") != std::string::npos);
+    CHECK(bytes.find("\"kept\"") != std::string::npos);
+    // Syntax is different: nothing applies, and the refusal is named.
+    chassis_load(s, "{ not json", false);
+    CHECK(s.get_theme() == "light");
+    CHECK(!s.settings_load_problem().empty());
+    chassis_load(s, R"({})");
+    CHECK(s.settings_load_problem().empty());
+    CHECK(s.dropped_keys().empty());
+}
+
+static void test_a_row_resets_without_touching_its_neighbours() {
+    std::printf("test_a_row_resets_without_touching_its_neighbours\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    chassis_load(s, R"({
+        "theme": "light", "text_scale": 1.2, "yap_level": 1,
+        "experiments": {"nodePickerKinds": false, "pinchPaneZoom": false},
+        "last_read": {"t1": 1234},
+        "a_future_builds_key": true
+    })");
+    CHECK(s.row_changed("text_size"));
+    CHECK(s.row_changed("palette"));
+    CHECK(s.reset_row("text_size"));
+    CHECK(s.get_text_scale() == 1.0);
+    CHECK(!s.row_changed("text_size"));
+    CHECK(s.get_theme() == "light");
+    CHECK(s.get_yap_level() == 1);
+    CHECK(s.get_last_read("t1") == 1234);
+    CHECK(s.unknown_keys().size() == 1);
+    // One switch inside the experiments map, not the map.
+    CHECK(s.reset_row("node_picker_kinds"));
+    CHECK(s.get_node_picker_kinds());
+    CHECK(!s.get_pinch_pane_zoom());
+    // Choosing a default on purpose isn't a change to reset.
+    chassis_load(s, R"({"experiments": {"pinchPaneZoom": true},
+                        "transcript_width_choice": "fit"})");
+    CHECK(!s.row_changed("pinch_pane_zoom"));
+    CHECK(!s.row_changed("transcript_width"));
+    // The reader's own templates aren't a preference one button clears.
+    CHECK(!s.reset_row("templates"));
+    CHECK(!s.reset_row("no_such_row"));
+}
+
+static void test_applying_a_row_clears_thread_overrides_only() {
+    std::printf("test_applying_a_row_clears_thread_overrides_only\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    chassis_load(s, R"({
+        "theme": "light", "notification_sound": false,
+        "auto_settle_idle": true,
+        "session_theme": {"t1": "dracula+dark", "t2": "light"},
+        "sound_override": {"t1": 1, "t2": 2},
+        "thread_settlement": {"t1": {"settled_at": 10, "auto_opt_out": true},
+                              "t2": {"auto_opt_out": true}}
+    })");
+    CHECK(s.row_override_count("palette") == 2);
+    CHECK(s.row_override_count("notify_sound") == 2);
+    CHECK(s.row_override_count("auto_settle_idle") == 2);
+    // Applying keeps the row's value; only the threads' choices go.
+    CHECK(s.apply_row_to_all_threads("notify_sound"));
+    CHECK(!s.get_notification_sound());
+    CHECK(s.row_override_count("notify_sound") == 0);
+    CHECK(!s.apply_row_to_all_threads("notify_sound"));
+    CHECK(s.apply_row_to_all_threads("auto_settle_idle"));
+    CHECK(s.settlement_record("t1").settled_at == 10);
+    CHECK(!s.settlement_record("t1").auto_opt_out);
+    CHECK(s.settlement_record("t2").empty());
+    // Reset all: the default returns and the thread themes go with it.
+    CHECK(s.reset_row("palette"));
+    CHECK(s.get_theme() == "dark");
+    CHECK(s.row_override_count("palette") == 0);
+    chassis_load(s, R"({})");
+}
+
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_only_a_fresh_install_has_not_seen_the_welcome();
@@ -1776,6 +1908,9 @@ int main() {
     test_pane_zoom_switches_and_path_round_trip();
     test_a_burst_of_settings_changes_writes_the_file_once();
     test_message_index_size_round_trips();
+    test_one_bad_key_drops_only_itself();
+    test_a_row_resets_without_touching_its_neighbours();
+    test_applying_a_row_clears_thread_overrides_only();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();
