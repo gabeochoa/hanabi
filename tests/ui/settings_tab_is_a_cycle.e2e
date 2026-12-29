@@ -39,6 +39,9 @@ wait_frames 6
 expect_focused settings_open_at_login_track
 key TAB
 wait_frames 6
+expect_focused settings_command_line_button
+key TAB
+wait_frames 6
 expect_focused settings_restore_tabs_track
 key TAB
 wait_frames 6
@@ -66,6 +69,9 @@ expect_focused settings_quit_mode_row
 shift_tab
 wait_frames 6
 expect_focused settings_restore_tabs_track
+shift_tab
+wait_frames 6
+expect_focused settings_command_line_button
 shift_tab
 wait_frames 6
 expect_focused settings_open_at_login_track
