@@ -73,14 +73,16 @@ int main() {
     o.snoozed = {"snoozed"};
     SidebarBuckets b;
     b.rebuild(1, sessions, "", o, kNone);
-    // Home Status is Pinned, Needs you, Recents, Archived. A pinned
-    // archived row stays in Pinned, a snoozed blocked row parks out, and
-    // Needs you reads newest first with its rows gone from Recents.
-    CHECK(keys(b) == (std::vector<std::string>{"pinned", "needs_you", "recent", "archived"}));
+    // Home Status is Pinned, Needs you, Recents, Working, Archived. A
+    // pinned archived row stays in Pinned, a snoozed blocked row parks
+    // out, Needs you reads newest first with its rows gone from
+    // Recents, and the running row shelves below what's live.
+    CHECK(keys(b) == (std::vector<std::string>{"pinned", "needs_you", "recent", "working", "archived"}));
     CHECK(ids(find(b, "pinned")).size() == 2);
     CHECK(ids(find(b, "needs_you")) ==
           (std::vector<std::string>{"review", "blocked", "failed"}));
-    CHECK(ids(find(b, "recent")) == (std::vector<std::string>{"running", "idle"}));
+    CHECK(ids(find(b, "recent")) == (std::vector<std::string>{"idle"}));
+    CHECK(ids(find(b, "working")) == (std::vector<std::string>{"running"}));
     CHECK(ids(find(b, "archived")) == (std::vector<std::string>{"archived"}));
     CHECK(find(b, "archived")->page == 50);
     // The memo: same revision and options keep the answer.
@@ -938,12 +940,15 @@ int main() {
         SidebarBuckets got;
         got.rebuild(200, rows, "", o, kNone);
         CHECK(keys(got) == (std::vector<std::string>{"needs_you", "recent",
-                                                     "settled", "archived"}));
+                                                     "working", "settled",
+                                                     "archived"}));
         CHECK(ids(find(got, "settled")) ==
               (std::vector<std::string>{"pinned-done", "idle-old"}));
         CHECK(ids(find(got, "needs_you")) ==
               std::vector<std::string>{"asking-old"});
-        CHECK(ids(find(got, "recent")).size() == 3);
+        CHECK(ids(find(got, "recent")).size() == 2);
+        CHECK(ids(find(got, "working")) ==
+              (std::vector<std::string>{"running-old"}));
         // The badges agree with the panels: settled blocked work
         // doesn't count, asking work still does.
         CHECK(panel_counts(rows, VisibilityRules{}, {}, o.settlement).blocked == 1);
@@ -971,6 +976,166 @@ int main() {
         CHECK(find(got, "settled") == nullptr);
         CHECK(ids(find(got, "pinned")) ==
               std::vector<std::string>{"pinned-done"});
+    }
+
+    {
+        // The Working shelf, and everything that outranks it. Home's
+        // filing comes first -- a pin, a snooze, settlement, archive
+        // and a provider chat all keep their own sections even while
+        // they run -- and anything that wants the reader stays above
+        // the shelf. What's left running shelves together: a live run,
+        // working testimony with no run behind it, and parents waiting
+        // on helpers.
+        std::vector<SessionSummary> rows;
+        rows.push_back(sess("pinned-running", 100));
+        rows.back().starred = true;
+        rows.back().state = api::ThreadState::Running;
+        rows.push_back(sess("asking-running", 99));
+        rows.back().asking = true;
+        rows.back().state = api::ThreadState::Running;
+        rows.push_back(sess("review-running", 98));
+        rows.back().state = api::ThreadState::Running;
+        rows.back().tag = api::ThreadTag::Review;
+        rows.push_back(sess("frozen-running", 97));
+        rows.back().frozen = true;
+        rows.back().state = api::ThreadState::Running;
+        rows.push_back(sess("idle", 90));
+        rows.push_back(sess("running", 96));
+        rows.back().state = api::ThreadState::Running;
+        rows.push_back(sess("testimony", 95));
+        rows.back().state = api::ThreadState::Working;
+        rows.push_back(sess("waiting-helpers", 94));
+        rows.back().state = api::ThreadState::Parked;
+        rows.back().sub_agent_running_count = 2;
+        rows.push_back(sess("waiting-descendants", 93));
+        rows.back().working_descendants = 1;
+        rows.push_back(sess("settled-running", 92));
+        rows.back().state = api::ThreadState::Running;
+        rows.push_back(sess("snoozed-running", 91));
+        rows.back().state = api::ThreadState::Running;
+        rows.push_back(sess("archived-running", 89));
+        rows.back().state = api::ThreadState::Running;
+        rows.back().archive_override = true;
+        rows.push_back(sess("cp4_muse_c9", 88));
+        rows.back().state = api::ThreadState::Running;
+        ListOptions o;
+        o.grouping = Grouping::Status;
+        o.snoozed = {"snoozed-running"};
+        o.settlement.now = 200;
+        o.settlement.records["settled-running"] =
+            hanabi::settlement::settled_by_hand({}, {92, 0}, 200);
+        o.chatSections = {{"chat:muse", "Muse"}};
+        SidebarBuckets got;
+        got.rebuild(300, rows, "", o, kNone);
+        CHECK(keys(got) == (std::vector<std::string>{
+                               "pinned", "needs_you", "recent", "working",
+                               "chat:muse", "settled", "archived"}));
+        CHECK(ids(find(got, "pinned")) ==
+              (std::vector<std::string>{"pinned-running"}));
+        CHECK(ids(find(got, "needs_you")) ==
+              (std::vector<std::string>{"asking-running", "review-running"}));
+        // Frozen isn't making progress, so it stays with the live rows.
+        CHECK(ids(find(got, "recent")) ==
+              (std::vector<std::string>{"frozen-running", "idle"}));
+        CHECK(ids(find(got, "working")) ==
+              (std::vector<std::string>{"running", "testimony",
+                                        "waiting-helpers",
+                                        "waiting-descendants"}));
+        CHECK(ids(find(got, "settled")) ==
+              (std::vector<std::string>{"settled-running"}));
+        CHECK(find(got, "working")->size() == 4);
+
+        // Finishing is activity, and the shelf is derived, so the next
+        // list simply doesn't find the thread working any more. Its
+        // new stamp stands it at the top of Recents -- nobody stored a
+        // position to restore. Failing and asking land it in Needs
+        // you instead, which is where a thread that wants the reader
+        // belonged all along.
+        auto row = [&](const char* id) {
+            for (auto& s : rows)
+                if (s.id == id) return &s;
+            return &rows[0];
+        };
+        row("running")->state = api::ThreadState::Parked;
+        row("running")->updated_at = 120;
+        got.rebuild(301, rows, "", o, kNone);
+        CHECK(ids(find(got, "recent")).front() == "running");
+        CHECK(find(got, "working")->size() == 3);
+        row("testimony")->state = api::ThreadState::Attention;
+        row("testimony")->tag = api::ThreadTag::Failed;
+        row("testimony")->updated_at = 121;
+        got.rebuild(302, rows, "", o, kNone);
+        CHECK(ids(find(got, "needs_you")).front() == "testimony");
+        row("waiting-helpers")->asking = true;
+        row("waiting-helpers")->updated_at = 122;
+        got.rebuild(303, rows, "", o, kNone);
+        CHECK(ids(find(got, "needs_you")).front() == "waiting-helpers");
+        CHECK(ids(find(got, "working")) ==
+              (std::vector<std::string>{"waiting-descendants"}));
+
+        // Off puts every thread back in its group, at the same catalog
+        // revision: the switch is part of the memo key.
+        ListOptions off = o;
+        off.workingSection = false;
+        CHECK(!(off == o));
+        CHECK(got.rebuild(303, rows, "", off, kNone));
+        CHECK(find(got, "working") == nullptr);
+        CHECK(ids(find(got, "recent")).size() == 4);
+
+        // A search ranks what matched rather than demoting a running
+        // hit, and the panels away from Home keep their own shapes.
+        got.rebuild(304, rows, "waiting-descendants", o, kNone);
+        CHECK(find(got, "working") == nullptr);
+        CHECK(ids(find(got, "recent")) ==
+              (std::vector<std::string>{"waiting-descendants"}));
+        ListOptions custom = o;
+        custom.shelf = "custom";
+        got.rebuild(305, rows, "", custom, kNone);
+        CHECK(find(got, "working") == nullptr);
+        CHECK(find(got, "status:working") != nullptr);
+
+        // Filing groupings keep their rows. A Space that lost its
+        // running threads to a shelf would answer for less than it
+        // holds, so the shelf stands only under the live list that
+        // Status draws. Flat asked for no grouping at all.
+        std::vector<SessionSummary> spaced;
+        spaced.push_back(sess("personal-idle", 50));
+        spaced.push_back(sess("space-running", 60));
+        spaced.back().space_group = "space:1";
+        spaced.back().state = api::ThreadState::Running;
+        ListOptions space;
+        space.grouping = Grouping::Space;
+        space.spaceKeys = {"space:1"};
+        got.rebuild(306, spaced, "", space, kNone);
+        CHECK(find(got, "working") == nullptr);
+        CHECK(ids(find(got, "space:1")) ==
+              (std::vector<std::string>{"space-running"}));
+        ListOptions spacesPanel = space;
+        spacesPanel.shelf = "spaces";
+        spacesPanel.grouping = Grouping::Status;
+        got.rebuild(306, spaced, "", spacesPanel, kNone);
+        CHECK(find(got, "working") == nullptr);
+        ListOptions flat;
+        flat.grouping = Grouping::Flat;
+        got.rebuild(307, spaced, "", flat, kNone);
+        CHECK(keys(got) == (std::vector<std::string>{"threads"}));
+
+        // A chosen sort still governs the shelf. Activity is what
+        // brings a finished thread back on top; oldest-created says
+        // the clock shouldn't move rows, and the shelf believes it.
+        std::vector<SessionSummary> datedRows;
+        datedRows.push_back(sess("newer-run", 100));
+        datedRows.back().created_at = 300;
+        datedRows.back().state = api::ThreadState::Running;
+        datedRows.push_back(sess("older-run", 90));
+        datedRows.back().created_at = 100;
+        datedRows.back().state = api::ThreadState::Running;
+        ListOptions oldest;
+        oldest.grouping = Grouping::Status;
+        oldest.sortOrder = "oldest";
+        got.rebuild(308, datedRows, "", oldest, kNone);
+        CHECK(ids(find(got, "working")) ==
+              (std::vector<std::string>{"older-run", "newer-run"}));
     }
 
     std::printf("test_sidebar_buckets: %d failures\n", failures);

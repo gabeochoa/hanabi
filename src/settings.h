@@ -563,15 +563,28 @@ struct Settings {
     const std::string& get_sidebar_panel() const;
     void set_sidebar_panel(const std::string& id);
     // Section folds by section key, so a relaunch doesn't collapse (or
-    // unfold) everything the reader arranged.
+    // unfold) everything the reader arranged. They live in this
+    // Mac's settings file and nowhere else: the transfer allowlist
+    // doesn't carry them, and no account preference knows them, so a
+    // fold here is this device's fold.
+    //
+    // One key at a time, deliberately. The list also holds folds
+    // nobody chose to keep -- going to a Space from the palette folds
+    // the other Spaces just to stand in one of them -- and writing
+    // the whole set back on the next header click used to make that
+    // passing arrangement the remembered one.
     const std::vector<std::string>& get_collapsed_sections() const;
-    void set_collapsed_sections(std::vector<std::string> keys);
+    void set_section_collapsed(const std::string& key, bool collapsed);
     bool get_show_hidden_sessions() const;
     void set_show_hidden_sessions(bool on);
     const std::string& get_hide_sessions_matching() const;
     void set_hide_sessions_matching(const std::string& pattern);
     bool get_needs_you_first() const;
     void set_needs_you_first(bool on);
+    // Shelve Home's running threads under a Working section below the
+    // live list. On by default; off puts them back in their groups.
+    bool get_working_section() const;
+    void set_working_section(bool on);
     // Search scope, from the one Filter menu and the search panel. Content
     // on; sub-agents and settings off; archived on for an existing install
     // and off for a new one, which is why the member starts false and a
@@ -716,6 +729,12 @@ struct Settings {
     int64_t get_read_seq(std::string_view id) const;
     void set_read_seq(const std::string& id, int64_t seq);
     std::uint64_t read_revision() const;
+    // One number for the deliberate per-thread choices this Mac holds
+    // -- a thread's theme, sound and finish watch, and whatever filing
+    // state joins them. A cache that lists a thread's verbs can carry
+    // this instead of asking each store separately, and a store added
+    // later only has to count itself here to reach every such cache.
+    std::uint64_t thread_state_revision() const;
 
     // The read-stamp map is the ONE per-thread record this app writes without
     // being asked. Star, mute, archive and tool-fold are all a deliberate act
@@ -1240,6 +1259,7 @@ struct Settings {
     bool show_hidden_sessions_ = false;
     std::string hide_sessions_matching_ = "^hide-this-session-";
     bool needs_you_first_ = false;
+    bool working_section_ = true;
     bool search_content_ = true;
     bool search_include_subagents_ = false;
     bool search_include_settings_ = false;
@@ -1347,6 +1367,7 @@ struct Settings {
     std::uint64_t shortcut_revision_ = 0;
     std::uint64_t read_revision_ = 0;
     std::uint64_t font_revision_ = 0;
+    std::uint64_t thread_state_revision_ = 0;
     // In-memory only: set on any preference change, cleared by the loader
     // after a successful (or best-effort) backend push.
     bool settings_dirty_ = false;

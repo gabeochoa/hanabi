@@ -373,6 +373,29 @@ inline bool wakes_from_archive(const api::SessionSummary& before, const api::Ses
     return is_archived(after) && !is_working_state(before.state) && is_working_state(after.state);
 }
 
+// Whether Home may shelve this thread under Working for now.
+//
+// "Working" is wider than a live run, on purpose. A thread whose agent
+// said it was working counts even when no run stands behind the
+// testimony, and so does an idle-looking parent waiting on helpers
+// that are still going: neither one wants the reader, which is the
+// whole question this shelf asks. The settlement facts draw the
+// background line in the same place, so the two sections below the
+// live list can't disagree about work in flight.
+//
+// Anything that does want the reader stays out. needs_you already
+// holds the failed, blocked, asking and review testimony, so the
+// moment a run ends that way the row leaves this shelf by itself. A
+// frozen thread stays out too: it isn't making progress, and shelving
+// it with the threads that are would say it was. Pins, snoozes,
+// settlement and archive aren't answered here, because the carve
+// files those before it ever asks this.
+inline bool shelves_as_working(const api::SessionSummary& s) {
+    if (s.frozen || needs_you(s)) return false;
+    return is_working_state(s.state) || s.sub_agent_running_count > 0 ||
+           s.working_descendants.value_or(0) > 0;
+}
+
 // The order the sidebar list is in, and it is TWO statements, not one.
 //
 // The first is the pin. `docs/sidebar-model.md` has said since the model was

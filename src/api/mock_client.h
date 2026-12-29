@@ -152,13 +152,22 @@ class MockClient : public Client {
     // the web (web_archive, an e2e hook), sets it; list rows carry it.
     // A thread's state as the server would next list it (mock_session_starts,
     // an e2e hook: someone pinged it and it started a run).
-    static std::map<std::string, ThreadState>& server_state() {
-        static std::map<std::string, ThreadState> m;
+    // The state and when the server says it happened. A run starting
+    // or finishing is activity on the thread, so the next list moves
+    // its stamp too; a state that changed at the old stamp would let
+    // a script prove a section move no real list could produce, and
+    // couldn't prove the row coming back at the top of its list.
+    struct ServerState {
+        ThreadState state;
+        int64_t at = 0;
+    };
+    static std::map<std::string, ServerState>& server_state() {
+        static std::map<std::string, ServerState> m;
         return m;
     }
     static void mock_server_state(const std::string& id, ThreadState st) {
         std::lock_guard<std::mutex> lk(overlay_mu());
-        server_state()[id] = st;
+        server_state()[id] = {st, mock_now()};
     }
     static std::map<std::string, bool>& server_archive() {
         static std::map<std::string, bool> m;
@@ -576,7 +585,12 @@ class MockClient : public Client {
                 if (const auto a = server_archive().find(s.id); a != server_archive().end())
                     s.server_archived_at_ms = a->second ? 1781600000000 : 0;
             for (auto& s : out)
-                if (const auto w = server_state().find(s.id); w != server_state().end()) s.state = w->second;
+                if (const auto w = server_state().find(s.id); w != server_state().end()) {
+                    s.state = w->second.state;
+                    s.tag = ThreadTag::None;
+                    s.updated_at = w->second.at;
+                    s.last_event_unix_ms = w->second.at * 1000;
+                }
         }
         // Newest first, but pinned (starred) rise to the top within order.
         std::sort(out.begin(), out.end(),

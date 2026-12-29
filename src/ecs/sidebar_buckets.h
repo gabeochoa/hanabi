@@ -11,14 +11,22 @@
 //
 //   * A built-in panel CARVES the list under it. Blocked doesn't open a
 //     digest somewhere else while the sidebar goes on showing Home.
-//   * Home under Status is Pinned, Needs you, Recents, Archived. Needs you
+//   * Home under Status is Pinned, Needs you, Recents, Working,
+//     Settled, Archived, with the middle sections there only while
+//     they hold something. Needs you
 //     lifts unhandled attention rows out of every bucket except Pinned and
 //     Archived, and they leave the sections they came from. Archived is a
 //     real section that pages fifty at a time; pinned archived rows stay in
 //     Pinned and don't count there.
 //   * Away from Home, Status means Waiting on you, Working, Finished, with
 //     the waiting rows longest-waiting first.
-//   * Settled sits between the live list and Archived on Home and in a
+//   * Working shelves Home's unpinned threads that are running, or
+//     waiting on helpers, below the live list while they don't want
+//     the reader. It's derived from the catalog row on every carve,
+//     never stored, so a thread that finishes, fails or asks for
+//     something is back in the live list on the next list that says
+//     so, where its new activity puts it.
+//   * Settled sits between Working and Archived on Home and in a
 //     saved view. It's this Mac's filing for finished work, so a settled
 //     thread leaves Needs you, Blocked and Review, and any new activity
 //     brings it back. core/thread_settlement.h owns the decision; the
@@ -322,6 +330,11 @@ struct ListOptions {
     VisibilityRules visibility;
     std::string sortOrder = "activity";
     bool needsYouFirst = false;
+    // Shelve Home's running threads under Working. On unless the
+    // reader says otherwise in Settings; the carve says where the
+    // shelf may stand, because a search and the other panels have
+    // already answered the question it exists for.
+    bool workingSection = true;
     // Threads parked by a snooze that hasn't woken. Membership lives here
     // rather than in the summary because the inbox store owns it.
     std::set<std::string> snoozed;
@@ -354,6 +367,7 @@ struct ListOptions {
                visibility.hidePattern == o.visibility.hidePattern &&
                visibility.showAutomation == o.visibility.showAutomation &&
                sortOrder == o.sortOrder && needsYouFirst == o.needsYouFirst &&
+               workingSection == o.workingSection &&
                snoozed == o.snoozed && settlement == o.settlement &&
                spaceKeys == o.spaceKeys &&
                folderKeys == o.folderKeys && chatSections == o.chatSections &&
@@ -1050,6 +1064,33 @@ class SidebarBuckets {
             live = std::move(rest);
         }
 
+        // The Working shelf, taken out here and stood below the grouped
+        // list. What reaches this point is already unpinned, unsettled,
+        // unarchived, unsnoozed and not a provider chat, and Needs you
+        // has taken its rows where that section draws; the predicate
+        // refuses attention itself, so the groupings without a Needs
+        // you section keep those rows where they were filed.
+        //
+        // Home's live list only, and only with no query. Status is
+        // the grouping where Recents is one live list for running
+        // work to fall below; Space, Folder, Origin and Node are
+        // filing the reader chose, and a shelf that reached into
+        // every Space or machine to take its running rows would make
+        // those sections answer for less than they hold, while Flat
+        // is the reader asking for no grouping at all. A search
+        // ranks what matched, so demoting a running hit below every
+        // idle one would answer a question nobody typed; the other
+        // panels each ask one thing already, and Status away from
+        // Home has its own Working band.
+        std::vector<const api::SessionSummary*> workingRows;
+        if (shelf == "home" && noQuery && o.workingSection &&
+            g == Grouping::Status) {
+            std::vector<const api::SessionSummary*> rest;
+            for (const auto* s : live)
+                (shelves_as_working(*s) ? workingRows : rest).push_back(s);
+            live = std::move(rest);
+        }
+
         for (auto& s : grouped(live, o, g, noQuery, home)) {
             // Empty non-Space sections vanish; a Space the reader can see
             // keeps its section, and so does Personal when Spaces stand
@@ -1060,6 +1101,18 @@ class SidebarBuckets {
                             (g == Grouping::Folder && is_web_folder_section(s.key)));
             if (s.members.empty() && !keepEmpty) continue;
             sections_.push_back(std::move(s));
+        }
+
+        if (!workingRows.empty()) {
+            ListSection& s = add("working", "Working");
+            s.members = workingRows;
+            // The sidebar's own sort, the way every ordinary section
+            // reads. Under activity the thread that moved last stands
+            // first here, and that same stamp is what puts it at the
+            // top of the live list when it finishes; a reader who
+            // chose oldest-first, or arranged rows by hand, said
+            // something the shelf shouldn't overrule on the way back.
+            finish(s, o);
         }
 
         for (const auto& [key, title] : chatOrder) {

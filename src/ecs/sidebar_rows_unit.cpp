@@ -446,9 +446,11 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
         else
             app.collapsedFolders.insert(key);
         app.foldAllFolders = false;
-        Settings::get().set_collapsed_sections(std::vector<std::string>(
-            app.collapsedFolders.begin(), app.collapsedFolders.end()));
         collapsed = app.collapsedFolders.count(key) > 0;
+        // Only the section the reader just touched. The rest of the
+        // set may hold folds a palette jump made in passing, and
+        // those aren't an arrangement anyone asked to keep.
+        Settings::get().set_section_collapsed(key, collapsed);
     }
     div(ctx, mk(head.ent(), 1),
         ComponentConfig{}
@@ -527,8 +529,7 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
             // see it.
             if (app.collapsedFolders.erase(key) != 0) {
                 collapsed = false;
-                Settings::get().set_collapsed_sections(std::vector<std::string>(
-                    app.collapsedFolders.begin(), app.collapsedFolders.end()));
+                Settings::get().set_section_collapsed(key, false);
             }
         }
     }

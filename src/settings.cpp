@@ -658,6 +658,7 @@ bool Settings::load_save_file_from_disk() {
         hide_sessions_matching_ =
             j.value("hide_sessions_matching", std::string("^hide-this-session-"));
         needs_you_first_ = j.value("needs_you_first", false);
+        working_section_ = j.value("working_section", true);
         search_content_ = j.value("search_content", true);
         search_include_subagents_ = j.value("search_include_subagents", false);
         search_include_settings_ = j.value("search_include_settings", false);
@@ -666,7 +667,11 @@ bool Settings::load_save_file_from_disk() {
         collapsed_sections_.clear();
         if (j.contains("collapsed_sections") && j["collapsed_sections"].is_array())
             for (const auto& e : j["collapsed_sections"])
-                if (e.is_string()) collapsed_sections_.push_back(e.get<std::string>());
+                if (e.is_string() &&
+                    std::find(collapsed_sections_.begin(),
+                              collapsed_sections_.end(),
+                              e.get<std::string>()) == collapsed_sections_.end())
+                    collapsed_sections_.push_back(e.get<std::string>());
         expanded_parents_.clear();
         if (j.contains("expanded_parents") && j["expanded_parents"].is_array()) {
             for (const auto& e : j["expanded_parents"])
@@ -987,6 +992,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["show_hidden_sessions"] = show_hidden_sessions_;
     j["hide_sessions_matching"] = hide_sessions_matching_;
     j["needs_you_first"] = needs_you_first_;
+    j["working_section"] = working_section_;
     j["search_content"] = search_content_;
     j["search_include_subagents"] = search_include_subagents_;
     j["search_include_settings"] = search_include_settings_;
@@ -1784,6 +1790,7 @@ void Settings::set_finish_watch(const std::string& id, bool on) {
     if (id.empty() || finish_watch(id) == on) return;
     if (on) finish_watches_.insert(id);
     else finish_watches_.erase(id);
+    ++thread_state_revision_;
     request_save();
 }
 std::set<std::string> Settings::finish_watches() const { return finish_watches_; }
@@ -1998,6 +2005,7 @@ void Settings::set_settlement_record(const std::string& id,
         thread_settlement_[id] = record;
     }
     ++settlement_revision_;
+    ++thread_state_revision_;
     request_save();
 }
 bool Settings::get_auto_settle_idle() const { return auto_settle_idle_; }
@@ -2005,6 +2013,7 @@ void Settings::set_auto_settle_idle(bool on) {
     if (on == auto_settle_idle_) return;
     auto_settle_idle_ = on;
     ++settlement_revision_;
+    ++thread_state_revision_;
     request_save();
 }
 int Settings::get_auto_settle_days() const { return auto_settle_days_; }
@@ -2013,6 +2022,7 @@ void Settings::set_auto_settle_days(int days) {
     if (days == auto_settle_days_) return;
     auto_settle_days_ = days;
     ++settlement_revision_;
+    ++thread_state_revision_;
     request_save();
 }
 
@@ -2079,9 +2089,14 @@ void Settings::set_sidebar_panel(const std::string& id) {
 const std::vector<std::string>& Settings::get_collapsed_sections() const {
     return collapsed_sections_;
 }
-void Settings::set_collapsed_sections(std::vector<std::string> keys) {
-    if (keys == collapsed_sections_) return;
-    collapsed_sections_ = std::move(keys);
+void Settings::set_section_collapsed(const std::string& key, bool collapsed) {
+    const auto it =
+        std::find(collapsed_sections_.begin(), collapsed_sections_.end(), key);
+    if (collapsed == (it != collapsed_sections_.end())) return;
+    if (collapsed)
+        collapsed_sections_.push_back(key);
+    else
+        collapsed_sections_.erase(it);
     request_save();
 }
 bool Settings::get_show_hidden_sessions() const { return show_hidden_sessions_; }
@@ -2102,6 +2117,12 @@ bool Settings::get_needs_you_first() const { return needs_you_first_; }
 void Settings::set_needs_you_first(bool on) {
     if (on == needs_you_first_) return;
     needs_you_first_ = on;
+    request_save();
+}
+bool Settings::get_working_section() const { return working_section_; }
+void Settings::set_working_section(bool on) {
+    if (on == working_section_) return;
+    working_section_ = on;
     request_save();
 }
 
@@ -2190,6 +2211,9 @@ void Settings::set_read_seq(const std::string& id, int64_t seq) {
     request_save();
 }
 std::uint64_t Settings::read_revision() const { return read_revision_; }
+std::uint64_t Settings::thread_state_revision() const {
+    return thread_state_revision_;
+}
 void Settings::set_last_read(const std::string& id, int64_t stamp) {
     if (id.empty() || stamp <= 0) return;
     auto it = last_read_.find(id);
@@ -2268,6 +2292,7 @@ void Settings::set_session_theme(const std::string& id, const std::string& choic
         if (it != session_theme_.end() && it->second == choice) return;
         session_theme_[id] = choice;
     }
+    ++thread_state_revision_;
     request_save();
 }
 bool Settings::get_thread_colours() const { return thread_colours_; }
@@ -2300,6 +2325,7 @@ void Settings::set_sound_override(const std::string& id, int mode) {
         if (it != sound_override_.end() && it->second == next) return;
         sound_override_[id] = next;
     }
+    ++thread_state_revision_;
     request_save();
 }
 bool Settings::has_tool_fold(const std::string& id) const {

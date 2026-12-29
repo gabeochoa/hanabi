@@ -287,6 +287,48 @@ static void test_shelf_fold_round_trips() {
     CHECK(!s.is_shelf_collapsed("waiting"));
 }
 
+// --- The Working shelf and this device's section folds --------------------
+static void test_working_section_and_section_folds_round_trip() {
+    std::printf("test_working_section_and_section_folds_round_trip\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    const auto folded = [&s](const std::string& key) {
+        const auto& keys = s.get_collapsed_sections();
+        return std::find(keys.begin(), keys.end(), key) != keys.end();
+    };
+
+    // A file that never heard of the shelf gets it, and saying no
+    // sticks through a reload.
+    s.write_save_file();
+    {
+        std::ofstream out(s.get_settings_path());
+        out << "{}\n";
+    }
+    CHECK(s.load_save_file());
+    CHECK(s.get_working_section());
+    s.set_working_section(false);
+    s.load_save_file();
+    CHECK(!s.get_working_section());
+    s.set_working_section(true);
+
+    // Folds are written one section at a time. Folding Working and
+    // then touching another header keeps both, and unfolding Working
+    // leaves the other fold where the reader put it -- the property
+    // that keeps a palette jump's passing folds out of the file.
+    s.set_section_collapsed("working", true);
+    s.set_section_collapsed("working", true);  // twice is still one key
+    CHECK(s.get_collapsed_sections().size() == 1);
+    s.load_save_file();
+    CHECK(folded("working"));
+    s.set_section_collapsed("recent", true);
+    s.load_save_file();
+    CHECK(folded("working") && folded("recent"));
+    s.set_section_collapsed("working", false);
+    s.load_save_file();
+    CHECK(!folded("working") && folded("recent"));
+    s.set_section_collapsed("recent", false);
+}
+
 // --- Effort level: the ladder, and the settings round-trip ----------------
 static void test_confirm_quit_round_trips() {
     std::printf("test_confirm_quit_round_trips\n");
@@ -1736,6 +1778,7 @@ int main() {
     test_mock_settings_write();
     test_settings_write_config_gate();
     test_shelf_fold_round_trips();
+    test_working_section_and_section_folds_round_trip();
     test_transcript_width_default_and_choice();
     test_visual_migration_moves_old_defaults_once();
     test_confirm_quit_round_trips();

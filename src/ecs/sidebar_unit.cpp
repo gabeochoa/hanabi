@@ -76,6 +76,7 @@ std::string SidebarSystem::rebuild_list_buckets(AppComponent& app,
     options.visibility = visibility_rules(app);
     options.sortOrder = Settings::get().get_sort_order();
     options.needsYouFirst = Settings::get().get_needs_you_first();
+    options.workingSection = Settings::get().get_working_section();
     options.snoozed = parked_snoozes(app);
     options.settlement = settlement_inputs();
     for (const auto& sp : app.spaces) options.spaceKeys.push_back("space:" + sp.id);
