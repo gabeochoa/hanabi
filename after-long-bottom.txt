@@ -1,0 +1,108 @@
+AXWindow title="Hanabi  ·  build 2291-cbd93f95" actions=AXRaise
+  AXButton label="New Chat (⌘N)" actions=AXPress
+  AXButton label="Collapse sidebar" actions=AXPress
+  AXButton label="Sidebar width" actions=AXPress
+  AXButton label="Search" actions=AXPress
+  AXRadioButton label="Home (9), selected" actions=AXPress
+  AXRadioButton label="Blocked (6)" actions=AXPress
+  AXRadioButton label="Archived" actions=AXPress
+  AXRadioButton label="Snoozed" actions=AXPress
+  AXRadioButton label="Automations" actions=AXPress
+  AXRadioButton label="Artifacts" actions=AXPress
+  AXRadioButton label="Spaces" actions=AXPress
+  ? label="3 hidden"
+  AXButton label="Manage…" actions=AXPress
+  AXButton label="Saved views" actions=AXPress
+  AXButton label="Filter" actions=AXPress
+  AXButton label="folder head Personal" actions=AXPress
+  AXHeading label="PERSONAL (12)"
+  AXButton label="folder head Club" actions=AXPress
+  AXHeading label="CLUB (0)"
+  AXButton label="folder head Infra notes" actions=AXPress
+  AXHeading label="INFRA NOTES (0)"
+  AXButton label="About" actions=AXPress
+  AXButton label="Memory" actions=AXPress
+  AXButton label="Bug report" actions=AXPress
+  AXButton label="Open settings" actions=AXPress
+  AXButton label="Nodes…" actions=AXPress
+  AXButton label="Opus 5" actions=AXPress
+  AXButton label="Attach files" actions=AXPress
+  AXButton label="text area field" actions=AXPress
+  AXButton label="composer send" actions=AXPress
+  AXButton label="Tab: PERF: long transcript for frame timing, active" actions=AXPress
+  AXButton label="Pin this preview" actions=AXPress
+  AXButton label="Close tab: PERF: long transcript for frame timing" actions=AXPress
+  AXButton label="Split panel in half" actions=AXPress
+  AXButton label="New tab" actions=AXPress
+  AXButton label="folder head Needs you" actions=AXPress
+  AXHeading label="NEEDS YOU (9)"
+  AXRow label="stickers broke — concluded, D123456789 on you" actions=AXPress
+  AXRow label="two shards died, 1 sub-agent, collapsed" actions=AXPress
+  AXRow label="needs a decision before it can go on, 2 sub-agents, collapsed" actions=AXPress
+  AXRow label="finished, and wants you to read it, 1 sub-agent, collapsed" actions=AXPress
+  AXRow label="auto-thinning — thinning decision on you" actions=AXPress
+  AXRow label="oncall sweep finished — 3 rows need a look" actions=AXPress
+  AXRow label="watchdog clean for 6h" actions=AXPress
+  AXRow label="import failed twice" actions=AXPress
+  AXRow label="row 133 orchard diff gate" actions=AXPress
+  AXRow label="profiling the disk" actions=AXPress
+  AXRow label="two workers still out, 1 sub-agent, collapsed" actions=AXPress
+  AXRow label="scheduler-tick" actions=AXPress
+  AXRow label="coordinating 3 shard workers, 3 sub-agents, collapsed" actions=AXPress
+  AXRow label="triaging row 212" actions=AXPress
+  AXRow label="SKU backfill — my name for it" actions=AXPress
+  AXRow label="quota migration, week 3" actions=AXPress
+  AXRow label="style guide written" actions=AXPress
+  AXButton label="Search in thread" actions=AXPress
+  AXButton label="Copy link" actions=AXPress
+  AXButton label="Thread menu" actions=AXPress
+  AXButton label="Jump to start" actions=AXPress
+  AXButton label="subrollup head" actions=AXPress
+  AXButton label="1 sub-agent running" actions=AXPress
+  AXButton label="Tools: Folded" actions=AXPress
+  AXButton label="minimap marks" actions=AXPress
+  AXStaticText label="Jun 13, 2026 at 10:40 PM"
+  AXStaticText label="Jun 13, 2026 at 10:56 PM"
+  AXButton label="run head" actions=AXPress
+  AXStaticText label="Worked for 8m 20s — 2 steps — 11:05 PM"
+  AXStaticText label="Jun 13, 2026 at 11:46 PM"
+  AXStaticText label="Sunday, June 14"
+  AXStaticText label="Jun 14, 2026 at 12:03 AM"
+  AXButton label="run head" actions=AXPress
+  AXStaticText label="Worked for 8m 20s — 2 steps — 12:11 AM"
+  AXScrollArea label="Transcript"
+    AXWebArea label="PERF: long transcript for frame timing"
+      AXHeading label="You, Jun 13, 2026 at 10:40 PM" level=2
+      AXStaticText value="Follow-up question #38: can you dig into the memory regression and report what you find?" chars=88 range=0+88
+      AXHeading label="Assistant, Jun 13, 2026 at 10:56 PM" level=2
+      AXStaticText value="Here's the breakdown for step 38:" chars=33 range=0+33
+      AXList label="List, 4 items"
+        AXStaticText value="1. Pulled the trace and diffed it against the baseline." chars=55 range=0+55
+        AXStaticText value="2. The hot path is handle_request calling into parser_cache.entries on every event." chars=83 range=0+83
+        AXStaticText value="3. Under load that's ~40k calls/sec, each allocating." chars=53 range=0+53
+        AXStaticText value="4. The fix caps the cache and hashes the key." chars=45 range=0+45
+      AXStaticText value="Ruled out:" chars=10 range=0+10
+      AXList label="List, 2 items"
+        AXStaticText value="connection pool (steady)" chars=24 range=0+24
+        AXStaticText value="metrics buffer (flat)" chars=21 range=0+21
+      AXStaticText value="Applying the LRU cap now and adding a regression test so this stays bounded going forward. Expected steady-state drop is significant." chars=133 range=0+133
+      AXStaticText value="2 tool calls" chars=12 range=0+12
+      AXHeading label="You, Jun 13, 2026 at 11:46 PM" level=2
+      AXStaticText value="Follow-up question #39: can you dig into the latency regression and report what you find?" chars=89 range=0+89
+      AXHeading label="Assistant, Jun 14, 2026 at 12:03 AM" level=2
+      AXStaticText value="Here's the breakdown for step 39:" chars=33 range=0+33
+      AXList label="List, 4 items"
+        AXStaticText value="1. Pulled the trace and diffed it against the baseline." chars=55 range=0+55
+        AXStaticText value="2. The hot path is handle_request calling into parser_cache.entries on every event." chars=83 range=0+83
+        AXStaticText value="3. Under load that's ~40k calls/sec, each allocating." chars=53 range=0+53
+        AXStaticText value="4. The fix caps the cache and hashes the key." chars=45 range=0+45
+      AXStaticText value="Ruled out:" chars=10 range=0+10
+      AXList label="List, 2 items"
+        AXStaticText value="connection pool (steady)" chars=24 range=0+24
+        AXStaticText value="metrics buffer (flat)" chars=21 range=0+21
+      AXStaticText value="Applying the LRU cap now and adding a regression test so this stays bounded going forward. Expected steady-state drop is significant." chars=133 range=0+133
+      AXStaticText value="2 tool calls" chars=12 range=0+12
+  AXButton actions=AXPress
+  AXButton actions=AXPress,AXZoomWindow,AXShowMenu
+    AXGroup
+  AXButton actions=AXPress

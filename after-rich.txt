@@ -1,0 +1,103 @@
+AXWindow title="Idle — Daily notes post generator — Hanabi" actions=AXRaise
+  AXButton label="New Chat (⌘N)" actions=AXPress
+  AXButton label="Collapse sidebar" actions=AXPress
+  AXButton label="Sidebar width" actions=AXPress
+  AXButton label="Search" actions=AXPress
+  AXRadioButton label="Home (9), selected" actions=AXPress
+  AXRadioButton label="Blocked (6)" actions=AXPress
+  AXRadioButton label="Archived" actions=AXPress
+  AXRadioButton label="Snoozed" actions=AXPress
+  AXRadioButton label="Automations" actions=AXPress
+  AXRadioButton label="Artifacts" actions=AXPress
+  AXRadioButton label="Spaces" actions=AXPress
+  ? label="3 hidden"
+  AXButton label="Manage…" actions=AXPress
+  AXButton label="Saved views" actions=AXPress
+  AXButton label="Filter" actions=AXPress
+  AXButton label="folder head Personal" actions=AXPress
+  AXHeading label="PERSONAL (11)"
+  AXButton label="folder head Club" actions=AXPress
+  AXHeading label="CLUB (0)"
+  AXButton label="folder head Infra notes" actions=AXPress
+  AXHeading label="INFRA NOTES (0)"
+  AXButton label="About" actions=AXPress
+  AXButton label="Memory" actions=AXPress
+  AXButton label="Bug report" actions=AXPress
+  AXButton label="Open settings" actions=AXPress
+  AXButton label="Nodes…" actions=AXPress
+  AXButton label="Opus 5" actions=AXPress
+  AXButton label="Attach files" actions=AXPress
+  AXButton label="text area field" actions=AXPress
+  AXButton label="composer send" actions=AXPress
+  AXButton label="Tab: Daily notes post generator, active" actions=AXPress
+  AXButton label="Close tab: Daily notes post generator" actions=AXPress
+  AXButton label="Split panel in half" actions=AXPress
+  AXButton label="New tab" actions=AXPress
+  AXButton label="folder head Needs you" actions=AXPress
+  AXHeading label="NEEDS YOU (9)"
+  AXRow label="stickers broke — concluded, D123456789 on you" actions=AXPress
+  AXRow label="two shards died, 1 sub-agent, collapsed" actions=AXPress
+  AXRow label="needs a decision before it can go on, 2 sub-agents, collapsed" actions=AXPress
+  AXRow label="finished, and wants you to read it, 1 sub-agent, collapsed" actions=AXPress
+  AXRow label="auto-thinning — thinning decision on you" actions=AXPress
+  AXRow label="oncall sweep finished — 3 rows need a look" actions=AXPress
+  AXRow label="watchdog clean for 6h" actions=AXPress
+  AXRow label="import failed twice" actions=AXPress
+  AXRow label="row 133 orchard diff gate" actions=AXPress
+  AXRow label="Daily notes post generator" actions=AXPress
+  AXRow label="profiling the disk" actions=AXPress
+  AXRow label="two workers still out, 1 sub-agent, collapsed" actions=AXPress
+  AXRow label="scheduler-tick" actions=AXPress
+  AXRow label="coordinating 3 shard workers, 3 sub-agents, collapsed" actions=AXPress
+  AXRow label="triaging row 212" actions=AXPress
+  AXRow label="SKU backfill — my name for it" actions=AXPress
+  AXRow label="quota migration, week 3" actions=AXPress
+  AXButton label="Search in thread" actions=AXPress
+  AXButton label="Copy link" actions=AXPress
+  AXButton label="Thread menu" actions=AXPress
+  AXButton label="Jump to start" actions=AXPress
+  AXStaticText label="Jun 15, 2026 at 5:00 AM"
+  AXButton label="Tools: Folded" actions=AXPress
+  AXStaticText label="Jun 15, 2026 at 12:00 PM"
+  AXStaticText label="Jun 15, 2026 at 12:00 PM"
+  AXButton label="Sort by Check" actions=AXPress
+  AXButton label="Sort by Count" actions=AXPress
+  AXButton label="Sort by Status" actions=AXPress
+  AXButton label="Don't wrap lines" actions=AXPress
+  AXButton label="Copy this code block" actions=AXPress
+  AXScrollArea label="Transcript"
+    AXWebArea label="Daily notes post generator"
+      AXHeading label="System, Jun 15, 2026 at 3:00 AM" level=2
+      AXStaticText value="Recurring: assemble the daily post and put it up." chars=49 range=0+49
+      AXHeading label="Assistant, Jun 15, 2026 at 5:00 AM" level=2
+      AXStaticText value="Assembled and posted. Nothing moved beyond threshold, so the post is the short form today." chars=90 range=0+90
+      AXHeading label="You, Jun 15, 2026 at 12:00 PM" level=2
+      AXStaticText value="show the rich stream" chars=20 range=0+20
+      AXHeading label="Assistant, Jun 15, 2026 at 12:00 PM" level=2
+      AXHeading label="Ledger check" level=4
+      AXStaticText value="The settlement total matches, and the full report names every row." chars=66 range=0+66
+      AXLink label="the full report" url=https://example.com/ledger actions=AXPress
+      AXTable label="Table, 2 rows, 3 columns"
+        AXRow label="Header"
+          AXCell value="Check" chars=5 range=0+5
+          AXCell value="Count" chars=5 range=0+5
+          AXCell value="Status" chars=6 range=0+6
+        AXRow
+          AXCell label="Check" value="call sites" chars=10 range=0+10
+          AXCell label="Count" value="3" chars=1 range=0+1
+          AXCell label="Status" value="open" chars=4 range=0+4
+        AXRow
+          AXCell label="Check" value="retries" chars=7 range=0+7
+          AXCell label="Count" value="12" chars=2 range=0+2
+          AXCell label="Status" value="done" chars=4 range=0+4
+      AXGroup label="Code, python"
+        AXStaticText value="def backoff(attempt, cap_ms=5000):     # doubles from 200ms     return min(cap_ms, 200 * 2 ** attempt)" chars=102 range=0+102
+      AXStaticText value="Nothing else needs you." chars=23 range=0+23
+  AXGroup label="Thread activity" value="A run finished in Daily notes post generator."
+    AXStaticText value="A run is working in Daily notes post generator."
+    AXStaticText value="New reply in Daily notes post generator. Ledger check The settlement total matches, and the full report names every row."
+    AXStaticText value="A run finished in Daily notes post generator."
+  AXButton actions=AXPress
+  AXButton actions=AXPress,AXZoomWindow,AXShowMenu
+    AXGroup
+  AXButton actions=AXPress
