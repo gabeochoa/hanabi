@@ -5852,7 +5852,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                 for (const std::string& piece : pieces) {
                     hanabi::diff_view::VisualRow row;
                     row.full = true;
-                    row.left = {true, l.kind, piece, 0, first};
+                    row.left = {true, l.kind, piece, 0, first,
+                                first ? hanabi::diff_view::spoken(l)
+                                      : std::string()};
                     draw->rows.push_back(std::move(row));
                     first = false;
                 }
@@ -6644,6 +6646,31 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             case hanabi::diff::LineKind::Context: break;
         }
         return prefix + "_line" + idx;
+    }
+
+    // What a tool output line says to a screen reader. These rows
+    // weren't in the tree at all -- no label a reader could reach, in
+    // the one place an edit tool's patch is actually read -- so a
+    // plain line now says itself and a patch line says which way it
+    // went, in the words diff_view::spoken gives every other viewer.
+    // The whole line, even where the panel ellipsizes it to fit.
+    static void describe_tool_line(Entity& el, bool isDiff,
+                                   hanabi::diff::LineKind kind,
+                                   const std::string& line) {
+        if (!isDiff) {
+            hanabi::a11y::describe_text(el, line);
+            return;
+        }
+        using Kind = hanabi::unified_diff::Kind;
+        const Kind mapped = kind == hanabi::diff::LineKind::Added    ? Kind::Added
+                            : kind == hanabi::diff::LineKind::Removed ? Kind::Removed
+                            : kind == hanabi::diff::LineKind::Hunk    ? Kind::Hunk
+                            : kind == hanabi::diff::LineKind::Marker  ? Kind::Marker
+                                                                       : Kind::Context;
+        hanabi::a11y::describe(
+            el, {.value = hanabi::diff_view::spoken({mapped, line}),
+                 .role = mapped == Kind::Hunk ? hanabi::a11y::Role::Heading
+                                              : hanabi::a11y::Role::Text});
     }
 
     // Every call opens. Expandability used to mean "has a result", so a

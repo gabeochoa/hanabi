@@ -1,0 +1,47 @@
+# A diff card's lines say which way they went to a screen reader, as
+# text rather than as buttons named by their code. The drag-select's
+# empty click listener used to get every line filed as a pressable
+# button, sign and all, and a sign is punctuation a reader may not
+# even speak.
+#
+# Split layout is the second half, picked in Settings the way a reader
+# picks it: the same words survive the pairing, including the context
+# line the two sides both draw.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rdiff"],"active_tab":"rdiff","theme":"dark"}
+# env: HANABI_DIFF_DEMO=1 HANABI_OPEN=rdiff
+require_thread rdiff
+wait_frames 14
+assert_ui diff_card hidden=false
+expect_a11y "src/worker/retry.rs  ·  +2 −1" role=AXHeading
+expect_a11y "Hunk, old line 1, new line 1" role=AXHeading
+expect_a11y "Removed line 2:     5" role=AXStaticText
+expect_a11y "Added line 2:     8" role=AXStaticText
+expect_a11y "Added line 3:     // room for the fifth attempt" role=AXStaticText
+expect_a11y "Line 1: fn retry_budget() -> u32 {" role=AXStaticText
+expect_a11y "Line 4, was line 3: }" role=AXStaticText
+expect_a11y_press_refused "Added line 2:     8"
+expect_a11y "src/worker/retry.rs" role=AXHeading
+# One heading a file rather than its patch spelling, and the signed
+# code isn't a button.
+expect_no_a11y "--- a/src/worker/retry.rs"
+expect_no_a11y "+++ b/src/worker/retry.rs"
+expect_no_a11y "+    8"
+
+click_ui sb_settings
+wait_frames 16
+type "diff layout"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+click_text "Split" under=settings_diff_layout_group
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+key HOME
+wait_frames 10
+assert_any_ui diff_split_row_3 hidden=false
+expect_a11y "Removed line 2:     5" role=AXStaticText
+expect_a11y "Added line 2:     8" role=AXStaticText
+expect_a11y "Hunk, old line 1, new line 1" role=AXHeading
+expect_a11y_press_refused "Removed line 2:     5"

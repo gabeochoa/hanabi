@@ -1,6 +1,9 @@
 #import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
 
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <atomic>
 
@@ -96,6 +99,7 @@ NSAccessibilityRole role_for(const char* role) {
     if (r == "field") return NSAccessibilityTextFieldRole;
     if (r == "checkbox") return NSAccessibilityCheckBoxRole;
     if (r == "heading") return NSAccessibilityHeadingRole;
+    if (r == "text") return NSAccessibilityStaticTextRole;
     if (r == "list") return NSAccessibilityListRole;
     return NSAccessibilityUnknownRole;
 }
@@ -353,4 +357,82 @@ int native_a11y_perform_press(const char* name) {
         return [e accessibilityPerformPress] ? 1 : 0;
     }
     return 0;
+}
+
+namespace {
+
+std::string ax_text(AXUIElementRef element, CFStringRef attribute) {
+    CFTypeRef value = nullptr;
+    if (AXUIElementCopyAttributeValue(element, attribute, &value) != kAXErrorSuccess ||
+        value == nullptr)
+        return {};
+    std::string out;
+    if (CFGetTypeID(value) == CFStringGetTypeID()) {
+        const char* utf = [(__bridge NSString*)value UTF8String];
+        out = utf != nullptr ? utf : "";
+    }
+    CFRelease(value);
+    for (char& c : out)
+        if (c == '\n') c = ' ';
+    return out;
+}
+
+void ax_dump_element(FILE* file, AXUIElementRef element, int depth, int& count) {
+    if (depth > 12 || count >= 4000) return;
+    ++count;
+    const std::string role = ax_text(element, kAXRoleAttribute);
+    const std::string title = ax_text(element, kAXTitleAttribute);
+    const std::string label = ax_text(element, kAXDescriptionAttribute);
+    const std::string value = ax_text(element, kAXValueAttribute);
+    std::fprintf(file, "%*s%s", depth * 2, "", role.empty() ? "?" : role.c_str());
+    if (!title.empty()) std::fprintf(file, " title=\"%s\"", title.c_str());
+    if (!label.empty()) std::fprintf(file, " label=\"%s\"", label.c_str());
+    if (!value.empty()) std::fprintf(file, " value=\"%s\"", value.c_str());
+    std::fprintf(file, "\n");
+    CFTypeRef children = nullptr;
+    if (AXUIElementCopyAttributeValue(element, kAXChildrenAttribute, &children) !=
+            kAXErrorSuccess ||
+        children == nullptr)
+        return;
+    const CFIndex n = CFArrayGetCount(static_cast<CFArrayRef>(children));
+    for (CFIndex i = 0; i < n; ++i)
+        ax_dump_element(file,
+                        static_cast<AXUIElementRef>(const_cast<void*>(
+                            CFArrayGetValueAtIndex(static_cast<CFArrayRef>(children), i))),
+                        depth + 1, count);
+    CFRelease(children);
+}
+
+}  // namespace
+
+int native_a11y_ax_dump(const char* path) {
+    if (path == nullptr || *path == '\0') return static_cast<int>(kAXErrorIllegalArgument);
+    @autoreleasepool {
+        AXUIElementRef app = AXUIElementCreateApplication(getpid());
+        if (app == nullptr) return static_cast<int>(kAXErrorFailure);
+        CFTypeRef windows = nullptr;
+        const AXError error =
+            AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &windows);
+        if (error != kAXErrorSuccess || windows == nullptr) {
+            CFRelease(app);
+            return static_cast<int>(error);
+        }
+        FILE* file = std::fopen(path, "w");
+        if (file == nullptr) {
+            CFRelease(windows);
+            CFRelease(app);
+            return static_cast<int>(kAXErrorFailure);
+        }
+        int count = 0;
+        const CFIndex n = CFArrayGetCount(static_cast<CFArrayRef>(windows));
+        for (CFIndex i = 0; i < n; ++i)
+            ax_dump_element(file,
+                            static_cast<AXUIElementRef>(const_cast<void*>(
+                                CFArrayGetValueAtIndex(static_cast<CFArrayRef>(windows), i))),
+                            0, count);
+        std::fclose(file);
+        CFRelease(windows);
+        CFRelease(app);
+        return count;
+    }
 }

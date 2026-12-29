@@ -165,6 +165,75 @@ int main() {
         "--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-  a = 1;\n+    a=1;\n").lines, true);
     CHECK(same.hidden == 1 && same.additions == 0 && same.deletions == 0);
 
+    // A screen reader hears the direction as a word, without the sign
+    // it may not speak, and with the number the patch knows. Indent
+    // stays, because it's part of the code.
+    CHECK(dv::spoken(numbered.lines[4]) == "Removed line 13: b");
+    CHECK(dv::spoken(numbered.lines[5]) == "Added line 15: c");
+    CHECK(dv::spoken(numbered.lines[3]) == "Line 14, was line 12: a");
+    CHECK(dv::spoken(numbered.lines[7]) == "Line 17, was line 14: e");
+    CHECK(dv::spoken(ud::Line{ud::Kind::Added, "+    return 2;", 0, 18}) ==
+          "Added line 18:     return 2;");
+    // A snippet a panel re-diffed has no file numbers, and none are
+    // invented for it.
+    CHECK(dv::spoken(ud::Line{ud::Kind::Removed, "-  return delta;"}) ==
+          "Removed:   return delta;");
+    CHECK(dv::spoken(ud::Line{ud::Kind::Context, "   return delta;"}) ==
+          "  return delta;");
+    CHECK(dv::spoken(ud::Line{ud::Kind::Added, "+", 0, 9}) ==
+          "Added line 9: blank line");
+    CHECK(dv::spoken(ud::Line{ud::Kind::Context, "   ", 9, 9}) ==
+          "Line 9: blank line");
+    // The hunk says where the change sits, and keeps the function the
+    // patch named. A panel's own range header only loses its markers.
+    CHECK(dv::spoken(numbered.lines[2]) ==
+          "Hunk, old line 12, new line 14: fn x()");
+    CHECK(dv::spoken(ud::Line{ud::Kind::Hunk, "@@ -0,0 +1,2 @@"}) ==
+          "Hunk, new line 1");
+    CHECK(dv::spoken(ud::Line{ud::Kind::Hunk,
+                              "@@ lines 10\xe2\x80\x93" "12 @@"}) ==
+          "lines 10\xe2\x80\x93" "12");
+    CHECK(dv::spoken(ud::Line{ud::Kind::Hunk, "@@ worker/sync.rs"}) ==
+          "worker/sync.rs");
+    // One heading a file, from its new side: a card holding several
+    // files has to say where each one starts.
+    CHECK(dv::spoken(numbered.lines[0]).empty());
+    CHECK(dv::spoken(numbered.lines[1]) == "x");
+    CHECK(dv::spoken(q.lines[0]).empty());
+    CHECK(dv::spoken(ud::Line{ud::Kind::Header, "+++ /dev/null"}) ==
+          "Deleted file");
+    CHECK(dv::spoken(ud::Line{ud::Kind::Context,
+                              "\\ No newline at end of file"}) ==
+          "No newline at end of file");
+
+    // One logical line is heard once, whole, however it wrapped: the
+    // first piece carries it and the continuations stay silent. Split
+    // view draws a context line on both sides, and only one copy
+    // speaks.
+    int delayHeard = 0;
+    for (const auto& r : wrapped)
+        for (const auto* cell : {&r.left, &r.right})
+            if (cell->spoken.find("const auto delay") != std::string::npos)
+                ++delayHeard;
+    CHECK(delayHeard == 2);  // the removed line and the added one
+    CHECK(wrapped[3].right.spoken ==
+          "Added line 1: const auto delay = std::min(base + "
+          "jitter_for(batch, attempts), ceiling - age);");
+    CHECK(wrapped[4].right.spoken.empty());
+    const auto splitContext = dv::visual_split(hidden.lines, 60, 60, true);
+    int namespaceHeard = 0, hunksHeard = 0, headersHeard = 0;
+    for (const auto& r : splitContext)
+        for (const auto* cell : {&r.left, &r.right}) {
+            if (cell->spoken.find("void r()") != std::string::npos)
+                ++namespaceHeard;
+            if (cell->spoken.rfind("Hunk", 0) == 0) ++hunksHeard;
+            if (cell->kind == ud::Kind::Header && !cell->spoken.empty())
+                ++headersHeard;
+        }
+    CHECK(namespaceHeard == 1);
+    CHECK(hunksHeard == 1);
+    CHECK(headersHeard == 1);  // the new side, once
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

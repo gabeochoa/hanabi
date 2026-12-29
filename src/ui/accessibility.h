@@ -25,6 +25,7 @@ enum class Role {
     Field,
     Checkbox,
     Heading,
+    Text,
 };
 
 inline const char* role_name(Role r) {
@@ -39,6 +40,7 @@ inline const char* role_name(Role r) {
         case Role::Field: return "field";
         case Role::Checkbox: return "checkbox";
         case Role::Heading: return "heading";
+        case Role::Text: return "text";
     }
     return "";
 }
@@ -79,6 +81,16 @@ inline void describe(afterhours::Entity& entity, const Semantics& s) {
     name.has_submenu = s.has_submenu;
     name.expanded = s.expanded;
     if (name.parent != s.parent) name.parent.assign(s.parent);
+}
+
+// Words a reader reads rather than a control they press. A selectable
+// line carries an empty click listener for the drag-select, and the
+// publish reads a listener plus a label as a button -- so a diff line
+// used to arrive as a button named by its code, pressable and doing
+// nothing. Naming it as text here also silences a line outright when
+// `value` is empty, which is what a wrapped continuation wants.
+inline void describe_text(afterhours::Entity& entity, std::string_view value) {
+    describe(entity, {.value = value, .role = Role::Text});
 }
 
 inline std::string spoken(const AccessibleName& n) {

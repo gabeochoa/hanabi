@@ -338,6 +338,37 @@ static void check_a_moving_frame_keeps_its_element() {
     CHECK(describe("Archive thread").empty());
 }
 
+// Words a reader reads aren't a control. A diff line published as text
+// reaches AppKit as static text and refuses the press a button would
+// have accepted, which is the whole difference between reading a patch
+// and tabbing through a row of buttons that do nothing.
+static void check_text_is_not_pressable() {
+    NativeA11yNode nodes[2] = {};
+    nodes[0].name = "Hunk, old line 5, new line 5";
+    nodes[0].role = "heading";
+    nodes[0].parent = "";
+    nodes[0].entity = 6160;
+    nodes[0].x = 10; nodes[0].y = 20; nodes[0].width = 400;
+    nodes[0].height = 15; nodes[0].enabled = 1;
+    nodes[1] = nodes[0];
+    nodes[1].name = "Added line 8:     return 2;";
+    nodes[1].role = "text";
+    nodes[1].entity = 6161;
+    nodes[1].y = 35;
+    native_a11y_publish(nodes, 2);
+    CHECK(role_of("Hunk, old line 5, new line 5") == "AXHeading");
+    CHECK(role_of("Added line 8:     return 2;") == "AXStaticText");
+    CHECK(describe("Added line 8:     return 2;") ==
+          "Added line 8:     return 2;, text");
+    CHECK(native_a11y_perform_press("Added line 8:     return 2;") == 0);
+    CHECK(native_a11y_perform_press("Hunk, old line 5, new line 5") == 0);
+    CHECK(native_a11y_take_pressed() == 0);
+    // The dump refuses plainly when there's nowhere to write it,
+    // rather than answering a count for a file nobody can read.
+    CHECK(native_a11y_ax_dump(nullptr) < 0);
+    CHECK(native_a11y_ax_dump("") < 0);
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -346,6 +377,7 @@ int main() {
         check_bridge_publishes_semantics();
         check_press_action_dispatch();
         check_a_moving_frame_keeps_its_element();
+        check_text_is_not_pressable();
     }
     if (failures != 0) {
         std::printf("a11y bridge: %d FAILURES\n", failures);

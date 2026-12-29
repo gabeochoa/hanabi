@@ -4300,6 +4300,37 @@ struct HandleExpectA11yCommand
     }
 };
 
+// dump_a11y_tree <path>: this process's tree, read back from the
+// accessibility server rather than from the bridge's own record. It
+// needs a real window, which is why it fails plainly without one --
+// expect_a11y above is the headless half, and this is the check that
+// what the bridge published is what a screen reader is served.
+struct HandleDumpA11yTreeCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("dump_a11y_tree")) return;
+        if (!cmd.has_args(1)) {
+            cmd.fail("dump_a11y_tree requires <path>");
+            return;
+        }
+        const std::string path = rejoin_quoted(cmd.args)[0];
+        const int count = native_a11y_ax_dump(path.c_str());
+        if (count <= 0) {
+            cmd.fail(std::format(
+                "dump_a11y_tree: the accessibility server answered {} "
+                "for this process; a real window is required",
+                count));
+            return;
+        }
+        std::printf("[a11y] %d elements read back from the accessibility "
+                    "server into %s\n",
+                    count, path.c_str());
+        cmd.consume();
+    }
+};
+
 struct HandleExpectChildrenInsideCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -7949,6 +7980,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(
         std::make_unique<HandleExpectChildrenInsideCommand>());
     sm.register_update_system(std::make_unique<HandleExpectA11yCommand>());
+    sm.register_update_system(std::make_unique<HandleDumpA11yTreeCommand>());
     sm.register_update_system(std::make_unique<HandleExpectNoA11yCommand>());
     sm.register_update_system(std::make_unique<HandleA11yPressCommand>());
     sm.register_update_system(

@@ -2491,6 +2491,30 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
                 })
                 .with_debug_name("changes_line_" + std::to_string(i)));
         selectable_text(ctx, lineEl.ent(), shownLine, theme::type::code_chrome_points(12.0f), {}, {}, 0.0f, "mono");
+        // The same words a diff card says. An edit's lines carry no
+        // file line numbers, because a snippet doesn't know where it
+        // sat; the whole file does, so its lines are numbered. An
+        // "edit 1 of 2" row is a heading between the edits.
+        using Kind = hanabi::unified_diff::Kind;
+        const bool whole =
+            app.changesShowWhole && wholeKnown && !l.header;
+        hanabi::a11y::describe(
+            lineEl.ent(),
+            {.value = l.header
+                          ? l.text
+                          : hanabi::diff_view::spoken(hanabi::unified_diff::Line{
+                                l.side == api::changes::Side::Added
+                                    ? Kind::Added
+                                : l.side == api::changes::Side::Removed
+                                    ? Kind::Removed
+                                    : Kind::Context,
+                                (l.side == api::changes::Side::Added  ? "+"
+                                 : l.side == api::changes::Side::Removed ? "-"
+                                                                         : " ") +
+                                    l.text,
+                                0, whole ? i + 1 : 0}),
+             .role = l.header ? hanabi::a11y::Role::Heading
+                              : hanabi::a11y::Role::Text});
     }
     if (clipped)
         text_row(99, std::to_string(shown.size() - static_cast<std::size_t>(drawnLines)) +
