@@ -1,7 +1,8 @@
 #pragma once
 
 // ---------------------------------------------------------------------------
-// Native intake: pasted images and dropped files become composer attachments.
+// Native intake: pasted images and dropped files become composer
+// attachments, and a dropped theme file becomes the theme.
 //
 // AppKit observes (an image on the pasteboard, a file let go of over the
 // window) and this is the one place that turns those observations into app
@@ -34,6 +35,7 @@
 #include "pane_state.h"
 #include "shell_layout.h"
 #include "tab_model.h"  // model::effective_pane_zoom, which this file calls
+#include "theme_choice.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -76,6 +78,7 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         app->fileDropHoverPane =
             hover.active ? pane_at(*app, hover.x, hover.y) : -1;
         app->fileDropHoverSupported = hover.supported;
+        app->fileDropHoverTheme = hover.active && hover.theme;
 
         // A drop is a push: whatever AppKit queued drains in one pass, so a
         // multi-file drop arrives as one drop. Refusals are collected rather
@@ -86,6 +89,30 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         std::map<int, std::string> refusals;
         NativeDropPoint where;
         while (native_take_dropped_file(path, sizeof(path), &where)) {
+            // A theme file dropped on the window is a theme, not an
+            // attachment. The name has to say so, though: a plain .json
+            // dropped on a conversation is far more often something the
+            // reader wants the agent to read, and stealing it to repaint
+            // the window would be a worse surprise than staging a theme.
+            // While Settings is open any JSON counts, because there the
+            // reader has already said what they're doing. The attachment
+            // picker carries no point, so a file chosen there keeps the
+            // attachment path and its ordinary refusal for JSON.
+            if (where.has_location &&
+                (hanabi::imported_themes::theme_filename(path) ||
+                 (app->showSettings &&
+                  hanabi::imported_themes::json_filename(path)))) {
+                const Settings::ThemeImport done =
+                    import_theme_into_app(*app, path);
+                app->raise_toast(
+                    done.id.empty()
+                        ? app->themeImportNote
+                        : (done.replaced ? "Updated " : "Imported ") +
+                              done.name +
+                              " \xe2\x80\x94 see Settings > Appearance.",
+                    "", AppComponent::ToastUndo::None);
+                continue;
+            }
             const int pane = where.has_location
                                  ? pane_at(*app, where.x, where.y)
                                  : app->clamp_pane(app->focusedPane);

@@ -18,6 +18,7 @@ inline constexpr const char* kApp = "hanabi";
 // length from the initializer.
 inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "theme",
+    "imported_themes",
     "font",
     "font_weight",
     "theme_accent",

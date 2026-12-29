@@ -721,7 +721,8 @@ void SettingsSystem::render_palette_row(UIContext<InputAction>& ctx, Entity& par
     // System, then every filed preset in its own canvas and ink. A
     // names-only list would make thirty-three themes thirty-three
     // guesses, so each chip wears the ground it would paint.
-    struct Entry { std::string key, label; theme::Color ground, ink; };
+    struct Entry { std::string key, label; theme::Color ground, ink;
+                   std::string dbg; };
     std::vector<Entry> entries{{"system", "System", theme::panel_bg_2(),
                                 theme::text_primary()}};
     for (const auto& p : hanabi::theme_presets::kPresets) {
@@ -732,11 +733,17 @@ void SettingsSystem::render_palette_row(UIContext<InputAction>& ctx, Entity& par
         };
         entries.push_back({p.key, p.label, paint(p.roles[0]), paint(p.roles[3])});
     }
+    for (const auto& t : Settings::get().get_imported_themes()) {
+        const std::string choice = hanabi::imported_themes::choice_for(t.id);
+        const theme::Tokens& tokens = theme::tokens_for(choice);
+        entries.push_back({choice, t.name, tokens.window_bg,
+                           tokens.text_primary, "imported_" + t.id});
+    }
     constexpr float kGap = 6.0f;
     const int kPerRow = std::clamp(static_cast<int>(content_w() / 118.0f), 2, 4);
     const float segW = (content_w() - kGap * static_cast<float>(kPerRow - 1)) / static_cast<float>(kPerRow);
     const int n = static_cast<int>(entries.size());
-    int cur = 0;
+    int cur = -1;
     for (int i = 0; i < n; ++i)
         if (app.themeChoice == entries[static_cast<size_t>(i)].key) cur = i;
     for (int rowIdx = 0; rowIdx * kPerRow < n; ++rowIdx) {
@@ -774,12 +781,176 @@ void SettingsSystem::render_palette_row(UIContext<InputAction>& ctx, Entity& par
                     .with_border(sel ? theme::button_primary() : theme::border(),
                                  pixels(sel ? 2.0f : 1.0f))
                     .with_corner_radius(6.0f)
-                    .with_debug_name("settings_palette_" + e.key));
+                    .with_debug_name("settings_palette_" +
+                                 (e.dbg.empty() ? e.key : e.dbg)));
             if (btn) apply_theme(app, e.key);
         }
     }
-    if (const int stepped = activated_index(cur, n); stepped >= 0)
+    if (rowActivate_ && cur < 0) apply_theme(app, entries.front().key);
+    else if (const int stepped = activated_index(cur, n); stepped >= 0)
         apply_theme(app, entries[static_cast<size_t>(stepped)].key);
+}
+
+// A theme the reader brought with them, and what the mapping cost.
+//
+// The imported themes themselves sit in the Theme list above, because
+// they are themes and a second list to pick from would be a second place
+// to look. This row is where one comes in, where the current theme goes
+// out as a file, and -- the part that matters -- where Hanabi says which
+// of its eleven colours the file actually carried. An editor theme holds
+// a few hundred colours and this app declares eleven, so a report that
+// only said "imported" would leave the reader to discover the losses by
+// looking at them.
+void SettingsSystem::render_theme_import_row(UIContext<InputAction>& ctx,
+                                             Entity& parent,
+                                             AppComponent& app) {
+    namespace imported = hanabi::imported_themes;
+    const auto& themes = Settings::get().get_imported_themes();
+    const imported::Theme* current = nullptr;
+    if (const std::string_view id = imported::id_in_choice(app.themeChoice);
+        !id.empty())
+        current = imported::find(themes, id);
+
+    std::string line = app.themeImportNote;
+    if (line.empty() && current == nullptr)
+        line = themes.empty()
+                   ? "A VS Code theme file, or one Hanabi exported. "
+                     "Dropping a *-color-theme.json anywhere works too."
+                   : std::to_string(themes.size()) +
+                         (themes.size() == 1 ? " imported theme sits"
+                                             : " imported themes sit") +
+                         " in the Theme list above.";
+    if (line.empty() && current != nullptr)
+        line = current->name + " \xc2\xb7 " + current->origin + " \xc2\xb7 " +
+               std::to_string(current->mapped()) + " of " +
+               std::to_string(imported::kSlotCount) +
+               " slots came from the file.";
+    Entity& buttons = transfer_row(ctx, parent, 2100, "Imported themes",
+                                   "settings_theme_import", line,
+                                   "settings_theme_import_line",
+                                   "settings_theme_import_row");
+    bool import = false, exportTheme = false, remove = false;
+    transfer_button(ctx, buttons, 1, "Import file\xe2\x80\xa6", 104,
+                    "settings_theme_import_btn", Margin{.right = pixels(8)},
+                    import);
+    transfer_button(ctx, buttons, 2, "Export current\xe2\x80\xa6", 128,
+                    "settings_theme_export_btn",
+                    current != nullptr ? Margin{.right = pixels(8)} : Margin{},
+                    exportTheme);
+    if (current != nullptr)
+        transfer_button(ctx, buttons, 3, "Remove", 84,
+                        "settings_theme_remove_btn", Margin{}, remove);
+    if (import || rowActivate_) {
+        std::string picked;
+        if (ask_for_file(&picked)) import_theme_into_app(app, picked);
+        return;
+    }
+    if (exportTheme) {
+        std::string dir;
+        if (ask_for_directory(&dir)) {
+            const std::string written =
+                Settings::get().export_theme_file(dir, theme::look().preset);
+            app.themeImportNote = written.empty()
+                                      ? "Couldn't write the theme there."
+                                      : "Exported to " + tilde(written);
+        }
+        return;
+    }
+    if (remove && current != nullptr) {
+        const std::string id = current->id;
+        const bool dark = current->dark();
+        // Land somewhere real first: removing the theme the window is
+        // wearing and then asking what it's wearing is how a frame paints
+        // a palette nobody chose.
+        apply_theme(app, dark ? "dark" : "light");
+        Settings::get().remove_imported_theme(id);
+        theme::set_imported_themes(Settings::get().get_imported_themes());
+        app.themeImportNote.clear();
+        return;
+    }
+    if (current == nullptr) return;
+
+    const float w = content_w();
+    constexpr float kSlotH = 22.0f;
+    const float labelW = std::min(112.0f, w * 0.28f);
+    const float hexW = 76.0f;
+    for (std::size_t i = 0; i < current->slots.size(); ++i) {
+        const imported::Slot& slot = current->slots[i];
+        auto row = div(ctx, mk(parent, 2110 + static_cast<int>(i)),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(kSlotH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("settings_theme_slot_" +
+                                 std::string(imported::kSlots[i].key)));
+        const auto byte = [](double v) {
+            return static_cast<unsigned char>(
+                std::clamp(std::lround(v * 255.0), 0L, 255L));
+        };
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(18), pixels(18)})
+                .with_margin(Margin{.right = pixels(10)})
+                .with_custom_background(theme::Color{
+                    byte(slot.rgb[0]), byte(slot.rgb[1]), byte(slot.rgb[2]),
+                    255})
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(4.0f)
+                .with_debug_name("settings_theme_swatch_" +
+                                 std::string(imported::kSlots[i].key)));
+        div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_label(imported::kSlots[i].label)
+                .with_size(ComponentSize{pixels(labelW), pixels(kSlotH)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_theme_slot_name_" +
+                                 std::string(imported::kSlots[i].key)));
+        div(ctx, mk(row.ent(), 3),
+            ComponentConfig{}
+                .with_label(imported::hex_of(slot.rgb))
+                .with_size(ComponentSize{pixels(hexW), pixels(kSlotH)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_theme_slot_hex_" +
+                                 std::string(imported::kSlots[i].key)));
+        div(ctx, mk(row.ent(), 4),
+            ComponentConfig{}
+                .with_label(slot.from)
+                .with_size(ComponentSize{
+                    pixels(std::max(40.0f, w - 28.0f - labelW - hexW)),
+                    pixels(kSlotH)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(slot.from_file
+                                            ? theme::text_secondary()
+                                            : theme::warning())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_theme_slot_from_" +
+                                 std::string(imported::kSlots[i].key)));
+    }
+    int at = 0;
+    for (const std::string& gap : current->not_carried) {
+        help_line(ctx, parent, 2130 + at,
+                  at == 0 ? "What didn't come across: " + gap : gap,
+                  "settings_theme_gap_" + std::to_string(at));
+        ++at;
+    }
 }
 
 void SettingsSystem::render_background_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {

@@ -19,6 +19,7 @@ int main() {
     std::printf("=== test_settings_transfer ===\n");
     CHECK(st::export_path("/Users/x/Desktop") == "/Users/x/Desktop/hanabi-settings.json");
     CHECK(st::export_path("/Users/x/Desktop/") == "/Users/x/Desktop/hanabi-settings.json");
+    CHECK(st::is_allowed("imported_themes"));
     CHECK(st::is_allowed("theme") && st::is_allowed("sound_override") && st::is_allowed("session_theme"));
     CHECK(st::is_allowed("preview_tabs"));
     for (const char* k : {"mark_status", "mark_pin", "mark_muted_bell", "mark_archive",

@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "core/theme_file.h"
 #include "ui/experiments.h"
 #include "ui/inbox_triage.h"
 #include "ui/settings_transfer.h"
@@ -96,6 +97,59 @@ void json_map(std::string& out, const char* key, const Map& map,
     out += "\n  }";
 }
 
+// Imported themes, to and from the settings file. Slots store as hex,
+// which is also what Settings shows and what an export writes, so the
+// three spellings of a colour can't drift apart. A hand-edited entry is
+// held to the same rules as an import: a theme missing a slot, or naming
+// one twice, doesn't load half of itself.
+json imported_theme_json(const hanabi::imported_themes::Theme& theme) {
+    json slots = json::object();
+    json sources = json::object();
+    for (std::size_t i = 0; i < theme.slots.size(); ++i) {
+        slots[hanabi::imported_themes::kSlots[i].key] =
+            hanabi::imported_themes::hex_of(theme.slots[i].rgb);
+        sources[hanabi::imported_themes::kSlots[i].key] = theme.slots[i].from;
+    }
+    return json{{"id", theme.id},
+                {"name", theme.name},
+                {"origin", theme.origin},
+                {"slots", std::move(slots)},
+                {"sources", std::move(sources)},
+                {"not_carried", theme.not_carried}};
+}
+
+std::optional<hanabi::imported_themes::Theme> imported_theme_from(
+    const json& in) {
+    if (!in.is_object() || !in.contains("slots") || !in["slots"].is_object())
+        return std::nullopt;
+    hanabi::imported_themes::Theme out;
+    out.name = in.value("name", std::string());
+    if (out.name.empty() || out.name.size() > 72) return std::nullopt;
+    out.id = hanabi::theme_file::slug(in.value("id", out.name));
+    out.origin = in.value("origin", std::string("VS Code")) == "Hanabi"
+                     ? "Hanabi"
+                     : "VS Code";
+    const json sources = in.contains("sources") && in["sources"].is_object()
+                             ? in["sources"]
+                             : json::object();
+    for (std::size_t i = 0; i < out.slots.size(); ++i) {
+        const char* key = hanabi::imported_themes::kSlots[i].key;
+        const auto rgb = hanabi::imported_themes::rgb_from_hex(
+            in["slots"].value(key, std::string()));
+        if (!rgb) return std::nullopt;
+        std::string from = sources.value(key, std::string(key));
+        if (from.empty() || from.size() > 96) from = key;
+        out.slots[i] = {*rgb, from, !from.starts_with("not in the file")};
+    }
+    if (in.contains("not_carried") && in["not_carried"].is_array())
+        for (const auto& line : in["not_carried"])
+            if (line.is_string() && out.not_carried.size() < 8 &&
+                !line.get<std::string>().empty() &&
+                line.get<std::string>().size() <= 220)
+                out.not_carried.push_back(line.get<std::string>());
+    return out;
+}
+
 }  // namespace
 
 Settings::Settings() {}
@@ -133,6 +187,17 @@ bool Settings::load_save_file_from_disk() {
         last_session_ = j.value("last_session", last_session_);
         active_tab_ = j.value("active_tab", active_tab_);
         theme_ = j.value("theme", theme_);
+        imported_themes_.clear();
+        if (j.contains("imported_themes") && j["imported_themes"].is_array())
+            for (const auto& e : j["imported_themes"]) {
+                if (imported_themes_.size() >=
+                    hanabi::imported_themes::kMaxThemes)
+                    break;
+                if (auto theme = imported_theme_from(e);
+                    theme && hanabi::imported_themes::find(imported_themes_,
+                                                            theme->id) == nullptr)
+                    imported_themes_.push_back(std::move(*theme));
+            }
         station_layout_ = j.value("station_layout", station_layout_);
         workspaces_json_ = j.value("workspaces_json", workspaces_json_);
         split_open_ = j.value("split_open", split_open_);
@@ -759,6 +824,12 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
         if (layout.is_object()) j["tab_layout"] = std::move(layout);
     }
     j["theme"] = theme_;
+    {
+        auto arr = json::array();
+        for (const auto& theme : imported_themes_)
+            arr.push_back(imported_theme_json(theme));
+        j["imported_themes"] = std::move(arr);
+    }
     j["station_layout"] = station_layout_;
     if (!workspaces_json_.empty()) j["workspaces_json"] = workspaces_json_;
     j["font"] = font_choice_;
@@ -1279,6 +1350,79 @@ void Settings::set_theme(const std::string& mode) {
     // Ask for the save here so a theme change survives relaunch without
     // callers having to remember to write_save_file() themselves.
     request_save();
+}
+
+const std::vector<hanabi::imported_themes::Theme>& Settings::get_imported_themes()
+    const {
+    return imported_themes_;
+}
+
+Settings::ThemeImport Settings::import_theme_file(const std::string& path) {
+    hanabi::theme_file::Read read = hanabi::theme_file::read_theme_file(path);
+    if (!read.theme) return {"", "", read.error, false};
+    hanabi::imported_themes::Theme theme = std::move(*read.theme);
+    theme.id = hanabi::theme_file::slug(theme.name);
+    for (auto& held : imported_themes_)
+        if (held.id == theme.id) {
+            held = theme;
+            request_save();
+            return {theme.id, theme.name, "", true};
+        }
+    if (imported_themes_.size() >= hanabi::imported_themes::kMaxThemes)
+        return {"", "",
+                "Hanabi already holds " +
+                    std::to_string(hanabi::imported_themes::kMaxThemes) +
+                    " imported themes, so remove one first",
+                false};
+    imported_themes_.push_back(theme);
+    request_save();
+    return {theme.id, theme.name, "", false};
+}
+
+bool Settings::remove_imported_theme(const std::string& id) {
+    const std::size_t before = imported_themes_.size();
+    std::erase_if(imported_themes_,
+                  [&](const auto& theme) { return theme.id == id; });
+    if (imported_themes_.size() == before) return false;
+    request_save();
+    return true;
+}
+
+std::string Settings::export_theme_file(const std::string& dir,
+                                        const std::string& choice) const {
+    hanabi::imported_themes::Theme theme;
+    if (const std::string_view id = hanabi::imported_themes::id_in_choice(choice);
+        !id.empty()) {
+        const auto* held = hanabi::imported_themes::find(imported_themes_, id);
+        if (held == nullptr) return "";
+        theme = *held;
+    } else {
+        const auto* preset = hanabi::theme_presets::find(choice);
+        if (preset == nullptr) return "";
+        theme.id = preset->key;
+        theme.name = preset->label;
+        theme.origin = "Hanabi";
+        for (std::size_t i = 0; i < theme.slots.size(); ++i)
+            theme.slots[i] = {{preset->slots[i][0], preset->slots[i][1],
+                               preset->slots[i][2]},
+                              "Hanabi's " + std::string(preset->label),
+                              true};
+        // A filed preset also carries 26 filed roles, and eleven slots
+        // can't say them. The export names that instead of looking exact.
+        theme.not_carried.push_back(
+            "The filed surface roles. Hanabi derives them from these "
+            "eleven on import, so rails and bubbles land close rather "
+            "than identical.");
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::filesystem::path path =
+        std::filesystem::path(dir) / hanabi::theme_file::export_filename(theme);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out.good()) return "";
+    out << hanabi::theme_file::export_text(theme);
+    out.flush();
+    return out.good() ? path.string() : std::string();
 }
 
 const std::string& Settings::get_font_choice() const { return font_choice_; }

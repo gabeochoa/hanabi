@@ -48,6 +48,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLASS = {
     # --- settings: real preferences, each with its Settings-page row ---
     "theme": ("settings", "palette"),
+    "imported_themes": ("settings", "theme_import"),
     "theme_accent": ("settings", "accent"),
     "theme_highlight": ("settings", "highlight"),
     "font": ("settings", "font"),

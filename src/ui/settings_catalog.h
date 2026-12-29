@@ -348,6 +348,10 @@ inline constexpr auto kRows = std::to_array<Row>({
      "palette theme dark light system named preview appearance colour color "
      "mode night",
      Origin::Device, "Theme"},
+    {"theme_import", Pane::Appearance, "Imported themes",
+     "import theme vs code vscode editor colour color json file drop "
+     "export custom palette gaps slots",
+     Origin::Device, "Theme"},
     {"theme_rotate", Pane::Appearance, "Rotate app theme",
      "rotate theme cycle interval timer automatic switch", Origin::Device, "Theme"},
     {"accent", Pane::Appearance, "Accent",
@@ -713,8 +717,9 @@ inline constexpr auto kGaps = std::to_array<Gap>({
      "Hanabi has one window.",
      "many conversations restore windows preview quit close archived windows zoom",
      Badge::NotBuilt},
-    {"gap_custom_theme", Pane::Appearance, "Custom theme", "",
-     "custom theme colours editor", Badge::NotBuilt},
+    {"gap_custom_theme", Pane::Appearance, "Custom theme editor",
+     "Imported themes come in above; editing their colours here doesn't.",
+     "custom theme colours editor picker hex", Badge::NotBuilt},
     {"gap_interface_size", Pane::Appearance, "Interface size", "Use window zoom.",
      "interface size zoom chrome scale", Badge::NotBuilt},
     {"gap_window_transparency", Pane::Appearance, "Window transparency", "",

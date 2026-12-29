@@ -501,7 +501,7 @@ pattern already proven in `src/ecs/layout_system.h`). Do NOT patch vendor.
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The entry's workaround statement is obsolete for current hanabi: System is now backed by a macOS appearance probe.
 
-**Hanabi reference.** Current code: `src/ecs/settings_system.h` (`"System" now tracks the real macOS appearance`) — System theme now resolves from the OS instead of falling back to Dark. `src/sokol_impl.mm` (`extern "C" bool macos_is_dark_mode`) — macOS AppleInterfaceStyle is exposed through the app's native seam.
+**Hanabi reference.** Current code: `src/ecs/theme_choice.h` (`"System" now tracks the real macOS appearance`) — System theme now resolves from the OS instead of falling back to Dark. `src/sokol_impl.mm` (`extern "C" bool macos_is_dark_mode`) — macOS AppleInterfaceStyle is exposed through the app's native seam.
 
 
 

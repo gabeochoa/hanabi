@@ -1,0 +1,47 @@
+# A VS Code theme file becomes a theme in the list, worn by the whole
+# window, and the row beside it says which of Hanabi's eleven colours the
+# file carried and which ones Hanabi filled in. Exporting it, removing
+# it and dropping the export back proves the file that came out is a
+# theme and not a souvenir.
+#
+# settings: {"window_width":1100,"window_height":1000,"open_tabs":[],"active_tab":"","theme":"dark","background":"off","visual_migration":1,"settings_pane":"appearance"}
+# env: HANABI_TEST_OVERLAY=settings HANABI_PICK_FILE_TEST=tests/fixtures/themes/orchard-dusk-color-theme.json HANABI_PICK_DIR_TEST=/tmp/hanabi-theme-e2e
+
+clean_test_path /tmp/hanabi-theme-e2e
+wait_frames 16
+expect_theme dark
+click_ui settings_search
+wait_frames 4
+type "imported themes"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_text "Imported themes"
+click_ui settings_theme_import_btn
+wait_frames 14
+
+# Worn, named, and honest about the two slots the file didn't carry.
+expect_theme imported:orchard-dusk
+expect_theme_canvas #17141F
+expect_text "9 of 11 slots came from the file"
+assert_ui settings_theme_slot_from_background text="editor.background"
+assert_ui settings_theme_slot_from_accent text="button.background"
+expect_text "Night's warning"
+expect_text "Night's danger"
+expect_text "What didn't come across"
+expect_text "token rules beyond keyword and comment"
+assert_ui settings_palette_imported_orchard-dusk text="Orchard Dusk" hidden=false
+
+# Out as a file, gone from the list, and back in by dropping the export.
+click_ui settings_theme_export_btn
+wait_frames 10
+expect_text "Exported to /tmp/hanabi-theme-e2e/orchard-dusk.hanabi-theme.json"
+click_ui settings_theme_remove_btn
+wait_frames 10
+expect_theme dark
+expect_no_ui settings_palette_imported_orchard-dusk
+drop_files_at 700 400 /tmp/hanabi-theme-e2e/orchard-dusk.hanabi-theme.json
+wait_frames 14
+expect_theme imported:orchard-dusk
+expect_theme_canvas #17141F
+expect_text "9 of 11 slots came from the file"
