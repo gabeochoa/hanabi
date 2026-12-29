@@ -42,6 +42,20 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     if (!app.searchQuery.empty() && app.searchCursorId == s.id) selected = true;
     const theme::Color selectedFill =
         theme::selected_wash();
+    // A grouped row wears its group's colour under everything else.
+    // Selection still wins outright -- it's the one state that has to
+    // read the same everywhere in the list -- and hover deepens the
+    // tint rather than replacing it with grey, which would make the
+    // row under the pointer the only one that had left its group.
+    const auto* rowGroup = group_for_section(sectionKey);
+    const bool tinted = rowGroup != nullptr &&
+                        Settings::get().get_group_colour_background();
+    const theme::Color groupFill =
+        tinted ? theme::wash(group_ink(*rowGroup), 0.10)
+               : theme::Color{0, 0, 0, 0};
+    const theme::Color groupHover =
+        tinted ? theme::wash(group_ink(*rowGroup), 0.18)
+               : theme::row_hover_wash();
     auto row = div(ctx, mk(parent, id),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(panelW - 4.0f), pixels(kRowHeight)})
@@ -53,10 +67,8 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                                   .right = pixels(4),
                                   .bottom = pixels(0),
                                   .left = pixels(12)})
-            .with_custom_background(selected ? selectedFill
-                                             : theme::Color{0, 0, 0, 0})
-            .with_custom_hover_bg(selected ? selectedFill
-                                           : theme::row_hover_wash())
+            .with_custom_background(selected ? selectedFill : groupFill)
+            .with_custom_hover_bg(selected ? selectedFill : groupHover)
             .with_cursor(afterhours::ui::CursorType::Pointer)
             .with_click_activation(ClickActivationMode::Release)
             .with_corner_radius(6.0f)
@@ -98,7 +110,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
             if (row.ent().has<afterhours::HasColor>())
                 row.ent()
                     .get<afterhours::HasColor>()
-                    .set(theme::row_hover_wash());
+                    .set(groupHover);
         }
     }
 

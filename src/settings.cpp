@@ -313,6 +313,8 @@ bool Settings::load_save_file_from_disk() {
         ++settlement_revision_;
         auto_settle_days_ = hanabi::settlement::clamped_days(
             j.value("auto_settle_days", hanabi::settlement::kDefaultIdleDays));
+        thread_groups_enabled_ = j.value("thread_groups_enabled", true);
+        group_colour_background_ = j.value("group_colour_background", true);
         notification_sound_ =
             j.value("notification_sound", notification_sound_);
         show_timestamps_ = j.value("show_timestamps", show_timestamps_);
@@ -640,6 +642,25 @@ bool Settings::load_save_file_from_disk() {
                 if (!r.empty()) thread_settlement_[k] = r;
             }
         }
+        thread_groups_ = {};
+        if (j.contains("thread_groups") && j["thread_groups"].is_object()) {
+            const auto& held = j["thread_groups"];
+            hanabi::thread_groups::Store read;
+            if (held.contains("groups") && held["groups"].is_array())
+                for (const auto& row : held["groups"]) {
+                    if (!row.is_object()) continue;
+                    hanabi::thread_groups::Group g;
+                    g.id = row.value("id", std::string());
+                    g.name = row.value("name", std::string());
+                    g.icon = row.value("icon", g.icon);
+                    g.colour = row.value("colour", g.colour);
+                    read.groups.push_back(std::move(g));
+                }
+            if (held.contains("members") && held["members"].is_object())
+                for (const auto& [k, v] : held["members"].items())
+                    if (v.is_string()) read.members[k] = v.get<std::string>();
+            thread_groups_ = hanabi::thread_groups::sanitized(std::move(read));
+        }
         muted_ids_.clear();
         muted_set_.clear();
         if (j.contains("muted") && j["muted"].is_array()) {
@@ -847,6 +868,18 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["auto_archive_days"] = auto_archive_days_;
     j["auto_settle_idle"] = auto_settle_idle_;
     j["auto_settle_days"] = auto_settle_days_;
+    j["thread_groups_enabled"] = thread_groups_enabled_;
+    j["group_colour_background"] = group_colour_background_;
+    {
+        nlohmann::json groups = nlohmann::json::array();
+        for (const auto& g : thread_groups_.groups)
+            groups.push_back({{"id", g.id},
+                              {"name", g.name},
+                              {"icon", g.icon},
+                              {"colour", g.colour}});
+        j["thread_groups"] = {{"groups", std::move(groups)},
+                              {"members", thread_groups_.members}};
+    }
     {
         nlohmann::json records = nlohmann::json::object();
         for (const auto& [id, r] : thread_settlement_) {
@@ -2028,6 +2061,32 @@ const hanabi::settlement::Inputs& Settings::settlement_inputs(
         settlement_cache_revision_ = settlement_revision_;
     }
     return settlement_cache_;
+}
+
+const hanabi::thread_groups::Store& Settings::get_thread_groups() const {
+    return thread_groups_;
+}
+void Settings::set_thread_groups(hanabi::thread_groups::Store store) {
+    store = hanabi::thread_groups::sanitized(std::move(store));
+    if (store == thread_groups_) return;
+    thread_groups_ = std::move(store);
+    request_save();
+}
+bool Settings::get_thread_groups_enabled() const {
+    return thread_groups_enabled_;
+}
+void Settings::set_thread_groups_enabled(bool on) {
+    if (on == thread_groups_enabled_) return;
+    thread_groups_enabled_ = on;
+    request_save();
+}
+bool Settings::get_group_colour_background() const {
+    return group_colour_background_;
+}
+void Settings::set_group_colour_background(bool on) {
+    if (on == group_colour_background_) return;
+    group_colour_background_ = on;
+    request_save();
 }
 
 const std::vector<std::string>& Settings::get_row_order(

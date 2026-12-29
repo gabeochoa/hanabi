@@ -461,6 +461,8 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     // filter. The row in force carries a tick.
     static constexpr const char* kListMenuId = "\x1f" "list";
     static constexpr const char* kBulkMoveMenuId = "\x1f" "bulk-move";
+    static constexpr const char* kBulkGroupMenuId = "\x1f" "bulk-group";
+    static constexpr const char* kGroupMenuPrefix = "\x1f" "thread-group:";
     static constexpr const char* kSpaceMenuPrefix = "\x1f" "space:";
     static constexpr const char* kSavedMenuId = "\x1f" "saved";
     static constexpr const char* kManageMenuId = "\x1f" "manage";
@@ -570,6 +572,38 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void render_list_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app);
 
     void render_folder_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app);
+
+    // A thread group's header menu, and the helpers every group
+    // surface shares so the header, the rows and the menus can't
+    // disagree about which group a section is or what colour it is.
+    void render_group_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app);
+    static const hanabi::thread_groups::Group* group_for_section(
+        const std::string& key) {
+        if (!Settings::get().get_thread_groups_enabled()) return nullptr;
+        const std::string_view id =
+            hanabi::thread_groups::group_id_of_section(key);
+        return id.empty() ? nullptr
+                          : Settings::get().get_thread_groups().find(id);
+    }
+    static theme::Color group_ink(const hanabi::thread_groups::Group& g) {
+        const auto& c = hanabi::thread_groups::colour_of(g.colour);
+        const auto& rgb = theme::is_dark() ? c.dark : c.light;
+        return theme::Color{rgb[0], rgb[1], rgb[2], 255};
+    }
+    // The group a thread is in right now, forks included. The carve
+    // asks the same question of the rows it holds; a menu asks it of
+    // the catalog, because its target may be pinned or settled out of
+    // the section it belongs to.
+    static std::string group_of_thread(const AppComponent& app,
+                                       const std::string& id) {
+        return hanabi::thread_groups::effective_group(
+            Settings::get().get_thread_groups(), id,
+            [&app](const std::string& at) {
+                const auto* s = app.find_summary(at);
+                return s == nullptr ? std::string()
+                                    : api::fork_source_of(*s);
+            });
+    }
 
     // The shelf row's menu: the reference's SmartViewRow menu, item for item
     // and rule for rule. Rename is offered on a view the reader made and
@@ -1505,6 +1539,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     void render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app, float panelW);
 
     void render_bulk_move_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app);
+    void render_bulk_group_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app);
 
     void render_search(UIContext<InputAction>& ctx, Entity& parent,
                        AppComponent& app, float panelW);

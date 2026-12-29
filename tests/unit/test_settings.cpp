@@ -522,6 +522,40 @@ static void test_settlement_round_trips_and_the_rule_starts_off() {
     CHECK(s.get_thread_settlement().size() == 2);
 }
 
+static void test_thread_groups_round_trip() {
+    std::printf("test_thread_groups_round_trip\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    namespace tg = hanabi::thread_groups;
+
+    // On until the reader says otherwise, and empty until they file
+    // something: a fresh install's list doesn't change at all.
+    CHECK(s.get_thread_groups_enabled());
+    CHECK(s.get_group_colour_background());
+    CHECK(s.get_thread_groups().empty());
+
+    tg::Store store;
+    tg::create(store, "Queue health", {"t9", "t5", "t6"});
+    tg::set_icon(store, "g1", "network");
+    tg::set_colour(store, "g1", "violet");
+    tg::create(store, "Harvest notes", {"t3"});
+    // A fork the reader took back out. The empty answer has to
+    // survive as one, or the next launch rejoins it.
+    tg::assign(store, {"t9-fork"}, "");
+    s.set_thread_groups(store);
+    s.set_group_colour_background(false);
+    s.load_save_file();
+    CHECK(s.get_thread_groups() == store);
+    CHECK(s.get_thread_groups().members.at("t9-fork").empty());
+    CHECK(!s.get_group_colour_background());
+
+    // Off hides the filing without touching it.
+    s.set_thread_groups_enabled(false);
+    s.load_save_file();
+    CHECK(!s.get_thread_groups_enabled());
+    CHECK(s.get_thread_groups() == store);
+}
+
 // --- A blocked-message acknowledgement survives a reload ------------------
 // The x on a kept-message notice records the record's local_id here; a
 // restart must then NOT raise that notice again while every other kept
@@ -1759,6 +1793,7 @@ int main() {
     test_blocked_acknowledgement_round_trips();
     test_archive_overlay_round_trips();
     test_settlement_round_trips_and_the_rule_starts_off();
+    test_thread_groups_round_trip();
     test_mute_round_trips();
     test_per_thread_sound_round_trips();
     test_starred_turns_round_trip();

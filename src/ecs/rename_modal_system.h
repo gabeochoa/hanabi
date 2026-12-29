@@ -86,6 +86,10 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
                                 ? "New folder"
                             : model::prompt_arg(app->renameSessionId, model::kRenameFolderPrefix)
                                 ? "Rename this folder"
+                            : app->renameSessionId == model::kNewGroupPrompt
+                                ? "New thread group"
+                            : model::prompt_arg(app->renameSessionId, model::kRenameGroupPrefix)
+                                ? "Rename this group"
                             : app->renameSessionId == model::kLastActiveDatePrompt
                                 ? "Last active on"
                                 : "Rename session")
@@ -228,7 +232,7 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
         auto confirmBtn = button(ctx, mk(row.ent(), 3),
             hanabi::surface::action_button(92.0f, true, 13)
                 .with_label(app.renameSessionId == model::kLastActiveDatePrompt ? "Show"
-                            : saving_view(app) || model::prompt_arg(app.renameSessionId, model::kNewFolderPrefix) ? "Save"
+                            : saving_view(app) || model::prompt_arg(app.renameSessionId, model::kNewFolderPrefix) || app.renameSessionId == model::kNewGroupPrompt ? "Save"
                                                                                                                    : "Rename")
                 .with_font_size(FontSize::Medium)
                 .with_justify_content(JustifyContent::Center)
@@ -307,6 +311,45 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
             if (newFor) op.session = std::string(*newFor);
             else op.id = std::string(*renameOf);
             app.webFolderQueue.push_back(op);
+            close(app);
+            return;
+        }
+        if (app.renameSessionId == model::kNewGroupPrompt ||
+            model::prompt_arg(app.renameSessionId, model::kRenameGroupPrefix)) {
+            // Local and immediate, like a saved view: the store moves
+            // whole, and a name it won't take keeps the prompt up with
+            // the text still there to fix.
+            auto store = Settings::get().get_thread_groups();
+            bool done = false;
+            if (app.renameSessionId == model::kNewGroupPrompt) {
+                done = !hanabi::thread_groups::create(
+                            store, app.renameDraft, app.bulk.newGroupThreads)
+                            .empty();
+            } else {
+                const auto id = model::prompt_arg(app.renameSessionId,
+                                                  model::kRenameGroupPrefix);
+                // Renaming a group to the name it already has is a
+                // finished act, not a refusal.
+                const auto* held = id ? store.find(*id) : nullptr;
+                done = held != nullptr &&
+                       (held->name ==
+                            hanabi::thread_groups::clean_name(app.renameDraft) ||
+                        hanabi::thread_groups::rename(store, *id, app.renameDraft));
+            }
+            if (!done) {
+                app.renameError = "A group needs a name.";
+                ++app.renameRefusals;
+                return;
+            }
+            Settings::get().set_thread_groups(std::move(store));
+            if (app.renameSessionId == model::kNewGroupPrompt) {
+                // The selection did what it was gathered for.
+                app.bulk.newGroupThreads.clear();
+                if (app.bulk.selecting) {
+                    app.bulk.requestEnd = true;
+                    app.bulk.endReason = "grouped";
+                }
+            }
             close(app);
             return;
         }

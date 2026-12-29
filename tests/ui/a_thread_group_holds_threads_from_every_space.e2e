@@ -1,0 +1,140 @@
+# Thread groups, end to end. Queue health already holds a Club thread,
+# an Infra notes thread that wants the reader, and a personal one, so
+# the group stands above Needs you while the Spaces below keep saying
+# what they said about everything else. The script then works the
+# group's own menu -- icon, colour, collapse, rename -- adds the last
+# Club and Infra threads together from the bulk bar, makes a new group
+# from one row, and finally switches groups off and back on, because
+# hiding the filing shouldn't be a way to lose it.
+#
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=900 HANABI_MOCK_SPACE_FILING=t9:1000000000000001,r5:1000000000000001,t5:2200000000000001,t8:2200000000000001
+# settings: {"window_width":1100,"window_height":900,"open_tabs":["r5"],"active_tab":"r5","theme":"dark","session_grouping":"space","collapsed_sections":["personal","needs_you"],"thread_groups":{"groups":[{"id":"g1","name":"Queue health","icon":"network","colour":"violet"},{"id":"g2","name":"Harvest notes","icon":"paintbrush","colour":"green"}],"members":{"t9":"g1","t5":"g1","t6":"g1","t3":"g2","r10":"g2"}}}
+require_thread r5
+wait_frames 30
+expect_text "QUEUE HEALTH (3)"
+expect_text "HARVEST NOTES (2)"
+expect_text "CLUB (1)"
+expect_text "INFRA NOTES (1)"
+assert_ui group_icon_g1 hidden=false
+expect_ui_rel chat_row_id_t5 outside_below "folder_head_Queue health"
+expect_ui_rel chat_row_id_t5 above "folder_head_Harvest notes"
+expect_thread_group t9 g1 icon=network colour=violet
+expect_thread_group t5 g1
+expect_thread_group r5 none
+
+# The group menu changes what the group wears, and the picks stick.
+right_click_ui "folder_head_Queue health"
+wait_frames 8
+expect_text "THREAD GROUP"
+expect_text "Rename Group…"
+expect_text "Collapse Group"
+expect_text "Delete Group"
+click_ui group_menu_icon
+wait_frames 6
+click_ui group_menu_icon_atom
+wait_frames 10
+expect_thread_group t9 g1 icon=atom colour=violet
+right_click_ui "folder_head_Queue health"
+wait_frames 8
+click_ui group_menu_colour
+wait_frames 6
+click_ui group_menu_colour_teal
+wait_frames 10
+expect_thread_group t9 g1 icon=atom colour=teal
+
+# Collapsing from the menu and expanding from the header are the same
+# fold, so the header stays where it was either way.
+right_click_ui "folder_head_Queue health"
+wait_frames 8
+click_ui group_menu_collapse
+wait_frames 10
+expect_text "QUEUE HEALTH (3)"
+expect_no_ui chat_row_id_t9
+click_ui "folder_head_Queue health"
+wait_frames 10
+assert_ui chat_row_id_t9 hidden=false
+
+# Renaming goes through the shared prompt.
+right_click_ui "folder_head_Queue health"
+wait_frames 8
+click_ui group_menu_rename
+wait_frames 8
+expect_text "Rename this group"
+key CMD+A
+type "Queue watch"
+key ENTER
+wait_frames 12
+expect_text "QUEUE WATCH (3)"
+
+# Bulk-add: the last Club thread and the last Infra thread, selected
+# together and filed in one act. Both Spaces keep their sections.
+click_ui sb_search_filter
+wait_frames 6
+click_ui list_menu_select
+wait_frames 8
+click_ui chat_row_id_r5
+wait_frames 4
+click_ui chat_row_id_t8
+wait_frames 4
+expect_text "2 selected"
+click_ui bulk_group
+wait_frames 8
+expect_text "THREAD GROUP"
+expect_text "New Group…"
+click_ui bulk_group_0
+wait_frames 12
+expect_text "QUEUE WATCH (5)"
+expect_thread_group r5 g1
+expect_thread_group t8 g1
+expect_no_ui bulk_count
+
+# A new group from one row's menu, and the way back out of it.
+right_click_ui chat_row_id_t8
+wait_frames 8
+click_ui row_menu_thread_group
+wait_frames 6
+expect_text "Out of its Group"
+click_ui row_menu_thread_group_new
+wait_frames 8
+expect_text "New thread group"
+type "Row 212"
+key ENTER
+wait_frames 12
+expect_text "ROW 212 (1)"
+expect_text "QUEUE WATCH (4)"
+expect_thread_group t8 g3
+right_click_ui chat_row_id_t8
+wait_frames 8
+click_ui row_menu_thread_group
+wait_frames 6
+click_ui row_menu_thread_group_out
+wait_frames 12
+expect_thread_group t8 none
+expect_text "INFRA NOTES (1)"
+
+# Settings owns both switches. Off hides every group and every door
+# into one; on finds the filing exactly where it was.
+click_ui sb_settings
+wait_frames 16
+click_ui settings_nav_sidebar
+wait_frames 10
+expect_text "Thread groups"
+click_ui settings_thread_groups
+wait_frames 10
+click_ui tab_close
+wait_frames 12
+expect_no_text "QUEUE WATCH"
+click_ui sb_settings
+wait_frames 16
+click_ui settings_nav_sidebar
+wait_frames 10
+click_ui settings_thread_groups
+wait_frames 10
+click_ui settings_group_colour_background
+wait_frames 8
+click_ui settings_group_colour_background
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+expect_text "QUEUE WATCH (4)"
+expect_thread_group t9 g1 icon=atom colour=teal

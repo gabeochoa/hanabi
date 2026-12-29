@@ -132,6 +132,8 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
         b.anchor.clear();
         b.outcomes.clear();
         b.moveMenuOpen = false;
+        b.groupMenuOpen = false;
+        b.newGroupThreads.clear();
         b.request.reset();
         b.requestRecheck = false;
         b.requestEnd = false;
@@ -172,7 +174,7 @@ struct BulkSelectSystem : afterhours::System<UIContext<InputAction>> {
         if (!app) return;
         auto& b = app->bulk;
         if (b.selecting && hanabi::keys::pressed(hanabi::keys::kEscape) && list_has_the_keyboard(*app) &&
-            !b.moveMenuOpen) {
+            !b.moveMenuOpen && !b.groupMenuOpen) {
             b.requestEnd = true;
             b.endReason = "escape";
         }

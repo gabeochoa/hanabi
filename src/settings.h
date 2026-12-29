@@ -3,6 +3,7 @@
 #include <afterhours/src/singleton.h>
 
 #include "appearance_overrides.h"
+#include "core/thread_groups.h"
 #include "core/thread_settlement.h"
 #include "shortcuts.h"
 #include "message_index_limits.h"
@@ -679,6 +680,24 @@ struct Settings {
     // switch for them would be a control over nothing.
     const hanabi::settlement::Inputs& settlement_inputs(std::int64_t now) const;
 
+    // Thread groups (core/thread_groups.h): the reader's own filing
+    // across Spaces and folders. Machine-local, because no backend
+    // verb carries a group -- an agent can't read or write its own
+    // group either, and that half needs a server tool rather than a
+    // local guess. The whole store moves at once: creating a group
+    // and filing the selection into it is one act, and the file
+    // shouldn't be able to catch it halfway.
+    const hanabi::thread_groups::Store& get_thread_groups() const;
+    void set_thread_groups(hanabi::thread_groups::Store store);
+    // Off hides the groups and every door into them without touching
+    // the store, so switching back on finds the filing where it was.
+    bool get_thread_groups_enabled() const;
+    void set_thread_groups_enabled(bool on);
+    // Whether a group's colour tints its header and rows, or only
+    // its icon carries it.
+    bool get_group_colour_background() const;
+    void set_group_colour_background(bool on);
+
     // Manual sidebar row order, per folder key: the ids the user has arranged,
     // in the order they left them (see ecs::model::apply_row_order for what a
     // manual order means). Machine-local like mute — it says how THIS list
@@ -1221,6 +1240,9 @@ struct Settings {
     std::uint64_t settlement_revision_ = 0;
     mutable hanabi::settlement::Inputs settlement_cache_;
     mutable std::uint64_t settlement_cache_revision_ = ~std::uint64_t{0};
+    hanabi::thread_groups::Store thread_groups_;
+    bool thread_groups_enabled_ = true;
+    bool group_colour_background_ = true;
     // Membership indexes over the two vectors above. The vectors stay the
     // source of truth because they carry ORDER and are what round-trips
     // through JSON; these only answer is_starred / is_muted, which

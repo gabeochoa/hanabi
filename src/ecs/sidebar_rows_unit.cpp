@@ -284,12 +284,17 @@ int SidebarSystem::render_folder(UIContext<InputAction>& ctx, Entity& parent, in
                 if (!band) listContentY_ += kSbSectionH;
             }
             if (!collapsed && section != nullptr && !section->emptyNote.empty()) {
+                const auto* emptyGroup = group_for_section(key);
                 div(ctx, mk(parent, base + 195),
                     ComponentConfig{}
                         .with_label(section->emptyNote)
                         .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(36)})
                         .with_margin(Margin{.left = pixels(8), .top = pixels(0)})
-                                                    .with_transparent_bg()
+                        .with_custom_background(
+                            emptyGroup != nullptr &&
+                                    Settings::get().get_group_colour_background()
+                                ? theme::wash(group_ink(*emptyGroup), 0.10)
+                                : theme::Color{0, 0, 0, 0})
                         .with_custom_text_color(theme::text_secondary())
                         .with_font_size(theme::type::CHROME_BODY)
                         .with_alignment(TextAlignment::Left)
@@ -404,7 +409,16 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
     // count sits beside the name the way the reference spells it --
     // "NEEDS YOU (2)" -- rather than in a right-aligned column with a
     // second, competing claim about what needs you.
-    const theme::Color band = theme::wash(theme::roles().tab_ink, 0.05);
+    const auto* group = group_for_section(key);
+    const bool tinted =
+        group != nullptr && Settings::get().get_group_colour_background();
+    // The header carries the colour more strongly than its rows do,
+    // so the section still reads as one block with a head on it rather
+    // than as a slab. With the background off, the icon alone carries
+    // the colour and the header is an ordinary section header.
+    const theme::Color band =
+        tinted ? theme::wash(group_ink(*group), theme::is_dark() ? 0.20 : 0.16)
+               : theme::wash(theme::roles().tab_ink, 0.05);
     auto head = div(ctx, mk(parent, base),
         ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(kSbSectionH)})
@@ -413,7 +427,9 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
             .with_align_items(AlignItems::Center)
             .with_padding(Padding{.right = pixels(8), .left = pixels(8)})
             .with_custom_background(band)
-            .with_custom_hover_bg(theme::wash(theme::roles().tab_ink, 0.13))
+            .with_custom_hover_bg(tinted
+                                      ? theme::wash(group_ink(*group), 0.28)
+                                      : theme::wash(theme::roles().tab_ink, 0.13))
             .with_cursor(afterhours::ui::CursorType::Pointer)
             .with_roundness(0.0f)
             .with_debug_name("folder_head_" + name));
@@ -425,6 +441,9 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
     if (model::is_web_folder_section(key) && right_pressed_in(ctx, app, head.ent()))
         app.open_view_menu(std::string(kFolderMenuPrefix) + key.substr(7), ctx.mouse.pos.x,
                            ctx.mouse.pos.y);
+    if (group != nullptr && right_pressed_in(ctx, app, head.ent()))
+        app.open_view_menu(std::string(kGroupMenuPrefix) + group->id,
+                           ctx.mouse.pos.x, ctx.mouse.pos.y);
     // A configured provider's header carries the + that starts a chat
     // with it. The press that lands on the + isn't a press on the fold,
     // so the fold asks where the pointer is before it believes the head.
@@ -461,6 +480,23 @@ bool SidebarSystem::render_group_header(UIContext<InputAction>& ctx, Entity& par
             })
             .with_debug_name("folder_chevron"));
     float used = 16.0f + 6.0f;
+    if (group != nullptr) {
+        const std::string icon = group->icon;
+        const theme::Color ink = group_ink(*group);
+        div(ctx, mk(head.ent(), 3),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(16), pixels(18)})
+                .with_margin(Margin{.left = pixels(6)})
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_on_draw_fg([icon, ink](RectangleType rect) {
+                    hanabi::icons::draw_at(icon, rect.x + rect.width * 0.5f,
+                                           rect.y + rect.height * 0.5f, 13.0f,
+                                           ink);
+                })
+                .with_debug_name("group_icon_" + group->id));
+        used += 22.0f;
+    }
     if (model::is_web_folder_section(key)) {
         // One of eight colours by the folder id's FNV-1a hash, so a
         // folder keeps its colour without anyone choosing one.
@@ -654,8 +690,9 @@ int SidebarSystem::render_group(UIContext<InputAction>& ctx, Entity& parent, int
                     .with_transparent_bg()
                     .with_roundness(0.0f)
                     .with_debug_name("sb_result"));
-            rowEnt = render_chat_row(ctx, wrap.ent(), 1, *s, app, archived,
-                                     panelW);
+            rowEnt = render_chat_row(
+                ctx, wrap.ent(), 1, *s, app, archived, panelW,
+                model::is_group_section(key) ? key : std::string());
             render_snippet(ctx, wrap.ent(), snippetScratch_, q, panelW);
         }
         renderedIds.push_back(s->id);

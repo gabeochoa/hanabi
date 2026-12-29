@@ -973,6 +973,143 @@ int main() {
               std::vector<std::string>{"pinned-done"});
     }
 
+    // --- Thread groups ---------------------------------------------------
+    // A group holds live threads from wherever they live, and the
+    // grouping in force keeps saying what it said about the rest.
+    {
+        namespace tg = hanabi::thread_groups;
+        tg::Store store;
+        CHECK(tg::create(store, "  ", {"a"}).empty());
+        CHECK(tg::create(store, "  Queue health ", {"a"}) == "g1");
+        CHECK(store.groups[0].name == "Queue health");
+        CHECK(tg::create(store, "Harvest", {}) == "g2");
+        // Two groups made in a row don't share a colour.
+        CHECK(store.groups[0].colour != store.groups[1].colour);
+        CHECK(!tg::set_icon(store, "g1", "rocket"));
+        CHECK(tg::set_icon(store, "g1", "network"));
+        CHECK(!tg::set_colour(store, "g1", "mauve"));
+        CHECK(tg::set_colour(store, "g1", "violet"));
+        CHECK(!tg::rename(store, "g1", " "));
+        CHECK(tg::rename(store, "g1", "Queue health 2"));
+        CHECK(tg::rename(store, "g1", "Queue health"));
+        // One group per thread, and an empty answer is an answer.
+        CHECK(tg::assign(store, {"a", "b"}, "g2"));
+        CHECK(store.members["a"] == "g2");
+        CHECK(tg::assign(store, {"a"}, ""));
+        CHECK(store.members.count("a") == 1 && store.members["a"].empty());
+        CHECK(!tg::assign(store, {"a"}, "nope"));
+        // A hand-edited file: unknown choices fall back, a membership
+        // naming nothing goes, and a duplicate id doesn't draw twice.
+        tg::Store rough = store;
+        rough.groups.push_back(rough.groups[0]);
+        rough.groups[0].icon = "rocket";
+        rough.groups[0].colour = "mauve";
+        rough.members["ghost"] = "g9";
+        rough = tg::sanitized(rough);
+        CHECK(rough.groups.size() == 2);
+        CHECK(rough.groups[0].icon == "layers");
+        CHECK(rough.groups[0].colour == "blue");
+        CHECK(rough.members.count("ghost") == 0);
+        CHECK(rough.members.count("a") == 1);
+        // Deleting takes the memberships with it, so a reused id
+        // inherits nothing.
+        CHECK(tg::remove(rough, "g2"));
+        CHECK(rough.members.count("b") == 0);
+        CHECK(tg::create(rough, "Again", {}) == "g2");
+        CHECK(rough.members.count("b") == 0);
+
+        std::vector<SessionSummary> rows;
+        rows.push_back(sess("club", 100));
+        rows.back().space_group = "space:1";
+        rows.push_back(sess("infra", 99));
+        rows.back().space_group = "space:2";
+        rows.back().tag = api::ThreadTag::Blocked;
+        rows.back().state = api::ThreadState::Attention;
+        rows.push_back(sess("mine", 98));
+        rows.push_back(sess("fork", 97));
+        rows.back().space_group = "space:2";
+        rows.back().forked_from = "club";
+        rows.push_back(sess("fork2", 96));
+        rows.back().forked_from = "fork";
+        rows.push_back(sess("left", 95));
+        rows.back().forked_from = "club";
+        rows.push_back(sess("pinned", 94));
+        rows.back().starred = true;
+        rows.push_back(sess("done", 93));
+        rows.back().archive_override = true;
+        rows.push_back(sess("waiting", 92));
+        rows.back().tag = api::ThreadTag::Blocked;
+        rows.back().state = api::ThreadState::Attention;
+        rows.push_back(sess("club2", 91));
+        rows.back().space_group = "space:1";
+        rows.push_back(sess("infra2", 90));
+        rows.back().space_group = "space:2";
+
+        ListOptions o;
+        o.grouping = Grouping::Space;
+        o.spaceKeys = {"space:1", "space:2"};
+        o.threadGroups.groups = {
+            {"g1", "Queue health", "network", "violet"},
+            {"g2", "Empty for now", "layers", "green"}};
+        o.threadGroups.members = {{"club", "g1"}, {"infra", "g1"},
+                                  {"mine", "g1"}, {"left", ""},
+                                  {"pinned", "g1"}, {"done", "g1"}};
+        SidebarBuckets got;
+        got.rebuild(300, rows, "", o, kNone);
+        // The group stands under Pinned and above Needs you. Its
+        // blocked thread stays in it, its forks joined through the
+        // chain, and the fork the reader took out stayed out.
+        CHECK(keys(got) == (std::vector<std::string>{
+                               "pinned", "group:g1", "group:g2", "needs_you",
+                               "personal", "space:1", "space:2", "archived"}));
+        CHECK(ids(find(got, "group:g1")) ==
+              (std::vector<std::string>{"club", "infra", "mine", "fork",
+                                        "fork2"}));
+        CHECK(find(got, "group:g1")->title == "Queue health");
+        CHECK(find(got, "group:g2")->members.empty());
+        CHECK(!find(got, "group:g2")->emptyNote.empty());
+        CHECK(ids(find(got, "pinned")) == std::vector<std::string>{"pinned"});
+        CHECK(ids(find(got, "archived")) == std::vector<std::string>{"done"});
+        CHECK(ids(find(got, "needs_you")) ==
+              std::vector<std::string>{"waiting"});
+        CHECK(ids(find(got, "personal")) == std::vector<std::string>{"left"});
+        CHECK(ids(find(got, "space:1")) == std::vector<std::string>{"club2"});
+        CHECK(ids(find(got, "space:2")) == std::vector<std::string>{"infra2"});
+
+        // The same filing under another grouping: the group doesn't
+        // care which list the reader asked for.
+        ListOptions flat = o;
+        flat.grouping = Grouping::Flat;
+        got.rebuild(301, rows, "", flat, kNone);
+        CHECK(ids(find(got, "group:g1")).size() == 5);
+        CHECK(find(got, "threads") != nullptr);
+
+        // Only-ungrouped asks about Spaces, so a group section full
+        // of Space threads would be that filter lying.
+        ListOptions only = o;
+        only.onlyUngrouped = true;
+        got.rebuild(302, rows, "", only, kNone);
+        CHECK(find(got, "group:g1") == nullptr);
+        CHECK(find(got, "space:1") == nullptr);
+
+        // A search finds a grouped thread in its group, and the
+        // header can still say what the group held before the query.
+        got.rebuild(303, rows, "thread infra2", o, kNone);
+        CHECK(ids(find(got, "space:2")) == std::vector<std::string>{"infra2"});
+        got.rebuild(304, rows, "thread mine", o, kNone);
+        CHECK(ids(find(got, "group:g1")) == std::vector<std::string>{"mine"});
+        CHECK(find(got, "group:g1")->totalBeforeQuery == 5);
+
+        // Off is an empty store at the call site, and the memo key
+        // knows the store moved even when the catalog didn't.
+        ListOptions off = o;
+        off.threadGroups = {};
+        CHECK(!(off == o));
+        got.rebuild(304, rows, "", off, kNone);
+        CHECK(find(got, "group:g1") == nullptr);
+        CHECK(ids(find(got, "space:1")).size() == 2);
+    }
+
     std::printf("test_sidebar_buckets: %d failures\n", failures);
     return failures ? 1 : 0;
 }

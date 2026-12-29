@@ -820,6 +820,16 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
         render_notify_kind_row(ctx, parent, "Thread colours",
                                "settings_thread_colours", Settings::get().get_thread_colours(),
                                [](bool v) { Settings::get().set_thread_colours(v); });
+    else if (id == "thread_groups")
+        render_notify_kind_row(ctx, parent, "Thread groups",
+                               "settings_thread_groups",
+                               Settings::get().get_thread_groups_enabled(),
+                               [](bool v) { Settings::get().set_thread_groups_enabled(v); });
+    else if (id == "group_colour_background")
+        render_notify_kind_row(ctx, parent, "Group colour background",
+                               "settings_group_colour_background",
+                               Settings::get().get_group_colour_background(),
+                               [](bool v) { Settings::get().set_group_colour_background(v); });
     else if (id == "needs_you_first")
         render_notify_kind_row(ctx, parent, "Needs you first",
                                "settings_needs_you_first", Settings::get().get_needs_you_first(),
