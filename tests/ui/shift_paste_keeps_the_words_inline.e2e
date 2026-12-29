@@ -1,0 +1,14 @@
+# Cmd+Shift+V is the way past the large-paste file: the same clipboard
+# that stages a chip on Cmd+V lands in the field, all of it, with the
+# caret after the last character.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 16
+click_ui composer_reply_input
+set_clipboard_size 32768 Staging deploy log for Tuesday
+key CMD+SHIFT+V
+wait_frames 20
+expect_no_ui composer_attachments
+expect_input_caret composer_reply_input 32768

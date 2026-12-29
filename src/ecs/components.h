@@ -1852,6 +1852,11 @@ struct AppComponent : public afterhours::BaseComponent {
     bool requestComposerRetry = false;
     // One-shot: dismiss whichever notice slot is showing.
     bool requestComposerNoticeDismiss = false;
+    // One-shot: stash the active composer's draft (Edit > Stash
+    // Draft, Cmd+S). The active composer takes it, because a focused
+    // surface has no composer of its own and a pane number would
+    // leave the request waiting for a box that isn't drawn.
+    bool requestStashDraft = false;
     // Set once a frame by MainPaneSystem: this frame's Escape already had
     // transient UI to dismiss (a transcript selection), so the composer's
     // two-step rule must treat it as step one rather than arming the draft.

@@ -32,13 +32,16 @@ namespace ecs {
 
 namespace edit_actions {
 
-inline EditOwner perform(AppComponent& app, EditVerb verb) {
+// `inline_paste` is Cmd+Shift+V: the words themselves, past the
+// large-paste file and past an image on the pasteboard alike.
+inline EditOwner perform(AppComponent& app, EditVerb verb,
+                         bool inline_paste = false) {
     auto* area = focused_text_area();
     auto* field = area == nullptr ? focused_text_field() : nullptr;
     const Focus focus{composer_field_focused(), area != nullptr, field != nullptr};
     char path[4096] = {};
-    const bool image = verb == EditVerb::Paste && focus.composer && native_take_clipboard_image(path, sizeof(path));
-    const char* refusal = (verb == EditVerb::Paste && focus.composer && !image)
+    const bool image = verb == EditVerb::Paste && !inline_paste && focus.composer && native_take_clipboard_image(path, sizeof(path));
+    const char* refusal = (verb == EditVerb::Paste && !inline_paste && focus.composer && !image)
                               ? native_take_clipboard_image_refusal()
                               : "";
     const bool refused = refusal != nullptr && refusal[0] != '\0';
@@ -53,6 +56,14 @@ inline EditOwner perform(AppComponent& app, EditVerb verb) {
             else AttachmentIntakeSystem::add(app, path);
             break;
         case EditOwner::Field:
+            // A paste too large for the box becomes a named text file
+            // here, before the field ever sees it (large_paste.h).
+            // Only the composer's own paste: a search field or an ask
+            // card keeps its words, however many there are.
+            if (verb == EditVerb::Paste && !inline_paste && focus.composer &&
+                AttachmentIntakeSystem::add_large_paste(
+                    app, hanabi::clipboard::get_text()))
+                break;
             if (verb == EditVerb::Paste && focus.composer) app.composerPastePending = true;
             pending_field_edits().push(focused_text_entity(), verb);
             break;
@@ -204,6 +215,12 @@ struct TextEditChordsSystem : afterhours::System<> {
                 const auto verb = static_cast<edit_actions::EditVerb>(v);
                 if (edit_actions::chord_pressed(verb)) edit_actions::perform(*app, verb);
             }
+            if (hanabi::keys::shortcut_pressed(hanabi::shortcuts::Shortcut{
+                    hanabi::keys::kV,
+                    static_cast<std::uint8_t>(
+                        hanabi::shortcuts::CommandModifier |
+                        hanabi::shortcuts::ShiftModifier)}))
+                edit_actions::perform(*app, edit_actions::EditVerb::Paste, true);
         }
         collapse_before_word_motion();
         if (app != nullptr) vertical_caret(*app);

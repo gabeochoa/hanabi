@@ -288,6 +288,11 @@ struct Attachment {
     // Empty for every ordinary attachment; the file at `path` is still the
     // thing that sends, and this is only its preview.
     std::string capture_text{};
+    // The composer made this text file out of a large paste. The chip
+    // says how to skip that next time, and the contents were read by
+    // the secret guard before the file was written -- neither is true
+    // of a file the reader picked, so the two can't share a shape.
+    bool pasted_text = false;
 
     [[nodiscard]] bool is_image() const {
         return media_type.rfind("image/", 0) == 0;

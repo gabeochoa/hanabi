@@ -1,0 +1,52 @@
+# Cmd+S puts the box away -- words and staged files together -- and
+# the shelf lists what's waiting. Restoring never destroys the draft
+# in the box: that one takes the restored row's place.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 16
+click_ui composer_reply_input
+type "Summarise the brief before the review"
+drop_files_at 700 400 tests/fixtures/attachments/sample.md
+wait_frames 10
+expect_text "sample.md"
+click_ui composer_reply_input
+key CMD+S
+wait_frames 10
+expect_input_text composer_reply_input ""
+expect_text "Stashed drafts · 1"
+expect_text "Summarise the brief before the review"
+expect_text "1 file · sample.md"
+
+type "Ask about the rollout window instead"
+key CMD+S
+wait_frames 10
+expect_text "Stashed drafts · 2"
+expect_text "Ask about the rollout window instead"
+
+# A third draft stands in the box while the oldest row comes back.
+type "Draft the note to the team"
+wait_frames 6
+click_ui composer_stash_restore_1
+wait_frames 12
+expect_input_text composer_reply_input "Summarise the brief before the review"
+expect_text "sample.md"
+expect_text "Stashed drafts · 2"
+expect_text "Draft the note to the team"
+
+# The list tucks away to its count, and comes back whole.
+click_ui composer_stash_toggle
+wait_frames 8
+expect_text "Stashed drafts · 2"
+expect_no_ui composer_stash_row_0
+key CMD+S
+wait_frames 10
+expect_text "Stashed drafts · 3"
+
+# Deleting a row leaves the rest, in order.
+click_ui composer_stash_delete_0
+wait_frames 10
+expect_text "Stashed drafts · 2"
+expect_no_text "Summarise the brief before the review"
+expect_text "Draft the note to the team"

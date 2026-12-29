@@ -282,12 +282,29 @@ struct Draft {
     std::vector<Attachment> attachments;
 };
 
+// One stashed draft, beside the live draft it was put away from. The
+// attachments are the retained copies the composer already holds, so
+// a stash owns its files exactly the way a draft does; `saved_at` is
+// wall-clock seconds, only ever read to say how old a row is.
+struct StashedDraft {
+    std::string id;
+    std::int64_t saved_at = 0;
+    std::string text;
+    std::vector<Attachment> attachments;
+    bool operator==(const StashedDraft&) const = default;
+};
+
 std::string artifact_path(const std::string& id, const std::string& version,
                           const std::string& file, const std::string& extension);
 inline constexpr std::uint64_t kArtifactMaxBytes = 32ull * 1024 * 1024;
 bool store_artifact(const std::string& path, const std::string& bytes);
 
 Result<Attachment> retain_attachment(const Attachment& attachment);
+// A large paste's text file, written where retained attachments live
+// so removal, stashing and the send all treat it as the ordinary
+// attachment it is.
+Result<Attachment> retain_pasted_text(const std::string& name,
+                                      const std::string& text);
 void remove_retained_attachment(const Attachment& attachment);
 
 void save_draft_state(const std::string& key, const Draft& draft);
@@ -307,6 +324,17 @@ void outbox_remove_message_async(const std::string& id,
                                  const std::string& local_id);
 void flush_draft_writes();
 Draft load_draft_state(const std::string& key);
+
+// This composer's stashed drafts, newest first, in the same entry as
+// its live draft. The live draft and the whole list go in one write,
+// because a restore is a swap: two writes would let a crash between
+// them lose the draft that was coming back, or keep it in both
+// places. The list is capped by the composer.
+void save_draft_and_stash(const std::string& key, const Draft& draft,
+                          const std::vector<StashedDraft>& stash);
+void save_draft_and_stash_async(const std::string& key, const Draft& draft,
+                                const std::vector<StashedDraft>& stash);
+std::vector<StashedDraft> load_prompt_stash(const std::string& key);
 
 // Persist / restore the composer draft TEXT for `key`. Saving an empty string
 // is equivalent to clear_draft(key) (an empty draft is nothing to preserve).

@@ -77,6 +77,9 @@ enum class Command : int {
     ExportAsMarkdown,
     CopyConversation,
     ChooseModel,
+    // Edit > Stash Draft. Cmd+S is the save chord every other app
+    // taught, and in a composer the thing worth saving is the draft.
+    StashDraft,
     PreviousDay,
     NextDay,
     // Edit > Previous Turn / Next Turn: step between the reader's own
@@ -464,6 +467,11 @@ inline constexpr std::array<Definition,
          "Choose Model\xe2\x80\xa6",
          "Edit",
          {afterhours::keys::M, ControlModifier},},
+        {Command::StashDraft,
+         "stash_draft",
+         "Stash Draft",
+         "Edit",
+         {afterhours::keys::S, CommandModifier},},
         {Command::PreviousDay,
          "previous_day",
          "Previous Day",
@@ -1059,7 +1067,10 @@ inline Validation validate_chord(Shortcut candidate) {
     if ((candidate.modifiers == CommandModifier &&
          (candidate.key == A || candidate.key == C || candidate.key == V ||
           candidate.key == X || candidate.key == Z)) ||
-        exact(Z, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)))
+        exact(Z, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)) ||
+        exact(V, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)))
+        // Cmd+Shift+V rides along: it's the composer's paste-the-words-
+        // themselves chord, past the large-paste file.
         return {false, "That chord is reserved for standard text editing."};
 
     return {true, ""};

@@ -1,4 +1,4 @@
-# 103 recorders share three families, so this tests families, not rows:
+# The recorders share three families, so this tests families, not rows:
 # one global recorder, one command recorder, and a second command row
 # only to prove the binding lands on the row that was armed. The old
 # recorder script heard a conflict and stopped; nobody had recorded a
@@ -42,7 +42,7 @@ assert_ui settings_global_keys_global_new_task_cap2 text="J"
 
 # Command: scroll the command rows into reach.
 mouse_move 700 500
-scroll_wheel 0 -55
+scroll_wheel 0 -62
 wait_frames 14
 click_ui settings_chord_record_open_palette
 wait_frames 6

@@ -87,6 +87,7 @@
 #include "transcript_render_cache.h"
 #include "redact_secrets.h"
 #include "composer_strip.h"
+#include "prompt_stash.h"
 #include "../core/surface_tabs.h"
 #include "search_panel.h"
 #include "catalog_boards_pane.h"
@@ -1999,6 +2000,27 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return std::min(h, 300.0f);
     }
 
+    // The stash shelf: nothing while nothing is put away, a count
+    // line while it's shut, and a page of rows while it's open. The
+    // pager only stands when there's somewhere to page to.
+    static constexpr float kStashHeaderH = 26.0f;
+    static constexpr float kStashRowH = 44.0f;
+    static float prompt_stash_h(const model::PaneState& state) {
+        if (state.promptStash.empty()) return 0.0f;
+        if (!state.promptStashOpen) return kStashHeaderH + 4.0f;
+        const std::size_t page = hanabi::prompt_stash::clamp_page(
+            state.promptStashPage, state.promptStash.size());
+        const std::size_t shown = std::min(
+            hanabi::prompt_stash::kRowsPerPage,
+            state.promptStash.size() -
+                page * hanabi::prompt_stash::kRowsPerPage);
+        const bool pager =
+            hanabi::prompt_stash::pages(state.promptStash.size()) > 1;
+        return kStashHeaderH + 4.0f +
+               static_cast<float>(shown) * (kStashRowH + 5.0f) +
+               (pager ? 24.0f : 0.0f) + 4.0f;
+    }
+
     // One card's ground: the shadow, then the pane body below its strip.
     // The strip itself belongs to the tab bar, which paints the solid rail.
     void shell_card(UIContext<InputAction>& ctx, Entity& uiRoot, int id,
@@ -2871,8 +2893,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // them, so one short filename stretched across a wide pane and four
     // long ones got a slot each whether they needed it or not.
     static float attachment_chip_w(const api::Attachment& att, float contentW) {
+        // A pasted file's name carries its size at the end, which is
+        // the half an ellipsis would eat first, so it gets more room.
         const float name = std::min(
-            180.0f, std::ceil(theme::text_px(att.name, theme::type::SM)) +
+            att.pasted_text ? 300.0f : 180.0f,
+            std::ceil(theme::text_px(att.name, theme::type::SM)) +
                         2.0f * afterhours::ui::kTextInset);
         return std::clamp(64.0f + name, 0.0f,
                           std::max(0.0f, contentW - 8.0f));
@@ -3991,6 +4016,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_queue(UIContext<InputAction>& ctx, Entity& parent,
                       AppComponent& app, int paneIndex, float paneW);
+
+    // The stashed drafts above the field, with the swap and the
+    // delete. Returns true when the field's words changed under it,
+    // so the composer can put the caret back where the reader was.
+    bool render_prompt_stash(UIContext<InputAction>& ctx, Entity& parent,
+                             AppComponent& app, float paneW,
+                             const api::OutgoingTarget& target,
+                             const std::string& persistedKey, bool active);
 
     void render_composer(UIContext<InputAction>& ctx, Entity& parent,
                          AppComponent& app, int paneIndex, float paneW,

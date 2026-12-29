@@ -1,0 +1,23 @@
+# 40 KiB on the clipboard doesn't bury the composer. It stages as a
+# text file named from its first line, with the chord that pastes the
+# words instead standing under it, and it sends as the ordinary
+# attachment it is.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 16
+click_ui composer_reply_input
+set_clipboard_size 40960 Staging deploy log for Tuesday
+key CMD+V
+wait_frames 14
+expect_input_text composer_reply_input ""
+expect_text "Staging deploy log for Tuesday · 40 KiB.txt"
+expect_text "Large paste kept as a file · Cmd+Shift+V pastes the words instead"
+assert_ui attach_chip_0 hidden=false
+
+type "What failed in this log?"
+key ENTER
+wait_frames 60
+expect_text "What failed in this log?"
+expect_backend_attachment t2 Staging deploy log for Tuesday · 40 KiB.txt

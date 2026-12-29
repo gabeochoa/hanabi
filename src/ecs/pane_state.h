@@ -56,6 +56,7 @@
 #include <vector>
 
 #include "../api/attachments.h"
+#include "../api/disk_cache.h"
 #include "../api/draft_key.h"
 #include "../api/types.h"
 #include "composer_notice.h"
@@ -151,6 +152,13 @@ struct PaneState {
     std::uint64_t editingQueued = 0; // the queued message this composer is rewriting (0 = none)
     std::vector<api::Attachment> attachments;
     std::vector<api::Attachment> persistedAttachments;
+    // This composer's stashed drafts, newest first (ecs/prompt_stash.h),
+    // loaded with the draft and written back with it in one save. The
+    // shelf's open state and page are this sitting's alone: a relaunch
+    // shows the count, not a list nobody asked to keep open.
+    std::vector<api::disk_cache::StashedDraft> promptStash;
+    bool promptStashOpen = false;
+    std::size_t promptStashPage = 0;
     std::string attachmentNotice;
     // This composer's one notice row, rebuilt each frame from its four
     // sources (ecs/composer_notice.h). Per pane+thread, because a complaint
@@ -182,7 +190,7 @@ struct PaneState {
 
     bool worth_keeping() const {
         return !replyDraft.empty() || !attachments.empty() ||
-               !heldSecrets.empty();
+               !promptStash.empty() || !heldSecrets.empty();
     }
 };
 

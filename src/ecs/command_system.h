@@ -449,6 +449,10 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
         case Command::ChooseModel:
             if (app.view == SmartView::Chat) app.modelPopoverOpen = !app.modelPopoverOpen;
             break;
+        case Command::StashDraft:
+            if (app.view == SmartView::Chat)
+                app.requestStashDraft = true;
+            break;
         case Command::PreviousDay:
             app.requestDayStep = -1;
             break;
@@ -751,6 +755,7 @@ struct System : afterhours::System<> {
             enable(C::ExportAsMarkdown, conversation);
             enable(C::CopyConversation, conversation);
             enable(C::ChooseModel, app->view == SmartView::Chat);
+            enable(C::StashDraft, app->view == SmartView::Chat);
             enable(C::PreviousDay, conversation);
             enable(C::NextDay, conversation);
             enable(C::PreviousTurn, conversation);

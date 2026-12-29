@@ -250,7 +250,8 @@ json to_json(const Attachment& attachment) {
                 {"media_type", attachment.media_type},
                 {"file_id", attachment.file_id},
                 {"size_bytes", attachment.size_bytes},
-                {"capture_text", attachment.capture_text}};
+                {"capture_text", attachment.capture_text},
+                {"pasted_text", attachment.pasted_text}};
 }
 
 Attachment attachment_from_json(const json& value) {
@@ -262,6 +263,7 @@ Attachment attachment_from_json(const json& value) {
     attachment.file_id = value.value("file_id", "");
     attachment.size_bytes = value.value("size_bytes", std::uint64_t{0});
     attachment.capture_text = value.value("capture_text", "");
+    attachment.pasted_text = value.value("pasted_text", false);
     return attachment;
 }
 
@@ -859,6 +861,29 @@ Result<Attachment> retain_attachment(const Attachment& attachment) {
     }
     note_cache_bytes_written(retained.size_bytes);
     return Result<Attachment>::success(std::move(retained));
+}
+
+Result<Attachment> retain_pasted_text(const std::string& name,
+                                      const std::string& text) {
+    const std::string root = cache_dir();
+    if (root.empty() || text.empty())
+        return Result<Attachment>::failure("The attachment cache is unavailable.");
+    const fs::path dir = fs::path(root) / "attachments";
+    if (!ensure_dir(dir.string()))
+        return Result<Attachment>::failure("The attachment cache is unavailable.");
+    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto seq = g_attachment_sequence.fetch_add(1, std::memory_order_relaxed);
+    const fs::path target = dir / (std::to_string(now) + "-" + std::to_string(seq) +
+                                   "-pasted-text.txt");
+    if (!write_file(target.string(), text))
+        return Result<Attachment>::failure("That paste could not be kept as a file.");
+    Attachment out;
+    out.path = target.string();
+    out.name = name;
+    out.media_type = "text/plain";
+    out.size_bytes = text.size();
+    out.pasted_text = true;
+    return Result<Attachment>::success(std::move(out));
 }
 
 void remove_retained_attachment(const Attachment& attachment) {
@@ -2079,7 +2104,11 @@ void update_draft_entry(const std::string& key, Fn&& mutate) {
                            entry["outbox"].is_array() &&
                            !entry["outbox"].empty();
     const bool hasHeld = entry.contains("held_edit") && entry["held_edit"].is_object();
-    if (!hasText && !hasQueue && !hasAttachments && !hasOutbox && !hasHeld)
+    const bool hasStash = entry.contains("prompt_stash") &&
+                          entry["prompt_stash"].is_array() &&
+                          !entry["prompt_stash"].empty();
+    if (!hasText && !hasQueue && !hasAttachments && !hasOutbox && !hasHeld &&
+        !hasStash)
         doc["drafts"].erase(key);
     doc["version"] = 1;
     write_file(drafts_file(), doc.dump());
@@ -2111,6 +2140,58 @@ Draft load_draft_state(const std::string& key) {
                 draft.attachments.push_back(std::move(attachment));
         }
     return draft;
+}
+
+void save_draft_and_stash(const std::string& key, const Draft& draft,
+                          const std::vector<StashedDraft>& stash) {
+    update_draft_entry(key, [&](json& entry) {
+        entry["text"] = draft.text;
+        json values = json::array();
+        for (const auto& attachment : draft.attachments)
+            values.push_back(to_json(attachment));
+        entry["attachments"] = std::move(values);
+        json rows = json::array();
+        for (const auto& row : stash) {
+            json files = json::array();
+            for (const auto& attachment : row.attachments)
+                files.push_back(to_json(attachment));
+            rows.push_back({{"id", row.id},
+                            {"saved_at", row.saved_at},
+                            {"text", row.text},
+                            {"attachments", std::move(files)}});
+        }
+        entry["prompt_stash"] = std::move(rows);
+    });
+}
+
+std::vector<StashedDraft> load_prompt_stash(const std::string& key) {
+    std::vector<StashedDraft> out;
+    const json doc = load_drafts_doc();
+    if (!doc.contains("drafts") || !doc["drafts"].is_object()) return out;
+    const auto& drafts = doc["drafts"];
+    if (!drafts.contains(key) || !drafts[key].is_object()) return out;
+    const auto& entry = drafts[key];
+    if (!entry.contains("prompt_stash") || !entry["prompt_stash"].is_array())
+        return out;
+    for (const auto& value : entry["prompt_stash"]) {
+        if (!value.is_object()) continue;
+        StashedDraft row;
+        row.id = value.value("id", "");
+        row.saved_at = value.value("saved_at", std::int64_t{0});
+        row.text = value.value("text", "");
+        if (value.contains("attachments") && value["attachments"].is_array())
+            for (const auto& file : value["attachments"]) {
+                Attachment attachment = attachment_from_json(file);
+                if (!attachment.path.empty() && !attachment.name.empty())
+                    row.attachments.push_back(std::move(attachment));
+            }
+        // A row with nothing in it is residue, not a draft somebody
+        // put away, and a shell row in the list would only confuse
+        // the count.
+        if (!row.text.empty() || !row.attachments.empty())
+            out.push_back(std::move(row));
+    }
+    return out;
 }
 
 void save_draft(const std::string& key, const std::string& text) {
@@ -2279,6 +2360,14 @@ void flush_draft_writes() {
 void save_draft_state_async(const std::string& key, const Draft& draft) {
     enqueue_draft_write("draft:" + key,
                         [key, draft] { save_draft_state(key, draft); });
+}
+void save_draft_and_stash_async(const std::string& key, const Draft& draft,
+                                const std::vector<StashedDraft>& stash) {
+    // Its own coalesce key, not the draft's: a keystroke's save must
+    // never be able to replace a queued swap and drop the stash half.
+    enqueue_draft_write("stash:" + key, [key, draft, stash] {
+        save_draft_and_stash(key, draft, stash);
+    });
 }
 void outbox_add_async(const std::string& id, const OutgoingMessage& message) {
     enqueue_draft_write("", [id, message] { outbox_add(id, message); });
