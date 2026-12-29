@@ -1898,10 +1898,31 @@ struct AppComponent : public afterhours::BaseComponent {
         const auto launch = resolved_launch(spendStaged);
         const bool callerModel = !message.launch.model.empty();
         if (!callerModel) message.launch.model = launch.model;
-        if (!callerModel && message.launch.effort.empty())
-            message.launch.effort = launch.effort;
         if (message.launch.harness.empty()) message.launch.harness = launch.harness;
-        if (!callerModel) {
+        if (callerModel) {
+            // A caller that named the model didn't pick an effort, and
+            // the composer chip has been showing the launch effort
+            // beside that model all along. Send it when the named
+            // model's own descriptor admits it, and fast only when
+            // that descriptor offers it, so the surface the reader
+            // checked isn't the one thing the create ignores. The
+            // selection stays out of it: Automatic can't also be a
+            // named model.
+            const auto* entry =
+                modelMenu.loaded
+                    ? hanabi::model_defaults::entry_for(
+                          modelMenu.row_for(launch.menu_harness),
+                          message.launch.model)
+                    : nullptr;
+            if (message.launch.effort.empty() &&
+                hanabi::model_defaults::admits(entry, launch.effort))
+                message.launch.effort = launch.effort;
+            message.launch.fast =
+                launch.fast && (!modelMenu.loaded ||
+                                (entry != nullptr && entry->fast));
+        } else {
+            if (message.launch.effort.empty())
+                message.launch.effort = launch.effort;
             message.launch.selection = launch.selection;
             message.launch.fast = launch.fast;
         }
