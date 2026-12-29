@@ -33,6 +33,7 @@
 #include "../api/drafts_wire.h"
 #include "../api/session_catalog.h"
 #include "../api/backend_endpoints.h"
+#include "../api/startup_recovery.h"
 #include "../core/chat_provider_id.h"
 #include "../api/client.h"
 #include "../api/cold_catalog.h"
@@ -466,6 +467,17 @@ struct AppComponent : public afterhours::BaseComponent {
     api::Config backendBaseConfig;
     std::string backendEndpointId = api::kMockEndpointId;
     std::string backendError;
+    // A cold launch with no catalog (api/startup_recovery.h). Home
+    // draws the recovery card from this, and the backend switch owns
+    // the retry, because a refused configuration has no client for
+    // the loader to ask again.
+    api::startup_recovery::State startupRecovery;
+    void request_startup_retry() {
+        if (backendError.empty())
+            requestListRefresh = true;
+        else
+            startupRecovery.retry_requested = true;
+    }
     std::optional<std::string> requestBackendSwitch;
     // Butterfly gained or re-read a service, so discovery is stale. The
     // backend switch consumes this and rebuilds clients in place; the

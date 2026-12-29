@@ -69,6 +69,25 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
         pane.openSession && (pane.selectedId.empty() ||
                              pane.openSession->summary.id == pane.selectedId);
     if (pane.transcriptState == LoadState::Error) {
+        // A restored tab on a launch whose catalog never landed isn't a
+        // conversation that failed on its own. It gets the same
+        // recovery card Home draws, because this pane is where the
+        // reader actually is, and a transcript retry against a refused
+        // backend could only repeat its sentence. A thread that fails
+        // behind a catalog that did land keeps its own note.
+        if (app.catalog_size() == 0 && !app.liveListSeen &&
+            app.listState == LoadState::Error) {
+            auto scroll = div(ctx, mk(parent, 81),
+                preset::ScrollPanel()
+                    .with_size(ComponentSize{pixels(paneW), pixels(paneH)})
+                    .with_custom_background(theme::chrome::content())
+                    .with_padding(Padding{.top = pixels(16), .right = pixels(24),
+                                          .bottom = pixels(16), .left = pixels(24)})
+                    .with_debug_name("startup_recovery_scroll"));
+            hanabi::apply_scroll_prefs(scroll.ent());
+            list_failure_card(ctx, scroll.ent(), app, paneW - 48.0f);
+            return;
+        }
         note(ctx, parent, pane.transcriptError, paneW, pane);
         return;
     }

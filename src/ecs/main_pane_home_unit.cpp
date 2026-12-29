@@ -9,6 +9,7 @@
 #include "system_units.h"
 #include "bidi_preview.h"
 #include "main_pane_system.h"
+#include "../build_stamp.h"
 #include "../plugins/native_plugins.h"
 #include "../ui/title_emoji.h"
 
@@ -640,6 +641,256 @@ void MainPaneSystem::digest_card(UIContext<InputAction>& ctx, Entity& parent, in
     }
 }
 
+
+// Startup recovery, in place of the rows that never arrived.
+//
+// The old card said the list couldn't load and offered a Try again
+// that asked the loader again. For a refused configuration that button
+// could only ever repeat the same sentence, and for every failure it
+// left the reader without the three facts a bug report starts with.
+// This card names the build and the log folder, counts the tries that
+// didn't answer, and sends the retry to the door that refused it (the
+// backend switch). Sample data stands below a rule, offered rather
+// than substituted, and borrowing it remembers nothing.
+void MainPaneSystem::list_failure_card(UIContext<InputAction>& ctx, Entity& wrap,
+                                       AppComponent& app, float w) {
+    namespace recovery = api::startup_recovery;
+    const bool refused = !app.backendError.empty();
+    const auto failure =
+        api::list_failure::view_for(app.listError, product_branding::kAppName);
+    const std::string headline =
+        refused ? "Hanabi couldn\xe2\x80\x99t start its backend" : failure.headline;
+    const std::string detail = refused ? app.backendError : failure.detail;
+    const bool trying = app.listPending || app.startupRecovery.retry_requested ||
+                        app.startupRecovery.defaults_requested;
+    const std::string retry = recovery::retry_line(
+        app.startupRecovery.failed_tries, trying,
+        app.client && app.client->catalog_poll_seconds() > 0);
+    const char* home = std::getenv("HOME");
+    const std::string logs =
+        app.startupRecovery.log_directory.empty()
+            ? "No home directory, so there's nowhere for logs to go"
+            : recovery::display_path(app.startupRecovery.log_directory,
+                                     home != nullptr ? home : "") +
+                  (app.startupRecovery.log_directory_exists
+                       ? ""
+                       : "  \xc2\xb7  nothing written there yet");
+    const bool defaults = recovery::offers_defaults(app.backendEndpointId,
+                                                    app.backend_label);
+    const float cardW = std::max(240.0f, std::min(w, 640.0f));
+    const float innerW = cardW - 40.0f;
+    const bool narrow = cardW < 480.0f;
+    const auto wrapped_h = [&](const std::string& text, float width, float px) {
+        return std::ceil(afterhours::ui::measure_text_wrapped(
+                             text, text_wrap_width(width),
+                             afterhours::ui::UIComponent::DEFAULT_FONT, px)
+                             .height);
+    };
+    const float detailH =
+        std::max(20.0f, wrapped_h(detail, innerW, theme::type::CHROME_BODY));
+    const float factValueW = innerW - 92.0f;
+    const float versionH = std::max(
+        20.0f, wrapped_h(hanabi::display_version(), factValueW, theme::type::SM));
+    const float logsH =
+        std::max(20.0f, wrapped_h(logs, factValueW, theme::type::SM));
+    const float retryH =
+        std::max(20.0f, wrapped_h(retry, factValueW, theme::type::SM));
+    const std::string defaultsBody =
+        "Offline sample data for this launch only. Your tabs and endpoint "
+        "stay saved, and the next launch asks your backend again.";
+    const float defaultsBodyH =
+        std::max(20.0f, wrapped_h(defaultsBody, innerW, theme::type::CHROME_BODY));
+    const float actionsH = narrow ? 70.0f : 31.0f;
+    float cardH = 20.0f + 28.0f + 8.0f + detailH + 16.0f + versionH + 6.0f +
+                  logsH + 6.0f + retryH + 16.0f + actionsH + 20.0f;
+    if (defaults)
+        cardH += 16.0f + 1.0f + 14.0f + 22.0f + 4.0f + defaultsBodyH + 12.0f +
+                 31.0f;
+    list_extent(cardH + 8.0f);
+    auto card = div(ctx, mk(wrap, 820),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(cardW), pixels(cardH)})
+            .with_margin(Margin{.top = pixels(8)})
+            .with_padding(Padding{.top = pixels(20), .left = pixels(20),
+                                  .bottom = pixels(20), .right = pixels(20)})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_custom_background(theme::canvas())
+            .with_border(theme::over_opacity(theme::text_secondary(),
+                                             theme::canvas(), 0.14),
+                         pixels(1.0f))
+            .with_corner_radius(12.0f)
+            .with_debug_name("startup_recovery"));
+    Entity& c = card.ent();
+    const auto line = [&](int id, const std::string& text, float height,
+                          float px, theme::Color ink, const char* dbg,
+                          float top = 0.0f) {
+        div(ctx, mk(c, id),
+            ComponentConfig{}
+                .with_label(text)
+                .with_size(ComponentSize{pixels(innerW), pixels(height)})
+                .with_margin(Margin{.top = pixels(top)})
+                .with_transparent_bg()
+                .with_custom_text_color(ink)
+                .with_font_size(px)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Wrap)
+                .with_roundness(0.0f)
+                .with_debug_name(dbg));
+    };
+    div(ctx, mk(c, 1),
+        ComponentConfig{}
+            .with_label(headline)
+            .with_size(ComponentSize{pixels(innerW), pixels(28)})
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::H1)
+            .with_font_weight(theme::type::EMPHASIS)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f)
+            .with_debug_name("list_failure_headline"));
+    line(2, detail, detailH, theme::type::CHROME_BODY, theme::text_secondary(),
+         "list_failure_detail", 8.0f);
+
+    int id = 10;
+    const auto fact = [&](const char* name, const std::string& value,
+                          float height, const char* dbg, float top) {
+        auto row = div(ctx, mk(c, id++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(innerW), pixels(height)})
+                .with_margin(Margin{.top = pixels(top)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(dbg));
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_label(name)
+                .with_size(ComponentSize{pixels(92), pixels(height)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name(std::string(dbg) + "_name"));
+        div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_label(value)
+                .with_size(ComponentSize{pixels(factValueW), pixels(height)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Wrap)
+                .with_roundness(0.0f)
+                .with_debug_name(std::string(dbg) + "_value"));
+    };
+    fact("Version", hanabi::display_version(), versionH,
+         "startup_recovery_version", 16.0f);
+    fact("Logs", logs, logsH, "startup_recovery_logs", 6.0f);
+    fact("Tries", retry, retryH, "startup_recovery_tries", 6.0f);
+
+    const auto action = [&](Entity& into, int at, const std::string& label,
+                            float width, bool primary, bool disabled,
+                            const char* dbg) {
+        hanabi::control::State state;
+        state.disabled = disabled;
+        auto cfg = hanabi::surface::action_button(width, primary, 2, state);
+        cfg.with_size(ComponentSize{pixels(width), pixels(31)});
+        const bool pressed = button(ctx, mk(into, at),
+            cfg.with_label(label)
+                .with_margin(Margin{.right = pixels(8)})
+                .with_font_size(theme::type::SM)
+                .with_justify_content(JustifyContent::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_debug_name(dbg));
+        return pressed && !disabled;
+    };
+    auto actions = div(ctx, mk(c, 20),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(innerW), pixels(31)})
+            .with_margin(Margin{.top = pixels(16)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("startup_recovery_actions"));
+    if (action(actions.ent(), 1, trying ? "Trying\xe2\x80\xa6" : "Try again",
+               110.0f, true, trying, "list_failure_retry"))
+        app.request_startup_retry();
+    if (action(actions.ent(), 2, "Copy details", 122.0f, false, false,
+               "startup_recovery_copy")) {
+        hanabi::clipboard::set_text(recovery::diagnostics(
+            hanabi::display_version(), app.startupRecovery.log_directory,
+            retry, detail));
+        app.raise_toast("Copied", std::string(), AppComponent::ToastUndo::None);
+    }
+    const auto connection = [&](Entity& into, int at) {
+        if (action(into, at, "Connection", 118.0f, false, false,
+                   "startup_recovery_connection")) {
+            app.settingsPane = "connection";
+            Settings::get().set_settings_pane("connection");
+            app.requestOpenTab = model::surface_tab_id(model::Surface::Settings);
+            app.requestOpenTabKeep = true;
+            app.view = SmartView::Chat;
+        }
+    };
+    if (narrow) {
+        auto second = div(ctx, mk(c, 21),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(innerW), pixels(31)})
+                .with_margin(Margin{.top = pixels(8)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("startup_recovery_actions_second"));
+        connection(second.ent(), 1);
+    } else {
+        connection(actions.ent(), 3);
+    }
+
+    if (!defaults) return;
+    div(ctx, mk(c, 30),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(innerW), pixels(1)})
+            .with_margin(Margin{.top = pixels(16)})
+            .with_custom_background(theme::over_opacity(
+                theme::text_secondary(), theme::canvas(), 0.18))
+            .with_roundness(0.0f)
+            .with_debug_name("startup_recovery_rule"));
+    div(ctx, mk(c, 31),
+        ComponentConfig{}
+            .with_label("Use the bundled defaults instead")
+            .with_size(ComponentSize{pixels(innerW), pixels(22)})
+            .with_margin(Margin{.top = pixels(14)})
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_font_weight(theme::type::EMPHASIS)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f)
+            .with_debug_name("startup_recovery_defaults_title"));
+    line(32, defaultsBody, defaultsBodyH, theme::type::CHROME_BODY,
+         theme::text_secondary(), "startup_recovery_defaults_body", 4.0f);
+    auto defaultsRow = div(ctx, mk(c, 33),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(innerW), pixels(31)})
+            .with_margin(Margin{.top = pixels(12)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("startup_recovery_defaults_row"));
+    if (action(defaultsRow.ent(), 1, "Use bundled defaults", 172.0f, false,
+               trying, "startup_recovery_defaults"))
+        app.startupRecovery.defaults_requested = true;
+}
+
 void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
                  AppComponent& app, float paneW, float paneH) {
     hanabi::prof::tick("home.frames");
@@ -686,7 +937,8 @@ void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
     // stale disk cache instantly, so sessions is non-empty and this is
     // skipped — this only bites the first-ever launch.)
     const bool noRows = app.catalog_size() == 0;
-    if (noRows && app.listState == LoadState::Loading) {
+    if (noRows && app.listState == LoadState::Loading &&
+        app.startupRecovery.failed_tries == 0) {
         for (int k = 0; k < 6; ++k) skeleton_card(ctx, wrap, k);
         return;
     }
@@ -694,7 +946,12 @@ void MainPaneSystem::render_home(UIContext<InputAction>& ctx, Entity& parent,
     // that sentence was the empty state lying about an error. It says
     // what happened, in words (signed out is never a status code), and
     // offers the one move: try again (iss-xxxx).
-    if (noRows && app.listState == LoadState::Error) {
+    if (noRows && (app.listState == LoadState::Error ||
+                   (app.listState == LoadState::Loading &&
+                    app.startupRecovery.failed_tries > 0))) {
+        // A retry keeps the card it started from. Falling back to the
+        // skeleton rows would hide the try the reader just asked for
+        // and make a slow backend look like a fresh launch.
         list_failure_card(ctx, wrap, app, paneW - 48.0f);
         return;
     }

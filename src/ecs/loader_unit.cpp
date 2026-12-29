@@ -827,6 +827,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 app.listError.clear();
                 app.listFailureNoticed = false;
                 app.liveListSeen = true;
+                app.startupRecovery.failed_tries = 0;
                 on_catalog_landed(app);
                 // The walk's pages and the catalog vector they became are
                 // free now, and the archive is in a file. Without this the
@@ -868,6 +869,8 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                 // transient failure shouldn't blank the sidebar. Only show
                 // the error state when we have nothing to show.
                 app.listError = r.error;
+                if (app.catalog_size() == 0 && !app.liveListSeen)
+                    app.startupRecovery.note_failure();
                 if (app.catalog_size() == 0)
                     app.listState = LoadState::Error;
                 else

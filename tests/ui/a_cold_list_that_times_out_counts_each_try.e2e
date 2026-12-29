@@ -1,0 +1,20 @@
+# The same recovery card serves a backend whose first list timed out,
+# with one difference that matters: this launch is already on sample
+# data, so there's no bundled-defaults button pretending a switch to
+# where the reader stands would recover anything.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_MOCK_LIST_FAIL_TIMES=2
+
+wait_frames 30
+expect_text "Couldn’t load your conversations"
+expect_text "the list timed out"
+expect_text "One try didn't get through"
+expect_no_ui startup_recovery_defaults
+click_ui list_failure_retry
+wait_frames 30
+expect_text "2 tries didn't get through"
+click_ui list_failure_retry
+wait_frames 40
+expect_no_text "Couldn’t load your conversations"
+expect_text "profiling the disk"
