@@ -12,7 +12,107 @@
 
 namespace ecs {
 
+void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
+                     AppComponent& app) {
+    if (!app.rowMenuOpen) return;
+    // A new OPENING (a different target than the one the native state
+    // was built for) resets the native arm, whichever site set
+    // rowMenuOpen -- the sidebar row, the home card, the view shelf.
+    {
+        const std::string want = !app.rowMenuViewId.empty()
+                                     ? "view:" + app.rowMenuViewId
+                                     : "session:" + app.rowMenuSessionId;
+        if (app.rowMenuNativeScope != want) {
+            if (app.nativeRowMenu.open())
+                hanabi::native_menu::cancel(app.nativeRowMenu.generation);
+            app.nativeRowMenu.clear();
+            app.rowMenuNativeTried = false;
+            app.rowMenuNativeScope = want;
+        }
+    }
+    if (app.rowMenuViewId.rfind(kFolderMenuPrefix, 0) == 0) {
+        render_folder_menu(ctx, uiRoot, app);
+        return;
+    }
+    if (app.rowMenuViewId == kSavedMenuId) {
+        render_saved_menu(ctx, uiRoot, app);
+        return;
+    }
+    if (app.rowMenuViewId == kManageMenuId) {
+        render_manage_menu(ctx, uiRoot, app);
+        return;
+    }
+    if (app.rowMenuViewId == kListMenuId) {
+        render_list_menu(ctx, uiRoot, app);
+        return;
+    }
+    if (app.rowMenuViewId == kBulkMoveMenuId) {
+        render_bulk_move_menu(ctx, uiRoot, app);
+        return;
+    }
+    if (app.rowMenuViewId.rfind(kSpaceMenuPrefix, 0) == 0) {
+        render_space_menu(ctx, uiRoot, app);
+        return;
+    }
+    if (!app.rowMenuViewId.empty()) {
+        render_view_menu(ctx, uiRoot, app);
+        return;
+    }
+    const api::SessionSummary* target = app.find_summary(app.rowMenuSessionId);
+    if (target == nullptr) {
+        if (!app.nativeRowMenu.open())
+            hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, -1);
+        app.close_row_menu();
+        return;
+    }
+    render_thread_menu(ctx, uiRoot, app, *target);
+}
+
+// The builder and the dispatch stay where the row menu always had
+// them, with the menu's own rendering between the two. That is the
+// order a reader meets them in, and it means a verb somebody adds to
+// either half lands in the half it belongs to rather than in a copy.
 namespace thread_actions {
+namespace {
+
+    // The verb behind a row, kept beside the items rather than on
+    // them: the menu item is what AppKit and the drawn menu share, and
+    // what a pick means in this app isn't theirs to know.
+    enum class Action {
+        Open,
+        OpenPinned,
+        OpenSplit,
+        Rename,
+        Fork,
+        OpenForkSource,
+        Copy,
+        Share,
+        Pin,
+        ExportClipboard,
+        OpenWeb,
+        Archive,
+        Sound,
+        Theme,
+        Snooze,
+        ResetOrder,
+        Halt,
+        HaltSubtree,
+        Resume,
+        MoveSpace,
+        MoveFolder,
+        Companion,
+        DeleteChat,
+        Divider,  // a group hairline; never activates
+    };
+    struct Built {
+        std::vector<hanabi::surface::MenuItem> items;
+        std::vector<Action> actions;  // one a row, in the same order
+        std::string targetId;
+        std::string orderKey;
+    };
+
+bool run_built(AppComponent& app, const Built& built,
+               const std::string& pickedAction);
 
 Built build(AppComponent& app, const api::SessionSummary& targetRow,
             const std::string& orderKey) {
@@ -277,313 +377,13 @@ Built build(AppComponent& app, const api::SessionSummary& targetRow,
     return built;
 }
 
-bool run_built(AppComponent& app, const Built& built,
-               const std::string& pickedAction) {
-    const std::vector<hanabi::surface::MenuItem>& items = built.items;
-    const std::vector<Action>& actions = built.actions;
-    const std::string& targetId = built.targetId;
-    const std::string& orderKey = built.orderKey;
-    const api::SessionSummary* target = app.find_summary(targetId);
-    if (target == nullptr) return false;
-    std::size_t row = hanabi::surface::kNoMenuRow;
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        if (pickedAction.empty()) break;
-        if (items[i].action_id == pickedAction) row = i;
-        for (const hanabi::surface::MenuLeaf& leaf : items[i].children)
-            if (!leaf.disabled && leaf.action_id == pickedAction) row = i;
-    }
-    if (row == hanabi::surface::kNoMenuRow || items[row].disabled)
-        return false;
-    switch (actions[row]) {
-        case Action::Open:
-            app.requestOpenTab = targetId;
-            app.requestOpenTabPane = app.focusedPane;
-            app.requestOpenTabKeep = false;
-            break;
-        case Action::OpenPinned:
-            app.requestOpenTab = targetId;
-            app.requestOpenTabPane = app.focusedPane;
-            app.requestOpenTabKeep = true;
-            app.requestOpenTabPin = true;
-            break;
-        case Action::OpenSplit:
-            app.requestSplitOpen = targetId;
-            break;
-        case Action::Companion:
-            app.companionRosterOpen = true;
-            break;
-        case Action::Rename:
-            app.renameOpen = true;
-            app.renameSessionId = targetId;
-            app.renameDraft = target->title;
-            app.renameError.clear();
-            app.renameSubmit = false;
-            break;
-        case Action::Fork:
-            if (!app.forkPending && app.requestForkSourceId.empty()) {
-                app.requestForkSourceId = targetId;
-                app.requestForkMessage.reset();
-                app.requestForkTitle.clear();
-                app.requestForkPane = app.focusedPane;
-            }
-            break;
-        case Action::OpenForkSource: {
-            // Read at click time off the row the pick resolved against,
-            // then an ordinary open: an existing tab is focused, a
-            // closed one comes back the way a sidebar click brings it.
-            const api::SessionSummary* fork = app.find_summary(targetId);
-            const std::string source =
-                fork != nullptr ? api::fork_source_of(*fork) : std::string();
-            if (!source.empty()) {
-                app.requestOpenTab = source;
-                app.requestOpenTabPane = app.focusedPane;
-                app.requestOpenTabKeep = false;
-                app.requestOpenTabPin = false;
-            }
-            break;
-        }
-        case Action::Copy:
-            if (pickedAction == "copy_title") {
-                hanabi::clipboard::set_text(target->title);
-            } else if (pickedAction == "copy_weblink") {
-                if (const std::string url = model::web_url_for(app.webBaseUrl, targetId);
-                    !url.empty())
-                    hanabi::clipboard::set_text(url);
-            } else if (pickedAction == "copy_deeplink") {
-                hanabi::clipboard::set_text(model::deep_link_for(targetId));
-            } else if (pickedAction == "copy_id") {
-                hanabi::clipboard::set_text(targetId);
-            }
-            break;
-        case Action::Share: {
-            const api::SessionSummary* s = app.find_summary(targetId);
-            const auto payload = hanabi::share::session_link(
-                s ? s->title : std::string(), model::web_url_for(app.webBaseUrl, targetId),
-                model::deep_link_for(targetId));
-            hanabi::clipboard::set_text(payload.text);
-            hanabi::test_hooks::record_clipboard_text(payload.text);
-            app.raise_toast(payload.notice, std::string(), AppComponent::ToastUndo::None);
-            break;
-        }
-        case Action::OpenWeb:
-            if (const std::string url = model::web_url_for(app.webBaseUrl, targetId);
-                !url.empty())
-                hanabi::links::open(url);
-            break;
-        case Action::Archive:
-            app.requestToggleArchive = targetId;
-            break;
-        case Action::Pin:
-            app.requestToggleStar = targetId;
-            break;
-        case Action::ExportClipboard:
-            if (const auto payload = hanabi::transcript_copy::export_clipboard_payload(
-                    app.session_with_messages(targetId),
-                    app.find_summary(targetId),
-                    targetId))
-                hanabi::clipboard::set_text(*payload);
-            break;
-        case Action::Theme:
-            if (const auto key = hanabi::session_theme::picked_key(pickedAction)) {
-                const hanabi::session_theme::Choice next = hanabi::session_theme::apply_pick(
-                    hanabi::session_theme::parse(Settings::get().get_session_theme(targetId)), *key);
-                Settings::get().set_session_theme(targetId, hanabi::session_theme::serialize(next));
-            }
-            break;
-        case Action::Sound:
-            if (pickedAction == "finish_watch_on" ||
-                pickedAction == "finish_watch_off") {
-                Settings::get().set_finish_watch(
-                    targetId, pickedAction == "finish_watch_on");
-            } else if (pickedAction == "mute" || pickedAction == "unmute") {
-                app.requestToggleMute = targetId;
-            } else if (pickedAction.rfind("sound:", 0) == 0) {
-                if (const auto t = hanabi::session_sound::parse(pickedAction.substr(6))) {
-                    Settings::get().set_sound_override(targetId, hanabi::session_sound::to_int(*t));
-                    app.requestTonePreview = hanabi::session_sound::to_int(*t);
-                }
-            }
-            break;
-        case Action::Snooze:
-            if (pickedAction == hanabi::snooze_menu::kCustomId) {
-                app.requestSnoozeCustom = targetId;
-            } else if (const auto pick = hanabi::snooze_menu::parse(pickedAction)) {
-                hanabi::inbox_sync::SnoozeRequest req;
-                req.session_id = targetId;
-                req.until = pick->until;
-                app.inbox.request = req;
-            }
-            break;
-        case Action::ResetOrder:
-            app.requestResetRowOrder = orderKey;
-            break;
-        case Action::MoveFolder:
-            if (pickedAction == "folder:new") {
-                app.renameOpen = true;
-                app.renameSessionId = std::string(model::kNewFolderPrefix) + targetId;
-                app.renameDraft.clear();
-                app.renameError.clear();
-            } else if (pickedAction.rfind("folder:", 0) == 0) {
-                const std::string fid = pickedAction.substr(7);
-                AppComponent::WebFolderOp op;
-                op.kind = AppComponent::WebFolderOp::Kind::File;
-                op.session = targetId;
-                op.id = fid == "none" ? std::string() : fid;
-                app.webFolderQueue.push_back(op);
-            }
-            break;
-        case Action::MoveSpace:
-            if (pickedAction.rfind("space:", 0) == 0) {
-                const std::string sp = pickedAction.substr(6);
-                app.requestRefileId = targetId;
-                app.requestRefileSpace = sp == "none" ? std::string() : sp;
-            }
-            break;
-        case Action::Halt:
-            app.request_halt(targetId, hanabi::halt::Intent::Halt, app.focusedPane);
-            break;
-        case Action::HaltSubtree:
-            app.request_halt(targetId, hanabi::halt::Intent::HaltSubtree, app.focusedPane);
-            break;
-        case Action::Resume:
-            app.request_halt(targetId, hanabi::halt::Intent::Resume, app.focusedPane);
-            break;
-        case Action::DeleteChat:
-            app.requestDeleteChat = targetId;
-            break;
-        case Action::Divider:
-            break;
-    }
-        return true;
-}
-
-std::vector<hanabi::surface::MenuItem> items_for(AppComponent& app,
-                                                 const std::string& sessionId,
-                                                 const std::string& orderKey) {
-    const auto* target = app.find_summary(sessionId);
-    if (target == nullptr) return {};
-    return build(app, *target, orderKey).items;
-}
-
-bool run(AppComponent& app, const std::string& sessionId,
-         const std::string& orderKey, const std::string& actionId) {
-    const auto* target = app.find_summary(sessionId);
-    if (target == nullptr) return false;
-    // Rebuilt at pick time, never the snapshot the palette ranked: a
-    // toggle whose direction moved under the open palette is absent
-    // here and refused, the same rule a native menu pick gets.
-    return run_built(app, build(app, *target, orderKey), actionId);
-}
-
-// Everything build() read, folded into one number a cache key can carry
-// a frame without building a menu to find out whether it changed. It
-// lives beside build() on purpose: a verb that starts reading new
-// state has to add that state here in the same edit, or the palette
-// will hold the old row until something else moves.
-std::uint64_t signature(AppComponent& app, const std::string& sessionId,
-                        const std::string& orderKey) {
-    const auto* target = app.find_summary(sessionId);
-    if (target == nullptr) return 0;
-    std::uint64_t h = 1469598103934665603ULL;
-    const auto mix = [&](std::string_view v) {
-        for (const unsigned char c : v) { h ^= c; h *= 1099511628211ULL; }
-        h ^= 0xff; h *= 1099511628211ULL;
-    };
-    const auto num = [&](std::int64_t v) { mix(std::to_string(v)); };
-    mix(target->id); mix(target->title); mix(target->space_group);
-    mix(target->web_folder); mix(api::fork_source_of(*target));
-    mix(orderKey); mix(app.webBaseUrl);
-    num(target->starred); num(target->muted);
-    num(model::is_archived(*target));
-    num(target->last_event_unix_ms.value_or(0));
-    num(target->last_run_complete_unix_ms.value_or(0));
-    num(static_cast<std::int64_t>(app.rowOrderRevision));
-    num(!app.refiles.empty()); num(app.snooze_available());
-    num(app.snooze_busy(target->id)); num(app.halt_in_flight_for(target->id));
-    if (const auto snoozed = app.snooze_of(target->id)) {
-        num(snoozed->snoozed_until);
-        num(snoozed->snoozed_at.value_or(0));
-    }
-    // Snooze labels are clock text. A minute is the finest thing they
-    // say, so a minute is how often they may move the corpus.
-    num(capture_clock::inbox_now() / 60000);
-    if (const auto* attached = app.session_with_messages(target->id)) {
-        num(1); num(attached->halted); num(api::session_may_halt(*attached));
-        num(static_cast<std::int64_t>(attached->sub_agents.size()));
-        mix(attached->halted_by); mix(attached->halted_reason);
-    }
-    const api::Client* owner = app.client_for(target->id);
-    num(owner != nullptr && owner->supports_rename());
-    num(owner != nullptr && owner->supports_fork());
-    num(owner != nullptr && owner->supports_halt());
-    num(owner != nullptr && owner->supports_inbox_state());
-    num(owner != nullptr && owner->supports_refile());
-    num(app.client && app.client->supports_web_routes());
-    num(Settings::get().get_sound_override(target->id));
-    num(Settings::get().get_notification_sound());
-    num(Settings::get().finish_watch(target->id));
-    mix(Settings::get().get_session_theme(target->id));
-    for (const auto& sp : app.spaces) { mix(sp.id); mix(sp.name); }
-    for (const auto& f : app.webFolders.folders) { mix(f.id); mix(f.name); }
-    return h;
-}
-
+}  // namespace
 }  // namespace thread_actions
 
-void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
-                     AppComponent& app) {
-    if (!app.rowMenuOpen) return;
-    // A new OPENING (a different target than the one the native state
-    // was built for) resets the native arm, whichever site set
-    // rowMenuOpen -- the sidebar row, the home card, the view shelf.
-    {
-        const std::string want = !app.rowMenuViewId.empty()
-                                     ? "view:" + app.rowMenuViewId
-                                     : "session:" + app.rowMenuSessionId;
-        if (app.rowMenuNativeScope != want) {
-            if (app.nativeRowMenu.open())
-                hanabi::native_menu::cancel(app.nativeRowMenu.generation);
-            app.nativeRowMenu.clear();
-            app.rowMenuNativeTried = false;
-            app.rowMenuNativeScope = want;
-        }
-    }
-    if (app.rowMenuViewId.rfind(kFolderMenuPrefix, 0) == 0) {
-        render_folder_menu(ctx, uiRoot, app);
-        return;
-    }
-    if (app.rowMenuViewId == kSavedMenuId) {
-        render_saved_menu(ctx, uiRoot, app);
-        return;
-    }
-    if (app.rowMenuViewId == kManageMenuId) {
-        render_manage_menu(ctx, uiRoot, app);
-        return;
-    }
-    if (app.rowMenuViewId == kListMenuId) {
-        render_list_menu(ctx, uiRoot, app);
-        return;
-    }
-    if (app.rowMenuViewId == kBulkMoveMenuId) {
-        render_bulk_move_menu(ctx, uiRoot, app);
-        return;
-    }
-    if (app.rowMenuViewId.rfind(kSpaceMenuPrefix, 0) == 0) {
-        render_space_menu(ctx, uiRoot, app);
-        return;
-    }
-    if (!app.rowMenuViewId.empty()) {
-        render_view_menu(ctx, uiRoot, app);
-        return;
-    }
-    const api::SessionSummary* target = app.find_summary(app.rowMenuSessionId);
-    if (target == nullptr) {
-        if (!app.nativeRowMenu.open())
-            hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, -1);
-        app.close_row_menu();
-        return;
-    }
-
+void SidebarSystem::render_thread_menu(UIContext<InputAction>& ctx,
+                                       Entity& uiRoot, AppComponent& app,
+                                       const api::SessionSummary& targetRow) {
+    const api::SessionSummary* target = &targetRow;
     const std::string orderKey = group_key_for(*target);
     thread_actions::Built built = thread_actions::build(app, *target, orderKey);
     std::vector<hanabi::surface::MenuItem>& items = built.items;
@@ -659,6 +459,266 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                      static_cast<unsigned long long>(hanabi::latency::presented_frames()));
     }
 }
+
+namespace thread_actions {
+namespace {
+
+bool run_built(AppComponent& app, const Built& built,
+               const std::string& pickedAction) {
+    const std::vector<hanabi::surface::MenuItem>& items = built.items;
+    const std::vector<Action>& actions = built.actions;
+    const std::string& targetId = built.targetId;
+    const std::string& orderKey = built.orderKey;
+    const api::SessionSummary* target = app.find_summary(targetId);
+    if (target != nullptr) {
+        std::size_t row = hanabi::surface::kNoMenuRow;
+        for (std::size_t i = 0; i < items.size(); ++i) {
+            if (pickedAction.empty()) break;
+            if (items[i].action_id == pickedAction) row = i;
+            for (const hanabi::surface::MenuLeaf& leaf : items[i].children)
+                if (!leaf.disabled && leaf.action_id == pickedAction) row = i;
+        }
+        if (row == hanabi::surface::kNoMenuRow || items[row].disabled)
+            return false;
+        switch (actions[row]) {
+            case Action::Open:
+                app.requestOpenTab = targetId;
+                app.requestOpenTabPane = app.focusedPane;
+                app.requestOpenTabKeep = false;
+                break;
+            case Action::OpenPinned:
+                app.requestOpenTab = targetId;
+                app.requestOpenTabPane = app.focusedPane;
+                app.requestOpenTabKeep = true;
+                app.requestOpenTabPin = true;
+                break;
+            case Action::OpenSplit:
+                app.requestSplitOpen = targetId;
+                break;
+            case Action::Companion:
+                app.companionRosterOpen = true;
+                break;
+            case Action::Rename:
+                app.renameOpen = true;
+                app.renameSessionId = targetId;
+                app.renameDraft = target->title;
+                app.renameError.clear();
+                app.renameSubmit = false;
+                break;
+            case Action::Fork:
+                if (!app.forkPending && app.requestForkSourceId.empty()) {
+                    app.requestForkSourceId = targetId;
+                    app.requestForkMessage.reset();
+                    app.requestForkTitle.clear();
+                    app.requestForkPane = app.focusedPane;
+                }
+                break;
+            case Action::OpenForkSource: {
+                // Read at click time off the row the pick resolved against,
+                // then an ordinary open: an existing tab is focused, a
+                // closed one comes back the way a sidebar click brings it.
+                const api::SessionSummary* fork = app.find_summary(targetId);
+                const std::string source =
+                    fork != nullptr ? api::fork_source_of(*fork) : std::string();
+                if (!source.empty()) {
+                    app.requestOpenTab = source;
+                    app.requestOpenTabPane = app.focusedPane;
+                    app.requestOpenTabKeep = false;
+                    app.requestOpenTabPin = false;
+                }
+                break;
+            }
+            case Action::Copy:
+                if (pickedAction == "copy_title") {
+                    hanabi::clipboard::set_text(target->title);
+                } else if (pickedAction == "copy_weblink") {
+                    if (const std::string url = model::web_url_for(app.webBaseUrl, targetId);
+                        !url.empty())
+                        hanabi::clipboard::set_text(url);
+                } else if (pickedAction == "copy_deeplink") {
+                    hanabi::clipboard::set_text(model::deep_link_for(targetId));
+                } else if (pickedAction == "copy_id") {
+                    hanabi::clipboard::set_text(targetId);
+                }
+                break;
+            case Action::Share: {
+                const api::SessionSummary* s = app.find_summary(targetId);
+                const auto payload = hanabi::share::session_link(
+                    s ? s->title : std::string(), model::web_url_for(app.webBaseUrl, targetId),
+                    model::deep_link_for(targetId));
+                hanabi::clipboard::set_text(payload.text);
+                hanabi::test_hooks::record_clipboard_text(payload.text);
+                app.raise_toast(payload.notice, std::string(), AppComponent::ToastUndo::None);
+                break;
+            }
+            case Action::OpenWeb:
+                if (const std::string url = model::web_url_for(app.webBaseUrl, targetId);
+                    !url.empty())
+                    hanabi::links::open(url);
+                break;
+            case Action::Archive:
+                app.requestToggleArchive = targetId;
+                break;
+            case Action::Pin:
+                app.requestToggleStar = targetId;
+                break;
+            case Action::ExportClipboard:
+                if (const auto payload = hanabi::transcript_copy::export_clipboard_payload(
+                        app.session_with_messages(targetId),
+                        app.find_summary(targetId),
+                        targetId))
+                    hanabi::clipboard::set_text(*payload);
+                break;
+            case Action::Theme:
+                if (const auto key = hanabi::session_theme::picked_key(pickedAction)) {
+                    const hanabi::session_theme::Choice next = hanabi::session_theme::apply_pick(
+                        hanabi::session_theme::parse(Settings::get().get_session_theme(targetId)), *key);
+                    Settings::get().set_session_theme(targetId, hanabi::session_theme::serialize(next));
+                }
+                break;
+            case Action::Sound:
+                if (pickedAction == "finish_watch_on" ||
+                    pickedAction == "finish_watch_off") {
+                    Settings::get().set_finish_watch(
+                        targetId, pickedAction == "finish_watch_on");
+                } else if (pickedAction == "mute" || pickedAction == "unmute") {
+                    app.requestToggleMute = targetId;
+                } else if (pickedAction.rfind("sound:", 0) == 0) {
+                    if (const auto t = hanabi::session_sound::parse(pickedAction.substr(6))) {
+                        Settings::get().set_sound_override(targetId, hanabi::session_sound::to_int(*t));
+                        app.requestTonePreview = hanabi::session_sound::to_int(*t);
+                    }
+                }
+                break;
+            case Action::Snooze:
+                if (pickedAction == hanabi::snooze_menu::kCustomId) {
+                    app.requestSnoozeCustom = targetId;
+                } else if (const auto pick = hanabi::snooze_menu::parse(pickedAction)) {
+                    hanabi::inbox_sync::SnoozeRequest req;
+                    req.session_id = targetId;
+                    req.until = pick->until;
+                    app.inbox.request = req;
+                }
+                break;
+            case Action::ResetOrder:
+                app.requestResetRowOrder = orderKey;
+                break;
+            case Action::MoveFolder:
+                if (pickedAction == "folder:new") {
+                    app.renameOpen = true;
+                    app.renameSessionId = std::string(model::kNewFolderPrefix) + targetId;
+                    app.renameDraft.clear();
+                    app.renameError.clear();
+                } else if (pickedAction.rfind("folder:", 0) == 0) {
+                    const std::string fid = pickedAction.substr(7);
+                    AppComponent::WebFolderOp op;
+                    op.kind = AppComponent::WebFolderOp::Kind::File;
+                    op.session = targetId;
+                    op.id = fid == "none" ? std::string() : fid;
+                    app.webFolderQueue.push_back(op);
+                }
+                break;
+            case Action::MoveSpace:
+                if (pickedAction.rfind("space:", 0) == 0) {
+                    const std::string sp = pickedAction.substr(6);
+                    app.requestRefileId = targetId;
+                    app.requestRefileSpace = sp == "none" ? std::string() : sp;
+                }
+                break;
+            case Action::Halt:
+                app.request_halt(targetId, hanabi::halt::Intent::Halt, app.focusedPane);
+                break;
+            case Action::HaltSubtree:
+                app.request_halt(targetId, hanabi::halt::Intent::HaltSubtree, app.focusedPane);
+                break;
+            case Action::Resume:
+                app.request_halt(targetId, hanabi::halt::Intent::Resume, app.focusedPane);
+                break;
+            case Action::DeleteChat:
+                app.requestDeleteChat = targetId;
+                break;
+            case Action::Divider:
+                break;
+        }
+        return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+std::vector<hanabi::surface::MenuItem> items_for(AppComponent& app,
+                                                 const std::string& sessionId,
+                                                 const std::string& orderKey) {
+    const auto* target = app.find_summary(sessionId);
+    if (target == nullptr) return {};
+    return build(app, *target, orderKey).items;
+}
+
+bool run(AppComponent& app, const std::string& sessionId,
+         const std::string& orderKey, const std::string& actionId) {
+    const auto* target = app.find_summary(sessionId);
+    if (target == nullptr) return false;
+    // Rebuilt at pick time, never the snapshot the palette ranked: a
+    // toggle whose direction moved under the open palette is absent
+    // here and refused, the same rule a native menu pick gets.
+    return run_built(app, build(app, *target, orderKey), actionId);
+}
+
+// Everything build() read, folded into one number a cache key can carry
+// a frame without building a menu to find out whether it changed. It
+// lives beside build() on purpose: a verb that starts reading new
+// state has to add that state here in the same edit, or the palette
+// will hold the old row until something else moves.
+std::uint64_t signature(AppComponent& app, const std::string& sessionId,
+                        const std::string& orderKey) {
+    const auto* target = app.find_summary(sessionId);
+    if (target == nullptr) return 0;
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto mix = [&](std::string_view v) {
+        for (const unsigned char c : v) { h ^= c; h *= 1099511628211ULL; }
+        h ^= 0xff; h *= 1099511628211ULL;
+    };
+    const auto num = [&](std::int64_t v) { mix(std::to_string(v)); };
+    mix(target->id); mix(target->title); mix(target->space_group);
+    mix(target->web_folder); mix(api::fork_source_of(*target));
+    mix(orderKey); mix(app.webBaseUrl);
+    num(target->starred); num(target->muted);
+    num(model::is_archived(*target));
+    num(target->last_event_unix_ms.value_or(0));
+    num(target->last_run_complete_unix_ms.value_or(0));
+    num(static_cast<std::int64_t>(app.rowOrderRevision));
+    num(!app.refiles.empty()); num(app.snooze_available());
+    num(app.snooze_busy(target->id)); num(app.halt_in_flight_for(target->id));
+    if (const auto snoozed = app.snooze_of(target->id)) {
+        num(snoozed->snoozed_until);
+        num(snoozed->snoozed_at.value_or(0));
+    }
+    // Snooze labels are clock text. A minute is the finest thing they
+    // say, so a minute is how often they may move the corpus.
+    num(capture_clock::inbox_now() / 60000);
+    if (const auto* attached = app.session_with_messages(target->id)) {
+        num(1); num(attached->halted); num(api::session_may_halt(*attached));
+        num(static_cast<std::int64_t>(attached->sub_agents.size()));
+        mix(attached->halted_by); mix(attached->halted_reason);
+    }
+    const api::Client* owner = app.client_for(target->id);
+    num(owner != nullptr && owner->supports_rename());
+    num(owner != nullptr && owner->supports_fork());
+    num(owner != nullptr && owner->supports_halt());
+    num(owner != nullptr && owner->supports_inbox_state());
+    num(owner != nullptr && owner->supports_refile());
+    num(app.client && app.client->supports_web_routes());
+    num(Settings::get().get_sound_override(target->id));
+    num(Settings::get().get_notification_sound());
+    num(Settings::get().finish_watch(target->id));
+    mix(Settings::get().get_session_theme(target->id));
+    for (const auto& sp : app.spaces) { mix(sp.id); mix(sp.name); }
+    for (const auto& f : app.webFolders.folders) { mix(f.id); mix(f.name); }
+    return h;
+}
+
+}  // namespace thread_actions
 
 std::optional<std::string> SidebarSystem::run_simple_menu(
     UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app,

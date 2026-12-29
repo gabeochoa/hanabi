@@ -12,7 +12,9 @@
 // their children and their stable action ids.
 //
 // The implementation stays in sidebar_menu_unit.cpp, where the menu's
-// includes already are. This header is only the seam.
+// includes already are, and the builder keeps its place in that file
+// between the menus it serves. This header is only the seam the
+// palette needs: the items, a way to run a pick, and a signature.
 
 #include <cstdint>
 #include <string>
@@ -22,31 +24,6 @@
 #include "components.h"
 
 namespace ecs::thread_actions {
-
-// The verb behind a row, kept beside the items rather than on them:
-// the menu item is what AppKit and the drawn menu share, and what a
-// pick means in this app isn't theirs to know.
-enum class Action {
-    Open, OpenPinned, OpenSplit, Rename, Fork, OpenForkSource, Copy,
-    Share, Pin, ExportClipboard, OpenWeb, Archive, Sound, Theme,
-    Snooze, ResetOrder, Halt, HaltSubtree, Resume, MoveSpace,
-    MoveFolder, Companion, DeleteChat,
-    Divider,  // a group hairline; never activates
-};
-
-struct Built {
-    std::vector<hanabi::surface::MenuItem> items;
-    std::vector<Action> actions;  // one a row, in the same order
-    std::string targetId;
-    std::string orderKey;
-};
-
-Built build(AppComponent& app, const api::SessionSummary& target,
-            const std::string& orderKey);
-// Run a pick against a built list, by action id. False means the id
-// isn't there any more, or its row can't act.
-bool run_built(AppComponent& app, const Built& built,
-               const std::string& pickedAction);
 
 std::vector<hanabi::surface::MenuItem> items_for(AppComponent& app,
                                                  const std::string& sessionId,
