@@ -1,0 +1,61 @@
+# A file the thread changed that is really on this Mac opens in the
+# reader's editor, at the line the change sits on. The fixture's most
+# recent file exists here too, as a checkout that never saw the change,
+# so a chord that only checked the first file or only checked that a
+# path exists would hand over the wrong one. Detection is narrowed to
+# Vim and TextEdit, which every Mac has; the log seam records the
+# handover instead of opening anyone's editor.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_EDITOR_DEMO=/tmp/hanabi-editor-e2e HANABI_TEST_EDITORS=vim,textedit HANABI_EDITOR_LOG=/tmp/hanabi-editor-e2e.log HANABI_OPEN=t1
+clean_test_path /tmp/hanabi-editor-e2e.log
+require_thread t1
+wait_frames 12
+expect_text "2 files"
+
+# Nobody picked a favourite yet, so the first editor found takes it.
+key CMD+O
+wait_frames 10
+expect_editor_handover vim line=14 path=/tmp/hanabi-editor-e2e/orchard/irrigate.ts
+expect_no_editor_handover ledger.ts
+
+# Settings lists only what this Mac has, and the pick sticks.
+click_ui sb_settings
+wait_frames 16
+type "favourite editor"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_text "Favourite editor"
+expect_text "Vim"
+expect_text "TextEdit"
+click_ui settings_favourite_editor_textedit
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+
+# The panel offers the same file by name. TextEdit takes no line, so
+# the row doesn't claim one; Finder is beside it either way.
+click_ui composer_changes
+wait_frames 10
+expect_text "2 files changed"
+click_ui changes_file_1
+wait_frames 10
+expect_text "irrigate.ts"
+assert_ui changes_open_editor text="Open in TextEdit"
+expect_text "Reveal in Finder"
+click_ui changes_open_editor
+wait_frames 10
+expect_editor_handover textedit line=14 path=/tmp/hanabi-editor-e2e/orchard/irrigate.ts
+
+# The twin gets no row at all: it's here, but it isn't the file the
+# thread changed.
+click_ui changes_back
+wait_frames 10
+click_ui changes_file_0
+wait_frames 10
+expect_text "ledger.ts"
+expect_no_ui changes_open_editor
+expect_no_ui changes_reveal_finder
+key ESCAPE
+wait_frames 10

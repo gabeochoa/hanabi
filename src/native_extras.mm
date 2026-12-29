@@ -2644,6 +2644,92 @@ void native_open_url(const char* url) {
     [[NSWorkspace sharedWorkspace] openURL:u];
 }
 
+// The editor handover, beside the link one because both hand something
+// to another app. A file path never arrives here from message text:
+// ui/editor_open.h only passes a regular file it verified on this disk,
+// so these stay plain and don't re-litigate that.
+bool native_editor_app_path(const char* bundle_id, char* out, int cap) {
+    if (bundle_id == nullptr || out == nullptr || cap < 2) return false;
+    NSString* id = [NSString stringWithUTF8String:bundle_id];
+    NSURL* url = id == nil ? nil
+                           : [[NSWorkspace sharedWorkspace]
+                                 URLForApplicationWithBundleIdentifier:id];
+    if (url == nil) return false;
+    const char* path = url.path.UTF8String;
+    if (path == nullptr || static_cast<int>(std::strlen(path)) >= cap) return false;
+    std::strcpy(out, path);
+    return true;
+}
+
+bool native_editor_launch(const char* const* argv, int count) {
+    if (argv == nullptr || count < 1) return false;
+    NSMutableArray<NSString*>* args = [NSMutableArray array];
+    for (int i = 1; i < count; ++i) {
+        NSString* a = [NSString stringWithUTF8String:argv[i]];
+        if (a == nil) return false;
+        [args addObject:a];
+    }
+    NSTask* task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[0]]];
+    task.arguments = args;
+    // The helper hands the file to its app and exits. Its output has no
+    // reader here, and a pipe nobody drains could stall it.
+    task.standardOutput = [NSFileHandle fileHandleWithNullDevice];
+    task.standardError = [NSFileHandle fileHandleWithNullDevice];
+    NSError* error = nil;
+    const bool ok = [task launchAndReturnError:&error];
+    if (!ok) NSLog(@"native_extras: editor helper wouldn't launch: %@", error);
+    [task release];
+    return ok;
+}
+
+bool native_open_file_in_app(const char* app_path, const char* path) {
+    if (app_path == nullptr || path == nullptr || !*app_path || !*path) return false;
+    NSURL* app = [NSURL fileURLWithPath:[NSString stringWithUTF8String:app_path]];
+    NSURL* file = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+    NSWorkspaceOpenConfiguration* config = [NSWorkspaceOpenConfiguration configuration];
+    config.activates = YES;
+    [[NSWorkspace sharedWorkspace] openURLs:@[ file ]
+                    withApplicationAtURL:app
+                           configuration:config
+                       completionHandler:^(NSRunningApplication* _Nullable,
+                                           NSError* _Nullable error) {
+                         if (error != nil)
+                             NSLog(@"native_extras: editor wouldn't open the file: %@",
+                                   error);
+                       }];
+    return true;
+}
+
+bool native_editor_terminal(const char* command) {
+    if (command == nullptr || !*command) return false;
+    NSString* name = [NSString stringWithFormat:@"hanabi-editor-%@.command",
+                                                NSUUID.UUID.UUIDString];
+    NSString* path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+    NSString* body = [NSString stringWithFormat:@"#!/bin/sh\nrm -f -- \"$0\"\n%s\n",
+                                                command];
+    if (![body writeToFile:path atomically:YES encoding:NSUTF8StringEncoding
+                     error:nil])
+        return false;
+    [[NSFileManager defaultManager] setAttributes:@{NSFilePosixPermissions : @0700}
+                                     ofItemAtPath:path
+                                            error:nil];
+    char terminal[1024] = {};
+    // Terminal by name rather than whatever owns .command files here, so
+    // the window a reader gets doesn't depend on an old association.
+    if (native_editor_app_path("com.apple.Terminal", terminal, sizeof terminal))
+        return native_open_file_in_app(terminal, path.UTF8String);
+    return [[NSWorkspace sharedWorkspace]
+        openURL:[NSURL fileURLWithPath:path]];
+}
+
+bool native_reveal_file(const char* path) {
+    if (path == nullptr || !*path) return false;
+    NSURL* file = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ file ]];
+    return true;
+}
+
 // ===========================================================================
 // 9. The faces this Mac has
 // ===========================================================================

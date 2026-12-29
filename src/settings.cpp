@@ -195,6 +195,7 @@ bool Settings::load_save_file_from_disk() {
         if (const auto at = experiments_.find("sendChords"); at != experiments_.end())
             send_chords_ = at->second;
         changed_file_rows_ = j.value("changed_file_rows", changed_file_rows_);
+        favourite_editor_ = j.value("favourite_editor", favourite_editor_);
         diff_cards_ = j.value("diff_cards", diff_cards_);
         if (const std::string v = j.value("diff_layout", diff_layout_);
             v == "stacked" || v == "split")
@@ -787,6 +788,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["apply_mode"] = apply_mode_;
     j["experiments"] = experiments_;
     j["changed_file_rows"] = changed_file_rows_;
+    j["favourite_editor"] = favourite_editor_;
     j["diff_cards"] = diff_cards_;
     j["diff_layout"] = diff_layout_;
     j["diff_colors"] = diff_colors_;
@@ -1436,6 +1438,14 @@ bool Settings::get_changed_file_rows() const { return changed_file_rows_; }
 void Settings::set_changed_file_rows(bool on) {
     if (on == changed_file_rows_) return;
     changed_file_rows_ = on;
+    request_save();
+}
+const std::string& Settings::get_favourite_editor() const {
+    return favourite_editor_;
+}
+void Settings::set_favourite_editor(const std::string& id) {
+    if (id == favourite_editor_) return;
+    favourite_editor_ = id;
     request_save();
 }
 const std::string& Settings::get_apply_mode() const { return apply_mode_; }

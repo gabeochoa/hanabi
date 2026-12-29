@@ -103,6 +103,7 @@ CLASS = {
     "experiments": ("settings", ("send_chords", "node_picker_kinds",
                                    "element_table_tools", "pinch_pane_zoom")),
     "changed_file_rows": ("settings", "changed_file_rows"),
+    "favourite_editor": ("settings", "favourite_editor"),
     "diff_cards": ("settings", "diff_cards"),
     "diff_layout": ("settings", "diff_layout"),
     "diff_colors": ("settings", "diff_colors"),

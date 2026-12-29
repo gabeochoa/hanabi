@@ -2060,6 +2060,23 @@ struct AppComponent : public afterhours::BaseComponent {
     // because the press leaves focus at ROOT (afterhours_gaps #599), so the
     // row's listener sets this and the panel reopens itself.
     bool changesStayOpen = false;
+    // What Cmd+O would open, published by the pane that folds the
+    // changed files: the most recent one verified on this disk, and
+    // the line its last change sits on. The signature is the fold's,
+    // so streaming prose doesn't re-read files from disk.
+    struct EditorTarget {
+        std::string session;
+        std::size_t signature = 0;
+        std::string path;
+        int line = 0;
+        // The panel's own file, checked the same way and kept apart:
+        // the chord always means the most recent local file, whatever
+        // the panel happens to be showing.
+        std::string checkedKey;
+        std::string checkedPath;
+        int checkedLine = 0;
+    };
+    EditorTarget editorTarget;
     // The context meter's popover (the reference's ContextPopover): how full
     // the window is, and -- with Appearance's Full context detail on, or the
     // Details disclosure opened for this showing -- the ledger the attach

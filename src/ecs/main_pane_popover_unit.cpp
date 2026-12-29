@@ -2179,6 +2179,28 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
     for (const auto& f : files)
         if (f.key == app.changesFileKey) file = &f;
     if (file == nullptr) app.changesFileKey.clear();
+    // Whether this file is really here, checked once per file the
+    // reader opens rather than once per frame the panel draws.
+    const std::string checkKey =
+        file == nullptr
+            ? std::string()
+            : file->key + "\n" + std::to_string(file->edits.size()) + ":" +
+                  std::to_string(file->edits.empty()
+                                     ? 0
+                                     : file->edits.back().newText.size());
+    if (file != nullptr && app.editorTarget.checkedKey != checkKey) {
+        app.editorTarget.checkedKey = checkKey;
+        app.editorTarget.checkedPath.clear();
+        app.editorTarget.checkedLine = 0;
+        if (const auto line = editor_line_for(*file)) {
+            app.editorTarget.checkedPath = file->path;
+            app.editorTarget.checkedLine = *line;
+        }
+    }
+    const hanabi::editor::Editor* editor =
+        file != nullptr && !app.editorTarget.checkedPath.empty()
+            ? hanabi::editor::favourite(Settings::get().get_favourite_editor())
+            : nullptr;
 
     constexpr float kPopW = 520.0f;
     constexpr float kRowH = 26.0f;
@@ -2246,7 +2268,8 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             }
         }
     } else
-        popH += 26.0f + kLineH * static_cast<float>(drawnLines) + (clipped ? 18.0f : 0.0f);
+        popH += 26.0f + (editor != nullptr ? 34.0f : 0.0f) +
+                kLineH * static_cast<float>(drawnLines) + (clipped ? 18.0f : 0.0f);
 
     const auto previousSurface = ctx.theme.surface;
     ctx.theme.surface = theme::panel_bg_2();
@@ -2445,6 +2468,65 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             app.changesShowWhole = !app.changesShowWhole;
             app.changesStayOpen = true;
         });
+    }
+    if (editor != nullptr) {
+        // The escape hatch, only where it can work: this file is on
+        // this disk and still carries the thread's last change to it.
+        // A file that lives elsewhere gets no row at all, rather than
+        // a button that opens whatever shares its name here.
+        auto openBar = div(ctx, mk(pop.ent(), 4),
+            ComponentConfig{}
+                .with_size(ComponentSize{percent(1.0f), pixels(34)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_debug_name("changes_editor_bar"));
+        const std::string label =
+            "Open in " + editor->label +
+            (hanabi::editor::takes_a_line(editor->how)
+                 ? "   \xc2\xb7   line " +
+                       std::to_string(app.editorTarget.checkedLine)
+                 : std::string());
+        auto openBtn = button(ctx, mk(openBar.ent(), 1),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{pixels(320), pixels(26)})
+                .with_transparent_bg()
+                .with_border(theme::accent(), pixels(1.0f))
+                .with_custom_text_color(theme::accent())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("changes_open_editor"));
+        hanabi::ui::act_on_press(
+            openBtn, [&app, picked = *editor,
+                      path = app.editorTarget.checkedPath,
+                      line = app.editorTarget.checkedLine] {
+                if (!hanabi::editor::open(picked, path, line))
+                    app.raise_toast("That file couldn't be opened in your editor",
+                                    "", AppComponent::ToastUndo::None);
+            });
+        auto revealBtn = button(ctx, mk(openBar.ent(), 2),
+            ComponentConfig{}
+                .with_label("Reveal in Finder")
+                .with_size(ComponentSize{pixels(140), pixels(26)})
+                .with_margin(Margin{.left = pixels(8)})
+                .with_transparent_bg()
+                .with_border(theme::border_raised(), pixels(1.0f))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("changes_reveal_finder"));
+        hanabi::ui::act_on_press(revealBtn,
+                                 [path = app.editorTarget.checkedPath] {
+                                     hanabi::editor::reveal(path);
+                                 });
     }
     for (int i = 0; i < drawnLines; ++i) {
         const Shown& l = shown[static_cast<std::size_t>(i)];

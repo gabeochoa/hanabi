@@ -21,6 +21,7 @@
 #include "companion_open.h"
 #include "sidebar_buckets.h"
 #include "../ui/link_detect.h"
+#include "../ui/editor_open.h"
 #include <algorithm>
 #include <fstream>
 
@@ -57,6 +58,15 @@ inline std::string conversation_on_screen(const AppComponent& app) {
     if (app.view != SmartView::Chat || !app.pane().openSession) return {};
     const std::string& id = app.pane().openSession->summary.id;
     return model::surface_of(id) ? std::string() : id;
+}
+
+// The file Cmd+O means: the one the focused pane published, while that
+// conversation is still the one on screen. A tab switch hasn't
+// necessarily republished yet, and opening the last thread's file
+// would be worse than a chord that waits a frame.
+inline bool editor_target_on_screen(const AppComponent& app) {
+    return !app.editorTarget.path.empty() &&
+           app.editorTarget.session == conversation_on_screen(app);
 }
 
 inline void open_settings_pane(AppComponent& app, const char* slug) {
@@ -446,6 +456,17 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             }
             break;
         }
+        case Command::OpenFavouriteEditor: {
+            if (!editor_target_on_screen(app)) break;
+            const auto* editor =
+                hanabi::editor::favourite(Settings::get().get_favourite_editor());
+            if (editor == nullptr ||
+                !hanabi::editor::open(*editor, app.editorTarget.path,
+                                      app.editorTarget.line))
+                app.raise_toast("That file couldn't be opened in your editor", "",
+                                AppComponent::ToastUndo::None);
+            break;
+        }
         case Command::ChooseModel:
             if (app.view == SmartView::Chat) app.modelPopoverOpen = !app.modelPopoverOpen;
             break;
@@ -750,6 +771,7 @@ struct System : afterhours::System<> {
             using C = hanabi::shortcuts::Command;
             enable(C::ExportAsMarkdown, conversation);
             enable(C::CopyConversation, conversation);
+            enable(C::OpenFavouriteEditor, editor_target_on_screen(*app));
             enable(C::ChooseModel, app->view == SmartView::Chat);
             enable(C::PreviousDay, conversation);
             enable(C::NextDay, conversation);

@@ -7124,6 +7124,40 @@ struct HandleExpectLinkOpenedCommand
     }
 };
 
+// expect_editor_handover <words> / expect_no_editor_handover <words>:
+// what HANABI_EDITOR_LOG recorded instead of launching (ui/editor_open.h).
+// The words are a substring, so a script names the editor, the line and
+// the path it means without spelling a helper's whole command.
+struct HandleExpectEditorHandoverCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        const bool absent = cmd.is("expect_no_editor_handover");
+        if (cmd.is_consumed() || (!cmd.is("expect_editor_handover") && !absent))
+            return;
+        const char* log = std::getenv("HANABI_EDITOR_LOG");
+        std::string got;
+        if (log != nullptr) {
+            std::ifstream in(log, std::ios::binary);
+            got.assign(std::istreambuf_iterator<char>(in),
+                       std::istreambuf_iterator<char>());
+        }
+        const std::string want = joined_args(cmd, 0);
+        const bool found = got.find(want) != std::string::npos;
+        if (found != absent) {
+            cmd.consume();
+            return;
+        }
+        if (!absent && cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("expect_editor_handover: log is '{}', {} '{}'", got,
+                             absent ? "should not hold" : "expected", want));
+    }
+};
+
 struct HandleExpectTabStateCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity& e,
@@ -7856,6 +7890,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectStarredCommand>());
     sm.register_update_system(std::make_unique<HandleExpectSettlementCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLinkOpenedCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectEditorHandoverCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMessageMenuLinkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectHaltCommand>());
     sm.register_update_system(std::make_unique<HandleExpectAccessCommand>());

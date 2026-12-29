@@ -85,6 +85,7 @@
 #include "../build_stamp.h"
 #include "bug_report_open.h"
 #include "../ui/link_detect.h"
+#include "../ui/editor_open.h"
 #include "../util/clipboard.h"
 #include "../ui/settings_transfer.h"
 #include "../line_spacing.h"
@@ -1943,6 +1944,35 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const bool on = Settings::get().get_changed_file_rows();
         real_switch(ctx, parent, 781, on, "settings_changed_file_rows",
                     [](bool v) { Settings::get().set_changed_file_rows(v); });
+    }
+
+    // Only the editors this Mac has, the way the font row only lists
+    // faces it has. The pick is what Cmd+O and the changed-file panel
+    // open; a reader who never picked gets the first editor found.
+    void render_favourite_editor_row(UIContext<InputAction>& ctx, Entity& parent,
+                                     AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Favourite editor",
+                 "settings_favourite_editor_label");
+        const auto& editors = hanabi::editor::detected();
+        if (editors.empty()) return;
+        const auto* picked =
+            hanabi::editor::favourite(editors, Settings::get().get_favourite_editor());
+        std::vector<std::string> labels, ids;
+        int cur = 0;
+        for (const auto& e : editors) {
+            if (picked != nullptr && e.id == picked->id)
+                cur = static_cast<int>(ids.size());
+            labels.push_back(e.label);
+            ids.push_back(e.id);
+        }
+        real_segmented(ctx, parent, row_element_id(1), labels, cur,
+                       "settings_favourite_editor",
+                       [ids](int i) {
+                           Settings::get().set_favourite_editor(
+                               ids[static_cast<size_t>(i)]);
+                       },
+                       ids);
     }
 
     void render_send_chords_row(UIContext<InputAction>& ctx, Entity& parent,

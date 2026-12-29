@@ -883,6 +883,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "auto_name_threads") render_auto_name_threads_row(ctx, parent, app);
     else if (id == "send_chords") render_send_chords_row(ctx, parent, app);
     else if (id == "changed_file_rows") render_changed_file_rows_row(ctx, parent, app);
+    else if (id == "favourite_editor") render_favourite_editor_row(ctx, parent, app);
     else if (id == "diff_cards") render_diff_cards_row(ctx, parent, app);
     else if (id == "diff_layout") render_diff_layout_row(ctx, parent, app);
     else if (id == "diff_hide_whitespace") render_diff_hide_whitespace_row(ctx, parent, app);

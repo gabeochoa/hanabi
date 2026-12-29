@@ -141,6 +141,7 @@
 #include "../ui/share.h"
 #include "../ui/send_chords.h"
 #include "../ui/changed_files.h"
+#include "../ui/editor_open.h"
 #include "../ui/unified_diff.h"
 #include "../ui/diff_view.h"
 #include "../ui/md_table_ops.h"
@@ -3786,6 +3787,47 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             memo->signature = sig;
         }
         return memo->files;
+    }
+
+    // The line one changed file was last changed on, when that file is
+    // really here (ui/editor_open.h verifies the change against the
+    // disk, so a same-named checkout doesn't qualify).
+    static std::optional<int> editor_line_for(const api::changes::File& f) {
+        std::vector<std::string> changes;
+        for (auto it = f.edits.rbegin(); it != f.edits.rend(); ++it)
+            changes.push_back(it->newText);
+        return hanabi::editor::local_line(f.path, changes);
+    }
+
+    // Publish what Cmd+O means for this conversation. The disk is read
+    // only when the fold itself moved, and only for the most recent
+    // files: the chord means recent work, and the panel checks any
+    // older file the reader actually opens.
+    static void note_editor_target(AppComponent& app, const std::string& session,
+                                   const std::vector<api::changes::File>& files) {
+        std::size_t sig = files.size() + 1;
+        for (const auto& f : files) {
+            sig = sig * 1000003u + f.path.size() * 31u + f.edits.size() * 7u +
+                  (f.edits.empty() ? 0 : f.edits.back().newText.size());
+            for (const unsigned char c : f.path) sig = sig * 131u + c;
+        }
+        auto& target = app.editorTarget;
+        if (target.session == session && target.signature == sig) return;
+        target.session = session;
+        target.signature = sig;
+        target.path.clear();
+        target.line = 0;
+        target.checkedKey.clear();
+        target.checkedPath.clear();
+        target.checkedLine = 0;
+        for (const auto& f : files) {
+            if (&f - &files.front() >= 32) break;
+            if (const auto line = editor_line_for(f)) {
+                target.path = f.path;
+                target.line = *line;
+                break;
+            }
+        }
     }
 
     int64_t newest_seq_for(const api::Session& session, std::uint64_t revision) {

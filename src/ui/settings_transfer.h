@@ -68,6 +68,7 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "diff_colors",
     "diff_hide_whitespace",
     "changed_file_rows",
+    "favourite_editor",
     "send_chords",
     "send_key",
     "native_diff_companion",

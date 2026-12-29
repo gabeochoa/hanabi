@@ -35,6 +35,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <future>
 #include <map>
@@ -3637,7 +3638,7 @@ class MockClient : public Client {
         "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
         "HANABI_MODEL_DEMO", "HANABI_DISPLAY_DEMO", "HANABI_COMPACT_DEMO", "HANABI_COMPOSER_DEMO",
         "HANABI_ARTIFACT_DEMO",    "HANABI_MOCK_ARTIFACT_FAIL_ONCE",
-        "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
+        "HANABI_CHANGES_DEMO", "HANABI_EDITOR_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
         "HANABI_ELEMENTS_DEMO", "HANABI_ELEMENTS_KINDS", "HANABI_ELEMENTS_CHART", "HANABI_ELEMENTS_TREE",
         "HANABI_MOCK_SNOOZES",     "HANABI_MOCK_INBOX_GET", "HANABI_MOCK_INBOX_POST",
         "HANABI_MOCK_ROW_CLOCKS",    "HANABI_MOCK_JOURNAL",
@@ -4343,6 +4344,73 @@ class MockClient : public Client {
                      {"old_string", "a"},
                      {"new_string", "b"}},
                     "failed"));
+            }
+            // HANABI_EDITOR_DEMO=<a /tmp folder>: a thread that changed
+            // two files by absolute path. The mock writes both, invented:
+            // one still carries the thread's last change on line 14, and
+            // the other is a same-named checkout that doesn't, which is
+            // the file the editor handover must refuse.
+            if (const char* demo = std::getenv("HANABI_EDITOR_DEMO");
+                demo != nullptr && std::string(demo).starts_with("/tmp/")) {
+                const std::string dir = std::string(demo) + "/orchard";
+                std::error_code ec;
+                std::filesystem::create_directories(dir, ec);
+                const std::string local = dir + "/irrigate.ts";
+                const std::string twin = dir + "/ledger.ts";
+                {
+                    std::ofstream out(local, std::ios::trunc);
+                    out << "// How much water each orchard plot needs this week.\n"
+                           "\n"
+                           "export type Plot = {\n"
+                           "  name: string;\n"
+                           "  trees: number;\n"
+                           "  litresPerTree: number;\n"
+                           "};\n"
+                           "\n"
+                           "const DRY_WEEK = 1.25;\n"
+                           "\n"
+                           "export function need(plot: Plot, daysLeft: number) {\n"
+                           "  const base = plot.trees * plot.litresPerTree;\n"
+                           "  const delta = base * DRY_WEEK - base;\n"
+                           "  const share = daysLeft / 30;\n"
+                           "  return Math.round(delta * share * 100) / 100;\n"
+                           "}\n"
+                           "\n"
+                           "export function total(plots: Plot[], daysLeft: number) {\n"
+                           "  return plots.reduce((sum, p) => sum + need(p, daysLeft), 0);\n"
+                           "}\n";
+                }
+                {
+                    std::ofstream out(twin, std::ios::trunc);
+                    out << "// A different checkout of the ledger.\n"
+                           "export const entries = [];\n";
+                }
+                const auto edit = [&](const char* id, const std::string& path,
+                                      const char* was, const char* now) {
+                    Message m;
+                    m.id = id;
+                    m.role = Role::Tool;
+                    m.kind = EventKind::ToolCall;
+                    m.subtitle = "edit";
+                    m.text = path;
+                    m.tool_status = "completed";
+                    m.tool_input =
+                        nlohmann::json{{"file_path", path},
+                                       {"old_string", was},
+                                       {"new_string", now}}
+                            .dump();
+                    m.created_at = mins_ago(12);
+                    return m;
+                };
+                s.messages.push_back(edit(
+                    "c-editor-local", local, "  return delta;\n",
+                    "  const share = daysLeft / 30;\n"
+                    "  return Math.round(delta * share * 100) / 100;\n"));
+                // Most recent, so a chord that only checked the first
+                // file, or only checked that a path exists, gets caught.
+                s.messages.push_back(edit(
+                    "c-editor-twin", twin, "export const entries = [];\n",
+                    "export const entries = loadEntries();\n"));
             }
             if (std::getenv("HANABI_COMPACT_DEMO") != nullptr) {
                 Message c;
