@@ -14,10 +14,14 @@
 #include <vector>
 
 #include "../api/types.h"
+#include "delivery_state.h"
 
 namespace hanabi::composer_queue {
 
-enum class Kind { Server, Outgoing, Held };
+// Local is its own kind because it used to borrow Outgoing's word: a
+// message waiting for a free slot on this Mac hasn't travelled
+// anywhere, and calling it "sending" was simply untrue.
+enum class Kind { Server, Outgoing, Local, Held };
 
 struct Row {
     Kind kind = Kind::Server;
@@ -29,7 +33,31 @@ struct Row {
     std::string author_id;
     std::string author_name;
     std::vector<api::Attachment> files;
+    bool steering = false;
 };
+
+// What the card says about where the message stands. A row the server
+// holds names when the run will read it, which is the whole question
+// a queue raises; the card used to offer Send now and Edit without
+// ever answering it.
+inline std::string delivery_label(const Row& row) {
+    switch (row.kind) {
+        case Kind::Server:
+            if (row.apply == api::Apply::AfterToolRound)
+                return "Steer \xc2\xb7 next tool round";
+            return delivery::boundary(row.apply);
+        case Kind::Outgoing:
+            return delivery::with_boundary(row.steering, row.apply,
+                                           "Sending\xe2\x80\xa6");
+        case Kind::Local:
+            return row.steering
+                       ? delivery::with_boundary(true, row.apply, "On this Mac")
+                       : std::string("Queued on this Mac");
+        case Kind::Held:
+            return "held while you edit";
+    }
+    return {};
+}
 
 inline bool blank(const std::string& text, const std::vector<api::Attachment>& files) {
     if (!files.empty()) return false;
@@ -50,6 +78,9 @@ struct Outgoing {
     // from another refetch may show it first; the id keeps that from
     // becoming two rows.
     std::uint64_t confirmed_input = 0;
+    // False while it waits for a slot on this Mac; true once it's on
+    // its way to the server's queue.
+    bool travelling = true;
 };
 
 inline std::vector<Row> rows(const std::vector<api::QueuedInput>& server,
@@ -62,7 +93,7 @@ inline std::vector<Row> rows(const std::vector<api::QueuedInput>& server,
         if (held != nullptr && held->input == q.input) continue;
         if (blank(q.text, q.files)) continue;
         out.push_back({Kind::Server, q.input, 0, q.text, q.full_text, q.apply,
-                       q.author_id, q.author_name, q.files});
+                       q.author_id, q.author_name, q.files, true});
     }
     bool edit_travelling = false;
     for (const auto& o : outgoing) {
@@ -75,7 +106,7 @@ inline std::vector<Row> rows(const std::vector<api::QueuedInput>& server,
     }
     if (held != nullptr && !edit_travelling)
         out.push_back({Kind::Held, held->input, 0, held->original, true, held->apply,
-                       "", "", {}});
+                       "", "", {}, true});
     for (const auto& o : outgoing) {
         if (blank(o.message.text, o.message.attachments)) continue;
         bool on_server = false;
@@ -92,9 +123,11 @@ inline std::vector<Row> rows(const std::vector<api::QueuedInput>& server,
         // if the pane's snapshot is older. Drawing it as "sending" would
         // take Edit and Remove away until an arbitrary refetch landed.
         const bool confirmed = o.confirmed_input != 0;
-        out.push_back({confirmed ? Kind::Server : Kind::Outgoing,
+        out.push_back({confirmed ? Kind::Server
+                                 : o.travelling ? Kind::Outgoing : Kind::Local,
                        o.confirmed_input, o.local, o.message.text, true,
-                       o.message.apply, "", "", o.message.attachments});
+                       o.message.apply, "", "", o.message.attachments,
+                       confirmed || o.message.steering});
     }
     return out;
 }

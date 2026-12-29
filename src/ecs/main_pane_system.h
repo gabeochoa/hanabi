@@ -2750,6 +2750,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     // boundary; an idle one streams, because there's a reply to read.
     static void dispatch_message(AppComponent& app, api::OutgoingMessage message) {
         const std::string id = message.target.session_id;
+        // Written into a running turn, whatever route takes it from
+        // here. The label and the retry both read this, so it's
+        // stamped at the one door every send comes through.
+        if (!id.empty() && running_for(app, message.target))
+            message.steering = true;
         if (app.clearArmed.count(id) != 0) {
             app.clearArmed.erase(id);
             AppComponent::QueueJob job;
@@ -2801,6 +2806,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         message.text = words;
         message.target = target;
         message.apply = held.apply;
+        message.steering = running_for(app, target);
         message.local_id = api::attachments::make_local_id();
         if (app.client_for(target.session_id) &&
             app.client_for(target.session_id)->supports_server_queue() &&

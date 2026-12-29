@@ -242,6 +242,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.sendPending = false;
     app.sendSessionId.clear();
     app.optimisticSendId.clear();
+    app.optimisticSteerId.clear();
     // The old endpoint's outbox stays on its disk namespace. This one
     // enumerates its own, so a held prompt can't be replayed elsewhere.
     app.outboxRetry = {};

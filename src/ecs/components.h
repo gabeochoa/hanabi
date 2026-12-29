@@ -2285,6 +2285,7 @@ struct AppComponent : public afterhours::BaseComponent {
     std::future<api::Result<api::Message>> steerFuture;
     bool steerPending = false;
     std::string steerSessionId;  // which session the in-flight steer targets
+    std::string optimisticSteerId;  // its bubble, painted before the network
 
     // Reply async state (send_message into selectedId).
     std::future<api::Result<api::Message>> sendFuture;
@@ -2579,7 +2580,7 @@ struct AppComponent : public afterhours::BaseComponent {
                                                          const api::Session* session) const {
         std::vector<hanabi::composer_queue::Outgoing> outgoing;
         for (const auto& q : pendingSendQueue)
-            if (q.sessionId == id) outgoing.push_back({q.qid, q.message, q.closesEdit, q.confirmedInput});
+            if (q.sessionId == id) outgoing.push_back({q.qid, q.message, q.closesEdit, q.confirmedInput, q.outgoing});
         static const std::vector<api::QueuedInput> kNone;
         return hanabi::composer_queue::rows(
             session != nullptr && session->summary.id == id ? session->queue : kNone,

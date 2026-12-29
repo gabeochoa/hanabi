@@ -362,6 +362,29 @@ static void test_mock_input_starts_an_idle_session() {
     CHECK(running.value.queue[0].text == held.text);
 }
 
+// --- The HTTP body carries the message's identity on every route. -----------
+static void test_http_body_carries_the_idempotency_key() {
+    std::printf("test_http_body_carries_the_idempotency_key\n");
+    api::Config c;
+    const std::string body =
+        api::http_send_body(c, "s1", "skip those", "local-7");
+    CHECK(body.find("\"idempotency_key\":\"local-7\"") != std::string::npos);
+    CHECK(body.find("\"session_id\":\"s1\"") != std::string::npos);
+    CHECK(body.find("\"message\":\"skip those\"") != std::string::npos);
+    // The key keeps its spelling when the mapped fields don't, because a
+    // server that deduplicates has to know where to look.
+    c.field_prompt = "prompt";
+    c.field_session_id = "thread";
+    const std::string mapped = api::http_send_body(c, "s1", "x", "local-7");
+    CHECK(mapped.find("\"prompt\":\"x\"") != std::string::npos);
+    CHECK(mapped.find("\"idempotency_key\":\"local-7\"") != std::string::npos);
+    // A kickoff names no session, and a text-only call invents no key.
+    const std::string kickoff = api::http_send_body(c, "", "start", "local-8");
+    CHECK(kickoff.find("thread") == std::string::npos);
+    CHECK(api::http_send_body(c, "s1", "x", "").find("idempotency") ==
+          std::string::npos);
+}
+
 int main() {
     std::printf("=== test_send ===\n");
     test_supports_send();
@@ -381,6 +404,7 @@ int main() {
     test_http_create_refuses_attachments();
     test_http_create_plain_reaches_transport();
     test_mock_input_starts_an_idle_session();
+    test_http_body_carries_the_idempotency_key();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

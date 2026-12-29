@@ -3268,7 +3268,7 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
         const float h = queued_row_h(row, expanded);
         const theme::Color fill = theme::over_opacity(
             theme::roles().tab_ink, theme::canvas(),
-            row.kind == Kind::Outgoing ? 0.06 : 0.045);
+            row.kind == Kind::Outgoing || row.kind == Kind::Local ? 0.06 : 0.045);
         auto card = div(ctx, mk(parent, slot++),
             ComponentConfig{}
                 .with_size(ComponentSize{pixels(std::max(0.0f, paneW - 28.0f)), pixels(h)})
@@ -3283,10 +3283,17 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
                 .with_corner_radius(9.0f)
                 .with_debug_name("queued_card_" + std::to_string(i)));
         const bool server = row.kind == Kind::Server && canOps;
-        float controls = 10.0f;
+        std::string delivery = hanabi::composer_queue::delivery_label(row);
+        // A narrow pane keeps the boundary and drops the explanation,
+        // the same bargain Deliver now already makes with its label.
+        if (paneW < 520.0f && row.kind == Kind::Server &&
+            row.apply == api::Apply::AfterToolRound)
+            delivery = "Steer";
+        const float deliveryW =
+            theme::text_px(delivery, theme::type::MICRO) + 12.0f;
+        float controls = 10.0f + deliveryW + 10.0f;
         if (server) controls += 62.0f + 36.0f + 22.0f + (hanabi::composer_queue::expandable(row) ? 40.0f : 0.0f);
-        if (static_cast<int>(i) == deliverAt) controls += paneW < 420.0f ? 24.0f : 86.0f;
-        if (row.kind != Kind::Server) controls += 130.0f;
+        if (static_cast<int>(i) == deliverAt && server) controls += paneW < 420.0f ? 24.0f : 86.0f;
         std::string words = row.text;
         if (words.empty() && !row.files.empty()) words = row.files.front().name;
         if (!row.author_name.empty()) words = row.author_name + ": " + words;
@@ -3313,32 +3320,17 @@ void MainPaneSystem::render_queue(UIContext<InputAction>& ctx, Entity& parent,
         } else {
             div(ctx, mk(card.ent(), 1), textCfg);
         }
-        if (row.kind == Kind::Held) {
-            div(ctx, mk(card.ent(), 8),
-                ComponentConfig{}
-                    .with_label("held while you edit")
-                    .with_size(ComponentSize{pixels(120), pixels(20)})
-                    .with_margin(Margin{.left = pixels(10)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::MICRO)
-                    .with_alignment(TextAlignment::Right)
-                    .with_debug_name("queued_held_" + std::to_string(i)));
-            continue;
-        }
-        if (row.kind == Kind::Outgoing) {
-            div(ctx, mk(card.ent(), 8),
-                ComponentConfig{}
-                    .with_label("sending\xe2\x80\xa6")
-                    .with_size(ComponentSize{pixels(120), pixels(20)})
-                    .with_margin(Margin{.left = pixels(10)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_secondary())
-                    .with_font_size(theme::type::MICRO)
-                    .with_alignment(TextAlignment::Right)
-                    .with_debug_name("queued_sending_" + std::to_string(i)));
-            continue;
-        }
+        div(ctx, mk(card.ent(), 8),
+            ComponentConfig{}
+                .with_label(delivery)
+                .with_size(ComponentSize{pixels(deliveryW), pixels(20)})
+                .with_margin(Margin{.left = pixels(10)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::MICRO)
+                .with_alignment(TextAlignment::Right)
+                .with_debug_name("queued_delivery_" + std::to_string(i)));
+        if (row.kind != Kind::Server) continue;
         if (!canOps) continue;
         const auto queue_job = [&](api::QueueOpKind op) {
             AppComponent::QueueJob job;

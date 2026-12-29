@@ -823,6 +823,22 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                         break;
                     }
                 }
+                // A transcript that didn't say whether a turn is
+                // running takes the catalog's word for it. The HTTP
+                // transcript used to say nothing at all, which left
+                // the open summary Unknown and steering unreachable
+                // on a thread the catalog plainly called running.
+                for (Pane& pane : app.panes) {
+                    if (!pane.openSession ||
+                        pane.openSession->summary.state != api::ThreadState::Unknown)
+                        continue;
+                    for (const api::SessionSummary& row : app.sessions)
+                        if (row.id == pane.openSession->summary.id) {
+                            pane.openSession->summary.state = row.state;
+                            pane.openSession->summary.tag = row.tag;
+                            break;
+                        }
+                }
                 app.listState = LoadState::Loaded;
                 app.listError.clear();
                 app.listFailureNoticed = false;
@@ -984,6 +1000,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         }
     if (steerRequest != nullptr && !app.steerPending) {
         api::OutgoingMessage message = std::move(**steerRequest);
+        message.steering = true;
         const std::string id = message.target.session_id;
         steerRequest->reset();
         // The composer already stamped the boundary; running is not
@@ -995,9 +1012,18 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         } else if (app.client_for(id)->supports_stream()) {
             app.requestStream = std::move(message);
         } else {
+            // The synchronous steer gets exactly what an ordinary send
+            // gets: the words on disk first, a bubble on screen, and a
+            // resolver that says what became of them. It used to get
+            // none of the three -- nothing appeared until the server
+            // answered, and a dropped connection took the message with
+            // it, leaving only an error nobody drew.
+            const bool fromOutbox = claim_outbox_dispatch(app, id, message);
+            api::disk_cache::outbox_begin_delivery_async(id, message);
             app.steerPending = true;
             app.steerSessionId = id;
             app.sendingMessage = message;
+            app.optimisticSteerId = paint_optimistic(app, message, fromOutbox);
             std::shared_ptr<api::Client> c = app.client;
             if (std::getenv("HANABI_DUMP"))
                 fprintf(stderr,
@@ -1018,29 +1044,44 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
             app.steerPending = false;
             api::OutgoingMessage sent = std::move(app.sendingMessage);
             app.sendingMessage = {};
-            const std::string userText = sent.text;
             Pane* pane = target_transcript(app, sent);
             if (r.ok) {
-                app.requestListRefresh = true;
                 if (pane != nullptr) {
-                    api::Message um;
-                    um.role = api::Role::User;
-                    um.id = app.steerSessionId + "-u" +
-                            std::to_string(pane->openSession->messages.size());
-                    um.text = userText;
-                    um.local_id = sent.local_id;
-                    um.attachments = sent.attachments;
-                    um.created_at = r.value.created_at;
+                    mark_optimistic(pane, app.optimisticSteerId,
+                                    api::SyncState::Synced);
                     const std::size_t first =
                         pane->openSession->messages.size();
-                    pane->openSession->messages.push_back(std::move(um));
+                    if (app.optimisticSteerId.empty()) {
+                        api::Message um;
+                        um.role = api::Role::User;
+                        um.id = sent.local_id.empty()
+                                    ? app.steerSessionId + "-u" +
+                                          std::to_string(first)
+                                    : app.steerSessionId + "-u:" + sent.local_id;
+                        um.text = sent.text;
+                        stamp_delivery(um, sent);
+                        um.created_at = r.value.created_at;
+                        um.sync = api::SyncState::Synced;
+                        pane->openSession->messages.push_back(std::move(um));
+                    }
                     pane->openSession->messages.push_back(r.value);
-                    pane->note_transcript_append(first, 2);
+                    pane->note_transcript_append(
+                        first, pane->openSession->messages.size() - first);
                     app.transcriptCache.put(*pane->openSession);
                 }
-            } else if (pane != nullptr) {
-                pane->transcriptError = r.error;
+                api::disk_cache::outbox_remove_message_async(
+                    app.steerSessionId, sent.local_id);
+                app.outboxRetry.confirmed(app.steerSessionId, sent);
+                release_sent_attachments(sent, pane);
+                app.requestListRefresh = true;
+            } else {
+                mark_optimistic(pane, app.optimisticSteerId,
+                                api::SyncState::Failed);
+                if (pane != nullptr) pane->transcriptError = r.error;
+                note_outbox_failure(app, app.steerSessionId, sent,
+                                    api::SendFailureKind::Retryable);
             }
+            app.optimisticSteerId.clear();
         }
     }
 
@@ -1731,29 +1772,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         const bool fromOutbox = claim_outbox_dispatch(app, id, message);
         api::disk_cache::outbox_begin_delivery_async(id, message);
         app.sendingMessage = message;
-        app.optimisticSendId.clear();
-        Pane* pane = target_transcript(app, message);
-        if (pane != nullptr) {
-            if (fromOutbox && adopt_local_bubble(*pane, message,
-                                                app.optimisticSendId)) {
-                pane->scrollBottomPending = id;
-            } else {
-                api::Message um;
-                um.role = api::Role::User;
-                um.id = id + "-u" +
-                        std::to_string(pane->openSession->messages.size());
-                um.text = message.text;
-                um.local_id = message.local_id;
-                um.attachments = message.attachments;
-                um.created_at = static_cast<int64_t>(std::time(nullptr));
-                um.sync = api::SyncState::Persisting;
-                app.optimisticSendId = um.id;
-                const std::size_t first = pane->openSession->messages.size();
-                pane->openSession->messages.push_back(std::move(um));
-                pane->note_transcript_append(first, 1);
-                pane->scrollBottomPending = id;
-            }
-        }
+        app.optimisticSendId = paint_optimistic(app, message, fromOutbox);
         std::shared_ptr<api::Client> c = app.client;
         app.sendFuture = std::async(std::launch::async, [c, id, message] {
             api::disk_cache::flush_draft_writes();
@@ -1782,8 +1801,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
                                 std::to_string(
                                     pane->openSession->messages.size());
                         um.text = userText;
-                        um.local_id = sent.local_id;
-                        um.attachments = sent.attachments;
+                        stamp_delivery(um, sent);
                         um.created_at = r.value.created_at;
                         um.sync = api::SyncState::Synced;
                         pane->openSession->messages.push_back(std::move(um));

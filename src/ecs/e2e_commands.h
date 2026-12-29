@@ -87,6 +87,7 @@
 #include "bug_report_open.h"
 #include "../build_stamp.h"
 #include "../native_capture_probe.h"
+#include "../native_e2e_guard.h"
 #include "capture_marker_system.h"
 #include "../native_menu.h"
 #include "../util/capture_clock.h"
@@ -2850,7 +2851,7 @@ struct HandleCaptureReceiptCommand
 // doesn't have -- the strip between two panes has to stay flat, which is
 // what an unclipped transcript child would paint over, and no frame
 // since presented_begin may have overrun Sokol at all. Same gate as
-// capture_receipt: the offline mock, in a real window.
+// capture_receipt: the offline mock or a loopback fixture, in a real window.
 struct HandlePresentedCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     static const afterhours::Entity* painted(const std::string& name) {
@@ -2914,9 +2915,15 @@ struct HandlePresentedCommand
         if (!begin && !expect && !flat && !capture && !census && !buffers) return;
         const ecs::AppComponent* app = app_component();
         const std::string backend = app ? app->backend_label : std::string("none");
-        if (backend != "mock") {
+        // The mock, or the one http run the windowed guard lets start: a
+        // literal loopback server the script owns, in a private fixture.
+        // The guard decides, here as at launch, so the two can't drift.
+        if (backend != "mock" &&
+            !(backend == "http" &&
+              !hanabi::native_e2e::refusal(hanabi::native_e2e::from_process()))) {
             cmd.fail(std::format("the presented commands refuse a '{}' backend: "
-                                 "drawable pixels may only be read from the offline mock",
+                                 "drawable pixels may only be read from the offline mock "
+                                 "or a loopback fixture the windowed guard admitted",
                                  backend));
             return;
         }
@@ -5109,6 +5116,8 @@ inline void register_hanabi_pre_handlers(afterhours::SystemManager& sm) {
 //                                             an attachment called <name>
 //   expect_outbox_retry_count <id> <n>        the retry queue holds <n> entries
 //                                             for <id>
+//   expect_message_count <n> <text...>        exactly <n> rows in the open
+//                                             transcript carry those words
 //   expect_mock_outbound_calls <n>            the mock has been asked to
 //                                             send/steer/create <n> times
 //   expect_mock_created_at_calls <n>          the mock has been asked for
@@ -7547,6 +7556,44 @@ struct HandleExpectOutboxRetryCountCommand
     }
 };
 
+// Exactly how many rows carry these words. expect_text can't say it --
+// a duplicate satisfies it just as well as one copy does, and a
+// message that came back twice after a retry is the failure this
+// exists to catch.
+struct HandleExpectMessageCountCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_message_count")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_message_count requires <n> <text>");
+            return;
+        }
+        ecs::AppComponent* app = app_component();
+        if (app == nullptr || !app->pane().openSession) {
+            cmd.fail("expect_message_count: no open transcript");
+            return;
+        }
+        const std::string want = joined_args(cmd, 1);
+        std::size_t have = 0;
+        for (const auto& m : app->pane().openSession->messages)
+            if (m.text == want) ++have;
+        const auto expected =
+            static_cast<std::size_t>(std::atoi(cmd.arg(0).c_str()));
+        if (have == expected) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("the transcript holds {} row(s) saying '{}', "
+                             "expected {}", have, want, expected));
+    }
+};
+
 struct HandleExpectInkTextCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     std::uint64_t ticket_ = 0;
@@ -7842,6 +7889,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectToastCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxAttachmentCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxRetryCountCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectMessageCountCommand>());
     sm.register_update_system(std::make_unique<HandleExpectBackendTuningCommand>());
     sm.register_update_system(std::make_unique<HandleExpectBackendCompactionCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCompactionKeysEqualCommand>());

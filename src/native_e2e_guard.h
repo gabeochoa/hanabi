@@ -16,7 +16,12 @@
 // the knobs the scripted-UI runner already sets for every script
 // (scripts/run_ui_tests.sh): the backend must be named mock EXPLICITLY (an
 // unset HANABI_BACKEND is "whatever the config file and the token store
-// say", which is the person's real account); HOME must be a private root --
+// say", which is the person's real account), or http aimed at a literal
+// 127.0.0.1 address the run itself was given, with no service discovery
+// or named endpoint beside it and the endpoints file inside the fixture:
+// that is a server the script owns, and it is the only way a window can
+// prove what a dropped connection does, because the mock cannot drop one.
+// HOME must be a private root --
 // an existing directory that, with symlinks and `..` resolved, is neither
 // the login user's home nor inside it; and every store the app reads or
 // writes -- HANABI_CONFIG, HANABI_CACHE_DIR, HANABI_TOKEN_FILE -- must
@@ -53,6 +58,11 @@ struct Env {
     std::string config;      // HANABI_CONFIG, weakly canonical ("" when unset)
     std::string cache_dir;   // HANABI_CACHE_DIR, weakly canonical
     std::string token_file;  // HANABI_TOKEN_FILE, weakly canonical
+    std::string settings_json;  // HANABI_SETTINGS_JSON, weakly canonical
+    std::string base_url;    // HANABI_API_BASE_URL, else HANABI_BASE_URL
+    std::string auth_base_url;
+    std::string butterfly_url;
+    std::string backend_endpoint;
     bool resolve_failed = false;  // a set path that could not be canonicalised
     std::string resolve_failed_key;
 };
@@ -85,6 +95,30 @@ inline bool is_private_pasteboard_name(std::string_view name) {
            name.substr(0, kPrivatePasteboardPrefix.size()) == kPrivatePasteboardPrefix;
 }
 
+// A literal loopback HTTP origin and nothing else: no hostname to resolve,
+// no userinfo to hide one in, no query or fragment, a port a server the
+// run started could actually be listening on.
+inline bool is_loopback_http(std::string_view url) {
+    constexpr std::string_view kPrefix = "http://127.0.0.1:";
+    if (url.substr(0, kPrefix.size()) != kPrefix) return false;
+    std::string_view rest = url.substr(kPrefix.size());
+    std::size_t digits = 0;
+    int port = 0;
+    while (digits < rest.size() && rest[digits] >= '0' && rest[digits] <= '9') {
+        port = port * 10 + (rest[digits] - '0');
+        if (port > 65535) return false;
+        ++digits;
+    }
+    if (digits == 0 || port == 0) return false;
+    rest = rest.substr(digits);
+    if (!rest.empty() && rest.front() != '/') return false;
+    for (const char c : rest)
+        if (c == '?' || c == '#' || c == '\\' || c == ' ' ||
+            static_cast<unsigned char>(c) < 0x20)
+            return false;
+    return true;
+}
+
 inline Env from_process() {
     namespace fs = std::filesystem;
     Env e;
@@ -112,16 +146,36 @@ inline Env from_process() {
     resolve("HANABI_CONFIG", e.config);
     resolve("HANABI_CACHE_DIR", e.cache_dir);
     resolve("HANABI_TOKEN_FILE", e.token_file);
+    resolve("HANABI_SETTINGS_JSON", e.settings_json);
+    e.base_url = env_or_empty("HANABI_API_BASE_URL");
+    if (e.base_url.empty()) e.base_url = env_or_empty("HANABI_BASE_URL");
+    e.auth_base_url = env_or_empty("HANABI_AUTH_BASE_URL");
+    e.butterfly_url = env_or_empty("HANABI_BUTTERFLY_URL");
+    e.backend_endpoint = env_or_empty("HANABI_BACKEND_ENDPOINT");
     return e;
 }
 
 // Empty when the run may start; otherwise the reason it may not, in the
 // words printed to stderr.
 inline std::optional<std::string> refusal(const Env& e) {
-    if (e.backend != "mock")
-        return "HANABI_E2E_WINDOWED needs HANABI_BACKEND=mock, explicitly: native "
+    if (e.backend != "mock" && e.backend != "http")
+        return "HANABI_E2E_WINDOWED needs HANABI_BACKEND=mock, explicitly, or "
+               "http aimed at a loopback server the run owns: native "
                "input into a real window must not be able to reach a real "
                "backend (got '" + e.backend + "').";
+    if (e.backend == "http") {
+        if (!is_loopback_http(e.base_url))
+            return "HANABI_E2E_WINDOWED with HANABI_BACKEND=http needs a literal "
+                   "http://127.0.0.1:<port> base URL, and nothing else (got '" +
+                   e.base_url + "').";
+        if (!e.auth_base_url.empty() && !is_loopback_http(e.auth_base_url))
+            return "HANABI_E2E_WINDOWED refuses a non-loopback "
+                   "HANABI_AUTH_BASE_URL beside its loopback backend.";
+        if (!e.butterfly_url.empty() || !e.backend_endpoint.empty())
+            return "HANABI_E2E_WINDOWED refuses service discovery or a named "
+                   "endpoint beside its loopback backend: either could point "
+                   "the window somewhere the base URL didn't say.";
+    }
     if (e.resolve_failed)
         return "HANABI_E2E_WINDOWED could not resolve " + e.resolve_failed_key +
                " to a canonical path; refusing rather than guessing.";
@@ -146,6 +200,13 @@ inline std::optional<std::string> refusal(const Env& e) {
     if (auto why = must_be_inside_home("HANABI_CONFIG", e.config)) return why;
     if (auto why = must_be_inside_home("HANABI_CACHE_DIR", e.cache_dir)) return why;
     if (auto why = must_be_inside_home("HANABI_TOKEN_FILE", e.token_file)) return why;
+    // Only the http arm has to name it: the file is where endpoints could
+    // otherwise be found beside the loopback base URL, while a mock run is
+    // already pinned to the mock whatever the file says.
+    if (e.backend == "http") {
+        if (auto why = must_be_inside_home("HANABI_SETTINGS_JSON", e.settings_json))
+            return why;
+    }
     if (!is_private_pasteboard_name(e.pasteboard_name))
         return std::string("HANABI_E2E_WINDOWED needs HANABI_PASTEBOARD_NAME in the runner's "
                            "private namespace (hanabi-e2e-<script>-<pid>-<time>): the general, "

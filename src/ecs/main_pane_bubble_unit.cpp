@@ -35,6 +35,35 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
     // The verbs wait for the reply to settle: copying or quoting half
     // a sentence isn't a thing the row should offer, but its time is.
     const bool verbs = !live && (copied || retried || hovering || focused || raw);
+    // A message that didn't land carries its way back in the open. The
+    // hover verbs are for settled rows; making somebody discover an
+    // icon before they can resend their own words was the old bargain.
+    const bool deliveryRetry = isUser && retryable && msg &&
+                               hanabi::delivery::offers_retry(msg->sync);
+    const auto request_retry = [&](bool sameIdentity) {
+        if (!app || !pane || !pane->openSession) return;
+        app->requestRetrySessionId = pane->openSession->summary.id;
+        api::OutgoingMessage retry;
+        // The failed message keeps its identity, because that's what
+        // lets a server recognise the retry of a send whose answer was
+        // lost. Resending a settled message is a new message and mints
+        // a new one, or an idempotency key the server echoed back would
+        // turn it into a silent no-op.
+        retry.local_id = sameIdentity && !localId.empty()
+                             ? localId
+                             : api::attachments::make_local_id();
+        retry.text = rawText;
+        retry.attachments = attachments;
+        if (msg) {
+            retry.steering = msg->steering;
+            retry.apply = msg->apply;
+        }
+        retry.target = api::OutgoingTarget{paneIndex, pane->openSession->summary.id,
+                                            pane->openSession->summary.id};
+        if (!retry.attachments.empty()) retry.auto_retry = false;
+        app->requestRetryMessage = std::move(retry);
+        record_retried(key);
+    };
     auto bar = div(ctx, mk(turn, 8),
         ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(hanabi::transcript::kFooterVerb)})
@@ -74,7 +103,8 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
         // The date divider already names the day, so a narrow footer
         // keeps the clock whole instead of clipping "11:36 A" at the
         // pane edge. Verbs on hover take their room first.
-        const float avail = paneWidth - ((verbs || starred) ? 116.0f : 0.0f) - 14.0f;
+        const float avail = paneWidth - ((verbs || starred) ? 116.0f : 0.0f) -
+                            (deliveryRetry ? 64.0f : 0.0f) - 14.0f;
         if (avail < 36.0f) return;
         if (pending.empty() &&
             numeric_text::width(stamp, theme::type::CAPTION_PT, true) > avail)
@@ -97,6 +127,26 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
                 .with_debug_name("msg_time"));
         numeric_row(ctx, stampRow.ent(), stamp, 28.0f, stamp_ink(),
                     theme::type::CAPTION_PT, true, avail);
+        if (!deliveryRetry) return;
+        auto retry = button(
+            ctx, mk(bar.ent(), 21),
+            ComponentConfig{}
+                .with_label(retried ? "Queued" : "Retry")
+                .with_size(ComponentSize{pixels(56), pixels(24)})
+                .with_margin(Margin{.left = pixels(8)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::over_opacity(
+                    theme::roles().tab_ink, theme::canvas(), 0.09))
+                .with_custom_text_color(theme::accent())
+                .with_font_size(theme::type::MICRO)
+                .with_font_weight(theme::type::EMPHASIS)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_alignment(TextAlignment::Center)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_debug_name("msg_delivery_retry_btn" + paneSuffix));
+        hanabi::a11y::set_name(retry.ent(), "Retry this message");
+        if (retry) request_retry(true);
     };
     const auto verbs_row = [&]{
         if (!verbs && !starred) return;
@@ -153,18 +203,10 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
                 invalidate_item_geometry(index);
             }
         }
-        if (retryable) {
+        if (retryable && !deliveryRetry) {
             Entity& r = verb(20,"msg_retry_btn"+paneSuffix, retried?"Queued":"Retry", retried,
                 [](RectangleType rc, theme::Color c){ draw_retry_action(rc,c); });
-            if (r.get<afterhours::ui::HasClickListener>().down && app && pane && pane->openSession) {
-                app->requestRetrySessionId=pane->openSession->summary.id;
-                api::OutgoingMessage retry;
-                retry.local_id=localId.empty()?api::attachments::make_local_id():localId;
-                retry.text=rawText; retry.attachments=attachments;
-                retry.target=api::OutgoingTarget{paneIndex,pane->openSession->summary.id,pane->openSession->summary.id};
-                if (!retry.attachments.empty()) retry.auto_retry=false;
-                app->requestRetryMessage=std::move(retry); record_retried(key);
-            }
+            if (r.get<afterhours::ui::HasClickListener>().down) request_retry(false);
         }
     };
     if (isUser) { verbs_row(); time_row(); } else { time_row(); verbs_row(); }
@@ -567,9 +609,8 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
                      uld.lead, &uld);
         render_attachment_chips(ctx, bub.ent(), m.attachments, box.textW, true);
         if (!isLive) {
-            const std::string pending = m.sync == api::SyncState::Persisting ? "Sending\xe2\x80\xa6"
-                : m.sync == api::SyncState::Failed ? "Not sent"
-                : m.sync == api::SyncState::LocalOnly ? "Queued" : "";
+            const std::string pending =
+                hanabi::delivery::bubble_label(m.sync, m.steering, m.apply);
             auto below = div(ctx, mk(uturn.ent(), 7), ComponentConfig{}
                 .with_size(ComponentSize{percent(1.0f), children()})
                 .with_flex_direction(FlexDirection::Column).with_flex_wrap(FlexWrap::NoWrap)

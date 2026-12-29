@@ -399,6 +399,12 @@ struct OutgoingMessage {
     Apply apply = Apply::AfterToolRound;
     [[nodiscard]] bool interrupt() const { return apply == Apply::Interrupt; }
     bool attachment_delivery_started = false;
+    // It was written into a turn that was already running, so its
+    // delivery label names the boundary it asked for. Stamped once at
+    // dispatch and kept on disk with the outbox entry: a retry after
+    // the turn ends is still the steer the reader sent, not a fresh
+    // message that happens to share its words.
+    bool steering = false;
     OutgoingTarget target;
 };
 
@@ -511,6 +517,11 @@ struct Message {
     // builds Messages by aggregate initialization — a member inserted above
     // this line silently reinterprets every one of those literals.
     std::string local_id;
+    // A locally sent row's delivery facts, beside its sync mark: whether
+    // it went into a running turn, and at which boundary. A row the
+    // server sent us leaves both alone and draws no delivery label.
+    bool steering = false;
+    Apply apply = Apply::AfterToolRound;
     // Who wrote a user row, when the journal names someone. Empty is the
     // ordinary case and means the reader; a name without an id still gets
     // initials, and an id without a name never becomes a letter.
