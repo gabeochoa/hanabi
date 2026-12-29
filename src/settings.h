@@ -7,7 +7,6 @@
 #include "message_index_limits.h"
 #include "transcript_cache_limits.h"
 #include "global_hotkeys.h"
-#include "ui/model_defaults.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
 
@@ -25,6 +24,7 @@
 
 #include "ui/saved_views_codec.h"
 #include "ui/composer_templates.h"
+#include "ui/model_defaults.h"
 
 // Minimal persisted settings: window geometry, theme mode, and the open-tab
 // set (session ids + which one is active) so a launch restores exactly where
