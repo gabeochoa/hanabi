@@ -27,3 +27,16 @@ Core principle: **surface what needs the user; keep what's self-running quiet.**
 
 ## Voice for any surfaced text
 - Terse, one thought per line, no filler.
+
+## What this Mac remembers
+
+The sidebar keeps recent searches, hidden machines and hand-arranged
+sections in its own settings. Searches and machines don't travel: a
+query can name private work, and the right machines to show depend on
+where you're sitting. A recognised key never enters search history.
+
+Pinned order already belongs to the account, and the live account
+answer wins over any file. No server field carries the order of an
+ordinary section, so Hanabi doesn't claim that part syncs by itself.
+Exporting settings carries it in the file, the preview names it, and
+importing puts the rows back in the same window.

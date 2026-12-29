@@ -7,8 +7,38 @@
 #include "system_prelude.h"
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "sidebar_system.h"
+#include "../ui/act_on_press.h"
 
 namespace ecs {
+
+void SidebarSystem::render_hidden_machines(UIContext<InputAction>& ctx,
+                                           Entity& parent, float panelW) {
+    const auto& hidden = Settings::get().get_hidden_machines();
+    if (hidden.empty()) return;
+    const std::string label =
+        hidden.size() == 1
+            ? hidden.front() + " hidden on this Mac  \xc2\xb7  Show"
+            : std::to_string(hidden.size()) +
+                  " machines hidden on this Mac  \xc2\xb7  Show all";
+    auto row = button(
+        ctx, mk(parent, 898),
+        ComponentConfig{}
+            .with_label(label)
+            .with_size(ComponentSize{pixels(panelW - 16.0f), pixels(28)})
+            .with_margin(Margin{.left = pixels(8)})
+            .with_custom_background(theme::row_hover_wash())
+            .with_custom_hover_bg(theme::hover_over(theme::chrome::sidebar()))
+            .with_custom_text_color(theme::text_secondary())
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_click_activation(ClickActivationMode::Press)
+            .with_corner_radius(6.0f)
+            .with_debug_name("sb_hidden_machines"));
+    listContentY_ += 28.0f;
+    if (row) Settings::get().clear_hidden_machines();
+}
 
 void SidebarSystem::render_search_notes(UIContext<InputAction>& ctx, Entity& parent,
                          AppComponent& app, float panelW) {
@@ -102,7 +132,8 @@ int SidebarSystem::render_settings_matches(UIContext<InputAction>& ctx, Entity& 
 
 void SidebarSystem::drive_search_keyboard(UIContext<InputAction>& ctx, AppComponent& app) {
     if (!app.searchFieldFocused) return;
-    const bool closed = app.searchSuggestionsClosedFor == app.searchQuery;
+    const bool closed = app.searchSuggestionsClosedFor ==
+                        std::optional<std::string>(app.searchQuery);
     const auto list = closed ? hanabi::search::SuggestionList{}
                              : current_suggestions(app);
     if (app.escape == EscapeIntent::SidebarSearch) {
@@ -156,7 +187,7 @@ void SidebarSystem::drive_search_keyboard(UIContext<InputAction>& ctx, AppCompon
                                   static_cast<int>(list.rows.size()) - 1);
         app.searchQuery = list.rows[static_cast<std::size_t>(at)].query;
         app.searchSuggestionIndex = -1;
-        app.searchSuggestionsClosedFor.clear();
+        app.searchSuggestionsClosedFor.reset();
         return;
     }
     if (enter && !app.searchDrawnIds.empty()) {
@@ -165,7 +196,7 @@ void SidebarSystem::drive_search_keyboard(UIContext<InputAction>& ctx, AppCompon
                       app.searchCursorId) != app.searchDrawnIds.end()
                 ? app.searchCursorId
                 : app.searchDrawnIds.front();
-        open_search_hit(app, id, buckets_.parsed_query());
+        open_search_hit(app, id, buckets_.parsed_query(), app.searchQuery);
         ctx.set_focus(ctx.ROOT);
         app.searchFieldFocused = false;
     }
@@ -177,13 +208,15 @@ void SidebarSystem::render_search_suggestions(UIContext<InputAction>& ctx, Entit
     // The keyboard runs even on an empty query: Escape's last step is
     // blurring the field it just cleared.
     drive_search_keyboard(ctx, app);
-    if (app.searchQuery.empty()) return;
     if (!app.searchFieldFocused || app.bulk.selecting) return;
-    if (app.searchSuggestionsClosedFor == app.searchQuery) return;
+    if (app.searchSuggestionsClosedFor ==
+        std::optional<std::string>(app.searchQuery))
+        return;
     const auto list = current_suggestions(app);
     if (list.rows.empty()) return;
     const float w = std::max(220.0f, r.width - 16.0f);
-    const float h = static_cast<float>(list.rows.size()) * 30.0f + 8.0f;
+    const float h = static_cast<float>(list.rows.size()) * 30.0f + 8.0f +
+                    (list.history ? 58.0f : 0.0f);
     auto panel = div(
         ctx, mk(uiRoot, 8350),
         ComponentConfig{}
@@ -199,6 +232,18 @@ void SidebarSystem::render_search_suggestions(UIContext<InputAction>& ctx, Entit
             .with_corner_radius(12.0f)
             .with_render_layer(12)
             .with_debug_name("sb_search_suggestions"));
+    if (list.history)
+        div(ctx, mk(panel.ent(), 20),
+            ComponentConfig{}
+                .with_label("Recent searches")
+                .with_size(ComponentSize{pixels(w - 8.0f), pixels(28)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_faint())
+                .with_font_size(theme::type::CAPTION)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_render_layer(12)
+                .with_debug_name("sb_search_history_head"));
     for (std::size_t i = 0; i < list.rows.size(); ++i) {
         const bool selected = static_cast<int>(i) == app.searchSuggestionIndex ||
                               (list.values && app.searchSuggestionIndex < 0 && i == 0);
@@ -221,10 +266,39 @@ void SidebarSystem::render_search_suggestions(UIContext<InputAction>& ctx, Entit
                 .with_corner_radius(6.0f)
                 .with_render_layer(12)
                 .with_debug_name("sb_search_suggestion_" + std::to_string(i)));
-        if (row) {
-            app.searchQuery = list.rows[i].query;
+        // In the listener, not from the return value: the press blurs
+        // the field, so next frame this panel isn't drawn to read it
+        // (ui/act_on_press.h). That dropped every suggestion click,
+        // history included.
+        hanabi::ui::act_on_press(
+            row, [&app, query = list.rows[i].query] {
+                app.searchQuery = query;
+                app.searchSuggestionIndex = -1;
+                app.searchSuggestionsClosedFor.reset();
+                app.requestFocusSidebarSearch = true;
+            });
+    }
+    if (list.history) {
+        auto clear = button(
+            ctx, mk(panel.ent(), 21),
+            ComponentConfig{}
+                .with_label("Clear history")
+                .with_size(ComponentSize{pixels(w - 8.0f), pixels(30)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(theme::panel_bg()))
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_render_layer(12)
+                .with_debug_name("sb_search_history_clear"));
+        hanabi::ui::act_on_press(clear, [&app] {
+            Settings::get().clear_search_history();
             app.searchSuggestionIndex = -1;
-        }
+            app.requestFocusSidebarSearch = true;
+        });
     }
 }
 
@@ -249,7 +323,11 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
             }
         const auto now = static_cast<std::int64_t>(std::time(nullptr));
         if (!views.empty()) {
+            model::VisibilityRules machineRules;
+            machineRules.hiddenMachines =
+                Settings::get().get_hidden_machines();
             const auto take = [&](const api::SessionSummary* row) {
+                if (model::hidden_by_machine(*row, machineRules)) return;
                 auto facts = model::search_facts(*row);
                 if (hooks.enrich) hooks.enrich(*row, facts);
                 for (std::size_t i = 0; i < views.size(); ++i) {
@@ -268,6 +346,7 @@ void SidebarSystem::render_view_sections(UIContext<InputAction>& ctx, Entity& pa
                 // actually took it.
                 const auto cold = cold_rows(app, 0);
                 cold.scanProbes([&](const api::catalog_packed::Probe& row) {
+                    if (model::hidden_by_machine(row, machineRules)) return;
                     auto facts = model::search_facts(row);
                     if (hooks.enrichProbe) hooks.enrichProbe(row, facts);
                     std::vector<std::size_t> kept;

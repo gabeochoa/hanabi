@@ -462,11 +462,16 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 app.companionRosterOpen = true;
                 break;
             case Action::Rename:
-                app.renameOpen = true;
-                app.renameSessionId = targetId;
-                app.renameDraft = target->title;
-                app.renameError.clear();
-                app.renameSubmit = false;
+                if (app.sidebar_row_spot(targetId) != nullptr) {
+                    app.open_inline_rename(targetId, target->title);
+                } else {
+                    app.renameOpen = true;
+                    app.renameInline = false;
+                    app.renameSessionId = targetId;
+                    app.renameDraft = target->title;
+                    app.renameError.clear();
+                    app.renameSubmit = false;
+                }
                 break;
             case Action::Fork:
                 if (!app.forkPending && app.requestForkSourceId.empty()) {
@@ -579,6 +584,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
             case Action::MoveFolder:
                 if (pickedAction == "folder:new") {
                     app.renameOpen = true;
+                    app.renameInline = false;
                     app.renameSessionId = std::string(model::kNewFolderPrefix) + targetId;
                     app.renameDraft.clear();
                     app.renameError.clear();

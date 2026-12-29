@@ -1,0 +1,20 @@
+# No account field carries an ordinary section's order, so the export
+# file does. This install starts arranged, exports, resets the order
+# through the row menu, then imports the file back: the arrangement
+# returns in the same window, not at the next launch.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","session_grouping":"flat","row_order":{"threads":["t6","r5"]}}
+wait_frames 20
+expect_row_order threads t6,r5
+assert_ui_text "SKU backfill — my name for it" y=378 under=sidebar
+export_settings /tmp/hanabi-sidebar-order.json
+right_click_text "profiling the disk" under=sidebar
+wait_frames 6
+click_ui row_menu_reset_order
+wait_frames 10
+mouse_move 650 400
+wait_frames 6
+assert_ui_text "profiling the disk" y=378 under=sidebar
+import_settings /tmp/hanabi-sidebar-order.json
+wait_frames 12
+expect_row_order threads t6,r5
+assert_ui_text "SKU backfill — my name for it" y=378 under=sidebar

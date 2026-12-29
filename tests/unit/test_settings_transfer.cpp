@@ -38,9 +38,24 @@ int main() {
                               "starred", "starred_turns", "window_width", "window_height", "split_open", "split_ratio",
                               "split_panes", "split_focused_pane", "sidebar_collapsed", "export_dir",
                               "pins_migrated_to_web", "acknowledged_blocked", "expanded_parents", "tool_fold",
-                              "row_order", "selected_view", "settings_pane", "account_autocompact"})
+                              "selected_view", "settings_pane", "account_autocompact",
+                              "search_history", "hidden_machines"})
         CHECK(!st::is_allowed(state));
 
+    // The hand-arranged sidebar order is the one piece of reading
+    // state the file carries, because no account field does. It
+    // travels whole, and the preview counts its sections.
+    CHECK(st::is_allowed("row_order"));
+    const json ordered = st::envelope(
+        json{{"row_order", {{"recent", json::array({"b", "a"})},
+                            {"pinned", json::array({"c"})}}},
+             {"search_history", json::array({"harbor"})}},
+        "2026-10-18T00:00:00Z");
+    CHECK(ordered["settings"]["row_order"]["recent"] == json::array({"b", "a"}));
+    CHECK(!ordered["settings"].contains("search_history"));
+    const auto orderDiff = st::changes(json::object(), ordered["settings"]);
+    CHECK(orderDiff.size() == 1 && orderDiff[0].key == "row_order" &&
+          orderDiff[0].incoming == "2 entries");
     CHECK(st::is_allowed("experiments"));
     const json labs = st::envelope(
         json{{"experiments", {{"nodePickerKinds", false}, {"elementTableTools", true}}}},

@@ -4,6 +4,7 @@
 #include <string>
 
 #include "../../src/core/sidebar_query.h"
+#include "../../src/search/suggestions.h"
 
 static int failures = 0;
 #define CHECK(cond)                                               \
@@ -260,6 +261,32 @@ static void test_the_whole_grammar() {
     CHECK(sq::toggled_token("ship is:unread", "is:unread") == "ship");
 }
 
+static void test_recent_searches() {
+    namespace search = hanabi::search;
+    std::vector<std::string> history;
+    history = search::remembered(history, "  harbor lights  ");
+    history = search::remembered(history, "is:unread quota");
+    // Choosing an old search moves it to the front in its new
+    // spelling, rather than keeping both.
+    history = search::remembered(history, "Harbor Lights");
+    CHECK(history == (std::vector<std::string>{"Harbor Lights",
+                                                "is:unread quota"}));
+    CHECK(search::remembered(history, "   ") == history);
+    CHECK(search::remembered(history, "one\ntwo") == history);
+    CHECK(search::remembered(history, std::string(241, 'x')) == history);
+    for (int i = 0; i < 20; ++i)
+        history = search::remembered(history, "q" + std::to_string(i));
+    CHECK(history.size() == search::kSearchHistoryMax);
+    CHECK(history.front() == "q19");
+    // The empty field offers the recent list; a typed field keeps its
+    // keys for the results and the operator help.
+    const auto offered = search::history_suggestions("", history);
+    CHECK(offered.history && offered.rows.size() == 8);
+    CHECK(offered.rows[0].query == "q19");
+    CHECK(search::history_suggestions("q1", history).rows.empty());
+    CHECK(search::history_suggestions("", {}).rows.empty());
+}
+
 int main() {
     test_the_menu_writes_the_typed_token();
     setenv("TZ", "America/New_York", 1);
@@ -270,6 +297,7 @@ int main() {
     test_a_value_it_does_not_know_is_named_not_searched();
     test_reference_filters();
     test_the_whole_grammar();
+    test_recent_searches();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

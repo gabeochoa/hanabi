@@ -60,6 +60,10 @@ BASELINE = {
     # first, and the out-of-line definitions made them visible.
     "render_saved_menu": 1,
     "render_view_sections": 1,
+    # The filter menu's machine list, memoised on the catalog and
+    # roster revisions. A menu rebuilds itself every frame it stands
+    # open, so the walk must never be the menu's own.
+    "render_list_menu": 1,
 }
 
 # A MENTION is any reference to the catalog; a WALK is a loop over it. Handing

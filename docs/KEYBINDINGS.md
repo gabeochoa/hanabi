@@ -30,14 +30,17 @@ here stays quiet rather than misfiring.
 The keys are `composerFocus`, `editableFocus`, `findOpen`,
 `findFocus`, `panelOpen`, `viewerOpen`, `paletteOpen`, `listCursor`,
 `chatOpen`, `draftThread`, `composerEmpty`, `turnRunning`,
-`sidebarOpen` and `isMac`.
+`sidebarOpen`, `sidebarRow` and `isMac`. The sidebar row is the
+search cursor while a search stands, then the list cursor when the
+sidebar drew it, then the row the focused pane has open.
 
 ## Commands
 
 Every menu command answers to the id settings already uses for it
-(`close_tab`, `open_palette`, and so on). Five commands have no menu
+(`close_tab`, `open_palette`, and so on). Six commands have no menu
 row: `close_panel`, `close_find`, `focus_composer`, `show_row_menu`
-(Shift+F10 by default, while a list cursor exists) and
+(Shift+F10 by default, while a list or sidebar row exists),
+`rename_row` (F2, while a sidebar row is current) and
 `star_current_conversation`.
 
 ## What rules can't do

@@ -1438,6 +1438,7 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         if (r.ok) {
             app.apply_renamed_title(app.renameInFlightId, r.value);
             app.renameOpen = false;
+            app.renameInline = false;
             app.renameSessionId.clear();
             app.renameDraft.clear();
             app.renameError.clear();

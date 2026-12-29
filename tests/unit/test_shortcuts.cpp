@@ -430,6 +430,15 @@ static void test_last_matching_rule_wins_and_defaults_carry_over() {
     kb::Context cursor;
     cursor.set("listCursor", true);
     CHECK(registry.resolve(menu, cursor)->id == "show_row_menu");
+    // F2 renames only while a sidebar row is current, and the same row
+    // gives Shift+F10 a menu to open.
+    const Shortcut f2{afterhours::keys::F2, 0};
+    CHECK(registry.resolve(f2, plain) == nullptr);
+    CHECK(registry.resolve(f2, cursor) == nullptr);
+    kb::Context sidebar;
+    sidebar.set("sidebarRow", true);
+    CHECK(registry.resolve(f2, sidebar)->id == "rename_row");
+    CHECK(registry.resolve(menu, sidebar)->id == "show_row_menu");
     // chord_for never advertises a chord a later rule took away.
     CHECK(!registry.chord_for("close_panel", both));
     CHECK(registry.chord_for("close_find", both) == std::optional(cmdW));

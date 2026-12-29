@@ -23,11 +23,11 @@ expect_latency attachment_stage 7
 # The row, by its session -- the title is drawn ellipsised at this width.
 right_click_ui chat_row_id_t2
 wait_frames 8
-watch_ink sheet_open ui rename_panel
+watch_ink sheet_open ui rename_input
 click_ui row_menu_rename
 wait_frames 12
 expect_latency sheet_open 4
-watch_ink sheet_close ui_gone rename_panel
+watch_ink sheet_close ui_gone rename_input
 key ESCAPE
 wait_frames 12
 expect_latency sheet_close 4

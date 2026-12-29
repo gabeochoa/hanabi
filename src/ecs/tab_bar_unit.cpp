@@ -459,6 +459,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                     const int cur = app.workspaces.activeIndex;
                     if (ai == 0) {
                         app.renameOpen = true;
+                        app.renameInline = false;
                         app.renameSessionId = std::string(model::kRenameWorkspacePrefix) + std::to_string(cur);
                         app.renameDraft = app.workspaces.workspaces[static_cast<std::size_t>(cur)].name;
                         app.renameError.clear();

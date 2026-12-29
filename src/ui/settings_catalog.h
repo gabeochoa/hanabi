@@ -674,7 +674,7 @@ inline constexpr auto kRows = std::to_array<Row>({
     {"version", Pane::About, "Version",
      "version build about release number commit copy", Origin::Device, "Hanabi", true},
     {"export_prefs", Pane::Sync, "Export settings",
-     "export settings backup transfer json file another mac", Origin::Device, "Move to another Mac"},
+     "export settings backup transfer json file another mac sidebar order custom arrangement", Origin::Device, "Move to another Mac"},
     {"import_prefs", Pane::Sync, "Import settings",
      "import settings restore transfer json file another mac merge undo preview",
      Origin::Device, "Move to another Mac"},
@@ -782,8 +782,8 @@ inline constexpr auto kGaps = std::to_array<Gap>({
     {"gap_changelog", Pane::About, "Changelog", "",
      "changelog release notes versions update signing", Badge::NotBuilt},
     {"gap_cross_mac_sync", Pane::Sync, "Keep settings in sync across Macs",
-     "Account choices follow you; move the rest as a file.",
-     "sync across macs folder tabs bundle conflict", Badge::NotBuilt},
+     "Pinned order follows your account; the rest of the sidebar order moves as a file.",
+     "sync across macs folder tabs bundle conflict sidebar order pinned", Badge::NotBuilt},
 });
 
 inline const Row* find_row(std::string_view id) {

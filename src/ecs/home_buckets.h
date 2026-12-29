@@ -7,6 +7,7 @@
 
 #include "../api/types.h"
 #include "../util/prof.h"
+#include "sidebar_buckets.h"
 #include "thread_model.h"
 
 namespace ecs::model {
@@ -16,9 +17,11 @@ class HomeBuckets {
     explicit HomeBuckets(std::size_t recentLimit) : recentLimit_(recentLimit) {}
 
     void update(std::uint64_t catalogRevision,
-                const std::vector<api::SessionSummary>& sessions) {
+                const std::vector<api::SessionSummary>& sessions,
+                const std::vector<std::string>& hiddenMachines = {}) {
         hanabi::prof::tick("home.scan_reuse", 0);
-        if (valid_ && revision_ == catalogRevision) {
+        if (valid_ && revision_ == catalogRevision &&
+            hiddenMachines_ == hiddenMachines) {
             hanabi::prof::tick("home.scan_reuse");
             return;
         }
@@ -29,6 +32,9 @@ class HomeBuckets {
         hanabi::prof::gauge("home.catalog", sessions.size());
 
         revision_ = catalogRevision;
+        hiddenMachines_ = hiddenMachines;
+        VisibilityRules machineRules;
+        machineRules.hiddenMachines = hiddenMachines;
         valid_ = true;
         waiting_.clear();
         finished_.clear();
@@ -36,6 +42,9 @@ class HomeBuckets {
         recent_.clear();
 
         for (const api::SessionSummary& session : sessions) {
+            // Home is a list on this Mac too, so a machine the sidebar
+            // leaves out doesn't come back as a digest card.
+            if (hidden_by_machine(session, machineRules)) continue;
             if (session.state == api::ThreadState::Attention) {
                 // Blocked and Waiting are two kinds of the same ask, so they
                 // share the shelf: the digest's question is "does this need
@@ -84,6 +93,7 @@ class HomeBuckets {
     std::vector<const api::SessionSummary*> running_;
     std::vector<const api::SessionSummary*> recent_;
     std::uint64_t revision_ = 0;
+    std::vector<std::string> hiddenMachines_;
     const std::size_t recentLimit_;
     std::size_t rebuilds_ = 0;
     bool valid_ = false;

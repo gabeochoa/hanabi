@@ -1,0 +1,28 @@
+# Opening a hit is what makes a query a search worth remembering. The
+# empty field offers it back, choosing it restores the exact query, and
+# Clear history takes the list away again.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+wait_frames 20
+click_ui sb_search_text
+type "backfill"
+wait_frames 14
+key ENTER
+wait_frames 20
+expect_open t6
+click_ui sb_search_clear
+wait_frames 8
+click_ui sb_search_text
+wait_frames 8
+expect_text "Recent searches"
+expect_text "backfill"
+expect_text "Clear history"
+click_ui sb_search_suggestion_0
+wait_frames 10
+expect_input_text sb_search_text "backfill"
+click_ui sb_search_clear
+wait_frames 8
+click_ui sb_search_text
+wait_frames 8
+click_ui sb_search_history_clear
+wait_frames 8
+expect_no_text "Recent searches"

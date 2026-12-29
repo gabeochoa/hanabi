@@ -172,7 +172,10 @@ inline model::SearchHooks search_hooks(AppComponent& app) {
 // handing it to find would show "no matches" about a thread search just
 // matched, which is the lie the tagged index exists to stop.
 inline void open_search_hit(AppComponent& app, const std::string& id,
-                            const hanabi::sidebar_query::Query& q) {
+                            const hanabi::sidebar_query::Query& q,
+                            const std::string& typed = "") {
+    // A hit opening is what makes a query a search worth remembering.
+    if (!typed.empty()) Settings::get().remember_search(typed);
     app.requestOpenTab = id;
     // Searching for a thread by name is a commitment, not a glance down a
     // list: the reference accumulates a tab per search hit, while a preview

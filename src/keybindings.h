@@ -170,15 +170,16 @@ struct CommandInfo {
 // putting the caret back in the composer, and opening the row menu
 // from the keyboard are all things the app already does for a mouse or
 // an Escape press; before this registry there was no command to bind
-// them to, because the bindable set was the menu. Only the row menu
-// ships with a chord, and only while a list cursor exists to open it
-// for -- the rest are there to be bound, not to claim keys.
+// them to, because the bindable set was the menu. The row menu and
+// the row rename ship with chords, and only while a row exists to act
+// on -- the rest are there to be bound, not to claim keys.
 inline const std::vector<CommandInfo>& extra_commands() {
     static const std::vector<CommandInfo> all{
         {"close_panel", "Close Panel", "Keyboard", std::nullopt},
         {"close_find", "Close Find Bar", "Keyboard", std::nullopt},
         {"focus_composer", "Focus Composer", "Keyboard", std::nullopt},
         {"show_row_menu", "Menu for the Focused Row", "Keyboard", std::nullopt},
+        {"rename_row", "Rename the Sidebar Row", "Keyboard", std::nullopt},
         {"star_current_conversation", "Star or Unstar Current Conversation", "Keyboard",
          std::nullopt},
     };
@@ -344,7 +345,10 @@ inline Registry build(const shortcuts::Bindings& bindings,
             out.rules.push_back({*alias, std::string(def.key), When{}, false});
     }
     out.rules.push_back({{afterhours::keys::F10, shortcuts::ShiftModifier},
-                         "show_row_menu", *parse_when("listCursor"), false});
+                         "show_row_menu",
+                         *parse_when("listCursor || sidebarRow"), false});
+    out.rules.push_back({{afterhours::keys::F2, 0}, "rename_row",
+                         *parse_when("sidebarRow"), false});
     for (const auto& rule : reader) out.rules.push_back(rule);
     return out;
 }
