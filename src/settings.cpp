@@ -298,6 +298,11 @@ bool Settings::load_save_file_from_disk() {
         export_dir_ = j.value("export_dir", export_dir_);
         sidebar_collapsed_ = j.value("sidebar_collapsed", sidebar_collapsed_);
         cache_cap_bytes_ = j.value("cache_cap_bytes", cache_cap_bytes_);
+        artifact_retention_days_ = hanabi::normalize_retention_days(
+            j.value("artifact_retention_days", 0),
+            hanabi::kArtifactRetentionDays);
+        log_retention_days_ = hanabi::normalize_retention_days(
+            j.value("log_retention_days", 0), hanabi::kLogRetentionDays);
         transcript_cache_threads_ = hanabi::transcript_cache_limits::clamp_threads(
             j.value("transcript_cache_threads",
                     hanabi::transcript_cache_limits::kDefaultThreads));
@@ -840,6 +845,8 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["export_dir"] = export_dir_;
     j["sidebar_collapsed"] = sidebar_collapsed_;
     j["cache_cap_bytes"] = cache_cap_bytes_;
+    j["artifact_retention_days"] = artifact_retention_days_;
+    j["log_retention_days"] = log_retention_days_;
     j["transcript_cache_threads"] = transcript_cache_threads_;
     j["transcript_cache_messages"] = transcript_cache_messages_;
     j["message_index_bytes"] = message_index_bytes_;
@@ -1887,6 +1894,26 @@ void Settings::set_cache_cap_bytes(std::uint64_t bytes) {
     if (bytes == cache_cap_bytes_) return;  // no change — skip the write
     cache_cap_bytes_ = bytes;
     // Ask for the save (mirrors set_theme) so the cap survives relaunch.
+    request_save();
+}
+
+int Settings::get_artifact_retention_days() const {
+    return artifact_retention_days_;
+}
+void Settings::set_artifact_retention_days(int days) {
+    const int chosen = hanabi::normalize_retention_days(
+        days, hanabi::kArtifactRetentionDays);
+    if (chosen == artifact_retention_days_) return;
+    artifact_retention_days_ = chosen;
+    request_save();
+}
+
+int Settings::get_log_retention_days() const { return log_retention_days_; }
+void Settings::set_log_retention_days(int days) {
+    const int chosen =
+        hanabi::normalize_retention_days(days, hanabi::kLogRetentionDays);
+    if (chosen == log_retention_days_) return;
+    log_retention_days_ = chosen;
     request_save();
 }
 

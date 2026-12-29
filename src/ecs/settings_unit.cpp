@@ -946,6 +946,11 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "usage_data") render_usage_data_row(ctx, parent, app);
     else if (id == "disk_usage") render_cache_row(ctx, parent, app);
     else if (id == "disk_cap") render_cache_limit_row(ctx, parent, app);
+    else if (id == "artifact_retention")
+        render_retention_days_row(ctx, parent, app, true);
+    else if (id == "log_retention")
+        render_retention_days_row(ctx, parent, app, false);
+    else if (id == "cleanup_report") render_cleanup_row(ctx, parent, app);
     else if (id == "export") render_export_row(ctx, parent, app);
     else if (id == "export_prefs") render_export_prefs_row(ctx, parent, app);
     else if (id == "import_prefs") render_import_prefs_row(ctx, parent, app);
@@ -1143,6 +1148,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "chip_plan") help = "Hidden chips keep their last choice.";
     else if (id == "deliveries_open_by_default")
         help = "Applies to conversations you open next.";
+    else if (id == "artifact_retention")
+        help = "Artifacts and pictures Hanabi downloaded. Drafts and conversations stay.";
+    else if (id == "log_retention")
+        help = "Hanabi and its helpers. A running helper keeps its current log file.";
     else if (id == "spotlight_indexing")
         help = "Titles and dates only. Turning it off clears the index.";
     if (*help != 0)

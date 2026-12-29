@@ -310,6 +310,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void adopt_open_state(UIContext<InputAction>& ctx, AppComponent& app) {
         app.settingsReturnFocus = static_cast<int>(ctx.focus_id);
         invalidate_disk_usage();
+        invalidate_cleanup_state();
         if (!app.settingsRoute.empty()) {
             const std::string slug = app.settingsRoute;
             app.settingsRoute.clear();
@@ -412,7 +413,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void select_pane(AppComponent& app, cat::Pane pane) {
         const char* slug = cat::pane_info(pane).slug;
         if (app.settingsPane == slug) return;
-        if (pane == cat::Pane::Storage) invalidate_disk_usage();
+        if (pane == cat::Pane::Storage) {
+            invalidate_disk_usage();
+            invalidate_cleanup_state();
+        }
         app.settingsPane = slug;
         Settings::get().set_settings_pane(app.settingsPane);
         app.settingsFocusZone = static_cast<int>(cat::Zone::Nav);
@@ -1188,6 +1192,16 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // (wired to the data layer's disk_cache::total_bytes()/wipe_all()).
     void render_cache_row(UIContext<InputAction>& ctx, Entity& parent,
                           AppComponent& app);
+
+    // The age rules beside the size cap, and the cleanup row under
+    // them: a dry run, Delete now once that dry run exists, and what
+    // the last real run did. The state behind the row is read when
+    // the pane opens rather than every frame.
+    void render_retention_days_row(UIContext<InputAction>& ctx, Entity& parent,
+                                   AppComponent& app, bool artifacts);
+    void render_cleanup_row(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app);
+    static void invalidate_cleanup_state();
 
     // Data / export row (local-first idea #4): a "Data" section with the export
     // destination on the left and, hugging the right edge, the two things you

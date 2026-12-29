@@ -208,6 +208,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_snooze_menu", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_snooze_menu.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_inbox_state_client", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_inbox_state_client.cpp", "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_artifact_policy", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_artifact_policy.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_retention", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_retention.cpp", "src/api/disk_cache.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_pane_memory", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_pane_memory.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_transcript_ledger", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_transcript_ledger.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_composer_strip", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_composer_strip.cpp" }, .frameworks = &.{  } },

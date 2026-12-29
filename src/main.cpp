@@ -494,6 +494,12 @@ static void setup_app_state() {
         }
     }
     app.backend_label = app.client ? app.client->backend_label() : "none";
+    // The age rules for downloaded artifacts and logs, once, off the
+    // frame thread, and only once the cache namespace is chosen. Both
+    // rules start off, so a launch nobody configured scans nothing.
+    api::disk_cache::run_retention_at_launch(
+        {Settings::get().get_artifact_retention_days(),
+         Settings::get().get_log_retention_days()});
     // The Issues filer runs the real CLI only against a real backend in a
     // shipping build. The mock backend and every scripted run file into a
     // fake (api/issue_runner.h) -- a real run would file a real issue under

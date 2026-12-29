@@ -1,0 +1,45 @@
+# settings: {"window_width":1100,"window_height":820,"open_tabs":[],"active_tab":"","theme":"dark"}
+
+# The age rules in Storage, over invented downloads and logs with real
+# sizes and real modification times in this script's own home. The dry
+# run comes first and changes nothing; Delete now follows it, and the
+# unsent draft's attachment is far older than every rule.
+seed_cache harvest-notes a transcript payload large enough to produce visible cache usage in storage
+seed_old_artifacts_and_logs
+click_ui sb_settings
+wait_frames 20
+click_ui settings_nav_storage
+wait_frames 14
+expect_text "Keep downloaded artifacts"
+expect_text "Both rules are off"
+expect_text "Last run: never."
+# Delete now can't run on rules nobody has previewed.
+click_ui settings_cleanup_delete_now
+wait_frames 8
+expect_retention_fixture seeded
+click_ui settings_artifact_retention_1
+wait_frames 8
+click_ui settings_log_retention_1
+wait_frames 8
+click_ui settings_cleanup_preview_btn
+wait_frames 10
+expect_text "Preview: 5 artifact files (21.2 MB) and 3 log files (1.9 MB) would go."
+expect_text "would go."
+expect_retention_fixture seeded
+click_ui settings_cleanup_delete_now
+wait_frames 12
+expect_text "removed 5 artifact files (21.2 MB) and 3 log files (1.9 MB)"
+expect_text "reclaimed."
+expect_retention_fixture cleaned
+# The record is the disk's, not the sheet's: closing and reopening
+# reads it back, with no preview left to arm a second delete.
+click_ui tab_close
+wait_frames 12
+click_ui sb_settings
+wait_frames 20
+click_ui settings_nav_storage
+wait_frames 14
+expect_text "reclaimed."
+click_ui settings_cleanup_delete_now
+wait_frames 8
+expect_retention_fixture cleaned

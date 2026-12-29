@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <ctime>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -20,6 +21,10 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "../../vendor/nlohmann/json.hpp"
 #include "attachments.h"
@@ -2535,6 +2540,344 @@ std::uint64_t trim_to_cap(std::uint64_t cap_bytes, std::size_t keep_tail) {
         g_since_force = 0;
     }
     return (before > after) ? (before - after) : 0;
+}
+
+// ---- retention for downloaded artifacts and logs --------------------------
+// The rules and the allow-list are explained in disk_cache.h. This half
+// is only the scan, shared by the dry run and the real one so the two
+// can't disagree about what an age means.
+namespace {
+
+std::mutex& retention_mutex() {
+    static auto* mu = new std::mutex;
+    return *mu;
+}
+
+// Where the helper logs live, and where the last-run record goes. The
+// bundled helper and the launch scripts already write butterfly.log
+// here (api/butterfly_client.cpp), so this is their directory, not a
+// new one.
+fs::path state_dir() {
+    if (const char* p = std::getenv("HANABI_STATE_DIR"); p && *p) return p;
+    if (const char* home = std::getenv("HOME"); home && *home)
+        return fs::path(home) / ".local" / "state" /
+               product_branding::kStorageName;
+    return {};
+}
+
+// The optional bridge keeps its logs beside its configuration
+// (scripts/run_muse.py), which is also where credentials live. That's
+// exactly why the log scan names files instead of globbing: a wider
+// pattern here would be a deletion rule over a config directory.
+fs::path bridge_config_dir() {
+    if (const char* p = std::getenv("HANABI_MUSE_CONFIG_DIR"); p && *p)
+        return p;
+    if (const char* home = std::getenv("HOME"); home && *home)
+        return fs::path(home) / ".config" / product_branding::kStorageName;
+    return {};
+}
+
+struct RetentionItem {
+    fs::path path;
+    std::uint64_t bytes = 0;
+    bool log = false;
+    bool current_log = false;  // cleared in place, never unlinked
+    int days = 0;
+};
+
+// One lstat answers all three questions the scan asks, and lstat is the
+// point: a symlink reads as a symlink here, where stat or
+// is_regular_file would happily describe whatever it points at.
+std::optional<struct stat> lstat_of(const fs::path& path) {
+    struct stat st {};
+    if (::lstat(path.c_str(), &st) != 0) return std::nullopt;
+    return st;
+}
+
+std::int64_t modified_at(const struct stat& st) {
+#ifdef __APPLE__
+    return static_cast<std::int64_t>(st.st_mtimespec.tv_sec);
+#else
+    return static_cast<std::int64_t>(st.st_mtim.tv_sec);
+#endif
+}
+
+bool old_enough(const struct stat& st, int days, std::int64_t now) {
+    if (days <= 0 || !S_ISREG(st.st_mode)) return false;
+    return modified_at(st) <= now - static_cast<std::int64_t>(days) * 86400;
+}
+
+void collect_old_files(const fs::path& dir, int days, std::int64_t now,
+                       bool log, std::vector<RetentionItem>& out) {
+    // The directory itself may not be a link. An artifacts/ that points
+    // at somebody's documents folder would otherwise turn an age rule
+    // into a deletion rule over that folder.
+    const auto dir_stat = lstat_of(dir);
+    if (!dir_stat || !S_ISDIR(dir_stat->st_mode)) return;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end;
+         it.increment(ec)) {
+        const auto st = lstat_of(it->path());
+        if (!st || !old_enough(*st, days, now)) continue;
+        out.push_back(RetentionItem{it->path(),
+                                    static_cast<std::uint64_t>(st->st_size),
+                                    log, false, days});
+    }
+}
+
+// A backend namespace is the sixteen hex digits ns_token writes.
+// Accepting any directory in the cache would also accept one a reader
+// parked there, and the flat cache beside the namespaces is covered
+// by name either way.
+bool is_namespace_name(const std::string& name) {
+    if (name.size() != 16) return false;
+    for (const char c : name)
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+            return false;
+    return true;
+}
+
+std::vector<RetentionItem> scan_artifacts(int days, std::int64_t now) {
+    std::vector<RetentionItem> out;
+    if (days <= 0) return out;
+    const fs::path base = flat_cache_base();
+    if (base.empty()) return out;
+    std::vector<fs::path> roots{base};
+    std::error_code ec;
+    for (fs::directory_iterator it(base, ec), end; !ec && it != end;
+         it.increment(ec)) {
+        if (!is_namespace_name(it->path().filename().string())) continue;
+        const auto st = lstat_of(it->path());
+        if (st && S_ISDIR(st->st_mode)) roots.push_back(it->path());
+    }
+    for (const fs::path& root : roots) {
+        collect_old_files(root / kArtifactDir, days, now, false, out);
+        // People's photos are downloaded pictures with a day-long
+        // freshness rule of their own, so an old one is fetched again
+        // the next time that face is drawn.
+        collect_old_files(root / "people", days, now, false, out);
+    }
+    return out;
+}
+
+// Exact names, plus a numbered rotation of one ("hanabi.log.1"). The
+// app's own log joins the helper's here whether or not this build is
+// the one that started writing it, because the file outlives builds.
+bool log_name(const std::string& name, const char* const* known,
+              std::size_t count, bool* current) {
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::string base = known[i];
+        if (name == base) {
+            *current = true;
+            return true;
+        }
+        if (name.size() > base.size() + 1 &&
+            name.compare(0, base.size(), base) == 0 &&
+            name[base.size()] == '.' &&
+            name.find_first_not_of("0123456789", base.size() + 1) ==
+                std::string::npos) {
+            *current = false;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<RetentionItem> scan_logs(int days, std::int64_t now) {
+    std::vector<RetentionItem> out;
+    if (days <= 0) return out;
+    static constexpr const char* kStateLogs[] = {"hanabi.log",
+                                                 "butterfly.log"};
+    static constexpr const char* kBridgeLogs[] = {
+        "muse-chrome.log", "muse-bridge.log", "muse-gadget-bridge.log",
+        "muse-widget-shapes.log"};
+    const struct {
+        fs::path dir;
+        const char* const* names;
+        std::size_t count;
+    } places[] = {
+        {state_dir(), kStateLogs, std::size(kStateLogs)},
+        {bridge_config_dir(), kBridgeLogs, std::size(kBridgeLogs)},
+    };
+    for (const auto& place : places) {
+        if (place.dir.empty()) continue;
+        std::error_code ec;
+        for (fs::directory_iterator it(place.dir, ec), end; !ec && it != end;
+             it.increment(ec)) {
+            bool current = false;
+            if (!log_name(it->path().filename().string(), place.names,
+                          place.count, &current))
+                continue;
+            const auto st = lstat_of(it->path());
+            if (!st || !old_enough(*st, days, now)) continue;
+            // An empty current log has nothing to reclaim, and counting
+            // it would make every later run claim a file it didn't move.
+            if (current && st->st_size == 0) continue;
+            out.push_back(RetentionItem{it->path(),
+                                        static_cast<std::uint64_t>(st->st_size),
+                                        true, current, days});
+        }
+    }
+    return out;
+}
+
+std::vector<RetentionItem> scan_retention(RetentionRules rules,
+                                          std::int64_t now) {
+    std::vector<RetentionItem> out = scan_artifacts(rules.artifact_days, now);
+    std::vector<RetentionItem> logs = scan_logs(rules.log_days, now);
+    out.insert(out.end(), std::make_move_iterator(logs.begin()),
+               std::make_move_iterator(logs.end()));
+    return out;
+}
+
+RetentionReport tally_of(const std::vector<RetentionItem>& items,
+                         RetentionRules rules, std::int64_t now,
+                         bool automatic) {
+    RetentionReport report;
+    report.ran_at = now;
+    report.automatic = automatic;
+    report.rules = rules;
+    for (const RetentionItem& item : items) {
+        RetentionTally& tally = item.log ? report.logs : report.artifacts;
+        ++tally.files;
+        tally.bytes += item.bytes;
+    }
+    return report;
+}
+
+fs::path retention_record() {
+    const fs::path dir = state_dir();
+    return dir.empty() ? fs::path{} : dir / "cleanup-report.json";
+}
+
+json tally_json(const RetentionTally& tally) {
+    return {{"files", tally.files},
+            {"bytes", tally.bytes},
+            {"failed", tally.failed}};
+}
+
+void record_retention(const RetentionReport& report) {
+    const fs::path path = retention_record();
+    if (path.empty() || !ensure_dir(path.parent_path().string())) return;
+    const json doc{{"version", 1},
+                   {"ran_at", report.ran_at},
+                   {"automatic", report.automatic},
+                   {"artifact_days", report.rules.artifact_days},
+                   {"log_days", report.rules.log_days},
+                   {"artifacts", tally_json(report.artifacts)},
+                   {"logs", tally_json(report.logs)}};
+    // Counts and sizes only. A cleanup record naming the files it
+    // removed would keep a list of what somebody downloaded in the
+    // place they asked to have cleaned.
+    write_file(path.string(), doc.dump());
+}
+
+}  // namespace
+
+RetentionReport preview_retention(RetentionRules rules,
+                                  std::int64_t now_seconds) {
+    const std::int64_t now =
+        now_seconds > 0 ? now_seconds
+                        : static_cast<std::int64_t>(std::time(nullptr));
+    std::lock_guard<std::mutex> lock(retention_mutex());
+    return tally_of(scan_retention(rules, now), rules, now, false);
+}
+
+RetentionReport run_retention(RetentionRules rules, bool automatic,
+                              std::int64_t now_seconds) {
+    const std::int64_t now =
+        now_seconds > 0 ? now_seconds
+                        : static_cast<std::int64_t>(std::time(nullptr));
+    std::lock_guard<std::mutex> lock(retention_mutex());
+    RetentionReport report;
+    report.ran_at = now;
+    report.automatic = automatic;
+    report.rules = rules;
+    for (const RetentionItem& item : scan_retention(rules, now)) {
+        RetentionTally& tally = item.log ? report.logs : report.artifacts;
+        // Revalidated against the file that's there now, not the one
+        // the scan saw. A download that landed again, a log a helper
+        // just wrote to, or a path swapped for a link all stay, and
+        // none of them counts as a failure.
+        const auto st = lstat_of(item.path);
+        if (!st || !old_enough(*st, item.days, now)) continue;
+        const std::uint64_t bytes =
+            static_cast<std::uint64_t>(st->st_size);
+        bool removed = false;
+        if (item.current_log) {
+            if (bytes == 0) continue;
+            const int fd = ::open(item.path.c_str(),
+                                  O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
+            if (fd >= 0) {
+                struct stat opened {};
+                removed = ::fstat(fd, &opened) == 0 &&
+                          old_enough(opened, item.days, now) &&
+                          ::ftruncate(fd, 0) == 0;
+                ::close(fd);
+            }
+        } else {
+            std::error_code ec;
+            removed = fs::remove(item.path, ec) && !ec;
+        }
+        if (removed) {
+            ++tally.files;
+            tally.bytes += bytes;
+        } else {
+            ++tally.failed;
+        }
+    }
+    if (report.artifacts.files > 0) {
+        invalidate_cache_size_estimate();
+        // Downloaded pictures are keyed by this epoch, so a picture
+        // the cleanup took is fetched again instead of pointing at a
+        // file that isn't there.
+        g_epoch.fetch_add(1, std::memory_order_relaxed);
+    }
+    record_retention(report);
+    return report;
+}
+
+std::optional<RetentionReport> last_retention_report() {
+    const fs::path path = retention_record();
+    if (path.empty()) return std::nullopt;
+    std::ifstream in(path);
+    if (!in) return std::nullopt;
+    try {
+        json doc;
+        in >> doc;
+        if (!doc.is_object() || doc.value("version", 0) != 1)
+            return std::nullopt;
+        RetentionReport report;
+        report.ran_at = doc.value("ran_at", std::int64_t{0});
+        if (report.ran_at <= 0) return std::nullopt;
+        report.automatic = doc.value("automatic", false);
+        report.rules.artifact_days = doc.value("artifact_days", 0);
+        report.rules.log_days = doc.value("log_days", 0);
+        const auto tally = [&doc](const char* key) {
+            RetentionTally out;
+            if (doc.contains(key) && doc[key].is_object()) {
+                out.files = doc[key].value("files", std::size_t{0});
+                out.bytes = doc[key].value("bytes", std::uint64_t{0});
+                out.failed = doc[key].value("failed", std::size_t{0});
+            }
+            return out;
+        };
+        report.artifacts = tally("artifacts");
+        report.logs = tally("logs");
+        return report;
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+void run_retention_at_launch(RetentionRules rules) {
+    if (rules.artifact_days <= 0 && rules.log_days <= 0) return;
+    static std::atomic<bool> started{false};
+    if (started.exchange(true)) return;
+    // Detached, and nothing waits on it: a slow disk full of old
+    // reports shouldn't hold the first window, and the record is where
+    // the answer lands whenever it finishes.
+    std::thread([rules] { run_retention(rules, true); }).detach();
 }
 
 }  // namespace api::disk_cache

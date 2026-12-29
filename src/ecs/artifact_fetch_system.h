@@ -229,6 +229,26 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
     void for_each_with(Entity&, UIContext<InputAction>&, float) override {
         auto* app = find_singleton<AppComponent>();
         if (!app) return;
+        // The cache epoch moves when downloaded files go away: a
+        // cleanup, a clear, another backend. A row still holding the
+        // old path would settle as Ready forever over a file that
+        // isn't there, so the paths go and the ordinary fetch answers
+        // again. Slots stay, because dropping a future mid-flight
+        // would block the frame on it and their keys carry the epoch.
+        if (const std::uint64_t epoch = api::disk_cache::epoch();
+            epoch != epoch_) {
+            epoch_ = epoch;
+            for (Pane& pane : app->panes) {
+                if (!pane.openSession) continue;
+                for (api::Message& m : pane.openSession->messages) {
+                    if (m.kind != api::EventKind::Artifact) continue;
+                    api::ArtifactRef& ref = m.artifact_mut();
+                    if (m.image_path == ref.local_path)
+                        m.image_path.clear();
+                    ref.local_path.clear();
+                }
+            }
+        }
         app->artifactFetchPending = false;
         for (auto& [key, slot] : slots_) {
             poll(slot);
@@ -289,6 +309,7 @@ struct ArtifactFetchSystem : afterhours::System<UIContext<InputAction>> {
         rowsMemos_.push_back({sessionId, revision, msgs.size(), std::move(rows)});
         return rowsMemos_.back().rows;
     }
+    std::uint64_t epoch_ = 0;
     std::vector<RowsMemo> rowsMemos_;
     std::unordered_map<std::string, Slot> slots_;
 };
