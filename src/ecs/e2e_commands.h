@@ -92,6 +92,7 @@
 #include "../util/capture_clock.h"
 #include "../native_snooze_prompt.h"
 #include "../native_extras.h"
+#include "../command_shim.h"
 #include "snooze_store_expect.h"
 #include "tab_keep_flash.h"
 #include "companion_open.h"
@@ -6589,6 +6590,37 @@ struct HandleExpectLoginItemCommand
     }
 };
 
+// expect_command_shim <missing|installed>: the shim file itself, under
+// this script's own HOME, rather than the row's word for it.
+struct HandleExpectCommandShimCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity& e,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_command_shim")) return;
+        if (!cmd.has_args(1) ||
+            (cmd.arg(0) != "missing" && cmd.arg(0) != "installed")) {
+            cmd.fail("expect_command_shim requires <missing|installed>");
+            return;
+        }
+        const auto loc = hanabi::command::locations_from_env();
+        const auto status = hanabi::command::shim_status(loc);
+        const bool installed =
+            status.state == hanabi::command::ShimState::Managed &&
+            status.target_exists && status.profile_ready;
+        if (installed == (cmd.arg(0) == "installed") &&
+            (installed || status.state == hanabi::command::ShimState::Missing)) {
+            cmd.consume();
+            return;
+        }
+        if (within::budget_open(e.id, cmd)) { cmd.retry(); return; }
+        within::fail_terminal(cmd, std::format(
+            "expect_command_shim: {} isn't {}, target {}, profile {}",
+            loc.shim.string(), cmd.arg(0), status.target.string(),
+            status.profile_ready ? "ready" : "not ready"));
+    }
+};
+
 // quit_sheet_expect <open|closed> / quit_sheet_press <Quit|Cancel> /
 // native_modal_heartbeat <on|off>: the quit confirmation as AppKit has
 // it (resize_drive.h), never as the app remembers presenting it. `open`
@@ -7874,6 +7906,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectSavedViewsCommand>());
     sm.register_update_system(std::make_unique<HandleExpectConfirmQuitCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLoginItemCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectCommandShimCommand>());
     sm.register_update_system(std::make_unique<HandleExpectFontFaceCommand>());
     sm.register_update_system(std::make_unique<HandleExpectDrawableGlyphCommand>());
     sm.register_update_system(std::make_unique<HandleExpectTitleEmojiCommand>());

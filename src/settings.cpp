@@ -744,9 +744,8 @@ void Settings::write_save_file() {
     (void)write_save_file_now(std::chrono::steady_clock::now());
 }
 
-bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
+std::string Settings::serialize_settings() const {
     hanabi::prof::Scope _p("settings.write");
-    // Explicit writes still go through; auto_save just gates the setters.
     json j;
     j["window_width"] = window_width_;
     j["window_height"] = window_height_;
@@ -995,6 +994,67 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     hanabi::views::save(j, saved_views_, saved_views_unreadable_);
     j["appearance_file_applied"] = appearance_file_applied_;
     j["thread_colours"] = thread_colours_;
+    std::string bytes = j.dump(2);
+    bytes.reserve(bytes.size() +
+                  (archived_.size() + last_read_.size() +
+                   read_seq_.size() + row_order_.size() +
+                   session_theme_.size() + sound_override_.size() +
+                   starred_turns_.size() + tool_fold_.size()) *
+                          48 +
+                      256);
+    bytes.pop_back();  // the closing brace; the maps go inside it
+    while (!bytes.empty() && bytes.back() == '\n') bytes.pop_back();
+    // Spelled by hand: a write holds five thousand of these,
+    // and snprintf a number was most of what was left in it.
+    const auto number = [](std::string& text, auto v) {
+        long long n = static_cast<long long>(v);
+        if (n == 0) { text.push_back('0'); return; }
+        char buf[24];
+        int at = 24;
+        const bool neg = n < 0;
+        unsigned long long u =
+            neg ? 0ULL - static_cast<unsigned long long>(n)
+                : static_cast<unsigned long long>(n);
+        while (u) {
+            buf[--at] = static_cast<char>('0' + u % 10);
+            u /= 10;
+        }
+        if (neg) buf[--at] = '-';
+        text.append(buf + at, static_cast<std::size_t>(24 - at));
+    };
+    const auto words = [](std::string& text,
+                          const std::vector<std::string>& v) {
+        if (v.empty()) { text += "[]"; return; }
+        text += "[\n";
+        bool first = true;
+        for (const auto& w : v) {
+            if (!first) text += ",\n";
+            first = false;
+            text += "      ";
+            json_string(text, w);
+        }
+        text += "\n    ]";
+    };
+    json_map(bytes, "archived", archived_,
+             [](std::string& text, bool v) {
+                 text += v ? "true" : "false";
+             });
+    json_map(bytes, "last_read", last_read_, number);
+    json_map(bytes, "read_seq", read_seq_, number);
+    json_map(bytes, "row_order", row_order_, words);
+    json_map(bytes, "session_theme", session_theme_,
+             [](std::string& text, const std::string& v) {
+                 json_string(text, v);
+             });
+    json_map(bytes, "sound_override", sound_override_, number);
+    json_map(bytes, "starred_turns", starred_turns_, words);
+    json_map(bytes, "tool_fold", tool_fold_, number);
+    bytes += "\n}";
+    return bytes;
+}
+
+bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
+    // Explicit writes still go through; auto_save just gates the setters.
     // Through a temp file and a rename, the way the disk cache writes:
     // a crash during the one write a burst now makes shouldn't leave a
     // half-written file where a launch looks for every choice.
@@ -1006,63 +1066,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
         if (!out.good()) {
             why = std::strerror(errno);
         } else {
-            std::string bytes = j.dump(2);
-            bytes.reserve(bytes.size() +
-                          (archived_.size() + last_read_.size() +
-                           read_seq_.size() + row_order_.size() +
-                           session_theme_.size() + sound_override_.size() +
-                           starred_turns_.size() + tool_fold_.size()) *
-                                  48 +
-                              256);
-            bytes.pop_back();  // the closing brace; the maps go inside it
-            while (!bytes.empty() && bytes.back() == '\n') bytes.pop_back();
-            // Spelled by hand: a write holds five thousand of these,
-            // and snprintf a number was most of what was left in it.
-            const auto number = [](std::string& text, auto v) {
-                long long n = static_cast<long long>(v);
-                if (n == 0) { text.push_back('0'); return; }
-                char buf[24];
-                int at = 24;
-                const bool neg = n < 0;
-                unsigned long long u =
-                    neg ? 0ULL - static_cast<unsigned long long>(n)
-                        : static_cast<unsigned long long>(n);
-                while (u) {
-                    buf[--at] = static_cast<char>('0' + u % 10);
-                    u /= 10;
-                }
-                if (neg) buf[--at] = '-';
-                text.append(buf + at, static_cast<std::size_t>(24 - at));
-            };
-            const auto words = [](std::string& text,
-                                  const std::vector<std::string>& v) {
-                if (v.empty()) { text += "[]"; return; }
-                text += "[\n";
-                bool first = true;
-                for (const auto& w : v) {
-                    if (!first) text += ",\n";
-                    first = false;
-                    text += "      ";
-                    json_string(text, w);
-                }
-                text += "\n    ]";
-            };
-            json_map(bytes, "archived", archived_,
-                     [](std::string& text, bool v) {
-                         text += v ? "true" : "false";
-                     });
-            json_map(bytes, "last_read", last_read_, number);
-            json_map(bytes, "read_seq", read_seq_, number);
-            json_map(bytes, "row_order", row_order_, words);
-            json_map(bytes, "session_theme", session_theme_,
-                     [](std::string& text, const std::string& v) {
-                         json_string(text, v);
-                     });
-            json_map(bytes, "sound_override", sound_override_, number);
-            json_map(bytes, "starred_turns", starred_turns_, words);
-            json_map(bytes, "tool_fold", tool_fold_, number);
-            bytes += "\n}";
-            out << bytes;
+            out << serialize_settings();
             out.flush();
             if (!out.good()) why = std::strerror(errno);
         }

@@ -1106,6 +1106,10 @@ struct Settings {
     void clear_settings_dirty();
 
     std::string get_settings_path() const;
+    // The file's bytes, without writing them. Doctor asks a fresh Settings
+    // for this, so the kind of every setting comes from the writer itself
+    // rather than a table that drifts the first time a setting lands.
+    std::string serialize_settings() const;
 
     bool auto_save_enabled = true;
 

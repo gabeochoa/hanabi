@@ -56,6 +56,7 @@
 #include "../api/disk_cache.h"
 #include "../core/surface_tabs.h"
 #include "../settings.h"
+#include "../command_shim.h"
 #include "../text_zoom.h"
 #include "../util/prof.h"
 #include "../version.h"
@@ -2476,6 +2477,72 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             action_button(ctx, parent, 914, "Open Login Items Settings",
                           "settings_open_at_login_settings"))
             native_open_login_items_settings();
+    }
+
+    // The command that ships with the app, read from the disk each time
+    // the row settles rather than from a stored yes: the shim is a file a
+    // person can delete in a terminal, and the row should say so.
+    void render_command_line_row(UIContext<InputAction>& ctx, Entity& parent,
+                                 AppComponent& app) {
+        (void)app;
+        namespace command = hanabi::command;
+        static command::Locations loc;
+        static command::ShimStatus status;
+        static std::string note;
+        static int frames = 1000;
+        if (++frames >= 120) {
+            frames = 0;
+            loc = command::locations_from_env();
+            status = command::shim_status(loc);
+            note.clear();
+        }
+        const int base = row_element_id();
+        row_name(ctx, parent, base, "Hanabi command", "settings_command_line");
+        const bool managed = status.state == command::ShimState::Managed;
+        readout_line(ctx, parent, base + 1,
+                     managed && status.target_exists
+                         ? tilde(loc.shim.string())
+                         : managed ? "Points at a copy that isn't there"
+                         : status.state == command::ShimState::Foreign
+                             ? tilde(loc.shim.string()) +
+                                   " already exists and isn't Hanabi's"
+                             : "Not installed",
+                     "settings_command_line_value", false);
+        help_line(ctx, parent, base + 2,
+                  !note.empty() ? note
+                  : managed && status.target_exists &&
+                            (status.profile_ready || status.bin_on_path)
+                      ? "New terminals find it: " + loc.name +
+                            " app <path> \xc2\xb7 " + loc.name + " doctor"
+                  : managed && status.target_exists
+                      ? "Add " + tilde(loc.bin_dir.string()) +
+                            " to PATH in your shell."
+                      : loc.name + " app <path> \xc2\xb7 " + loc.name +
+                            " doctor, from this app and nothing else.",
+                  "settings_command_line_help");
+        if (!status.shadowed_by.empty())
+            help_line(ctx, parent, base + 3,
+                      status.shadowed_by.string() +
+                          " comes first in this app's PATH.",
+                      "settings_command_line_shadow");
+        if (status.state == command::ShimState::Foreign) return;
+        const bool remove = managed && status.target_exists;
+        if (action_button(ctx, parent, base + 4,
+                          remove ? "Remove" : managed ? "Repair" : "Install",
+                          "settings_command_line_button")) {
+            if (remove) {
+                note = command::remove_shim(loc);
+            } else {
+                const auto done =
+                    command::install_shim(loc, command::executable_path());
+                note = done.error;
+                if (note.empty() && done.profile_added)
+                    note = "Installed, with " + tilde(loc.bin_dir.string()) +
+                           " added to " + tilde(done.profile.string()) + ".";
+            }
+            status = command::shim_status(loc);
+            frames = 0;
+        }
     }
 
     void render_restore_tabs_row(UIContext<InputAction>& ctx, Entity& parent,
