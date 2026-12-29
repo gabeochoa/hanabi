@@ -31,6 +31,7 @@
 #include "../../src/api/wire_envelope.h"
 #include "../../src/api/wire_vocabulary.h"
 #include "../../src/api/live_socket_policy.h"
+#include "../../src/api/stream_budget.h"
 #include "../../src/api/transcript_warm.h"
 #include "../../src/version.h"
 #include "../../src/ui/harness_names.h"
@@ -3557,6 +3558,115 @@ static void test_pushes_coalesce_into_one_batch() {
     CHECK(api::fleet::feed_backoff_base(20) == 60);
 }
 
+static void test_a_newer_server_is_left_unknown_rather_than_guessed() {
+    std::printf("test_a_newer_server_is_left_unknown_rather_than_guessed\n");
+    api::wire::reset_drift_for_test();
+    const auto rows = parse_sessions_reply(R"({"type":"sessions","sessions":[
+      {"session_id":"new","last_seq":4,"running":false,
+       "status":{"state":"hibernating","headline":"asleep in a new way"},
+       "resolved_status":{"kind":"outcome"},"last_outcome":{"outcome":"completed"}},
+      {"session_id":"live","last_seq":3,"running":true,
+       "status":{"state":"hibernating"}},
+      {"session_id":"coarse","last_seq":2,"running":false,
+       "resolved_status":{"kind":"suspended"}},
+      {"session_id":"known","last_seq":1,"running":false,
+       "resolved_status":{"kind":"outcome"},"last_outcome":{"outcome":"completed"}}
+    ]})");
+    CHECK(rows.size() == 4);
+    // Not Ready: the new state isn't work waiting for a review. Running is
+    // a separate fact this build knows, so it still speaks on its own row.
+    CHECK(rows[0].state == api::ThreadState::Unknown && rows[0].tag == api::ThreadTag::None);
+    CHECK(rows[1].state == api::ThreadState::Running);
+    CHECK(rows[2].state == api::ThreadState::Unknown);
+    CHECK(rows[3].state == api::ThreadState::Ready && rows[3].tag == api::ThreadTag::Done);
+
+    const auto out = parse_page_frames(R"({"type":"page","frames":[
+      {"seq":1,"event":{"type":"tool_intent","tool":"bash","input":"{}"}},
+      {"seq":2,"event":{"type":"tool_result","intent":1,"outcome":
+        {"outcome":"partially_cached","content":{"text":"412 matched"}}}},
+      {"seq":3,"event":{"type":"block","block":{"kind":"spatial_audio","text":"secret-ish payload"}}},
+      {"seq":4,"event":{"type":"block","block":{"kind":"text","text":"the reply"}}},
+      {"seq":5,"event":{"type":"run_finished","run":1,"outcome":{"outcome":"handed_off"}}}
+    ]})");
+    CHECK(out.size() >= 3);
+    CHECK(out[0].tool_status == "unknown" && out[0].tool_result == "412 matched");
+    bool named = false;
+    for (const auto& m : out) {
+        named = named || m.subtitle == "block:spatial_audio";
+        CHECK(m.text.find("secret-ish") == std::string::npos);
+    }
+    CHECK(named);
+
+    api::Session queued;
+    api::journal::parse_queue(
+        R"({"state":{"queue":[{"input":7,"preview":"later","apply":"after_next_input"}]}})",
+        queued);
+    CHECK(queued.queue.size() == 1 && queued.queue[0].apply == api::Apply::Unknown);
+    CHECK(std::string(api::apply_wire(api::Apply::Unknown)).empty());
+    CHECK(api::apply_from_wire("") == api::Apply::AfterToolRound);
+
+    // A live increment of an unknown block never joins the reply, while an
+    // unattributed one still does.
+    api::journal::LiveBlocks blocks;
+    (void)classify_live_frame_parsed(nlohmann::json::parse(
+        R"({"type":"frame","event":{"type":"block_delta","index":0,"delta":{"delta":"start","kind":{"kind":"spatial_audio"}}}})"), blocks);
+    const auto held = classify_live_frame_parsed(nlohmann::json::parse(
+        R"({"type":"frame","event":{"type":"block_delta","index":0,"delta":{"delta":"append","text":"not words"}}})"), blocks);
+    CHECK(held.kind == LF::Kind::Ignore && held.payload.empty());
+
+    const auto drift = api::wire::drift_entries();
+    auto find = [&](const char* axis, const char* value) {
+        for (const auto& e : drift)
+            if (e.axis == axis && e.value == value) return e.count;
+        return std::uint64_t{0};
+    };
+    CHECK(find("thread_state", "hibernating") == 2);
+    CHECK(find("resolved_status", "suspended") == 1);
+    CHECK(find("tool_outcome", "partially_cached") == 1);
+    CHECK(find("block_kind", "spatial_audio") == 2);
+    CHECK(find("queued_apply", "after_next_input") == 1);
+    CHECK(std::string(api::wire::drift_consequence("tool_outcome"))
+              .find("not called a failure") != std::string::npos);
+
+    // The record is bounded even when a server invents a word per frame.
+    api::wire::reset_drift_for_test();
+    for (int i = 0; i < 90; ++i)
+        api::wire::note_drift("event_type", "invented_" + std::to_string(i));
+    CHECK(api::wire::drift_entries().size() == api::wire::kDriftWordsKept);
+    CHECK(api::wire::drift_words_not_kept() == 26);
+    api::wire::reset_drift_for_test();
+}
+
+static void test_stream_budgets_bound_bytes_without_losing_the_catalog() {
+    std::printf("test_stream_budgets_bound_bytes_without_losing_the_catalog\n");
+    api::stream_budget::reset_for_test();
+    // One command reply may be larger than the held budget; commands carry
+    // no limit, and even a held feed admits its first frame whole.
+    api::stream_budget::HeldBacklog command;
+    CHECK(command.admit(64u << 20));
+    api::stream_budget::HeldBacklog held{1024};
+    CHECK(held.admit(2000));
+    CHECK(!held.admit(1) && held.overflowed);
+    CHECK(api::stream_budget::snapshot().held_overflows == 1);
+    api::stream_budget::HeldBacklog quiet{1024};
+    CHECK(quiet.admit(600) && quiet.admit(400));
+    quiet.took(600);
+    CHECK(quiet.admit(600) && !quiet.overflowed);
+
+    api::fleet::DeltaCoalescer pending;
+    pending.add({nlohmann::json{{"session_id", "a"}, {"title", std::string(300000, 'x')}}}, {});
+    CHECK(!pending.over_budget());
+    pending.add({nlohmann::json{{"session_id", "b"}, {"title", std::string(300000, 'y')}}}, {});
+    CHECK(pending.over_budget());
+    // Replacing a row gives its old bytes back: the budget counts what's
+    // pending, not everything the burst ever carried.
+    pending.add({nlohmann::json{{"session_id", "a"}, {"title", "small"}}}, {});
+    CHECK(pending.coalesced() == 1 && !pending.over_budget());
+    const auto batch = pending.take();
+    CHECK(batch.upserts.size() == 2 && pending.pending_bytes() == 0);
+}
+
+
 static void test_a_fleet_row_carries_its_clock_and_its_tree() {
     const auto s = api::journal::summary_from_wire_row(nlohmann::json{
         {"session_id", "a"},
@@ -3874,6 +3984,8 @@ int main() {
     test_a_head_walk_catches_up_and_a_duplicate_keeps_its_first_copy();
     test_the_breaker_and_the_whole_walk_clock();
     test_pushes_coalesce_into_one_batch();
+    test_a_newer_server_is_left_unknown_rather_than_guessed();
+    test_stream_budgets_bound_bytes_without_losing_the_catalog();
     test_a_fleet_row_carries_its_clock_and_its_tree();
     test_the_reconnect_budget_survives_a_success();
     test_a_herd_of_redials_starts_spaced_and_bounded();

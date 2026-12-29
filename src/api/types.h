@@ -347,20 +347,27 @@ struct LaunchTuning {
 // the run reads the message after its current tool round and keeps going.
 // Interrupt is a different act, and naming both with one boolean is how
 // Hanabi ended up stopping work every time somebody meant to steer it.
-enum class Apply { AfterToolRound, EndOfTurn, Interrupt };
+// Unknown is a boundary a newer server named and this build predates. It
+// only ever arrives on a row the server holds; nothing this client sends
+// may carry it, because apply_wire has no honest word to put on the wire.
+enum class Apply { AfterToolRound, EndOfTurn, Interrupt, Unknown };
 
 inline const char* apply_wire(Apply a) {
     switch (a) {
         case Apply::AfterToolRound: return "after_tool_round";
         case Apply::EndOfTurn: return "end_of_turn";
         case Apply::Interrupt: return "interrupt";
+        case Apply::Unknown: return "";
     }
-    return "after_tool_round";
+    return "";
 }
 inline Apply apply_from_wire(std::string_view v) {
+    if (v == "after_tool_round") return Apply::AfterToolRound;
     if (v == "end_of_turn") return Apply::EndOfTurn;
     if (v == "interrupt") return Apply::Interrupt;
-    return Apply::AfterToolRound;
+    // Absence keeps the old reading -- older rows didn't carry the field --
+    // but a present word this build doesn't know isn't steering by default.
+    return v.empty() ? Apply::AfterToolRound : Apply::Unknown;
 }
 
 struct OutgoingMessage {

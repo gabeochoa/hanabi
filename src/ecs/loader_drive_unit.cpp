@@ -1520,7 +1520,8 @@ void LoaderSystem::drive_stream(AppComponent& app) {
     // drain after K text deltas so a capture can photograph a genuine
     // mid-stream bubble. Activity in front of the held delta still
     // lands, so K=0 shows the thinking or tool row the turn reached.
-    // Ignored when unset, and a real frame drains the whole queue.
+    // Ignored when unset. A real frame still takes only its byte budget
+    // (ecs/stream_queue.h), so a backlog can't freeze the frame that finds it.
     static const bool kDemoCapSet = [] {
         const char* v = std::getenv("HANABI_STREAM_DEMO_MAXTOKENS");
         return v && *v;
@@ -1564,7 +1565,7 @@ void LoaderSystem::drive_stream(AppComponent& app) {
             switch (item.kind) {
                 case Kind::Text:
                     app.streamBuffer += item.text;
-                    ++app.streamTextDrained;
+                    app.streamTextDrained += item.deltas;
                     app.streamHasText = true;
                     app.streamActivity.clear();
                     changed = true;

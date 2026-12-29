@@ -125,7 +125,7 @@ present-but-malformed value is sometimes refused outright.
 
 **Unknown keys are ignored, everywhere.** Parsers read the keys they know
 and don't validate the rest, so you can add fields freely. Unknown event
-tags are the one place growth is visible rather than silent (section 16.3).
+tags are the one place growth is visible rather than silent (section 16.4).
 
 **Types are checked, not coerced, on the socket.** A string field that
 arrives as a number reads as absent; an integer field that arrives as a
@@ -476,7 +476,7 @@ of the states your server should be able to produce: a refused attach, a list
 that fails after N polls, an ask that's gone by the time you answer it, a
 compaction that closes mid-round, a backend with no fork or no rename. The
 mock also carries the unknown-event demo row, so the drift behaviour in
-section 16.3 is visible without a server.
+section 16.4 is visible without a server.
 
 Where the mock and a network transport disagree, the network transport is
 the contract. The mock returns domain structs directly, so it can represent
@@ -834,9 +834,12 @@ Status has five words, and the client believes the bag over any guess:
 | `working` | The agent's testimony. A spinner appears only when `running` is also true |
 | `done` | Ready, unless `attention:"review"` asks for the reader |
 
-An unrecognized state falls through to `running`, then
-`resolved_status.kind == "idle"` for parked, then ready with a done tag when
-the last outcome completed. `headline` becomes the row's preview.
+An unrecognized state stays unknown, with `running` still allowed to speak
+for itself, because falling through to ready presented whatever the new state
+means as work waiting for a review. Without a status bag,
+`resolved_status.kind == "idle"` reads as parked and `"outcome"` as ready; a
+kind this build doesn't know stays unknown too. `headline` becomes the row's
+preview.
 
 Children deserve a note, because sending them is what makes sub-agent counts
 work. Every session is its own row, children carrying `parent`. The client
@@ -988,7 +991,7 @@ row in place instead of appending a copy.
 | `user_input` | `text`, `files:[{file_id,name,media_type}]`, `origin`, `source:{kind,task}`, `idempotency_key` | A user message with its attachments. `origin:"delivery"` makes it a delivery row instead, labelled from `source.kind`. Empty text with no files draws nothing |
 | `block` | `block:{kind,text}`, `index`, `run`, `call` | `kind:"text"` is assistant speech, `kind:"thinking"` is reasoning behind a disclosure. `tool_use` is dropped, since `tool_intent` makes the same call for real |
 | `tool_intent` | `tool`, `input` (a JSON string), `call_id`, `background`, `task:{mode,timeout_ms,check_ms}` | A tool row, headlined from the argument that is the call |
-| `tool_result` | `intent` (a seq), `outcome:{outcome,content:{text}}` | Folded into the intent's row. `outcome:"success"` completes it; anything else fails it |
+| `tool_result` | `intent` (a seq), `outcome:{outcome,content:{text}}` | Folded into the intent's row. `outcome:"success"` completes it and `"error"` fails it. A word this build predates settles the row without calling it a failure |
 | `tool_node_selected` | `intent`, `node_id` | The node the call ran on, folded into the row |
 | `task_detached` | `task` (a seq) | Marks that tool row as background work |
 | `skill_invoked` | `name`, `source` | One line. The skill body is prompt material and isn't read |
@@ -1038,7 +1041,7 @@ cheap; getting it the right loudness takes a client change.
 The important part is `origin:"delivery"` itself, because a delivery that
 reads as the person talking is a lie about who said what.
 
-Section 16.3 has the complete tag vocabulary, including the tags that draw
+Section 16.4 has the complete tag vocabulary, including the tags that draw
 nothing.
 
 ## 9. Sending, streaming, steering, stopping
@@ -2120,7 +2123,16 @@ to trust a verb you never wrote.
   old clients until they learn to silence it, and consider whether it needs
   to be a journal event at all.
 - **New notice kinds, delivery kinds, run outcomes, status words, plan and
-  goal words** all degrade to a generic row or a lost label.
+  goal words** all degrade to a generic row or a lost label. A new thread
+  state stays unknown rather than becoming ready, and a new tool outcome
+  settles its row without wearing the failure glyph: a lost label is fine, a
+  guessed one isn't.
+- **New block kinds** draw a muted `block:<kind>` row in history. Live, their
+  increments aren't folded into the reply, since the reply is the one place
+  foreign text would be read as the assistant's own words.
+- **New queue boundaries** keep their row on the queue. Editing isn't offered,
+  because editing removes the input first and an old client couldn't restore
+  a boundary it doesn't know.
 - **New control modes** refuse storage, by design.
 - **New element kinds** take their layout, then their own text. Fill both.
 - **New detach reasons** read as a close.
@@ -2130,9 +2142,36 @@ to trust a verb you never wrote.
 
 Drift never changes behaviour. The client reports each distinct unknown value
 once per process, bounded and stripped of control characters, because an
-unknown tag in a long backfill is hundreds of frames and one fact.
+unknown tag in a long backfill is hundreds of frames and one fact. Settings >
+Debug keeps the same bounded record — axis, word, count, and what the client
+did about it — with no payload, thread or reply text in it. Sixty-four
+distinct words are kept; anything past that is counted rather than stored.
 
-### 16.3 The event vocabulary
+None of this is negotiation. The client doesn't announce a protocol version
+or ask a server to leave new words out, so a fleet can still serve an old
+build something it can't draw well. What it can't do is make the old build
+claim it understood.
+
+### 16.3 Slow clients and byte budgets
+
+Three queues get three rules, because what they'd lose differs. A held socket
+holds at most 8 MiB of unread frames, then ends the connection and redials: a
+session socket only wakes a catch-up read and the catalog has its poll, so
+both recover. Commands aren't bounded this way, since one page may be larger
+than the whole budget. Catalog pushes coalesce by thread and flush after one
+second or 512 KiB of pending rows, whichever comes first. Reply text is never
+dropped; the frame takes about 64 KiB at a time, coalescing neighbouring
+deltas into one transcript update, and a backlog spreads over the next frames
+instead of freezing the first one that finds it. The first delta of a drain
+always arrives whole, however large.
+
+A server can help by not needing any of this. Coalesce pushes by thread before
+sending them, and expect a client that dropped a held connection to come back
+asking for what it missed rather than wanting the same flood again. Debug
+shows the peak each queue reached and what the budgets actually did, which is
+the first place to look when a fleet feels slow.
+
+### 16.4 The event vocabulary
 
 Every tag the client knows falls into exactly one of three groups for history,
 and a source check fails the build if a shipped tag has no decision or two.
@@ -2317,7 +2356,7 @@ listing how to put it into each state, and `tests/fixtures/` carries the event
 tag list plus real artifact and attachment files — a chart, a clip, a bundle,
 a table — so preview paths are exercised against bytes rather than
 descriptions. `scripts/check_wire_event_vocabulary.py` is the gate that keeps
-section 16.3 honest: it fails when a shipped tag has no decision, when a tag
+section 16.4 honest: it fails when a shipped tag has no decision, when a tag
 is both silent and unsupported, and when the parser stops drawing an unknown
 tag as an unsupported row.
 

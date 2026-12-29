@@ -3964,7 +3964,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                  const hanabi::composer_queue::Row& row,
                                  const std::string& stashed) {
         const auto target = app.composer_target_for(paneIndex);
-        if (target.session_id.empty() || row.input == 0 || !row.full_text) return false;
+        if (target.session_id.empty() || row.input == 0 || !row.full_text ||
+            row.apply == api::Apply::Unknown)
+            return false;  // editing removes it, and this build couldn't restore its boundary
         if (app.heldEdits.count(target.session_id) != 0) return false;
         api::HeldQueuedEdit held;
         held.session_id = target.session_id;

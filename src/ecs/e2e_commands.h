@@ -4883,7 +4883,11 @@ struct HandleStreamTokenCommand
     void for_each_with(afterhours::Entity&,
                        afterhours::testing::PendingE2ECommand& cmd,
                        float) override {
-        if (cmd.is_consumed() || !cmd.is("stream_token")) return;
+        if (cmd.is_consumed() ||
+            (!cmd.is("stream_token") && !cmd.is("stream_burst") &&
+             !cmd.is("expect_stream_drained") &&
+             !cmd.is("expect_stream_pending")))
+            return;
         ecs::AppComponent* app = app_component();
         if (app == nullptr || !app->pane().openSession) {
             cmd.retry();
@@ -4909,6 +4913,40 @@ struct HandleStreamTokenCommand
             app->streamPendingMessage = {};
             app->streamPendingMessage.text = "bench prompt";
             app->pane().scrollBottomPending = app->streamSessionId;
+        }
+        if (cmd.is("expect_stream_pending")) {
+            if (!app->streamQueue || app->streamQueue->pending() == 0)
+                cmd.fail("expect_stream_pending: the queue had already drained");
+            else
+                cmd.consume();
+            return;
+        }
+        if (cmd.is("expect_stream_drained")) {
+            if (app->streamQueue && app->streamQueue->pending() != 0) {
+                cmd.retry();
+                return;
+            }
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("stream_burst")) {
+            // stream_burst <deltas> <bytes each>: a worker that ran far
+            // ahead, pushed all at once so the backlog is real. The loader
+            // still owns every drain; this only fills its queue.
+            const int deltas = std::clamp(cmd.arg_as<int>(0), 0, 100000);
+            const int each = std::clamp(cmd.arg_as<int>(1), 1, 65536);
+            for (int i = 0; i < deltas; ++i) {
+                std::string text = "Ledger row " + std::to_string(i) +
+                                   " matched the checkpoint. ";
+                while (static_cast<int>(text.size()) < each)
+                    text += "The total didn't move. ";
+                text.resize(static_cast<std::size_t>(each));
+                if (i % 8 == 7) text += "\n\n";
+                app->streamQueue->push(
+                    {ecs::model::StreamItem::Kind::Text, std::move(text), "", 0});
+            }
+            cmd.consume();
+            return;
         }
         std::string text = joined_args(cmd, 0);
         for (std::size_t at = 0; (at = text.find("\\n", at)) != std::string::npos; ++at)

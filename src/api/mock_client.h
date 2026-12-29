@@ -7,6 +7,7 @@
 #include "message_fixture.h"
 #include "mock_scale.h"
 #include "drafts_wire.h"
+#include "journal_client.h"
 
 // Deterministic, offline sample data source. This is the default backend so
 // the app is fully functional with no configuration and no network.
@@ -3634,7 +3635,7 @@ class MockClient : public Client {
         "HANABI_BIG_METADATA",    "HANABI_FOLDER_DEMO",
         "HANABI_STRESS_PINNED",   "HANABI_STRESS_ARCHIVED", "HANABI_STRESS_ARCHIVED_COUNT", "HANABI_MOCK_SCALE", "HANABI_DRAFTS_DEMO",
         "HANABI_BRAKES_DEMO",      "HANABI_PLAN_DEMO",
-        "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_ASK_FILE_LIMITS",
+        "HANABI_ASK_DEMO",         "HANABI_TOOLS_DEMO", "HANABI_WIRE_DEMO", "HANABI_ASK_FILE_LIMITS",
         "HANABI_MODEL_DEMO", "HANABI_DISPLAY_DEMO", "HANABI_COMPACT_DEMO", "HANABI_COMPOSER_DEMO",
         "HANABI_ARTIFACT_DEMO",    "HANABI_MOCK_ARTIFACT_FAIL_ONCE",
         "HANABI_CHANGES_DEMO", "HANABI_LINK_PREVIEW_DEMO", "HANABI_MOCK_LINK_PREVIEW_FAIL",     "HANABI_MOCK_MEMORY_FAIL", "HANABI_MOCK_MEMORY_WRITE_FAIL", "HANABI_MOCK_SPACES", "HANABI_MOCK_COMPANION_COMMENTS_FAIL", "HANABI_MOCK_AUTOMATION", "HANABI_MOCK_SENSITIVE", "HANABI_MOCK_SPACE_FILING", "HANABI_MOCK_OVERLAY_FAIL", "HANABI_MOCK_WEB_FOLDERS", "HANABI_MOCK_WEB_PINS", "HANABI_MOCK_WEB_PINS_KNOWN", "HANABI_MOCK_WEB_PIN_ORDER", "HANABI_MOCK_WEB_PREFS_FAIL", "HANABI_MOCK_WEB_OVERLAY_FAIL", "HANABI_MOCK_ARCHIVE_HOLD", "HANABI_MOCK_SPACE_ADMIN", "HANABI_MOCK_SPACE_DENY", "HANABI_MOCK_SPACE_SENSITIVE", "HANABI_MOCK_LIVE", "HANABI_MOCK_DISK_CACHE", "HANABI_MOCK_PHOTO_FAIL", "HANABI_TEST_SPACE_SETTINGS", "HANABI_MOCK_STREAM_HOLD", "HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS", "HANABI_TEST_UPDATE_READY", "HANABI_ARTIFACT_DEMO_AUDIO_TYPE",
@@ -7070,6 +7071,57 @@ class MockClient : public Client {
                 if (s.model.requested.empty()) s.model.requested = s.model.harness_default;
             }
         }
+        // NEWER-SERVER FIXTURE. Invented wire JSON goes through the real
+        // journal parsers rather than being seeded as finished messages,
+        // because a hand-built unknown row would prove only that the
+        // renderer can draw one. Production can't be asked for an enum it
+        // hasn't invented yet, so this is the honest source for the shape.
+        if (const char* wd = std::getenv("HANABI_WIRE_DEMO");
+            wd && *wd && std::string(wd) != "0") {
+            const int64_t at = mins_ago(12) * 1000;
+            Session s;
+            s.summary = journal::summary_from_wire_row(nlohmann::json::parse(
+                "{\"session_id\":\"rwire\",\"title\":\"a server one release ahead\","
+                "\"title_is_human\":true,\"last_seq\":9,\"running\":false,"
+                "\"last_activity_unix_ms\":" + std::to_string(at) +
+                ",\"status\":{\"state\":\"hibernating\",\"subject\":\"ledger\","
+                "\"headline\":\"the ledger check finished\"},\"control_modes\":[]}"));
+            const std::string hello =
+                "{\"type\":\"hello\",\"capabilities\":[\"rename_v1\","
+                "\"thread_teleport_v1\"],\"state\":{\"queue\":[{\"input\":9,"
+                "\"preview\":\"check the next ledger window too\","
+                "\"apply\":\"after_next_input\"}]}}";
+            (void)journal::hello_has_capability(hello, "rename_v1");
+            journal::install_paged_transcript(
+                "{\"type\":\"page\",\"frames\":["
+                "{\"seq\":1,\"created_at_unix_ms\":" + std::to_string(at - 600000) +
+                ",\"event\":{\"type\":\"user_input\",\"text\":\"check the ledger "
+                "against the new server\"}},"
+                "{\"seq\":2,\"created_at_unix_ms\":" + std::to_string(at - 540000) +
+                ",\"event\":{\"type\":\"tool_intent\",\"tool\":\"bash\","
+                "\"input\":\"{\\\"command\\\":\\\"ledger check\\\"}\"}},"
+                "{\"seq\":3,\"created_at_unix_ms\":" + std::to_string(at - 480000) +
+                ",\"event\":{\"type\":\"tool_result\",\"intent\":2,\"outcome\":"
+                "{\"outcome\":\"partially_cached\",\"content\":{\"text\":"
+                "\"412 rows matched; 18 came from cache\"}}}},"
+                "{\"seq\":4,\"created_at_unix_ms\":" + std::to_string(at - 420000) +
+                ",\"event\":{\"type\":\"ledger_checkpointed\",\"window\":7}},"
+                "{\"seq\":5,\"created_at_unix_ms\":" + std::to_string(at - 360000) +
+                ",\"event\":{\"type\":\"block\",\"block\":{\"kind\":\"spatial_audio\","
+                "\"text\":\"not reply text\"}}},"
+                "{\"seq\":6,\"created_at_unix_ms\":" + std::to_string(at - 300000) +
+                ",\"event\":{\"type\":\"block\",\"block\":{\"kind\":\"text\","
+                "\"text\":\"The ledger matches. This server also sent a checkpoint "
+                "and an audio block this build doesn't know, so both stand in the "
+                "transcript by name instead of vanishing or joining my reply.\"}}},"
+                "{\"seq\":9,\"created_at_unix_ms\":" + std::to_string(at) +
+                ",\"event\":{\"type\":\"user_input\",\"text\":\"check the next "
+                "ledger window too\"}}]}",
+                s);
+            journal::parse_queue(hello, s);
+            v.push_back(std::move(s));
+        }
+
         mock_scale::apply(v, mock_scale::from_env(), mock_now());
         // HANABI_MOCK_CHILDREN=<parent>:<finished>:<running> replaces one
         // parent's children exactly. Scaling every tenth synthetic row could

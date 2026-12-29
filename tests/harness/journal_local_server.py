@@ -765,7 +765,24 @@ def _serve(conn):
                             "requested_schema": "",
                         },
                     }]
-                if command.get("session_id") == "wired-local":
+                if command.get("session_id") == "future-local":
+                    # A server one release ahead, over the real socket: an
+                    # unknown capability, thread state, queue boundary,
+                    # event, block kind and tool outcome. Fixture wire is
+                    # the only way to ask for words production hasn't
+                    # invented yet.
+                    state = {
+                        "title": "a server one release ahead", "running": False,
+                        "control_modes": [],
+                        "status": {"state": "hibernating", "headline": "asleep"},
+                        "queue": [{"input": 9, "preview": "check the next window",
+                                   "apply": "after_next_input"}],
+                        "pending_elicitations": [],
+                        "child_pending_elicitations": [], "elements": []}
+                    msg = {"type": "hello", "boundary": 9, "access": "owner",
+                           "capabilities": ["rename_v1", "thread_teleport_v1"],
+                           "state": state}
+                elif command.get("session_id") == "wired-local":
                     state = {
                         "title": "acme_run_" + "a" * 32, "running": False,
                         "control_modes": [], "harness": "acme_code",
@@ -812,7 +829,27 @@ def _serve(conn):
                               "by": {"by": "user"}}}})
                 continue
             elif kind == "page":
-                if session_of_sub.get(sub) == "wired-local":
+                if session_of_sub.get(sub) == "future-local":
+                    msg = {"type": "page", "done": True, "frames": [
+                        {"seq": 1, "created_at_unix_ms": 1700000000000,
+                         "event": {"type": "user_input", "text": "check the ledger"}},
+                        {"seq": 2, "created_at_unix_ms": 1700000001000,
+                         "event": {"type": "tool_intent", "tool": "bash", "input": "{}"}},
+                        {"seq": 3, "created_at_unix_ms": 1700000002000,
+                         "event": {"type": "tool_result", "intent": 2, "outcome":
+                                   {"outcome": "partially_cached",
+                                    "content": {"text": "412 matched"}}}},
+                        {"seq": 4, "created_at_unix_ms": 1700000003000,
+                         "event": {"type": "ledger_checkpointed", "window": 7}},
+                        {"seq": 5, "created_at_unix_ms": 1700000004000,
+                         "event": {"type": "block", "block": {"kind": "spatial_audio",
+                                                               "text": "not reply text"}}},
+                        {"seq": 6, "created_at_unix_ms": 1700000005000,
+                         "event": {"type": "block", "block": {"kind": "text",
+                                                               "text": "The ledger matches."}}},
+                        {"seq": 9, "created_at_unix_ms": 1700000006000,
+                         "event": {"type": "user_input", "text": "check the next window"}}]}
+                elif session_of_sub.get(sub) == "wired-local":
                     msg = {"type": "page", "frames": wired_frames(), "done": True}
                 elif session_of_sub.get(sub) == "resume-local":
                     with _probe_lock:

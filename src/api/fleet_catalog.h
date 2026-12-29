@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "../../vendor/nlohmann/json.hpp"
+#include "stream_budget.h"
 #include "types.h"
 
 namespace api::fleet {
@@ -382,6 +383,25 @@ struct DeltaBatch {
     std::vector<std::string> removed;
 };
 
+// Roughly what a row costs to hold and fold, without serialising it to find
+// out. Strings dominate a catalog row by an order of magnitude; the small
+// constants keep a row of tiny fields from reading as free.
+inline std::size_t estimated_bytes(const json& value) {
+    if (value.is_string()) return value.get_ref<const std::string&>().size() + 8;
+    if (value.is_array()) {
+        std::size_t total = 16;
+        for (const json& item : value) total += estimated_bytes(item);
+        return total;
+    }
+    if (value.is_object()) {
+        std::size_t total = 16;
+        for (const auto& [key, item] : value.items())
+            total += key.size() + 8 + estimated_bytes(item);
+        return total;
+    }
+    return 16;
+}
+
 class DeltaCoalescer {
    public:
     void add(std::vector<json> upserts, std::vector<std::string> removed) {
@@ -391,10 +411,16 @@ class DeltaCoalescer {
             if (ordered_.insert(id).second) order_.push_back(id);
             // A delta omits what did not change, so a key the earlier
             // push in this window carried survives the replacement.
-            if (auto old = upserts_.find(id); old != upserts_.end())
+            if (auto old = upserts_.find(id); old != upserts_.end()) {
+                ++coalesced_;
+                stream_budget::stats().catalog_rows_coalesced.fetch_add(
+                    1, std::memory_order_relaxed);
+                pending_bytes_ -= std::min(pending_bytes_, estimated_bytes(old->second));
                 for (const char* key : {"activity", "tree"})
                     if (!row.contains(key) && old->second.contains(key))
                         row[key] = old->second.at(key);
+            }
+            pending_bytes_ += estimated_bytes(row);
             upserts_[id] = std::move(row);
             if (removed_ids_.erase(id) != 0)
                 removed_.erase(std::remove(removed_.begin(), removed_.end(), id),
@@ -402,12 +428,25 @@ class DeltaCoalescer {
         }
         for (const std::string& id : removed) {
             if (id.empty()) continue;
-            upserts_.erase(id);
+            if (auto old = upserts_.find(id); old != upserts_.end()) {
+                pending_bytes_ -= std::min(pending_bytes_, estimated_bytes(old->second));
+                upserts_.erase(old);
+            }
             if (ordered_.insert(id).second) order_.push_back(id);
             if (removed_ids_.insert(id).second) removed_.push_back(id);
         }
+        stream_budget::note_peak(stream_budget::stats().catalog_peak_bytes,
+                                 pending_bytes_);
     }
     [[nodiscard]] bool empty() const { return upserts_.empty() && removed_.empty(); }
+    [[nodiscard]] std::size_t pending_bytes() const { return pending_bytes_; }
+    [[nodiscard]] std::size_t coalesced() const { return coalesced_; }
+    // The clock governs quiet traffic, but bytes cut a burst short. Waiting
+    // out the whole second would hand the fold exactly the enormous batch
+    // coalescing exists to avoid.
+    [[nodiscard]] bool over_budget() const {
+        return pending_bytes_ >= stream_budget::kCatalogPendingBytes;
+    }
     DeltaBatch take() {
         DeltaBatch out;
         for (const std::string& id : order_)
@@ -419,6 +458,8 @@ class DeltaCoalescer {
         ordered_.clear();
         removed_.clear();
         removed_ids_.clear();
+        pending_bytes_ = 0;
+        coalesced_ = 0;
         return out;
     }
 
@@ -428,6 +469,8 @@ class DeltaCoalescer {
     std::unordered_set<std::string> ordered_;
     std::vector<std::string> removed_;
     std::unordered_set<std::string> removed_ids_;
+    std::size_t pending_bytes_ = 0;
+    std::size_t coalesced_ = 0;
 };
 
 // The feed's redial backoff, before the caller's jitter: doubled per

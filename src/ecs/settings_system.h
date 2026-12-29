@@ -82,6 +82,8 @@
 #include "../ui/settings_catalog.h"
 #include "../ui/experiments.h"
 #include "../api/web_experiments.h"
+#include "../api/stream_budget.h"
+#include "../api/wire_vocabulary.h"
 #include "../build_stamp.h"
 #include "bug_report_open.h"
 #include "../ui/link_detect.h"
@@ -3185,6 +3187,89 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                          ? "Profiling: on for this launch"
                          : "Profiling: off (HANABI_PROF=1 at launch turns it on)",
                      "settings_debug_prof_value", false);
+    }
+
+    // The words this build hasn't got a name for, and what it did about
+    // each. Counts and sanitized words only: the panel is screenshot
+    // material, so no payload, thread or reply text can reach it.
+    void render_debug_wire_row(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, 896, "Words from newer servers",
+                 "settings_debug_wire_label");
+        const auto entries = api::wire::drift_entries();
+        if (entries.empty()) {
+            readout_line(ctx, parent, 897,
+                         "None this launch. Every capability, event and state "
+                         "word was one this build knows.",
+                         "settings_debug_wire_empty");
+            return;
+        }
+        int id = 897;
+        bool first = true;
+        for (const auto& entry : entries) {
+            std::string line = api::wire::drift_axis_label(entry.axis) + " " +
+                               entry.value + "  \xc2\xb7  " +
+                               api::wire::drift_consequence(entry.axis);
+            if (entry.count > 1)
+                line += "  \xc2\xb7  seen " + std::to_string(entry.count) + " times";
+            readout_line(ctx, parent, id++, line,
+                         "settings_debug_wire_" + entry.axis + "_" +
+                             slug(entry.value),
+                         first);
+            first = false;
+        }
+        if (const auto more = api::wire::drift_words_not_kept(); more != 0)
+            readout_line(ctx, parent, id,
+                         std::to_string(more) +
+                             " more distinct words weren't kept; the record "
+                             "stops at " +
+                             std::to_string(api::wire::kDriftWordsKept) + ".",
+                         "settings_debug_wire_overflow", false);
+    }
+
+    // How far behind each stream actually got, beside the budget that bounds
+    // it. A budget nobody can inspect reads as a claim; these are the
+    // counters the queues themselves keep.
+    void render_debug_streams_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app) {
+        row_name(ctx, parent, 970, "Stream budgets",
+                 "settings_debug_streams_label");
+        const auto s = api::stream_budget::snapshot();
+        using api::stream_budget::byte_label;
+        std::string reply = "Reply text: " +
+                            byte_label(api::stream_budget::kReplyDrainBytes) +
+                            " a frame, peak backlog " +
+                            byte_label(s.reply_peak_bytes);
+        if (app.streamQueue && app.streamQueue->queued_bytes() != 0)
+            reply += ", " + byte_label(app.streamQueue->queued_bytes()) +
+                     " waiting now";
+        reply += ". " + std::to_string(s.reply_budgeted_drains) +
+                 " frames held the rest for the next one; " +
+                 std::to_string(s.reply_deltas_coalesced) +
+                 " neighbouring deltas coalesced. Nothing is dropped.";
+        readout_line(ctx, parent, 971, reply, "settings_debug_stream_reply");
+        readout_line(
+            ctx, parent, 972,
+            "Catalog pushes: one second or " +
+                byte_label(api::stream_budget::kCatalogPendingBytes) +
+                ", whichever comes first. Peak pending " +
+                byte_label(s.catalog_peak_bytes) + ", " +
+                std::to_string(s.catalog_rows_coalesced) +
+                " rows replaced a row already waiting, " +
+                std::to_string(s.catalog_byte_flushes) +
+                " bursts flushed on bytes.",
+            "settings_debug_stream_catalog", false);
+        readout_line(
+            ctx, parent, 973,
+            "Held sockets: " +
+                byte_label(api::stream_budget::kHeldSocketBytes) +
+                " of unread frames, then the connection ends and redials "
+                "to catch up. Peak " + byte_label(s.held_peak_bytes) + ", " +
+                std::to_string(s.held_overflows) + " overflows this launch. "
+                "Commands aren't bounded, since one page may be larger than "
+                "the whole budget.",
+            "settings_debug_stream_held", false);
     }
 
     // Every gate, kept ones included, with what is stored beside what the
