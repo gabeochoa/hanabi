@@ -55,12 +55,22 @@ inline const char* mark_key(Mark mark) {
 // offered for machines -- the picker chooses a palette -- but a stored
 // choice that carries a known one keeps it.
 inline std::string sanitized(std::string_view stored) {
+    // Every part has to be one this build knows. Dropping just the
+    // unknown palette from "gone-forever+dark" would quietly reassign
+    // that box to Night, which is a different choice than anybody made.
+    std::size_t at = 0;
+    while (at <= stored.size() && !stored.empty()) {
+        const std::size_t plus = stored.find('+', at);
+        const std::string_view part =
+            stored.substr(at, plus == std::string_view::npos ? plus : plus - at);
+        if (!part.empty() && part != "inherit" && !session_theme::is_mode(part) &&
+            !session_theme::is_palette(part) && part != "violet" &&
+            part != "green" && part != "amber")
+            return "";
+        if (plus == std::string_view::npos) break;
+        at = plus + 1;
+    }
     session_theme::Choice c = session_theme::parse(stored);
-    if (!c.palette.empty() && !session_theme::is_palette(c.palette))
-        c.palette.clear();
-    if (!c.accent.empty() && c.accent != "violet" && c.accent != "green" &&
-        c.accent != "amber")
-        c.accent.clear();
     if (!c.palette.empty())
         c.mode = session_theme::palette_is_dark(c.palette) ? "dark" : "light";
     // An accent on its own isn't a machine theme. It would tint work

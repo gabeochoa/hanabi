@@ -97,7 +97,8 @@ int main() {
     CHECK(mt::sanitized("dracula") == "dracula+dark");
     CHECK(mt::sanitized("solarized-light+dark") == "solarized-light+light");
     CHECK(mt::sanitized("no-such-theme").empty());
-    CHECK(mt::sanitized("dracula+dark+chartreuse") == "dracula+dark");
+    CHECK(mt::sanitized("dracula+dark+chartreuse").empty());
+    CHECK(mt::sanitized("gone-forever+dark").empty());
     CHECK(mt::sanitized("amber").empty());
     CHECK(mt::sanitized("") == "" && mt::sanitized("inherit").empty());
     CHECK(mt::sanitized("dark") == "dark" && mt::sanitized("light") == "light");
