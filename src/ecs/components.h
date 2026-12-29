@@ -2068,6 +2068,27 @@ struct AppComponent : public afterhours::BaseComponent {
     bool contextPopoverOpen = false;
     bool contextDetailsExpanded = false;
     std::string contextPopoverSession;  // whose popover is up; a pane switch closes it
+    // The thread details popover: the facts the composer chips say one
+    // at a time, in one panel whose rows the reader arranges. It hangs
+    // off the header's thread menu, because the header keeps its four
+    // actions and the strip can drop a chip at a narrow width -- a
+    // command needs an anchor that's always drawn. The session names
+    // whose details are up, so a second pane showing another thread
+    // doesn't draw a second panel; `threadDetailsArranging` is one
+    // showing's edit state, and the arrangement itself lives in
+    // Settings. The drag carries the arrangement the press started
+    // from, so a preview never compounds its own rounding.
+    bool threadDetailsOpen = false;
+    bool threadDetailsArranging = false;
+    std::string threadDetailsSession;
+    struct ThreadDetailsDrag {
+        bool live = false;
+        hanabi::thread_details::Row row = hanabi::thread_details::Row::Status;
+        float startY = 0.0f;
+        hanabi::thread_details::Arrangement original;
+    };
+    ThreadDetailsDrag threadDetailsDrag;
+    bool threadDetailRowsOpen = false;  // the Settings disclosure, this run only
     // The composer strip's tool-fold picker (Fold all / Expand all / Auto).
     bool foldPopoverOpen = false;
     // The composer strip's node picker: the roster it lists, the node a NEW
@@ -3992,6 +4013,7 @@ inline bool overlay_up(const AppComponent& app) {
 
 inline bool composer_strip_surface_up(const AppComponent& app) {
     return app.slashMenuOpen || app.modelPopoverOpen || app.contextPopoverOpen ||
+           app.threadDetailsOpen ||
            app.planPopoverOpen || app.foldPopoverOpen || app.nodePopoverOpen ||
            app.changesPopoverOpen || app.serverDrafts.open || app.folderPopoverOpen ||
            app.optionsPopoverOpen || app.newChatSpacePickerOpen;

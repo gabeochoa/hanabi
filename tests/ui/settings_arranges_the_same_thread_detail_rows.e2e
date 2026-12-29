@@ -1,0 +1,38 @@
+# Settings holds the same arranger the popover does, beside Full
+# context detail. Hiding a usage row here is what the thread's panel
+# shows afterwards -- one stored list, not two controls that could
+# disagree.
+# settings: {"window_width":1440,"window_height":900,"open_tabs":["rdetails"],"active_tab":"rdetails","theme":"dark"}
+# env: HANABI_THREAD_DETAILS_DEMO=1 HANABI_OPEN=rdetails
+require_thread rdetails
+wait_frames 12
+click_ui sb_settings
+wait_frames 16
+hover_ui settings_nav
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
+click_ui settings_nav_model
+wait_frames 12
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
+expect_text "Thread details rows"
+click_ui settings_thread_detail_rows
+wait_frames 10
+assert_ui settings_thread_detail_rows_editor hidden=false
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
+click_ui settings_thread_details_toggle_cache
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+expect_open rdetails
+key CMD+SHIFT+B
+wait_frames 10
+assert_ui thread_details_title hidden=false
+expect_no_ui thread_details_row_cache
+assert_ui thread_details_row_context hidden=false

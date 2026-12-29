@@ -3627,7 +3627,7 @@ class MockClient : public Client {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
         "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO", "HANABI_PREVIEW_DEMO", "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
-        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO", "HANABI_SETTLEMENT_DEMO",
+        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO", "HANABI_THREAD_DETAILS_DEMO", "HANABI_SETTLEMENT_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_BIG_TALL_TURN",
@@ -6363,6 +6363,105 @@ class MockClient : public Client {
                  days_ago(21), ""},
             };
             v.push_back(std::move(s));
+        }
+
+        // THREAD DETAILS: one thread whose attach carries every fact
+        // the details popover can draw -- the whole token ledger
+        // included, in counts an attach would report -- and one whose
+        // attach says almost nothing, so the panel's honesty about
+        // unreported rows has something to be tested against. The
+        // counts are invented, like everything else in this catalog.
+        if (const char* td = std::getenv("HANABI_THREAD_DETAILS_DEMO");
+            td && *td && std::string(td) != "0") {
+            Session s;
+            s.summary = pf("rdetails", "prune the north rows before the spray",
+                           18, "active", ThreadState::Running, ThreadTag::None,
+                           "two rows left to walk");
+            s.messages = {
+                {"m1", Role::User,
+                 "Walk the north rows and mark every branch that needs "
+                 "cutting before the first spray.",
+                 hrs_ago(3), ""},
+                {"m2", Role::Assistant,
+                 "Rows one to six are marked. The two workers are "
+                 "finishing the last rows now, and the spray schedule "
+                 "waits on their counts.",
+                 mins_ago(18), ""},
+            };
+            s.sub_agents = {
+                {"rd1", "Row seven walk", SubAgentState::Running,
+                 "marking dead wood"},
+                {"rd2", "Row eight walk", SubAgentState::Running,
+                 "marking dead wood"},
+                {"rd3", "Spray schedule", SubAgentState::Done,
+                 "drafted from the first six rows"},
+            };
+            s.attached_nodes = {"orchard-mac", "field-box"};
+            s.summary.attached_nodes = s.attached_nodes;
+            s.model.requested = "claude-opus-5";
+            s.model.serving = "claude-opus-5";
+            s.model.requested_effort = "high";
+            s.model.model_pinned = true;
+            s.model.harness = "claude_code";
+            SessionPlan plan;
+            plan.title = "Prune the north rows";
+            plan.revision = 4;
+            plan.steps = {
+                {"details-0", "Walk rows one to six", "",
+                 SessionPlanStep::Status::Completed},
+                {"details-1", "Draft the spray schedule", "",
+                 SessionPlanStep::Status::Completed},
+                {"details-2", "Finish the last two rows", "",
+                 SessionPlanStep::Status::InProgress},
+                {"details-3", "Book the crew", "",
+                 SessionPlanStep::Status::Pending},
+            };
+            s.plan = std::move(plan);
+            for (const char* skill : {"pruning-guide", "spray-windows"}) {
+                Message m = event_row(EventKind::Skill, skill, skill,
+                                      mins_ago(90));
+                m.id = std::string("details-skill-") + skill;
+                s.messages.push_back(std::move(m));
+            }
+            for (int i = 0; i < 3; ++i) {
+                Message t;
+                t.id = "details-edit-" + std::to_string(i);
+                t.role = Role::Tool;
+                t.kind = EventKind::ToolCall;
+                t.subtitle = "edit";
+                t.text = "rows/north_" + std::to_string(i + 1) + ".md";
+                t.tool_status = "completed";
+                t.tool_input =
+                    nlohmann::json{{"file_path", t.text},
+                                   {"old_string", "unmarked\n"},
+                                   {"new_string", "marked\ncut soon\n"}}
+                        .dump();
+                t.created_at = mins_ago(60 - i * 5);
+                s.messages.push_back(std::move(t));
+            }
+            s.context.used_tokens = 258937;
+            s.context.budget_tokens = 800000;
+            s.context.input_durable = 412000;
+            s.context.output_durable = 38000;
+            s.context.cache_read_durable = 301000;
+            s.context.cache_creation_durable = 44000;
+            s.context.last_call_input = 14200;
+            s.context.last_call_output = 620;
+            s.context.last_compaction_before = 188000;
+            s.context.last_compaction_after = 41000;
+            s.context.children_input = 96000;
+            s.context.children_output = 7100;
+            v.push_back(std::move(s));
+
+            Session bare;
+            bare.summary = calm("rdetailsbare", "a quiet thread", hrs_ago(5),
+                                "idle", ThreadState::Unknown,
+                                "thread details fixture, sparse");
+            bare.messages = {
+                {"m1", Role::User, "Anything to report?", hrs_ago(5), ""},
+                {"m2", Role::Assistant, "Nothing yet.", hrs_ago(5), ""},
+            };
+            v.push_back(std::move(bare));
         }
 
         // SETTLEMENT FIXTURE: two threads that finished nine days

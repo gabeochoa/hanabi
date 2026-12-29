@@ -27,6 +27,7 @@
 
 #include "ui/saved_views_codec.h"
 #include "ui/composer_templates.h"
+#include "ui/thread_details.h"
 
 // Minimal persisted settings: window geometry, theme mode, and the open-tab
 // set (session ids + which one is active) so a launch restores exactly where
@@ -958,6 +959,14 @@ struct Settings {
     bool get_context_detail() const;
     void set_context_detail(bool on);  // auto-persists
 
+    // The thread details popover's rows: one list holding the order
+    // the reader dragged them into and which ones they hid
+    // (ui/thread_details.h). Device-local, like the chips below --
+    // which facts a reader wants first is a property of how they read
+    // on this Mac, and nothing here is sent to a server.
+    const hanabi::thread_details::Arrangement& get_thread_detail_rows() const;
+    void set_thread_detail_rows(hanabi::thread_details::Arrangement rows);
+
     // Appearance · Composer: whether a conversation with no fold choice of
     // its own starts with its tool rows OPEN (the reference's "Tool, thinking
     // and delivery chips"). A per-thread choice (set_tool_fold) always wins.
@@ -1301,6 +1310,8 @@ struct Settings {
     std::vector<LaunchSetup> launch_setups_;
     std::map<std::string, SlashUsage> slash_usage_;
     bool context_detail_ = false;
+    hanabi::thread_details::Arrangement thread_detail_rows_ =
+        hanabi::thread_details::defaults();
     bool disclosure_chips_open_ = false;
     bool chip_subagents_ = true;
     bool chip_nodes_ = true;

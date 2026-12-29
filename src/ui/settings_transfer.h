@@ -62,6 +62,7 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "broadcast_mode",
     "find_newest_first",
     "context_detail",
+    "thread_detail_rows",
     "disclosure_chips_open",
     "diff_cards",
     "diff_layout",

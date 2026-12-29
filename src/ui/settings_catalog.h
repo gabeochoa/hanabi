@@ -619,6 +619,10 @@ inline constexpr auto kRows = std::to_array<Row>({
      "context meter tokens lifetime cache split last call compaction sub-agent "
      "rollup accounting",
      Origin::Device, "Context"},
+    {"thread_detail_rows", Pane::Model, "Thread details rows",
+     "thread details popover rows drag order arrange show hide usage tokens "
+     "cache model nodes plan",
+     Origin::Device, "Context"},
     {"memory_files", Pane::Memory, "Memory files",
      "memory remember agent notes files core preferences edit recall server",
      Origin::FromServer, "Files"},

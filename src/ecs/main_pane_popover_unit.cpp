@@ -11,6 +11,8 @@
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
 #include "main_pane_system.h"
+#include "thread_details_editor.h"
+#include "../ui/harness_names.h"
 
 namespace ecs {
 
@@ -2134,6 +2136,306 @@ void MainPaneSystem::render_context_popover(UIContext<InputAction>& ctx, Entity&
     } else if (ledgerOpen && !ledgerBuilt) {
         line("The server reported no ledger for this conversation.", theme::text_faint(),
              kLineH, theme::type::CAPTION_PT, "context_popover_empty");
+    }
+}
+
+void MainPaneSystem::render_thread_details_popover(UIContext<InputAction>& ctx,
+                            Entity& parent, AppComponent& app, Entity& anchorEnt,
+                            Pane& ownPane) {
+    namespace td = hanabi::thread_details;
+    if (!ownPane.openSession) return;
+    const api::Session& session = *ownPane.openSession;
+    if (app.threadDetailsSession != session.summary.id) return;
+    if (!app.threadDetailsOpen && !threadDetailsWasOpen_) return;
+    auto popRoot = mk(parent, 3510);
+    constexpr float kPopW = 360.0f;
+    RectangleType anchor = anchorEnt.get<afterhours::ui::UIComponent>().rect();
+    // Right-aligned under the thread menu, which is where the reader
+    // pressed; overlay::place clamps it back on screen in a narrow pane.
+    anchor.x += anchor.width - kPopW;
+    anchor.width = kPopW;
+    anchor.y += 4.0f;
+    if (!app.threadDetailsOpen) {
+        afterhours::ui::imm::popover(ctx, popRoot, anchor, app.threadDetailsOpen,
+                                     afterhours::ui::overlay::Placement::Below);
+        threadDetailsWasOpen_ = false;
+        return;
+    }
+    threadDetailsWasOpen_ = true;
+
+    // The catalog row speaks for status and sub-agents where there is
+    // one, the way the header mark does: it's the copy the list polls
+    // keep current, while the attach is what this pane learned when it
+    // opened.
+    const api::SessionSummary* catalog = app.find_summary(session.summary.id);
+    const api::SessionSummary& summary = catalog != nullptr ? *catalog : session.summary;
+    const int64_t budget = session.context.has_denominator()
+                               ? session.context.budget_tokens
+                               : app.configuredContextBudget;
+    const auto value_for = [&](td::Row row) -> std::string {
+        if (td::definition(row).usage)
+            return td::usage_value(row, session.context, budget);
+        switch (row) {
+            case td::Row::Status:
+                if (session.halt_engaged()) return "Halted";
+                return std::string(model::status_label(model::status_glyph(summary)));
+            case td::Row::Model: {
+                // Only what the attach said. Borrowing the standing
+                // default here would name a model this thread may
+                // never have run on.
+                const auto& m = session.model;
+                const std::string& name =
+                    !m.serving.empty() ? m.serving : m.requested;
+                if (name.empty()) return {};
+                std::string out = hanabi::models::display_name(name);
+                if (!m.requested_effort.empty() || m.fallback)
+                    out += " (" + m.requested_effort +
+                           (m.fallback ? (m.requested_effort.empty()
+                                              ? "fell back"
+                                              : ", fell back")
+                                       : "") +
+                           ")";
+                if (m.fast) out += " \xc2\xb7 fast";
+                return out;
+            }
+            case td::Row::Harness:
+                return session.model.harness.empty()
+                           ? std::string()
+                           : hanabi::harness::display_name(session.model.harness);
+            case td::Row::Nodes: {
+                std::string out;
+                for (const std::string& id : session.attached_nodes)
+                    out += (out.empty() ? "" : ", ") + id;
+                return out;
+            }
+            case td::Row::SubAgents: {
+                if (summary.sub_agent_count <= 0) return {};
+                std::string out = std::to_string(summary.sub_agent_count);
+                if (summary.sub_agent_running_count > 0)
+                    out += " \xc2\xb7 " +
+                           std::to_string(summary.sub_agent_running_count) +
+                           " running";
+                return out;
+            }
+            case td::Row::Plan:
+                return session.plan && !session.plan->steps.empty()
+                           ? session.plan->chip_label()
+                           : std::string();
+            case td::Row::ChangedFiles: {
+                const auto& files =
+                    changes_for(session, ownPane.transcriptMutation.revision);
+                if (files.empty()) return {};
+                const auto sum = api::changes::summary(files);
+                return api::changes::chip_label(sum) + " \xc2\xb7 " +
+                       api::changes::counts(sum.additions, sum.deletions);
+            }
+            case td::Row::Skills: {
+                const std::size_t n =
+                    strip_facts(session, ownPane.transcriptMutation.revision).skills;
+                return n == 0 ? std::string() : std::to_string(n);
+            }
+            case td::Row::LastActivity: {
+                const std::string ago = fmtutil::relative_time(
+                    summary.updated_at, capture_clock::inbox_now());
+                if (ago.empty() || ago == "now") return ago;
+                return ago + " ago";
+            }
+            default:
+                return {};
+        }
+    };
+
+    struct Drawn { const td::Definition* def; std::string value; };
+    std::vector<Drawn> rows;
+    if (!app.threadDetailsArranging)
+        for (const td::Choice& choice : Settings::get().get_thread_detail_rows()) {
+            if (!choice.shown) continue;
+            std::string value = value_for(choice.row);
+            // A row the server didn't report isn't drawn at all. An
+            // em dash in its place would make the panel the same
+            // height for every thread and say nothing for this one.
+            if (!value.empty())
+                rows.push_back({&td::definition(choice.row), std::move(value)});
+        }
+
+    constexpr float kInset = 12.0f;
+    constexpr float kHeadH = 30.0f;
+    constexpr float kRowH = 24.0f;
+    constexpr float kFootH = 30.0f;
+    const float innerW = kPopW - kInset * 2.0f;
+    const float bodyH =
+        app.threadDetailsArranging
+            ? thread_detail_arranger_h() + kFootH
+            : kRowH * static_cast<float>(std::max<std::size_t>(rows.size(), 1));
+    const float popH = kInset + kHeadH + bodyH + kInset;
+
+    const auto previousSurface = ctx.theme.surface;
+    ctx.theme.surface = theme::panel_bg_2();
+    auto pop = afterhours::ui::imm::popover(
+        ctx, popRoot, anchor, app.threadDetailsOpen,
+        afterhours::ui::overlay::Placement::Below,
+        hanabi::surface::menu(kPopW, popH, 7)
+            .with_padding(Padding{})
+            .with_debug_name("thread_details_popover"));
+    ctx.theme.surface = previousSurface;
+    if (!pop) return;
+    publish_popover_occluder(pop.ent());
+    // One column under the panel, for the reason the context popover
+    // gives: the panel is a tray, and a tray tags its direct children
+    // out of the focus walk.
+    auto column = div(ctx, mk(pop.ent(), 899),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(kPopW), pixels(popH)})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_padding(Padding{.top = pixels(kInset), .right = pixels(kInset),
+                                  .bottom = pixels(kInset), .left = pixels(kInset)})
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_render_layer(8)
+            .with_debug_name("thread_details_column"));
+    Entity& col = column.ent();
+    const long long panelId = static_cast<long long>(pop.ent().id);
+
+    auto head = div(ctx, mk(col, 900),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(innerW), pixels(kHeadH)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("thread_details_head"));
+    constexpr float kArrangeW = 72.0f;
+    auto title = div(ctx, mk(head.ent(), 1),
+        ComponentConfig{}
+            .with_label("Thread details")
+            .with_size(ComponentSize{pixels(innerW - kArrangeW), pixels(kHeadH)})
+            .with_text_inset(0.0f, 0.0f)
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_font_weight(theme::type::EMPHASIS)
+            .with_alignment(TextAlignment::Left)
+            .with_roundness(0.0f)
+            .with_debug_name("thread_details_title"));
+    hanabi::a11y::set_name(title.ent(), "Thread details", hanabi::a11y::Role::Menu);
+    auto arrange = button(ctx, mk(head.ent(), 2),
+        ComponentConfig{}
+            .with_label(app.threadDetailsArranging ? "Done" : "Arrange")
+            .with_size(ComponentSize{pixels(kArrangeW), pixels(24.0f)})
+            .with_transparent_bg()
+            .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+            .with_custom_text_color(theme::accent())
+            .with_font_size(theme::type::CHROME_BODY)
+            .with_alignment(TextAlignment::Center)
+            .with_corner_radius(6.0f)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_click_activation(ClickActivationMode::Press)
+            .with_debug_name("thread_details_arrange"));
+    arrange.ent().addComponentIfMissing<afterhours::ui::InFocusCluster>();
+    arrange.ent().removeComponentIfExists<afterhours::ui::SkipWhenTabbing>();
+    hanabi::a11y::describe(arrange.ent(),
+                           {.value = app.threadDetailsArranging
+                                         ? "Done arranging"
+                                         : "Arrange thread details rows",
+                            .role = hanabi::a11y::Role::Button,
+                            .expanded = app.threadDetailsArranging});
+    hanabi::ui::act_on_press(arrange, [&app, &ctx, panelId] {
+        app.threadDetailsArranging = !app.threadDetailsArranging;
+        app.threadDetailsDrag.live = false;
+        ctx.set_focus(static_cast<afterhours::EntityID>(panelId));
+    });
+
+    if (app.threadDetailsArranging) {
+        render_thread_detail_arranger(ctx, col, app, innerW, 1000,
+                                      "thread_details_arrange_",
+                                      theme::panel_bg_2(), panelId);
+        auto foot = div(ctx, mk(col, 1900),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(innerW), pixels(kFootH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("thread_details_foot"));
+        auto reset = button(ctx, mk(foot.ent(), 1),
+            ComponentConfig{}
+                .with_label("Reset rows")
+                .with_size(ComponentSize{pixels(84.0f), pixels(24.0f)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Center)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_debug_name("thread_details_reset"));
+        reset.ent().addComponentIfMissing<afterhours::ui::InFocusCluster>();
+        reset.ent().removeComponentIfExists<afterhours::ui::SkipWhenTabbing>();
+        hanabi::ui::act_on_press(reset, [&ctx, panelId] {
+            Settings::get().set_thread_detail_rows(td::defaults());
+            ctx.set_focus(static_cast<afterhours::EntityID>(panelId));
+        });
+        return;
+    }
+
+    if (rows.empty()) {
+        div(ctx, mk(col, 1000),
+            ComponentConfig{}
+                .with_label("No details to show.")
+                .with_size(ComponentSize{pixels(innerW), pixels(kRowH)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_faint())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("thread_details_empty"));
+        return;
+    }
+    constexpr float kLabelW = 132.0f;
+    int key = 1000;
+    for (const Drawn& drawn : rows) {
+        const std::string id(drawn.def->id);
+        auto row = div(ctx, mk(col, key++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(innerW), pixels(kRowH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("thread_details_row_" + id));
+        hanabi::a11y::set_name(row.ent(),
+                               std::string(drawn.def->label) + ": " + drawn.value);
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_label(std::string(drawn.def->label))
+                .with_size(ComponentSize{pixels(kLabelW), pixels(kRowH)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("thread_details_label_" + id));
+        auto value = div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_label(drawn.value)
+                .with_size(ComponentSize{pixels(innerW - kLabelW), pixels(kRowH)})
+                .with_text_inset(0.0f, 0.0f)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::CHROME_BODY)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("thread_details_value_" + id));
+        hanabi::a11y::set_name(value.ent(), drawn.value);
     }
 }
 

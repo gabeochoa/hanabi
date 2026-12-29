@@ -99,6 +99,14 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseChangesPanel;
         else if (app->contextPopoverOpen)
             app->escape = EscapeIntent::CloseContextPopover;
+        else if (app->threadDetailsOpen) {
+            // Closed here rather than through an intent: the pane that
+            // drew the panel may be showing another thread by now, and
+            // a press nothing consumes would be eaten for good.
+            app->threadDetailsOpen = false;
+            app->threadDetailsArranging = false;
+            app->threadDetailsDrag.live = false;
+        }
         else if (app->foldPopoverOpen)
             app->escape = EscapeIntent::CloseFoldPicker;
         else if (app->nodePopoverOpen)

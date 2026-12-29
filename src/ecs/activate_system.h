@@ -28,6 +28,7 @@ inline hanabi::activate::Surfaces activate_surfaces(const AppComponent& app,
     out.find = app.any_find_open();
     out.slashMenu = app.slashMenuOpen;
     out.picker = app.modelPopoverOpen || app.contextPopoverOpen ||
+                 app.threadDetailsOpen ||
                  app.planPopoverOpen || app.foldPopoverOpen ||
                  app.nodePopoverOpen || app.changesPopoverOpen;
     out.askFocused = app.askFocused;
