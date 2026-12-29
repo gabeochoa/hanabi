@@ -1229,6 +1229,7 @@ void SettingsSystem::render_global_rows(UIContext<InputAction>& ctx, Entity& out
                                    std::string(item.key),
                                true);
         if (recorder && on) {
+            disarm_capture_recording(app);
             app.globalRecording = static_cast<int>(item.slot);
             app.shortcutRecording = -1;
             app.globalMessage.clear();
@@ -1249,13 +1250,17 @@ void SettingsSystem::render_global_rows(UIContext<InputAction>& ctx, Entity& out
     }
     render_capture_hotkey_row(ctx, parent, app, id);
     if (app.globalRecording >= 0) capture_global(app);
+    capture_capture_recording(app);
 }
 
 void SettingsSystem::render_capture_hotkey_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app, int& id) {
     namespace sc = hanabi::screen_capture;
+    namespace cs = hanabi::capture_shortcut;
     const bool on = Settings::get().get_capture_hotkey_enabled();
+    const auto binding = Settings::get().get_capture_shortcut();
+    const bool armed = app.captureRecording;
     form_rule(ctx, parent, id + 400);
-    // Drawn like the global rows above it: label, the chord, the switch.
+    // Drawn like the global rows above it: label, the recorder, the switch.
     auto row = div(ctx, mk(parent, id++),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
@@ -1276,32 +1281,157 @@ void SettingsSystem::render_capture_hotkey_row(UIContext<InputAction>& ctx, Enti
             .with_text_overflow(TextOverflow::Ellipsis)
             .with_roundness(0.0f)
             .with_debug_name("settings_capture_label"));
-    // The chord is fixed (the reference's; never macOS's own Cmd+Shift+3/4/5).
-    div(ctx, mk(row.ent(), 2),
+    // Two Shift keycaps for a pair, because that's the press. The line
+    // underneath says it in words for anyone the caps don't reach.
+    const std::string chord = armed ? "Press shortcut..." : cs::display(binding);
+    const bool caps = on && !armed && !hanabi::keycaps::split(chord).empty();
+    auto recorder = button(ctx, mk(row.ent(), 2),
         ComponentConfig{}
-            .with_label(sc::kChordLabel)
+            .with_label(caps ? "" : on ? chord : "Off")
             .with_size(ComponentSize{pixels(110), pixels(26)})
             .with_margin(Margin{.right = pixels(8)})
-            .with_custom_background(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
-            
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_padding(Padding{.left = pixels(6)})
+            .with_text_inset(6.0f, afterhours::ui::kTextInset)
+            .with_custom_background(armed ? theme::selected_bg()
+                                          : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
+            .with_custom_hover_bg(
+                theme::hover_over(theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18)))
+            .with_border(armed ? theme::accent() : theme::Color{0,0,0,0}, pixels(1.0f))
             .with_custom_text_color(on ? theme::text_secondary() : theme::text_faint())
             .with_font_size(form_body_px())
-            .with_alignment(TextAlignment::Center)
             .with_corner_radius(hanabi::surface::kControlCorner)
-            .with_debug_name("settings_capture_chord"));
+            .with_debug_name("settings_capture_record"));
+    if (caps)
+        keycap_row::render(ctx, recorder.ent(), 1, chord, "settings_capture_keys", true);
+    if (recorder && on && !armed) {
+        app.captureRecording = true;
+        app.shortcutRecording = -1;
+        app.triageRecording = -1;
+        app.globalRecording = -1;
+        app.captureMessage.clear();
+        // Down while it records, or the shortcut being replaced would
+        // photograph Settings on the way to being replaced.
+        (void)native_capture_hotkey_set(false, 0, 0, 0);
+        ctx.set_focus(recorder.ent().id);
+    }
     const bool toggle = switch_button(ctx, row.ent(), 3, on, "settings_capture_switch", "Screenshot to composer");
     if (toggle) {
         Settings::get().set_capture_hotkey_enabled(!on);
-        native_capture_hotkey_set(!on);
+        app.captureRecording = false;
+        if (!apply_capture_shortcut_from_settings()) {
+            Settings::get().set_capture_hotkey_enabled(on);
+            app.captureMessage = "Another app already owns that chord, so capture stays off.";
+        } else if (!on && binding.is_pair() && native_permission_accessibility() != 1) {
+            app.captureHelperOpen = true;
+        }
     }
-    help_line(ctx, parent, id++, "Captures the front window.", "settings_capture_note");
+    if (armed && !app.captureMessage.empty())
+        help_line(ctx, parent, id++, app.captureMessage, "settings_capture_refusal");
+    else
+        help_line(ctx, parent, id++,
+                  armed ? "Press both Shift keys, another modifier pair, or a chord. Escape keeps the current one."
+                        : cs::words(binding) + " captures the front window, in any app.",
+                  "settings_capture_note");
+    // The honest version of a pair without its grant: it hears this app
+    // and nothing else, and the row says so where the switch is.
+    if (on && binding.is_pair() && native_permission_accessibility() != 1)
+        help_line(ctx, parent, id++,
+                  "Without Accessibility the pair only works inside Hanabi. A chord doesn't need the grant.",
+                  "settings_capture_pair_note");
+
+    // What a capture says for itself, beside the shortcut that takes it.
+    // The press happens in another app, so these are how the reader
+    // knows it landed before Hanabi comes forward.
+    const auto feedback = Settings::get().get_capture_feedback();
+    const auto feedback_row = [&](const char* label, bool value, const char* key,
+                                  auto set) {
+        form_rule(ctx, parent, id + 400);
+        auto r = div(ctx, mk(parent, id++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(std::string("settings_capture_") + key + "_row"));
+        div(ctx, mk(r.ent(), 1),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{pixels(std::max(
+                                 50.0f, content_w() - 62.0f -
+                                            (std::string(key) == "sound" && value
+                                                 ? 188.0f
+                                                 : 0.0f))),
+                             pixels(22)})
+                .with_transparent_bg()
+                .with_custom_text_color(value ? theme::text_primary() : theme::text_faint())
+                .with_font_size(form_body_px())
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(std::string("settings_capture_") + key + "_label"));
+        if (std::string(key) == "sound" && value) {
+            // Click or Whoosh, and picking one plays it: a sound choice
+            // nobody can hear until the next capture isn't a choice.
+        int at = 10;
+        for (const auto choice : {sc::CaptureSound::Click, sc::CaptureSound::Whoosh}) {
+            const bool picked = feedback.choice == choice;
+            auto pick = button(ctx, mk(r.ent(), at++),
+                ComponentConfig{}
+                    .with_label(sc::capture_sound_label(choice))
+                    .with_size(ComponentSize{pixels(84), pixels(26)})
+                    .with_margin(Margin{.right = pixels(8)})
+                    .with_custom_background(picked ? theme::selected_bg()
+                                                   : theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18))
+                    .with_custom_hover_bg(theme::hover_over(
+                        theme::over_opacity(theme::Color{0,0,0,255}, card_color(), 0.18)))
+                    .with_border(picked ? theme::accent() : theme::Color{0,0,0,0}, pixels(1.0f))
+                    .with_custom_text_color(picked ? theme::text_primary() : theme::text_secondary())
+                    .with_font_size(form_body_px())
+                    .with_alignment(TextAlignment::Center)
+                    .with_justify_content(JustifyContent::Center)
+                    .with_align_items(AlignItems::Center)
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_corner_radius(hanabi::surface::kControlCorner)
+                    .with_debug_name(std::string("settings_capture_sound_") +
+                                     sc::capture_sound_wire(choice)));
+            if (pick) {
+                auto next = Settings::get().get_capture_feedback();
+                next.choice = choice;
+                Settings::get().set_capture_feedback(next);
+                native_capture_sound(sc::capture_sound_wire(choice));
+            }
+        }
+        }
+        if (switch_button(ctx, r.ent(), 3, value,
+                          std::string("settings_capture_") + key + "_switch", label)) {
+            auto next = Settings::get().get_capture_feedback();
+            set(next, !value);
+            Settings::get().set_capture_feedback(next);
+        }
+        return r;
+    };
+    feedback_row("Capture sound", feedback.sound, "sound",
+                 [](sc::Feedback& f, bool v) { f.sound = v; });
+    feedback_row("Flash the captured window", feedback.flash, "flash",
+                 [](sc::Feedback& f, bool v) { f.flash = v; });
+    feedback_row("Fly the picture into the draft", feedback.animation, "animation",
+                 [](sc::Feedback& f, bool v) { f.animation = v; });
+    help_line(ctx, parent, id++,
+              "Reduce Motion turns the flash and the flight off, whatever these say.",
+              "settings_capture_feedback_note");
 
     // The text beside the pixels, its own switch because it needs its own
     // grant. Switching it on without Accessibility opens the helper at
     // once, while the reader is still thinking about capture -- not at the
     // next press, in another app.
     const bool textOn = Settings::get().get_capture_app_text();
-    form_rule(ctx, parent, id + 401);
+    form_rule(ctx, parent, id + 400);
     auto textRow = div(ctx, mk(parent, id++),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
@@ -1416,6 +1546,7 @@ void SettingsSystem::render_shortcut_rows(UIContext<InputAction>& ctx, Entity& p
                                    std::string(item.key),
                                true);
         if (recorder && on) {
+            disarm_capture_recording(app);
             app.shortcutRecording = static_cast<int>(item.command);
             app.triageRecording = -1;
             app.globalRecording = -1;
@@ -1583,6 +1714,7 @@ void SettingsSystem::render_triage_rows(UIContext<InputAction>& ctx, Entity& out
                 .with_corner_radius(hanabi::surface::kControlCorner)
                 .with_debug_name(std::string("settings_triage_record_") + std::string(item.key)));
         if (recorder && on) {
+            disarm_capture_recording(app);
             app.triageRecording = static_cast<int>(item.command);
             app.triageRecordingFirst.clear();
             app.shortcutRecording = -1;

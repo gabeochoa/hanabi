@@ -191,7 +191,7 @@ inline bool command_blocked_by_sheet(const AppComponent& app,
                                      hanabi::shortcuts::Command command) {
     using C = hanabi::shortcuts::Command;
     if (app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
-        app.globalRecording >= 0)
+        (app.globalRecording >= 0 || app.captureRecording))
         return true;
     if (app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
         app.showBugReport || app.showAuth || app.markupOpen)
@@ -693,7 +693,13 @@ struct System : afterhours::System<> {
         auto* layout = find_singleton<LayoutComponent>();
         if (app == nullptr) return;
 
-        menubar_set_shortcut_recording(app->shortcutRecording);
+        // Capture recording suspends the menus too, under a sentinel no
+        // command has: pressing Cmd+W at the recorder has to reach the
+        // recorder as a conflict to name, not close the tab behind it.
+        menubar_set_shortcut_recording(
+            app->captureRecording
+                ? static_cast<int>(hanabi::shortcuts::Command::Count)
+                : app->shortcutRecording);
         const auto revision = Settings::get().shortcut_revision();
         if (revision != shortcutRevision_) {
             shortcutRevision_ = revision;
@@ -799,7 +805,7 @@ struct System : afterhours::System<> {
                          *app, layout);
 
         if (app->shortcutRecording >= 0 || app->triageRecording >= 0 ||
-            app->globalRecording >= 0) {
+            (app->globalRecording >= 0 || app->captureRecording)) {
             // A chord pressed at a recorder belongs to the recorder.
             // Dropping the monitor's copy here keeps it from firing
             // when the recording ends.

@@ -56,12 +56,16 @@ static void test_defaults_are_enabled_and_do_not_collide() {
     CHECK(!(req[0].shortcut == req[1].shortcut));
 }
 
-static void test_carbon_key_covers_letters_and_space_only() {
+static void test_carbon_key_covers_the_rows_a_global_chord_uses() {
     for (int k = afterhours::keys::A; k <= afterhours::keys::Z; ++k)
         CHECK(g::carbon_key(k).has_value());
     CHECK(g::carbon_key(afterhours::keys::SPACE).has_value());
-    CHECK(!g::carbon_key(afterhours::keys::ONE).has_value());
-    CHECK(!g::carbon_key(afterhours::keys::F1).has_value());
+    // The digit and function rows too: Ctrl+Shift+4 has to stay
+    // recordable for capture, and a function key is where people park
+    // a global chord.
+    CHECK(g::carbon_key(afterhours::keys::FOUR) == std::optional(21));
+    CHECK(g::carbon_key(afterhours::keys::F1).has_value());
+    CHECK(g::carbon_key(afterhours::keys::F12).has_value());
     CHECK(!g::carbon_key(afterhours::keys::ENTER).has_value());
     CHECK(!g::carbon_key(afterhours::keys::TAB).has_value());
 }
@@ -76,7 +80,11 @@ static void test_every_offered_key_has_a_distinct_keycode() {
     const auto space = g::carbon_key(afterhours::keys::SPACE);
     CHECK(space.has_value());
     if (space) CHECK(codes.insert(*space).second);
-    CHECK(codes.size() == 27);
+    for (int k = afterhours::keys::ZERO; k <= afterhours::keys::NINE; ++k)
+        if (const auto code = g::carbon_key(k)) CHECK(codes.insert(*code).second);
+    for (int k = afterhours::keys::F1; k <= afterhours::keys::F12; ++k)
+        if (const auto code = g::carbon_key(k)) CHECK(codes.insert(*code).second);
+    CHECK(codes.size() == 49);
 }
 
 static void test_modifier_masks_are_independent_bits() {
@@ -115,7 +123,7 @@ static void test_a_global_needs_a_real_modifier() {
 static void test_an_unregistrable_key_is_refused_by_name() {
     const auto other = chord(afterhours::keys::K, sc::CommandModifier);
     const auto v = g::validate(
-        g::Slot::NewTask, chord(afterhours::keys::F1, sc::CommandModifier),
+        g::Slot::NewTask, chord(afterhours::keys::TAB, sc::CommandModifier),
         other);
     CHECK(!v.ok);
     CHECK(v.explanation.find("key") != std::string::npos);
@@ -199,7 +207,7 @@ int main() {
     test_the_shipped_chords_are_what_they_always_were();
     test_every_slot_has_a_unique_key_and_a_registrable_default();
     test_defaults_are_enabled_and_do_not_collide();
-    test_carbon_key_covers_letters_and_space_only();
+    test_carbon_key_covers_the_rows_a_global_chord_uses();
     test_every_offered_key_has_a_distinct_keycode();
     test_modifier_masks_are_independent_bits();
     test_a_global_needs_a_real_modifier();

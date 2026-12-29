@@ -143,11 +143,12 @@ inline constexpr const char* kUnsupported =
 // without pulling the reader out of the app they are in.
 inline bool activates_for_refusal(bool alreadyRefusedThisLaunch) { return !alreadyRefusedThisLaunch; }
 
-// The chord: Ctrl+Shift+4 (the reference's shipped one). Not Cmd+Shift+3/4/5,
-// which are macOS's own screenshot chords. Off by default: it is the one chord
-// held while Hanabi is NOT in front -- every other global chord is released
-// then, by the owner's rule that an unfocused app never swallows a chord.
-inline constexpr const char* kChordLabel = "Ctrl Shift 4";
+// The shortcut itself -- both Shifts by default, Ctrl+Shift+4 kept for
+// a file that already had capture on, either recordable -- lives in
+// capture_shortcut.h. Off by default either way: it is the one shortcut
+// held while Hanabi is NOT in front, and every other global chord is
+// released then, by the owner's rule that an unfocused app never
+// swallows a chord.
 
 // ---- The window's own text, beside the pixels -------------------------------
 // A screenshot makes the agent read a picture of words it could have had as
@@ -312,15 +313,21 @@ inline std::string app_text_file_name(const std::string& appName) {
 }
 
 // ---- The guided permission helper --------------------------------------------
-// Capture needs Screen Recording. App text needs Accessibility, and only
-// when it's switched on -- the helper never sends the reader to grant a
-// permission the feature isn't going to use. Each step names the exact pane
-// (the button opens that pane, not System Settings in general) and the rows
-// read the grant live, so flipping the switch over there changes the helper
-// over here without a relaunch of either.
+// Capture needs Screen Recording. Accessibility has two possible
+// reasons and neither is assumed: app text reads the window's controls,
+// and macOS only hands a modifier pair in another app to a process it
+// trusts (a chord needs no such thing, because Carbon owns it). The
+// helper never sends the reader to grant a permission the current
+// settings aren't going to use, and when it does ask it says which of
+// the two reasons brought it there. Each step names the exact pane
+// (the button opens that pane, not System Settings in general) and the
+// rows read the grant live, so flipping the switch over there changes
+// the helper over here without a relaunch of either.
 enum class CapturePermission { ScreenRecording, Accessibility };
-inline std::vector<CapturePermission> capture_permissions_needed(bool appTextOn) {
-    if (appTextOn) return {CapturePermission::ScreenRecording, CapturePermission::Accessibility};
+inline std::vector<CapturePermission> capture_permissions_needed(bool appTextOn,
+                                                                 bool pairShortcut = false) {
+    if (appTextOn || pairShortcut)
+        return {CapturePermission::ScreenRecording, CapturePermission::Accessibility};
     return {CapturePermission::ScreenRecording};
 }
 inline const char* capture_permission_name(CapturePermission p) {
@@ -330,10 +337,98 @@ inline std::string capture_permission_pane(CapturePermission p) {
     return std::string("System Settings \xe2\x80\xba Privacy & Security \xe2\x80\xba ") +
            capture_permission_name(p);
 }
-inline const char* capture_permission_why(CapturePermission p) {
-    return p == CapturePermission::ScreenRecording
-               ? "Lets the shortcut photograph the window in front."
-               : "Lets the capture read that window's text and controls.";
+inline const char* capture_permission_why(CapturePermission p, bool appTextOn = true,
+                                          bool pairShortcut = false) {
+    if (p == CapturePermission::ScreenRecording)
+        return "Lets the shortcut photograph the window in front.";
+    if (appTextOn && pairShortcut)
+        return "Lets Hanabi hear the modifier pair in other apps, and read the window's text.";
+    return pairShortcut ? "Lets Hanabi hear the modifier pair while another app is in front."
+                        : "Lets the capture read that window's text and controls.";
+}
+
+// ---- What a capture says for itself ------------------------------------------
+//
+// The press happens in another app, so without something at the moment
+// of the press the reader can't tell a capture from a shortcut that
+// quietly didn't work until Hanabi comes forward. Three receipts, each
+// its own switch because people want different subsets of them: a sound
+// (a click, or a whoosh for the flight), a flash over the window that
+// was photographed, and the picture flying into the draft it landed in.
+//
+// Reduce Motion outranks the two visual ones and leaves the sound
+// alone. That's the whole reason the decision lives here instead of at
+// three call sites: a switch in Settings says what the reader wants,
+// the system says what they're comfortable with, and only one place
+// gets to say which wins.
+enum class CaptureSound { Click, Whoosh };
+inline const char* capture_sound_wire(CaptureSound s) {
+    return s == CaptureSound::Whoosh ? "whoosh" : "click";
+}
+inline CaptureSound capture_sound_parse(const std::string& s) {
+    return s == "whoosh" ? CaptureSound::Whoosh : CaptureSound::Click;
+}
+inline const char* capture_sound_label(CaptureSound s) {
+    return s == CaptureSound::Whoosh ? "Whoosh" : "Click";
+}
+
+struct Feedback {
+    bool sound = true;
+    bool flash = true;
+    bool animation = true;
+    CaptureSound choice = CaptureSound::Click;
+    bool operator==(const Feedback&) const = default;
+};
+
+// `hasFrame` is whether the capture reported where the window was: a
+// flash needs a rectangle, and inventing one in the middle of the
+// screen would point at a window nobody photographed.
+inline Feedback feedback_for(Feedback wanted, bool reduceMotion, bool hasFrame) {
+    Feedback out = wanted;
+    if (reduceMotion) {
+        out.flash = false;
+        out.animation = false;
+    }
+    if (!hasFrame) out.flash = false;
+    return out;
+}
+
+// The flight into the draft. The picture starts where it can be
+// recognised -- centred, at reading size -- and ends exactly on the
+// attachment's thumbnail, because the useful half of the animation is
+// the arrival: it says which chip the shot became. One ease-out, no
+// bounce and no overshoot; a screenshot isn't a toy, and the reader is
+// usually about to type about it.
+struct FlyRect {
+    float x = 0.0f, y = 0.0f, width = 0.0f, height = 0.0f;
+    bool empty() const { return width <= 0.0f || height <= 0.0f; }
+};
+inline constexpr double kFlySeconds = 0.55;
+
+inline float fly_progress(double elapsed) {
+    if (elapsed <= 0.0) return 0.0f;
+    if (elapsed >= kFlySeconds) return 1.0f;
+    return static_cast<float>(elapsed / kFlySeconds);
+}
+
+inline FlyRect fly_start(float viewportW, float viewportH, float imageW,
+                         float imageH) {
+    const float aspect = imageW > 0.0f && imageH > 0.0f ? imageH / imageW : 0.625f;
+    float w = std::min(560.0f, viewportW * 0.62f);
+    float h = w * aspect;
+    if (h > viewportH * 0.62f) {
+        h = viewportH * 0.62f;
+        w = aspect > 0.0f ? h / aspect : w;
+    }
+    return {(viewportW - w) * 0.5f, (viewportH - h) * 0.42f, w, h};
+}
+
+inline FlyRect fly_rect(FlyRect from, FlyRect to, float progress) {
+    const float t = std::clamp(progress, 0.0f, 1.0f);
+    const float eased = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+    const auto mix = [&](float a, float b) { return a + (b - a) * eased; };
+    return {mix(from.x, to.x), mix(from.y, to.y), mix(from.width, to.width),
+            mix(from.height, to.height)};
 }
 
 }  // namespace hanabi::screen_capture

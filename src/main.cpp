@@ -1898,7 +1898,12 @@ static void app_frame_body() {
                                     pl.enabled});
         }
         native_hotkey_install();
-        native_capture_hotkey_set(Settings::get().get_capture_hotkey_enabled());
+        {
+            const auto capture = Settings::get().get_capture_shortcut();
+            (void)native_capture_hotkey_set(
+                Settings::get().get_capture_hotkey_enabled(), capture.pair,
+                capture.chord.key, capture.chord.modifiers);
+        }
         native_notifications_start();
         // Phase G extra: install the hanabi:// URL / Apple-event handler so a
         // tapped Spotlight result (hanabi://thread/<id>) opens that thread.

@@ -5,7 +5,7 @@
 # held by test_native_extras, against a window that test owns); the picture
 # is the existing capture fixture. Either file can be removed on its own.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true,"capture_app_text":true}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true,"capture_app_text":true,"capture_animation":false}
 # env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png HANABI_TEST_CAPTURE_TEXT=tests/fixtures/attachments/field-notes-window.txt
 
 require_thread t2

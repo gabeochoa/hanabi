@@ -24,4 +24,13 @@ namespace ecs {
                             pl.enabled});
 }
 
+// The capture shortcut, pair or chord. False means macOS refused a
+// chord another app owns.
+[[nodiscard]] inline bool apply_capture_shortcut_from_settings() {
+    const auto binding = Settings::get().get_capture_shortcut();
+    return native_capture_hotkey_set(
+        Settings::get().get_capture_hotkey_enabled(), binding.pair,
+        binding.chord.key, binding.chord.modifiers);
+}
+
 }  // namespace ecs

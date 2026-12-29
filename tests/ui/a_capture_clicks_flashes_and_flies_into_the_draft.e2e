@@ -1,0 +1,18 @@
+# The press happens in another app, so the capture says what it did:
+# the chosen sound, a flash over the window that was photographed, and
+# the picture flying onto the chip it became. The sound and flash are
+# outside this window, so the state they left is what's asserted here;
+# the flight is drawn, seekable, and finishes on its own.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true,"capture_sound_choice":"whoosh"}
+# env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png
+require_thread t2
+wait_frames 6
+press_capture_hotkey Field Notes
+expect_capture_feedback sound whoosh, flash, animation within=600
+capture_fly_seek 0.35
+wait_frames 3
+assert_ui capture_fly hidden=false
+capture_fly_seek 1
+wait_frames 4
+expect_capture_fly done
+expect_text "field-notes-window.png"

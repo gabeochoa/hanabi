@@ -1,0 +1,12 @@
+# Reduce Motion outranks the flash and the flight whatever Settings
+# says, and leaves the sound alone: the receipt still arrives, it just
+# doesn't move.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true}
+# env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png
+require_thread t2
+wait_frames 6
+reduce_motion_override on
+press_capture_hotkey Field Notes
+expect_text_drawn "field-notes-window.png" within=600
+expect_capture_feedback sound click within=600
+expect_capture_fly done

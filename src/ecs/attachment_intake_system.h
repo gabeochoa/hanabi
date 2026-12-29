@@ -158,6 +158,15 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         (void)add_to(app, app.clamp_pane(app.focusedPane), path);
     }
 
+    // The same staging, answering where the file was retained -- a
+    // capture's flight aims at the chip, and the chip names the
+    // retained copy rather than the temporary the camera wrote.
+    static std::string add_capture(AppComponent& app, const char* path) {
+        std::string retained;
+        (void)add_to(app, app.clamp_pane(app.focusedPane), path, {}, &retained);
+        return retained;
+    }
+
     // A capture's app-text file: an ordinary text attachment in every way
     // that sends, plus its contents for the composer card.
     static void add_capture_text(AppComponent& app, const char* path,
@@ -169,7 +178,8 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
     // when it couldn't, having also written it where the composer reads it,
     // so a batch can put the first refusal back after later successes.
     static std::string add_to(AppComponent& app, int pane, const char* path,
-                              const std::string& captureText = {}) {
+                              const std::string& captureText = {},
+                              std::string* retainedPath = nullptr) {
         const api::OutgoingTarget target = app.composer_target_for(pane);
         auto& state = model::pane_states().touch(
             model::pane_key(target.pane_index, target.draft_key));
@@ -210,6 +220,7 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
             return state.attachmentNotice;
         }
         retained.value.capture_text = captureText;
+        if (retainedPath != nullptr) *retainedPath = retained.value.path;
         state.attachments.push_back(std::move(retained.value));
         state.attachmentNotice.clear();
         api::disk_cache::save_draft_state_async(

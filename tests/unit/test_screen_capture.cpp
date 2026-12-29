@@ -104,6 +104,43 @@ int main() {
     CHECK(sc::capture_permission_pane(sc::CapturePermission::Accessibility)
               .find("Accessibility") != std::string::npos);
 
+    // A pair is the second reason Accessibility can be asked for, and
+    // the helper says which reason brought it there.
+    CHECK(sc::capture_permissions_needed(false, true).size() == 2);
+    CHECK(std::string(sc::capture_permission_why(
+              sc::CapturePermission::Accessibility, false, true))
+              .find("modifier pair") != std::string::npos);
+    CHECK(std::string(sc::capture_permission_why(
+              sc::CapturePermission::Accessibility, true, false))
+              .find("modifier pair") == std::string::npos);
+
+    // Feedback: Reduce Motion outranks the two visual switches and
+    // leaves the sound; no frame means no flash to place.
+    const sc::Feedback wanted{true, true, true, sc::CaptureSound::Whoosh};
+    CHECK(sc::feedback_for(wanted, false, true) == wanted);
+    const auto reduced = sc::feedback_for(wanted, true, true);
+    CHECK(reduced.sound && !reduced.flash && !reduced.animation);
+    CHECK(!sc::feedback_for(wanted, false, false).flash);
+    CHECK(sc::feedback_for(wanted, false, false).animation);
+    CHECK(sc::capture_sound_parse("whoosh") == sc::CaptureSound::Whoosh);
+    CHECK(sc::capture_sound_parse("nonsense") == sc::CaptureSound::Click);
+
+    // The flight starts recognisable and ends on the thumbnail exactly,
+    // because the arrival is the useful half.
+    const auto start = sc::fly_start(1100.0f, 760.0f, 1520.0f, 960.0f);
+    CHECK(start.width > 400.0f && start.x > 0.0f && start.y > 0.0f);
+    CHECK(start.x + start.width < 1100.0f && start.y + start.height < 760.0f);
+    const sc::FlyRect thumb{360.0f, 640.0f, 22.0f, 22.0f};
+    const auto landed = sc::fly_rect(start, thumb, 1.0f);
+    CHECK(landed.x == thumb.x && landed.y == thumb.y &&
+          landed.width == thumb.width && landed.height == thumb.height);
+    const auto midway = sc::fly_rect(start, thumb, 0.5f);
+    CHECK(midway.width < start.width && midway.width > thumb.width);
+    // Ease-out: halfway in time is well past halfway in size.
+    CHECK(midway.width < (start.width + thumb.width) * 0.5f);
+    CHECK(sc::fly_progress(0.0) == 0.0f && sc::fly_progress(9.0) == 1.0f);
+    CHECK(sc::fly_start(1100.0f, 760.0f, 0.0f, 0.0f).width > 0.0f);
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

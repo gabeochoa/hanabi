@@ -546,6 +546,37 @@ bool Settings::load_save_file_from_disk() {
                 keybinding_warnings_ = std::move(loaded.warnings);
             }
         }
+        // The capture shortcut, judged after the registry exists so a
+        // hand-edited chord gets the same conflict check a recorded one
+        // does. A file with no choice in it keeps Ctrl+Shift+4 only when
+        // capture was already on: that's a chord somebody's hands know,
+        // while everyone else hasn't formed a habit to break and gets
+        // both Shifts. A choice that can't be claimed falls back the
+        // same way rather than leaving capture on a chord that also
+        // means Close Tab.
+        capture_shortcut_ = capture_hotkey_enabled_
+                                ? hanabi::capture_shortcut::legacy_chord()
+                                : hanabi::capture_shortcut::both_shifts();
+        if (j.contains("capture_shortcut") &&
+            j["capture_shortcut"].is_string()) {
+            if (const auto parsed = hanabi::capture_shortcut::parse(
+                    j["capture_shortcut"].get<std::string>());
+                parsed && hanabi::capture_shortcut::validate(
+                              *parsed,
+                              hanabi::keybindings::build(get_shortcuts(),
+                                                         keybinding_rules_),
+                              get_global_requests())
+                              .ok)
+                capture_shortcut_ = *parsed;
+        }
+        capture_feedback_.sound =
+            j.value("capture_sound", capture_feedback_.sound);
+        capture_feedback_.flash =
+            j.value("capture_flash", capture_feedback_.flash);
+        capture_feedback_.animation =
+            j.value("capture_animation", capture_feedback_.animation);
+        capture_feedback_.choice = hanabi::screen_capture::capture_sound_parse(
+            j.value("capture_sound_choice", std::string("click")));
         ++shortcut_revision_;
         open_tabs_.clear();
         if (j.contains("open_tabs") && j["open_tabs"].is_array()) {
@@ -884,6 +915,12 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["pins_migrated_to_web"] = pins_migrated_version_;
     if (account_autocompact_ != 0) j["account_autocompact"] = account_autocompact_;
     j["capture_hotkey"] = capture_hotkey_enabled_;
+    j["capture_shortcut"] = hanabi::capture_shortcut::serialize(capture_shortcut_);
+    j["capture_sound"] = capture_feedback_.sound;
+    j["capture_sound_choice"] =
+        hanabi::screen_capture::capture_sound_wire(capture_feedback_.choice);
+    j["capture_flash"] = capture_feedback_.flash;
+    j["capture_animation"] = capture_feedback_.animation;
     j["capture_app_text"] = capture_app_text_;
     if (native_diffs_chosen_) j["native_diff_companion"] = native_diffs_;
     j["tasks_in_companion"] = tasks_in_companion_;
@@ -2514,6 +2551,24 @@ bool Settings::get_capture_hotkey_enabled() const { return capture_hotkey_enable
 void Settings::set_capture_hotkey_enabled(bool on) {
     if (on == capture_hotkey_enabled_) return;
     capture_hotkey_enabled_ = on;
+    request_save();
+}
+
+hanabi::capture_shortcut::Binding Settings::get_capture_shortcut() const {
+    return capture_shortcut_;
+}
+void Settings::set_capture_shortcut(hanabi::capture_shortcut::Binding binding) {
+    if (binding == capture_shortcut_) return;
+    capture_shortcut_ = binding;
+    request_save();
+}
+
+hanabi::screen_capture::Feedback Settings::get_capture_feedback() const {
+    return capture_feedback_;
+}
+void Settings::set_capture_feedback(hanabi::screen_capture::Feedback feedback) {
+    if (feedback == capture_feedback_) return;
+    capture_feedback_ = feedback;
     request_save();
 }
 

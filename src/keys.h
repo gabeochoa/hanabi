@@ -25,6 +25,7 @@
 #include <afterhours/src/core/key_codes.h>
 #include <afterhours/src/plugins/input_system.h>
 
+#include "capture_shortcut.h"
 #include "shortcuts.h"
 
 namespace hanabi::keys {
@@ -119,6 +120,23 @@ inline std::uint8_t shortcut_modifiers() {
     if (option_down()) modifiers |= hanabi::shortcuts::OptionModifier;
     if (ctrl_down()) modifiers |= hanabi::shortcuts::ControlModifier;
     return modifiers;
+}
+
+// Every modifier side that's down, in capture_shortcut.h's flags. The
+// capture recorder reads a pair through this, so recording both Shifts
+// and pressing them later are judged by the same bits.
+inline unsigned long long modifier_side_flags() {
+    namespace cs = hanabi::capture_shortcut;
+    unsigned long long flags = 0;
+    if (down(ah::LEFT_CONTROL)) flags |= cs::kLeftControl;
+    if (down(ah::RIGHT_CONTROL)) flags |= cs::kRightControl;
+    if (down(ah::LEFT_SHIFT)) flags |= cs::kLeftShift;
+    if (down(ah::RIGHT_SHIFT)) flags |= cs::kRightShift;
+    if (down(ah::LEFT_SUPER)) flags |= cs::kLeftCommand;
+    if (down(ah::RIGHT_SUPER)) flags |= cs::kRightCommand;
+    if (down(ah::LEFT_ALT)) flags |= cs::kLeftOption;
+    if (down(ah::RIGHT_ALT)) flags |= cs::kRightOption;
+    return flags;
 }
 
 inline bool shortcut_pressed(hanabi::shortcuts::Shortcut shortcut) {

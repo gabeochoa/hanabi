@@ -21,7 +21,7 @@ inline hanabi::activate::Surfaces activate_surfaces(const AppComponent& app,
                  app.connectService.open;
     out.viewer = app.companionCovers;
     out.recordingShortcut = app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
-                            app.globalRecording >= 0;
+                            (app.globalRecording >= 0 || app.captureRecording);
     out.shortcuts = app.showShortcuts || app.showBugReport || app.markupOpen;
     out.settings = app.showSettings;
     out.auth = app.showAuth;

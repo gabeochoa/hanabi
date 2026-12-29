@@ -15,6 +15,7 @@
 
 #include "components.h"
 #include "memory_page.h"
+#include "ui_clock.h"
 
 namespace ecs {
 
@@ -247,6 +248,7 @@ inline void service_screen_capture(AppComponent& app) {
             int frame[4] = {};
             done.code = native_capture_window(pid, out.c_str(), err, sizeof(err), frame);
             done.detail = err;
+            for (int i = 0; i < 4; ++i) done.frame[i] = frame[i];
             // The text in the same trip, before anything brings Hanabi
             // forward: the walk finds the window by the frame the pixels
             // came from, while that window is still where it was.
@@ -297,6 +299,23 @@ inline void service_screen_capture(AppComponent& app) {
             break;
         case sc::Destination::Session: break;
     }
+    // The sound and the flash belong to the press, so they happen
+    // before Hanabi comes forward over the window that was
+    // photographed. A refusal gets neither: a click for a picture that
+    // doesn't exist would be the app lying cheerfully.
+    const auto feedback = sc::feedback_for(
+        Settings::get().get_capture_feedback(), hanabi::ui_clock::reduce_motion(),
+        done.frame[2] > 0 && done.frame[3] > 0);
+    app.captureFeedbackDone.clear();
+    const auto note = [&](const std::string& what) {
+        if (!app.captureFeedbackDone.empty()) app.captureFeedbackDone += ", ";
+        app.captureFeedbackDone += what;
+    };
+    if (feedback.sound) {
+        native_capture_sound(sc::capture_sound_wire(feedback.choice));
+        note(std::string("sound ") + sc::capture_sound_wire(feedback.choice));
+    }
+    if (feedback.flash && native_capture_flash(done.frame)) note("flash");
     capture_activate();
     // Named for what it shows ("<app>-window.png"), staged into the composer
     // the reader is looking at -- or the new conversation's. The app text
@@ -306,7 +325,12 @@ inline void service_screen_capture(AppComponent& app) {
     const auto dir = std::filesystem::path(app.capturePath).parent_path();
     const auto named = dir / sc::file_name(app.captureApp);
     std::filesystem::rename(app.capturePath, named, ec);
-    AttachmentIntakeSystem::add(app, (ec ? app.capturePath : named.string()).c_str());
+    const std::string staged = AttachmentIntakeSystem::add_capture(
+        app, (ec ? app.capturePath : named.string()).c_str());
+    if (feedback.animation && !staged.empty()) {
+        app.captureFly = AppComponent::CaptureFly{staged};
+        note("animation");
+    }
     if (done.textCode == 0) {
         ec.clear();
         const auto namedText = dir / sc::app_text_file_name(app.captureApp);

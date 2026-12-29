@@ -633,7 +633,7 @@ inline constexpr auto kRows = std::to_array<Row>({
      "triage keys j k e s slash gmail archive pin next previous go home pinned archived keyboard",
      Origin::Device, "Inbox triage"},
     {"global_chords", Pane::Shortcuts, "Global shortcuts",
-     "global anywhere desktop chord hotkey summon launcher screenshot",
+     "global anywhere desktop chord hotkey summon launcher screenshot capture both shifts modifier pair sound whoosh click flash",
      Origin::Device, "Global"},
     {"command_chords", Pane::Shortcuts, "Command shortcuts",
      "shortcut chord keyboard key rebind record reset binding",

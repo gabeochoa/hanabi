@@ -1,6 +1,7 @@
 #include <cstdio>
 #include <string>
 
+#include "../../src/capture_shortcut.h"
 #include "../../src/keybindings.h"
 #include "../../src/menu_catalog.h"
 #include "../../src/quit_confirmation.h"
@@ -493,6 +494,99 @@ static void test_quit_modes_come_from_the_old_switch() {
     CHECK(!qc::double_press_completes(0.0, 10.0));
 }
 
+static void test_capture_takes_a_pair_or_a_chord_and_names_conflicts() {
+    namespace cs = hanabi::capture_shortcut;
+    namespace kb = hanabi::keybindings;
+    using namespace hanabi::shortcuts;
+    // The pair spells itself one way in the file, another on the caps,
+    // and a third in a sentence.
+    CHECK(cs::serialize(cs::both_shifts()) == "both-shift");
+    CHECK(cs::parse("both-shift") == cs::both_shifts());
+    CHECK(cs::parse("both-command")->pair == CommandModifier);
+    CHECK(cs::display(cs::both_shifts()) == "Shift Shift");
+    CHECK(cs::words(cs::both_shifts()) == "Both Shift keys together");
+    CHECK(cs::serialize(cs::legacy_chord()) == "ctrl+shift+4");
+    CHECK(cs::parse("ctrl+shift+4") == cs::legacy_chord());
+    CHECK(!cs::parse("both-moons"));
+    CHECK(!cs::parse(""));
+
+    const auto loaded = kb::load_reader_rules({
+        {"cmd+w", "close_panel", "panelOpen", ""},
+        {"cmd+w", "close_find", "findFocus", ""},
+    });
+    const auto registry = kb::build(defaults(), loaded.rules);
+    const auto held = hanabi::globals::defaults();
+    // A pair can't conflict: no rule names one and no chord is one.
+    CHECK(cs::validate(cs::both_shifts(), registry, held).ok);
+    CHECK(cs::validate(cs::legacy_chord(), registry, held).ok);
+    // The conflict comes from the registry, so the reader's conditional
+    // rules are named beside the menu command, clauses included. A
+    // global chord swallows the press before focus arbitrates, which is
+    // why none of the three gets a pass.
+    const auto cmdW = cs::validate(
+        {0, {afterhours::keys::W, CommandModifier}}, registry, held);
+    CHECK(!cmdW.ok);
+    CHECK(cmdW.explanation ==
+          "Cmd W is already Close Tab, Close Panel when panelOpen, and "
+          "Close Find Bar when findFocus. Press another shortcut, or both "
+          "Shift keys.");
+    CHECK(registry.conflicts({afterhours::keys::W, CommandModifier}).size() == 3);
+    CHECK(registry.conflicts({afterhours::keys::FOUR,
+                              static_cast<std::uint8_t>(ControlModifier |
+                                                        ShiftModifier)})
+              .empty());
+    // Reserved, held by a global, and too bare to take from every app.
+    CHECK(cs::validate({0, {afterhours::keys::FOUR,
+                            static_cast<std::uint8_t>(CommandModifier |
+                                                      ShiftModifier)}},
+                       registry, held)
+              .explanation.find("macOS screenshots") != std::string::npos);
+    auto moved = held;
+    moved[hanabi::globals::index(hanabi::globals::Slot::Palette)].shortcut = {
+        afterhours::keys::P,
+        static_cast<std::uint8_t>(ControlModifier | ShiftModifier)};
+    CHECK(cs::validate({0, moved[1].shortcut}, registry, moved)
+              .explanation.find("Search from anywhere") != std::string::npos);
+    CHECK(!cs::validate({0, {afterhours::keys::P, ShiftModifier}}, registry,
+                        held)
+               .ok);
+    CHECK(!cs::validate({0, {afterhours::keys::TAB, ControlModifier}},
+                        registry, held)
+               .ok);
+    CHECK(cs::validate({0, {afterhours::keys::F9, ControlModifier}}, registry,
+                       held)
+              .ok);
+}
+
+static void test_a_pair_fires_once_and_rearms_when_it_breaks() {
+    namespace cs = hanabi::capture_shortcut;
+    const auto both = cs::both_shifts();
+    const unsigned long long shifts = cs::kLeftShift | cs::kRightShift;
+    CHECK(cs::pair_down(both, shifts));
+    CHECK(!cs::pair_down(both, cs::kLeftShift));
+    // A third modifier is a chord somebody's reaching for.
+    CHECK(!cs::pair_down(both, shifts | cs::kLeftCommand));
+    // Caps Lock lives above the device bits and spoils nothing.
+    CHECK(cs::pair_down(both, shifts | (1ULL << 16) | (1ULL << 17)));
+    CHECK(cs::binding_from_flags(cs::kLeftOption | cs::kRightOption)->pair ==
+          hanabi::shortcuts::OptionModifier);
+    CHECK(!cs::binding_from_flags(cs::kLeftShift | cs::kRightCommand));
+
+    cs::PairTracker tracker;
+    CHECK(!tracker.feed(both, cs::kLeftShift));
+    CHECK(tracker.feed(both, shifts));
+    CHECK(!tracker.feed(both, shifts));
+    // Command tapped over a held pair isn't a second capture, and
+    // letting Command go isn't one either.
+    CHECK(!tracker.feed(both, shifts | cs::kLeftCommand));
+    CHECK(!tracker.feed(both, shifts));
+    // Breaking the pair is what re-arms it.
+    CHECK(!tracker.feed(both, cs::kRightShift));
+    CHECK(tracker.feed(both, shifts));
+    tracker.reset();
+    CHECK(tracker.feed(both, shifts));
+}
+
 int main() {
     test_defaults_are_unique_and_valid();
     test_serialization_round_trips();
@@ -515,6 +609,8 @@ int main() {
     test_bad_rules_drop_on_their_own();
     test_native_chords_read_the_menu_spelling_backwards();
     test_quit_modes_come_from_the_old_switch();
+    test_capture_takes_a_pair_or_a_chord_and_names_conflicts();
+    test_a_pair_fires_once_and_rearms_when_it_breaks();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;
