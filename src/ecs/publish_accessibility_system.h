@@ -128,10 +128,16 @@ struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
         // transcript document publishes those words as themselves, so
         // publishing the label too would read every reply twice, once
         // as a document and once as a row of buttons named for their
-        // own sentences. A surface can still carry an accessible name
-        // for the harness, which reads a mixed line as one sentence;
-        // that name isn't a claim that the line is a control.
-        if (hanabi::control::is_text_surface(e)) return false;
+        // own sentences. The one name a surface carries for the
+        // harness -- a mixed line, read as one sentence -- arrives as
+        // a row and isn't a claim either. Any other explicit name
+        // wins, because somebody who described a surface as text or
+        // a heading meant a reader to hear it.
+        if (hanabi::control::is_text_surface(e) &&
+            (!e.has<hanabi::a11y::AccessibleName>() ||
+             e.get<hanabi::a11y::AccessibleName>().role ==
+                 hanabi::a11y::Role::Row))
+            return false;
         if (e.has<hanabi::a11y::AccessibleName>()) {
             const auto& a = e.get<hanabi::a11y::AccessibleName>();
             if (a.value.empty()) return false;
