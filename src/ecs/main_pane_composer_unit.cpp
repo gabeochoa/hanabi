@@ -82,8 +82,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         if (replyDraft.empty()) replyDraft = saved.text;
         if (composerState.attachments.empty())
             composerState.attachments = saved.attachments;
+        if (composerState.linkModel.empty())
+            composerState.linkModel = saved.link_model;
         composerState.persistedReplyDraft = replyDraft;
         composerState.persistedAttachments = composerState.attachments;
+        composerState.persistedLinkModel = composerState.linkModel;
         composerState.replyDraftLoaded = true;
         composerState.lastSlashDraft = replyDraft;
     }
@@ -341,6 +344,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     } else {
         notices.outbox.clear();
     }
+    notices.link = composerState.linkNotice;
     notices.command =
         app.slashNoticePane == paneIndex ? app.slashNotice : std::string();
     notices.attachment = composerState.attachmentNotice;
@@ -619,6 +623,15 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         if (!resolved.empty()) tbModelName = hanabi::models::display_name(resolved);
     }
     std::string tbModelFull = tbModelName;
+    // A model a prompt link staged for this draft outranks every
+    // standing choice the chip just resolved, the same way it outranks
+    // them on the create itself. Applying it here, after the ordinary
+    // resolution, keeps the two rules apart: the layers say what a new
+    // thread starts with, and this draft's link says what this one does.
+    if (targetKickoff && !composerState.linkModel.empty()) {
+        tbModelName = hanabi::models::display_name(composerState.linkModel);
+        tbModelFull = tbModelName;
+    }
     // The effort somebody chose, and nothing when nobody did. An existing
     // thread with no pin used to borrow the server's default here, so the
     // chip said "(high)" before a choice and went on saying it after the
@@ -701,6 +714,30 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         launchEffortTotal = static_cast<int>(efforts.size());
         for (int i = 0; i < launchEffortTotal; ++i)
             if (efforts[static_cast<std::size_t>(i)] == effort) launchEffortFilled = i + 1;
+    }
+    // The bars belong to the model named beside them. When a link
+    // staged that model, its descriptor supplies the ladder, while the
+    // effort stays the one the chip already resolved for the launch:
+    // a link stages a model, and it doesn't get to pick an effort.
+    if (capsule && launchEffortTotal > 0 && !composerState.linkModel.empty()) {
+        const std::string harness =
+            app.newThreadHarness.empty() ? "native" : app.newThreadHarness;
+        std::vector<std::string> efforts;
+        std::string effort = tbEffort;
+        if (const auto* row = app.modelMenu.row_for(harness))
+            for (const auto& m : row->models)
+                if (m.key == composerState.linkModel) {
+                    efforts = m.efforts;
+                    if (effort.empty()) effort = m.effort_default;
+                }
+        if (efforts.empty())
+            for (const auto& l : hanabi::effort::all()) efforts.emplace_back(l.id);
+        if (effort.empty()) effort = hanabi::effort::default_id();
+        launchEffortTotal = static_cast<int>(efforts.size());
+        launchEffortFilled = 0;
+        for (int i = 0; i < launchEffortTotal; ++i)
+            if (efforts[static_cast<std::size_t>(i)] == effort)
+                launchEffortFilled = i + 1;
     }
     int64_t tbContextTok = 0;
     int64_t tbContextBudget = 0;
@@ -2565,6 +2602,9 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             case model::NoticeSlot::Outbox:
                 composerState.outboxNoticeDismissed = true;
                 break;
+            case model::NoticeSlot::Link:
+                composerState.linkNotice.clear();
+                break;
             case model::NoticeSlot::Command:
                 app.slashNotice.clear();
                 break;
@@ -2737,7 +2777,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         api::disk_cache::save_draft_state_async(
             model::persisted_reply_key(target.pane_index,
                                        target.draft_key),
-            api::disk_cache::Draft{text, targetState.attachments});
+            api::disk_cache::Draft{text, targetState.attachments, targetState.linkModel});
         if (target == composerTarget) set_field(text);
     };
     if (app.serverDrafts.picked && app.serverDrafts.pane == paneIndex) {
@@ -3788,12 +3828,14 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     if (quarantine_reply()) set_field(replyDraft);
     if (!draftKey.empty() &&
         (replyDraft != composerState.persistedReplyDraft ||
-         composerState.attachments != composerState.persistedAttachments)) {
+         composerState.attachments != composerState.persistedAttachments ||
+         composerState.linkModel != composerState.persistedLinkModel)) {
         api::disk_cache::save_draft_state_async(
             persistedDraftKey,
-            api::disk_cache::Draft{replyDraft, composerState.attachments});
+            api::disk_cache::Draft{replyDraft, composerState.attachments, composerState.linkModel});
         composerState.persistedReplyDraft = replyDraft;
         composerState.persistedAttachments = composerState.attachments;
+        composerState.persistedLinkModel = composerState.linkModel;
     }
     composerState.lastSlashDraft = replyDraft;
 

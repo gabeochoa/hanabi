@@ -214,7 +214,7 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         state.attachmentNotice.clear();
         api::disk_cache::save_draft_state_async(
             persistedKey,
-            api::disk_cache::Draft{state.replyDraft, state.attachments});
+            api::disk_cache::Draft{state.replyDraft, state.attachments, state.linkModel});
         state.persistedAttachments = state.attachments;
         return std::string();
     }

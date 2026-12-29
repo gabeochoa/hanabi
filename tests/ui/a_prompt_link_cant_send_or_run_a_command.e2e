@@ -1,0 +1,19 @@
+# The hostile spellings. A link that asks to send refuses whole, and a
+# draft that opens with a slash command is prose: no slash menu, and
+# Return would send words rather than run the verb, so this script
+# leaves the words sitting there and proves the backend never saw them.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+open_url hanabi://new?prompt=ship+it+now&send=1
+wait_frames 30
+expect_toast "Prompt links can only carry"
+expect_open t2
+expect_backend_no_prompt ship it now
+open_url hanabi://new?prompt=%2Fclear+everything+in+this+thread
+wait_frames 30
+expect_input_text composer_reply_input "/clear everything in this thread"
+expect_text "nothing was sent"
+expect_no_text "Forget this conversation"
+expect_backend_no_prompt everything in this thread

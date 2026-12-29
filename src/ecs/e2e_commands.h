@@ -327,6 +327,55 @@ struct HandleOpenThreadCommand
     }
 };
 
+inline std::string joined_args(
+    const afterhours::testing::PendingE2ECommand& cmd, size_t first);
+
+// open_url <url>: a URL arriving the way macOS delivers one, through
+// the native handler's own parse and queues. The script then asserts
+// on the window the app made of it.
+struct HandleOpenUrlCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() ||
+            (!cmd.is("open_url") && !cmd.is("expect_backend_no_prompt")))
+            return;
+        if (cmd.is("open_url")) {
+            if (!cmd.has_args(1)) {
+                cmd.fail("open_url requires a url");
+                return;
+            }
+            native_simulate_open_url(cmd.arg(0).c_str());
+            cmd.consume();
+            return;
+        }
+        // No conversation on the backend holds these words as a user
+        // message: the proof a prompt link created nothing.
+        ecs::AppComponent* app = app_component();
+        if (app == nullptr || !app->client || !cmd.has_args(1)) {
+            cmd.fail("expect_backend_no_prompt requires words and a client");
+            return;
+        }
+        const std::string words = joined_args(cmd, 0);
+        const auto listed = app->client->list_sessions();
+        if (listed.ok)
+            for (const auto& summary : listed.value) {
+                const auto session = app->client->get_session(summary.id);
+                if (!session.ok) continue;
+                for (const auto& message : session.value.messages)
+                    if (message.role == api::Role::User &&
+                        message.text.find(words) != std::string::npos) {
+                        cmd.fail(std::format(
+                            "backend session '{}' holds '{}' as a sent message",
+                            summary.id, words));
+                        return;
+                    }
+            }
+        cmd.consume();
+    }
+};
+
 struct HandleClickLinkCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -7867,6 +7916,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleDropMemoryCacheCommand>());
     sm.register_update_system(std::make_unique<HandleExpectSoundCommand>());
     sm.register_update_system(std::make_unique<HandleOpenThreadCommand>());
+    sm.register_update_system(std::make_unique<HandleOpenUrlCommand>());
     sm.register_update_system(std::make_unique<HandleSettingsFileCommand>());
     sm.register_update_system(std::make_unique<HandleExpectBackgroundCommand>());
     sm.register_update_system(std::make_unique<HandleExpectNotifyKindCommand>());

@@ -152,6 +152,14 @@ struct PaneState {
     std::vector<api::Attachment> attachments;
     std::vector<api::Attachment> persistedAttachments;
     std::string attachmentNotice;
+    // A prompt link's provenance for this draft, and the model it
+    // staged. Both belong to this composer alone: a link can't move a
+    // standing preference or retune a thread it didn't aim at. The
+    // model persists with the draft; a model the person picks in the
+    // panel afterwards replaces it.
+    std::string linkNotice;
+    std::string linkModel;
+    std::string persistedLinkModel;
     // This composer's one notice row, rebuilt each frame from its four
     // sources (ecs/composer_notice.h). Per pane+thread, because a complaint
     // about THIS thread's send must not follow the reader to another tab.
@@ -196,8 +204,15 @@ inline api::OutgoingMessage snapshot_outgoing(
         state.attachmentNotice =
             "Text sent; files stayed here because this backend cannot upload them.";
     }
+    const bool kickoff = target.session_id.empty();
     api::OutgoingMessage message = api::attachments::outgoing(
         std::move(text), std::move(files), std::move(target));
+    // A staged link model rides a create only, and only because the
+    // person pressed Send: request_kickoff fills a default into an
+    // empty knob, so naming it here is what makes this draft's choice
+    // win without writing any preference.
+    if (kickoff && !state.linkModel.empty())
+        message.launch.model = state.linkModel;
     if (!message.attachments.empty()) message.auto_retry = false;
     return message;
 }

@@ -19,6 +19,9 @@
 //                 consequential thing the composer can say.
 //   outbox     -- something held and retrying. Less urgent than a hard
 //                 failure, and it must not hide one.
+//   link       -- where this draft came from, when a prompt link wrote
+//                 it, and what sanitising took out. It outranks a slash
+//                 answer because the person hasn't typed anything yet.
 //   command    -- an answer to a slash command the reader just typed.
 //   attachment -- a refused or capped file.
 //
@@ -44,6 +47,7 @@ enum class NoticeSlot {
     None,
     Send,
     Outbox,
+    Link,
     Command,
     Attachment,
 };
@@ -53,6 +57,7 @@ inline const char* name_of(NoticeSlot slot) {
         case NoticeSlot::None: return "none";
         case NoticeSlot::Send: return "send";
         case NoticeSlot::Outbox: return "outbox";
+        case NoticeSlot::Link: return "link";
         case NoticeSlot::Command: return "command";
         case NoticeSlot::Attachment: return "attachment";
     }
@@ -62,12 +67,14 @@ inline const char* name_of(NoticeSlot slot) {
 struct ComposerNotices {
     std::string send;
     std::string outbox;
+    std::string link;
     std::string command;
     std::string attachment;
 
     [[nodiscard]] NoticeSlot visible_slot() const {
         if (!send.empty()) return NoticeSlot::Send;
         if (!outbox.empty()) return NoticeSlot::Outbox;
+        if (!link.empty()) return NoticeSlot::Link;
         if (!command.empty()) return NoticeSlot::Command;
         if (!attachment.empty()) return NoticeSlot::Attachment;
         return NoticeSlot::None;
@@ -78,6 +85,7 @@ struct ComposerNotices {
         switch (visible_slot()) {
             case NoticeSlot::Send: return send;
             case NoticeSlot::Outbox: return outbox;
+            case NoticeSlot::Link: return link;
             case NoticeSlot::Command: return command;
             case NoticeSlot::Attachment: return attachment;
             case NoticeSlot::None: break;
@@ -97,6 +105,7 @@ struct ComposerNotices {
         switch (slot) {
             case NoticeSlot::Send: send.clear(); break;
             case NoticeSlot::Outbox: outbox.clear(); break;
+            case NoticeSlot::Link: link.clear(); break;
             case NoticeSlot::Command: command.clear(); break;
             case NoticeSlot::Attachment: attachment.clear(); break;
             case NoticeSlot::None: break;
@@ -107,6 +116,7 @@ struct ComposerNotices {
     void clear() {
         send.clear();
         outbox.clear();
+        link.clear();
         command.clear();
         attachment.clear();
     }

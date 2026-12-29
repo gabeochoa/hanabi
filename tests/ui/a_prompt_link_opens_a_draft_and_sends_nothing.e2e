@@ -1,0 +1,17 @@
+# A prompt link for a new conversation opens a fresh tab holding a
+# reviewable draft: the change as a visible line, the model staged for
+# this draft, invisible characters removed and said so. The backend
+# holds none of it, because a link can't send.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+open_url hanabi://new?prompt=Re%E2%80%8Bview+the+water+%E2%80%AEshader%E2%80%AC+and+tell+me+what+moved&model=claude-opus-5&change=D123456789
+wait_frames 30
+expect_text "New Conversation"
+expect_input_text composer_reply_input "Change: D123456789\n\nReview the water shader and tell me what moved"
+expect_text "nothing was sent"
+expect_text "3 invisible characters were removed"
+expect_text "Model set to Opus 5 for this draft"
+expect_text "Opus 5"
+expect_backend_no_prompt Review the water shader and tell me what moved

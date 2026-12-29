@@ -74,6 +74,19 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         kickoffTuning.selection = app.newThreadSelection;
         kickoffTuning.fast = app.newThreadFast;
     }
+    // A prompt link staged this draft's model; the panel shows it as
+    // the choice it is, over the standing choices resolved above, and
+    // picking a row below replaces it.
+    if (!session) {
+        const std::string& staged =
+            staged_state(app.composer_target_for(pane_index(app, ownPane)))
+                .linkModel;
+        if (!staged.empty()) {
+            kickoffTuning.model_pinned = staged != "default";
+            kickoffTuning.requested =
+                kickoffTuning.model_pinned ? staged : std::string();
+        }
+    }
     const api::Session::ServingModel* tuning =
         session ? &session->model : &kickoffTuning;
     const bool providerChat = session != nullptr && api::chat_provider::is_id(sessionId);
@@ -536,6 +549,10 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         hanabi::ui::act_on_press(
             row, [&app, current, sessionId, paneAt, patch] {
                 if (current) return;
+                // The person's pick outranks a link's.
+                if (sessionId.empty() && patch.model.has_value())
+                    staged_state(app.composer_target_for(paneAt))
+                        .linkModel.clear();
                 if (sessionId.empty()) {
                     if (patch.model.has_value())
                         Settings::get().set_default_model(
@@ -1791,7 +1808,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
                                    : std::string("__kickoff__");
         api::disk_cache::save_draft_state_async(
             model::persisted_reply_key(app.focusedPane, id),
-            api::disk_cache::Draft{state.replyDraft, attachments});
+            api::disk_cache::Draft{state.replyDraft, attachments, state.linkModel});
         state.persistedAttachments = attachments;
     }
 }
