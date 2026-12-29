@@ -77,6 +77,7 @@ std::string SidebarSystem::rebuild_list_buckets(AppComponent& app,
     options.sortOrder = Settings::get().get_sort_order();
     options.needsYouFirst = Settings::get().get_needs_you_first();
     options.snoozed = parked_snoozes(app);
+    options.settlement = settlement_inputs();
     for (const auto& sp : app.spaces) options.spaceKeys.push_back("space:" + sp.id);
     for (const auto& f : app.webFolders.folders)
         options.folderKeys.push_back("folder:" + f.id);
@@ -772,15 +773,20 @@ void SidebarSystem::render_rail_dots(UIContext<InputAction>& ctx, Entity& parent
                       Entity& uiRoot, AppComponent& app,
                       const LayoutComponent::Rect& r) {
     // The list, rebuilt only when the catalog or the switch moves.
+    const auto& settlement = settlement_inputs();
     if (railRevision_ != app.sessionCatalogRevision ||
-        railShowAuto_ != app.showAutomation) {
+        railShowAuto_ != app.showAutomation ||
+        !(railSettlement_ == settlement)) {
         railSessions_.clear();
         const auto snoozed = parked_snoozes(app);
         const auto rules = visibility_rules(app);
         for (const api::SessionSummary& s : app.sessions)
-            if (rail::shows(s, rules, snoozed)) railSessions_.push_back(s.id);
+            if (rail::shows(s, rules, snoozed) &&
+                !model::settlement_of(s, false, settlement).settled)
+                railSessions_.push_back(s.id);
         railRevision_ = app.sessionCatalogRevision;
         railShowAuto_ = app.showAutomation;
+        railSettlement_ = settlement;
     }
     const std::size_t n = railSessions_.size();
 

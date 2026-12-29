@@ -128,6 +128,8 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "background_color",
     "background_photo",
     "auto_archive_days",
+    "auto_settle_idle",
+    "auto_settle_days",
     "memory_backend",
     "open_items_in",
     "notification_sound",

@@ -3,6 +3,7 @@
 #include <afterhours/src/singleton.h>
 
 #include "appearance_overrides.h"
+#include "core/thread_settlement.h"
 #include "shortcuts.h"
 #include "message_index_limits.h"
 #include "transcript_cache_limits.h"
@@ -639,6 +640,34 @@ struct Settings {
     bool is_muted(const std::string& id) const;
     void set_muted(const std::string& id, bool muted);  // auto-persists
 
+    // What the reader said about settling individual threads, keyed by
+    // id (core/thread_settlement.h). Machine-local like mute, because no
+    // backend carries a settled state for another client to agree with.
+    // An automatic settlement isn't in here at all -- it's derived from
+    // the rules below -- so this map grows with the reader's own acts
+    // and an empty record is dropped rather than kept as a tombstone.
+    const std::map<std::string, hanabi::settlement::Record>&
+    get_thread_settlement() const;
+    hanabi::settlement::Record settlement_record(const std::string& id) const;
+    void set_settlement_record(const std::string& id,
+                               hanabi::settlement::Record record);
+    // The idle rule. Off until the reader turns it on: a launch that
+    // quietly refiled a sidebar somebody had arranged would be a worse
+    // surprise than one more switch, and seven days is waiting in the
+    // stepper when they do.
+    bool get_auto_settle_idle() const;
+    void set_auto_settle_idle(bool on);
+    int get_auto_settle_days() const;
+    void set_auto_settle_days(int days);  // clamped to the rule's range
+    // The rules and records together, against a clock the caller
+    // rounded. Cached here because the list, the badges and the rail
+    // each ask on every frame, and copying the record map three times
+    // a frame to learn nothing had changed is exactly the kind of cost
+    // this app keeps measuring itself out of. The linked-change rules
+    // stay off: no backend reports a thread's linked change, so a
+    // switch for them would be a control over nothing.
+    const hanabi::settlement::Inputs& settlement_inputs(std::int64_t now) const;
+
     // Manual sidebar row order, per folder key: the ids the user has arranged,
     // in the order they left them (see ecs::model::apply_row_order for what a
     // manual order means). Machine-local like mute — it says how THIS list
@@ -1172,6 +1201,12 @@ struct Settings {
     std::vector<std::string> starred_ids_;
     std::map<std::string, bool> archived_;
     std::vector<std::string> muted_ids_;
+    std::map<std::string, hanabi::settlement::Record> thread_settlement_;
+    bool auto_settle_idle_ = false;
+    int auto_settle_days_ = hanabi::settlement::kDefaultIdleDays;
+    std::uint64_t settlement_revision_ = 0;
+    mutable hanabi::settlement::Inputs settlement_cache_;
+    mutable std::uint64_t settlement_cache_revision_ = ~std::uint64_t{0};
     // Membership indexes over the two vectors above. The vectors stay the
     // source of truth because they carry ORDER and are what round-trips
     // through JSON; these only answer is_starred / is_muted, which

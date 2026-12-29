@@ -121,6 +121,7 @@
 #include "../ui/tooltip.h"
 #include "tooltip_system.h"
 #include "../a11y_bridge.h"
+#include "catalog_board_data.h"
 #include "components.h"
 #include "sidebar_buckets.h"
 #include "../menu_catalog.h"
@@ -7237,6 +7238,39 @@ struct HandleExpectStarredCommand
     }
 };
 
+// expect_settlement <id> <active|manual|idle|linked-change>: the
+// settlement decision for one catalog row, reason included. The rows on
+// screen say where a thread landed; this says why, which is the half a
+// screenshot can't tell an idle settlement from a manual one by.
+struct HandleExpectSettlementCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_settlement")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_settlement requires <session id> <active|manual|idle|linked-change>");
+            return;
+        }
+        const ecs::AppComponent* app = app_component();
+        const api::SessionSummary* s = app ? app->find_summary(cmd.arg(0)) : nullptr;
+        const std::string got =
+            s == nullptr ? "unknown"
+                         : hanabi::settlement::reason_name(
+                               ecs::settlement_of_thread(*app, *s).reason);
+        if (got == cmd.arg(1)) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("expect_settlement: '{}' is {}, expected {}",
+                             cmd.arg(0), got, cmd.arg(1)));
+    }
+};
+
 struct HandleExpectCachedCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity& e,
@@ -7820,6 +7854,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectTabStateCommand>());
     sm.register_update_system(std::make_unique<HandleTabKeepFlashCommands>());
     sm.register_update_system(std::make_unique<HandleExpectStarredCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectSettlementCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLinkOpenedCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMessageMenuLinkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectHaltCommand>());

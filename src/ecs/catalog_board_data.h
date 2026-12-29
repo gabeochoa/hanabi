@@ -26,6 +26,7 @@
 #include "../util/prof.h"
 #include "components.h"
 #include "snooze_wake.h"
+#include "thread_settlement.h"
 
 namespace ecs {
 
@@ -45,6 +46,45 @@ inline std::set<std::string> parked_snoozes(const AppComponent& app) {
             out.insert(id);
     }
     return out;
+}
+
+// The settlement rules as this Mac holds them, against a clock rounded
+// to the minute. The rounding is the cache story: the carve compares
+// its options every frame, and an unrounded clock would rebuild the
+// list every second to learn that no thread had crossed a line measured
+// in days. A thread settles within a minute of its time, which is
+// closer than anyone can see.
+inline const hanabi::settlement::Inputs& settlement_inputs() {
+    return Settings::get().settlement_inputs(capture_clock::inbox_now() /
+                                             60 * 60);
+}
+
+// The reader's three acts, in one place so the row menu, the tab menu
+// and the keyboard can't drift on what a record holds. Each reads the
+// catalog row rather than a pane's copy, because the watermark has to
+// be the activity the carve will compare against.
+inline hanabi::settlement::Verdict settlement_of_thread(
+    const AppComponent& app, const api::SessionSummary& s) {
+    return model::settlement_of(s, parked_snoozes(app).count(s.id) > 0,
+                                settlement_inputs());
+}
+inline void settle_thread(const api::SessionSummary& s) {
+    Settings::get().set_settlement_record(
+        s.id, hanabi::settlement::settled_by_hand(
+                  Settings::get().settlement_record(s.id),
+                  model::settlement_activity(s),
+                  capture_clock::inbox_now()));
+}
+inline void unsettle_thread(const api::SessionSummary& s) {
+    Settings::get().set_settlement_record(
+        s.id, hanabi::settlement::kept_active(
+                  Settings::get().settlement_record(s.id),
+                  model::settlement_activity(s)));
+}
+inline void set_thread_auto_opt_out(const std::string& id, bool opt_out) {
+    Settings::get().set_settlement_record(
+        id, hanabi::settlement::with_auto_opt_out(
+                Settings::get().settlement_record(id), opt_out));
 }
 
 inline AppComponent::CatalogBoards& catalog_boards(AppComponent& app,

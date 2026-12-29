@@ -1581,6 +1581,26 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        });
     }
 
+    // How long a thread sits quiet before the idle rule settles it.
+    // A stepper rather than presets, because the range is the point:
+    // a day and three months are both reasonable answers, and the
+    // switch above is what turns the rule on at all.
+    void render_auto_settle_days_row(UIContext<InputAction>& ctx,
+                                     Entity& parent, AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Days before auto-settle",
+                 "settings_auto_settle_days");
+        const int days = Settings::get().get_auto_settle_days();
+        real_stepper(ctx, parent, row_element_id(1),
+                     std::to_string(days) + (days == 1 ? " day" : " days"),
+                     days > hanabi::settlement::kMinIdleDays,
+                     days < hanabi::settlement::kMaxIdleDays,
+                     "settings_auto_settle_days", [](int dir) {
+                         auto& s = Settings::get();
+                         s.set_auto_settle_days(s.get_auto_settle_days() + dir);
+                     });
+    }
+
     // Memory backend: Traditional vs Hindsight. WIRED locally (persists +
     // syncs the choice as memoryBackend). Note: Hindsight is admin-gated
     // server-side, but the client-local preference is safe to store either way.

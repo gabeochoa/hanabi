@@ -41,6 +41,18 @@ inline std::string archivable_on_screen(const AppComponent& app) {
 }
 
 
+// The thread Settle Thread would settle: the conversation on screen,
+// unless it's archived or settled already. Never a toggle, for the
+// same reason archiving isn't -- a stale chord shouldn't bring a thread
+// back, and the row and tab menus hold the way back by name.
+inline std::string settleable_on_screen(const AppComponent& app) {
+    const std::string id = archivable_on_screen(app);
+    if (id.empty()) return {};
+    const api::SessionSummary* sum = app.find_summary(id);
+    if (sum == nullptr) return {};
+    return settlement_of_thread(app, *sum).settled ? std::string() : id;
+}
+
 inline std::string conversation_on_screen(const AppComponent& app) {
     if (app.view != SmartView::Chat || !app.pane().openSession) return {};
     const std::string& id = app.pane().openSession->summary.id;
@@ -387,6 +399,13 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             if (const auto id = archivable_on_screen(app); !id.empty())
                 app.requestToggleArchive = id;
             break;
+        case Command::SettleThread:
+            // The tab stays open, the way archiving one thread leaves it:
+            // settling says the work finished, not that the reader is
+            // done looking at it.
+            if (const auto id = settleable_on_screen(app); !id.empty())
+                if (const auto* s = app.find_summary(id)) settle_thread(*s);
+            break;
         case Command::ReportBug:
             open_bug_report(app, "menu");
             break;
@@ -699,6 +718,9 @@ struct System : afterhours::System<> {
         menubar_set_command_enabled(
             static_cast<int>(hanabi::shortcuts::Command::ArchiveCurrentConversation),
             !archivable_on_screen(*app).empty());
+        menubar_set_command_enabled(
+            static_cast<int>(hanabi::shortcuts::Command::SettleThread),
+            !settleable_on_screen(*app).empty());
         menubar_set_command_enabled(static_cast<int>(hanabi::shortcuts::Command::FocusPreviousPane),
                                     pane_beside(*app, -1, false) >= 0);
         const auto* tileStrip = find_singleton<TabStripComponent>();
