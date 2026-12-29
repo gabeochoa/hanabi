@@ -1,0 +1,12 @@
+0.3.0 (2026-12-28, draft)
+  - Make a configured model server just another place to chat
+  - Keep recognised keys out of the send, and mask addresses for a shared screen  #11
+  - Let a transcript go quiet without hiding approvals or errors  #13
+  - Send the window's own text with its screenshot  #14
+  - Let a chord mean different commands by focus  #12
+  - Settle finished threads out of the live list  #15
+  - Put the old side of a diff beside the new one  #16
+  4 fixes; thanks to Gabe Ochoa.
+  All changes: https://github.com/gabeochoa/hanabi/compare/46a42e87...8149b2d3
+
+Draft written to /Users/gabeochoa/hanabi-program-1228/evidence/U75/real-history-draft.json: 50 commits, 6 pull requests, 15 candidates not chosen, 0 needing scrubbing. Nothing was published; the app won't draw a draft.
