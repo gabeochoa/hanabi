@@ -78,6 +78,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         ExportClipboard,
         OpenWeb,
         Archive,
+        Settle,
         Sound,
         Theme,
         Snooze,
@@ -335,6 +336,38 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     }
     divider("row_menu_divider_mute");
     const bool archivedNow = model::is_archived(*target);
+    // Settled is this Mac's filing, so it's offered on every thread a
+    // backend can list rather than behind a capability. An archived
+    // thread doesn't get the row: archive already says the more final
+    // thing, and two ways to file the same row out of sight is a
+    // question the menu shouldn't ask. The direction rides the action
+    // id, the way Archive's does, so a pick made under an old snapshot
+    // can't invert a state that moved.
+    if (!archivedNow) {
+        // One row, not two. This menu already nearly fills a 760pt
+        // window, and the opt-out is a rare act that doesn't earn
+        // pushing Archive out of sight.
+        const bool settledNow = settlement_of_thread(app, *target).settled;
+        const bool optedOut =
+            Settings::get().settlement_record(target->id).auto_opt_out;
+        hanabi::surface::MenuItem m{"Settle", "row_menu_settle", false, false};
+        m.action_id = "settle_menu";
+        const auto leaf = [&](const char* label, const char* dbg,
+                              const char* id) {
+            hanabi::surface::MenuLeaf l;
+            l.label = label;
+            l.debug_name = dbg;
+            l.action_id = id;
+            m.children.push_back(std::move(l));
+        };
+        leaf(settledNow ? "Un-settle" : "Settle Thread",
+             "row_menu_settle_thread", settledNow ? "unsettle" : "settle");
+        leaf(optedOut ? "Auto-settle This Thread" : "Never Auto-settle",
+             "row_menu_auto_settle",
+             optedOut ? "auto_settle_on" : "auto_settle_off");
+        items.push_back(std::move(m));
+        actions.push_back(Action::Settle);
+    }
     add(archivedNow ? "Unarchive" : "Archive", "row_menu_archive", Action::Archive,
         archivedNow ? "unarchive" : "archive");
     if (providerChat)
@@ -491,6 +524,16 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 break;
             case Action::Pin:
                 app.requestToggleStar = targetId;
+                break;
+            case Action::Settle:
+                if (pickedAction == "auto_settle_off" ||
+                    pickedAction == "auto_settle_on") {
+                    set_thread_auto_opt_out(
+                        targetId, pickedAction == "auto_settle_off");
+                } else if (const auto* s = app.find_summary(targetId)) {
+                    pickedAction == "unsettle" ? unsettle_thread(*s)
+                                               : settle_thread(*s);
+                }
                 break;
             case Action::ExportClipboard:
                 if (const auto payload = hanabi::transcript_copy::export_clipboard_payload(

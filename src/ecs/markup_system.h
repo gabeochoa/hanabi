@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "../api/disk_cache.h"
 #include "../native_extras.h"
 #include "../ui/image_markup.h"
 #include "../ui/inline_image.h"
@@ -78,6 +79,26 @@ struct MarkupSystem : afterhours::System<UIContext<InputAction>> {
         a.media_type = "image/png";
         a.size_bytes = std::filesystem::file_size(out, ec);
         a.file_id.clear();
+        // A redaction or a crop decides what doesn't go, and the capture's
+        // app text would undo it word for word. The text file leaves with
+        // the pixels it described; arrows and boxes keep it.
+        bool hides = crop.has_value();
+        for (const auto& s : app.markup.strokes)
+            if (s.tool == mk::Tool::Redact) hides = true;
+        if (hides) {
+            auto& state = model::pane_states().touch(
+                model::pane_key(app.markupTarget.pane_index, app.markupTarget.draft_key));
+            for (std::size_t i = 0; i < state.attachments.size(); ++i) {
+                if (state.attachments[i].capture_text.empty() ||
+                    state.attachments[i].name != stem + ".txt")
+                    continue;
+                api::disk_cache::remove_retained_attachment(state.attachments[i]);
+                state.attachments.erase(state.attachments.begin() + static_cast<long>(i));
+                app.raise_toast("App text was removed with the hidden part of the picture.",
+                                std::string(), AppComponent::ToastUndo::None);
+                break;
+            }
+        }
         return true;
     }
 

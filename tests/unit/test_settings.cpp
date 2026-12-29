@@ -505,6 +505,41 @@ static void test_archive_overlay_round_trips() {
     CHECK(!s.get_archived("r4").value_or(true));
 }
 
+
+static void test_settlement_round_trips_and_the_rule_starts_off() {
+    std::printf("test_settlement_round_trips_and_the_rule_starts_off\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    namespace st = hanabi::settlement;
+
+    // A fresh install doesn't refile anybody's sidebar. Seven days is
+    // waiting in the stepper for the reader who turns the rule on.
+    CHECK(!s.get_auto_settle_idle());
+    CHECK(s.get_auto_settle_days() == 7);
+    CHECK(s.settlement_record("r4").empty());
+
+    s.set_auto_settle_idle(true);
+    s.set_auto_settle_days(500);
+    CHECK(s.get_auto_settle_days() == 90);
+    s.set_auto_settle_days(14);
+    s.set_settlement_record("r4", st::settled_by_hand({}, {1000, 12}, 2000));
+    s.set_settlement_record("r5", st::with_auto_opt_out({}, true));
+    s.set_settlement_record("r6", st::kept_active({}, {900, 3}));
+    s.load_save_file();
+    CHECK(s.get_auto_settle_idle());
+    CHECK(s.get_auto_settle_days() == 14);
+    CHECK(s.settlement_record("r4") == st::settled_by_hand({}, {1000, 12}, 2000));
+    CHECK(s.settlement_record("r5").auto_opt_out);
+    CHECK(s.settlement_record("r6") == st::kept_active({}, {900, 3}));
+
+    // An empty record is the absence of one, so clearing a thread's
+    // last answer drops the key rather than leaving a tombstone.
+    s.set_settlement_record("r5", {});
+    s.load_save_file();
+    CHECK(s.get_thread_settlement().count("r5") == 0);
+    CHECK(s.get_thread_settlement().size() == 2);
+}
+
 // --- A blocked-message acknowledgement survives a reload ------------------
 // The x on a kept-message notice records the record's local_id here; a
 // restart must then NOT raise that notice again while every other kept
@@ -1110,6 +1145,28 @@ static void test_appearance_context_and_chip_defaults_round_trip() {
     s.set_tool_fold("t-chose", 0);
     CHECK(s.has_tool_fold("t-chose"));
     CHECK(s.get_tool_fold("t-chose") == 0);
+    // The display modes default to what Hanabi has always drawn, round-trip,
+    // and refuse a mode this build doesn't have.
+    CHECK(s.get_tool_calls_in_chat() == "show_all");
+    CHECK(s.get_response_streaming() == "live");
+    CHECK(!s.get_fold_background_updates());
+    CHECK(s.get_render_math());
+    CHECK(!s.get_open_at_last_message());
+    s.set_tool_calls_in_chat("zen");
+    s.set_response_streaming("paragraph");
+    s.set_fold_background_updates(true);
+    s.set_render_math(false);
+    s.set_open_at_last_message(true);
+    s.load_save_file();
+    CHECK(s.get_tool_calls_in_chat() == "zen");
+    CHECK(s.get_response_streaming() == "paragraph");
+    CHECK(s.get_fold_background_updates());
+    CHECK(!s.get_render_math());
+    CHECK(s.get_open_at_last_message());
+    s.set_tool_calls_in_chat("whisper");
+    s.set_response_streaming("sentence");
+    CHECK(s.get_tool_calls_in_chat() == "show_all");
+    CHECK(s.get_response_streaming() == "live");
 }
 
 // The settings file applies once per value. This is the whole precedence
@@ -1354,6 +1411,19 @@ static void test_pin_prompt_at_top_starts_off_and_round_trips() {
     s.set_pin_prompt_at_top(false);
     s.load_save_file();
     CHECK(!s.get_pin_prompt_at_top());
+}
+
+static void test_broadcast_mode_starts_off_and_round_trips() {
+    std::printf("test_broadcast_mode_starts_off_and_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(!s.get_broadcast_mode());
+    s.set_broadcast_mode(true);
+    s.load_save_file();
+    CHECK(s.get_broadcast_mode());
+    s.set_broadcast_mode(false);
+    s.load_save_file();
+    CHECK(!s.get_broadcast_mode());
 }
 
 // Every composer chip starts visible, and hiding one survives a reload
@@ -1694,6 +1764,7 @@ int main() {
     test_tasks_in_companion_round_trips();
     test_load_earlier_automatically_round_trips();
     test_pin_prompt_at_top_starts_off_and_round_trips();
+    test_broadcast_mode_starts_off_and_round_trips();
     test_text_scale_round_trips();
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();
@@ -1705,6 +1776,7 @@ int main() {
     test_quiet_hours_persist();
     test_blocked_acknowledgement_round_trips();
     test_archive_overlay_round_trips();
+    test_settlement_round_trips_and_the_rule_starts_off();
     test_mute_round_trips();
     test_per_thread_sound_round_trips();
     test_starred_turns_round_trip();

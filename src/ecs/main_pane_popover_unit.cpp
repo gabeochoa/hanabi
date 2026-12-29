@@ -1716,6 +1716,80 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
         if (x) removeAt = static_cast<int>(i);
     }
 
+    // A capture with app text gets a card under the chips: the shot at a
+    // size the reader can recognise, and the text that will go with it,
+    // from the text file's own lines. The chips above stay the controls --
+    // either file can still be removed on its own, and the picture's
+    // thumbnail still opens markup.
+    int cardId = 10;
+    for (size_t i = 0; i < attachments.size(); ++i) {
+        const auto& text = attachments[i];
+        if (text.capture_text.empty()) continue;
+        const std::string stem = text.name.size() > 4
+                                     ? text.name.substr(0, text.name.size() - 4)
+                                     : text.name;
+        std::string shotPath;
+        for (const auto& a : attachments)
+            if (a.is_image() && a.name.size() > 4 &&
+                a.name.substr(0, a.name.size() - 4) == stem)
+                shotPath = a.path;
+        const float shotW = shotPath.empty() ? 0.0f : (contentW < 520.0f ? 110.0f : 176.0f);
+        auto card = div(ctx, mk(strip.ent(), cardId++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(contentW), pixels(kCaptureCardH)})
+                .with_margin(Margin{.top = pixels(8)})
+                .with_padding(Padding{.top = pixels(10), .left = pixels(12),
+                                      .bottom = pixels(10), .right = pixels(12)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_custom_background(chipGround)
+                .with_border(theme::hairline_on(chipGround), pixels(1.0f))
+                .with_corner_radius(hanabi::surface::kControlCorner)
+                .with_debug_name("capture_text_card_" + std::to_string(i)));
+        if (!shotPath.empty())
+            div(ctx, mk(card.ent(), 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(shotW), pixels(kCaptureCardH - 20.0f)})
+                    .with_margin(Margin{.right = pixels(14)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_on_draw_bg([shotPath](RectangleType r) {
+                        float natW = 0.0f, natH = 0.0f;
+                        hanabi::inline_image::natural_size(shotPath, natW, natH);
+                        if (natW <= 0.0f || natH <= 0.0f) return;
+                        const float scale = std::min(r.width / natW, r.height / natH);
+                        hanabi::inline_image::draw(shotPath, r.x, r.y, natW * scale, natH * scale);
+                    })
+                    .with_debug_name("capture_text_shot_" + std::to_string(i)));
+        const float textW = std::max(60.0f, contentW - 24.0f - (shotW > 0.0f ? shotW + 14.0f : 0.0f));
+        auto lines = div(ctx, mk(card.ent(), 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(textW), pixels(kCaptureCardH - 20.0f)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("capture_text_lines_" + std::to_string(i)));
+        int lineId = 1;
+        for (const std::string& line :
+             hanabi::screen_capture::app_text_preview(text.capture_text, 8)) {
+            const bool head = line.rfind("App: ", 0) == 0 || line.rfind("Window: ", 0) == 0;
+            const int thisLine = lineId++;
+            div(ctx, mk(lines.ent(), thisLine),
+                ComponentConfig{}
+                    .with_label(line)
+                    .with_size(ComponentSize{pixels(textW), pixels(15)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(head ? theme::text_primary() : chipInk)
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name("capture_text_line_" + std::to_string(i) + "_" +
+                                     std::to_string(thisLine)));
+        }
+    }
+
     const api::Client* attachOwner = target.session_id.empty()
                                          ? app.client.get()
                                          : app.client_for(target.session_id);
@@ -2163,9 +2237,31 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
                                      "edit " + std::to_string(k + 1) + " of " +
                                          std::to_string(file->edits.size()),
                                      true});
-                for (auto& l : api::changes::diff_lines(file->edits[k].oldText,
-                                                        file->edits[k].newText))
-                    shown.push_back({l.side, std::move(l.text)});
+                // The diff settings reach this panel too: whitespace
+                // folds the way it does in a card, through the same model.
+                // At 520pt the panel stays stacked, because two columns
+                // of it would show less code than one.
+                std::vector<hanabi::unified_diff::Line> lines;
+                for (const auto& l : api::changes::diff_lines(file->edits[k].oldText,
+                                                              file->edits[k].newText))
+                    lines.push_back(
+                        l.side == api::changes::Side::Added
+                            ? hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Added,
+                                                         "+" + l.text}
+                        : l.side == api::changes::Side::Removed
+                            ? hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Removed,
+                                                         "-" + l.text}
+                            : hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Context,
+                                                         " " + l.text});
+                for (const auto& l : hanabi::diff_view::filter(
+                         lines, Settings::get().get_diff_hide_whitespace())
+                         .lines)
+                    shown.push_back({l.kind == hanabi::unified_diff::Kind::Added
+                                         ? api::changes::Side::Added
+                                     : l.kind == hanabi::unified_diff::Kind::Removed
+                                         ? api::changes::Side::Removed
+                                         : api::changes::Side::Context,
+                                     std::string(hanabi::diff_view::content(l))});
             }
         }
     }
@@ -2389,8 +2485,8 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
              (l.side == api::changes::Side::Removed ? "\xe2\x88\x92 " : "  "));
         const theme::Color ink =
             l.header ? theme::text_secondary()
-                     : (l.side == api::changes::Side::Added ? theme::status_review()
-                        : (l.side == api::changes::Side::Removed ? theme::status_blocked()
+                     : (l.side == api::changes::Side::Added ? theme::diff_added(diff_blue_orange())
+                        : (l.side == api::changes::Side::Removed ? theme::diff_removed(diff_blue_orange())
                                                                  : theme::text_primary()));
         // A files-changed line is selectable like a prose line
         // (iss-xxxx, the reference's quote-code-into-chat): drag-select a diff/whole-file line here and the

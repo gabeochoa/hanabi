@@ -821,6 +821,158 @@ int main() {
         CHECK(order[0]->id == "cp6_hosted_new");
     }
 
+
+    {
+        // Settlement: the rules first, then where the carve files their
+        // answers. The clock is a fixture, which is the point -- the
+        // automatic half is derived from it, so a test can stand on
+        // either side of the line without waiting a week.
+        namespace st = hanabi::settlement;
+        const std::int64_t day = st::kDaySeconds;
+        const std::int64_t now = 100 * day;
+        st::Rules idle;
+        idle.idle = true;
+        st::Facts quiet;
+        quiet.activity = {now - 7 * day, 12};
+        CHECK(st::verdict(quiet, {}, idle, now) == (st::Verdict{true, st::Reason::Idle}));
+        quiet.activity.at += 1;
+        CHECK(!st::verdict(quiet, {}, idle, now).settled);
+        quiet.activity.at = now - 30 * day;
+        // Off means off, and an unknown stamp is never ancient.
+        CHECK(!st::verdict(quiet, {}, st::Rules{}, now).settled);
+        st::Facts unknown;
+        CHECK(!st::verdict(unknown, {}, idle, now).settled);
+        // Days clamp rather than wrapping a hand-edited file into a
+        // rule nobody chose.
+        CHECK(st::clamped_days(0) == 1);
+        CHECK(st::clamped_days(500) == 90);
+
+        // Everything that blocks the automatic rules blocks them alone.
+        for (auto block : {&st::Facts::pinned, &st::Facts::snoozed,
+                           &st::Facts::active_work,
+                           &st::Facts::pending_question,
+                           &st::Facts::background_work, &st::Facts::frozen}) {
+            st::Facts f = quiet;
+            f.*block = true;
+            CHECK(!st::verdict(f, {}, idle, now).settled);
+        }
+        st::Record opted = st::with_auto_opt_out({}, true);
+        CHECK(!st::verdict(quiet, opted, idle, now).settled);
+
+        // By hand, then new activity. The sequence counts where a
+        // backend keeps one, so a message inside the same second
+        // still brings the thread back.
+        st::Facts fresh;
+        fresh.activity = {now - 60, 12};
+        st::Record mine = st::settled_by_hand(opted, fresh.activity, now);
+        CHECK(mine.auto_opt_out);  // settling by hand doesn't opt it back in
+        CHECK(st::verdict(fresh, mine, idle, now) ==
+              (st::Verdict{true, st::Reason::Manual}));
+        fresh.activity.seq = 13;
+        CHECK(!st::verdict(fresh, mine, idle, now).settled);
+        fresh.activity = {now - 30, 12};
+        CHECK(!st::verdict(fresh, mine, idle, now).settled);
+        // Archive wins the section without erasing the record.
+        fresh.activity = {now - 60, 12};
+        fresh.archived = true;
+        CHECK(!st::verdict(fresh, mine, idle, now).settled);
+        fresh.archived = false;
+        CHECK(st::verdict(fresh, mine, idle, now).settled);
+
+        // Un-settling an idle thread sticks for that stretch of quiet
+        // and no longer: the next message starts a new one.
+        st::Record kept = st::kept_active({}, quiet.activity);
+        CHECK(!st::verdict(quiet, kept, idle, now).settled);
+        quiet.activity = {now - 10 * day, 13};
+        CHECK(!st::verdict(quiet, kept, idle, now - 4 * day).settled);
+        CHECK(st::verdict(quiet, kept, idle, now).settled);
+
+        // The linked-change rules, which no backend feeds yet. They're
+        // asserted here so the shape a backend has to report is a
+        // tested one rather than a hope.
+        st::Rules linked = idle;
+        linked.linked_change = true;
+        st::Facts merged;
+        merged.activity = {now - 60, 1};
+        merged.linked = st::LinkedChange{st::LinkedState::Merged};
+        CHECK(st::verdict(merged, {}, linked, now) ==
+              (st::Verdict{true, st::Reason::LinkedChange}));
+        merged.linked = st::LinkedChange{st::LinkedState::Closed};
+        CHECK(st::verdict(merged, {}, linked, now).settled);
+        merged.pending_question = true;
+        CHECK(!st::verdict(merged, {}, linked, now).settled);
+        st::Facts open = quiet;
+        open.linked = st::LinkedChange{st::LinkedState::Open};
+        CHECK(st::verdict(open, {}, linked, now).settled);
+        linked.keep_with_linked_change = true;
+        CHECK(!st::verdict(open, {}, linked, now).settled);
+        // Keeping a thread that has a change doesn't keep one whose
+        // change merged.
+        open.linked = st::LinkedChange{st::LinkedState::Merged};
+        CHECK(st::verdict(open, {}, linked, now).reason == st::Reason::LinkedChange);
+
+        // Now the carve. Settled stands below the live list and above
+        // Archived, its rows leave Needs you, and it outranks a pin
+        // because only the reader can settle one.
+        std::vector<SessionSummary> rows;
+        rows.push_back(sess("live", now - 60));
+        rows.push_back(sess("idle-old", now - 9 * day));
+        rows.back().tag = api::ThreadTag::Blocked;
+        rows.back().state = api::ThreadState::Attention;
+        rows.push_back(sess("exempt", now - 9 * day));
+        rows.push_back(sess("asking-old", now - 9 * day));
+        rows.back().asking = true;
+        rows.push_back(sess("running-old", now - 9 * day));
+        rows.back().state = api::ThreadState::Running;
+        rows.push_back(sess("pinned-done", now - 60));
+        rows.back().starred = true;
+        rows.push_back(sess("archived", now - 60));
+        rows.back().archive_override = true;
+        ListOptions o;
+        o.grouping = Grouping::Status;
+        o.settlement.rules = idle;
+        o.settlement.now = now;
+        o.settlement.records["exempt"] = st::with_auto_opt_out({}, true);
+        o.settlement.records["pinned-done"] =
+            st::settled_by_hand({}, {now - 60, 0}, now);
+        SidebarBuckets got;
+        got.rebuild(200, rows, "", o, kNone);
+        CHECK(keys(got) == (std::vector<std::string>{"needs_you", "recent",
+                                                     "settled", "archived"}));
+        CHECK(ids(find(got, "settled")) ==
+              (std::vector<std::string>{"pinned-done", "idle-old"}));
+        CHECK(ids(find(got, "needs_you")) ==
+              std::vector<std::string>{"asking-old"});
+        CHECK(ids(find(got, "recent")).size() == 3);
+        // The badges agree with the panels: settled blocked work
+        // doesn't count, asking work still does.
+        CHECK(panel_counts(rows, VisibilityRules{}, {}, o.settlement).blocked == 1);
+        ListOptions blocked = o;
+        blocked.shelf = "blocked";
+        got.rebuild(201, rows, "", blocked, kNone);
+        CHECK(got.sections().size() == 1);
+        CHECK(ids(&got.sections()[0]) == std::vector<std::string>{"asking-old"});
+        // A search still finds a settled thread, in its own section.
+        got.rebuild(202, rows, "idle-old", o, kNone);
+        CHECK(ids(find(got, "settled")) == std::vector<std::string>{"idle-old"});
+        // Turning the rule off gives the rule's threads back and keeps
+        // the reader's own filing. The inputs are part of the memo
+        // key, so the same revision rebuilds when they move.
+        ListOptions off = o;
+        off.settlement.rules.idle = false;
+        CHECK(!(off == o));
+        got.rebuild(202, rows, "", off, kNone);
+        CHECK(ids(find(got, "settled")) ==
+              std::vector<std::string>{"pinned-done"});
+        // New activity on the manually settled pin brings it back to
+        // Pinned, with no record clearing anywhere.
+        rows[5].updated_at = now - 10;
+        got.rebuild(203, rows, "", off, kNone);
+        CHECK(find(got, "settled") == nullptr);
+        CHECK(ids(find(got, "pinned")) ==
+              std::vector<std::string>{"pinned-done"});
+    }
+
     std::printf("test_sidebar_buckets: %d failures\n", failures);
     return failures ? 1 : 0;
 }

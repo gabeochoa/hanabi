@@ -1,0 +1,24 @@
+# Settings > Keyboard: switching app text on without its grant opens the
+# helper while the reader is still thinking about capture, with both panes
+# named.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","capture_hotkey":true}
+# env: HANABI_TEST_PERMISSIONS=denied
+
+wait_frames 10
+click_ui sb_settings
+wait_frames 10
+hover_ui settings_nav
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
+click_ui settings_nav_shortcuts
+wait_frames 10
+expect_text "Include app text, off"
+click_ui settings_capture_text_switch
+wait_frames 8
+expect_text "Set up screenshot capture"
+expect_text "2. Accessibility"
+click_ui capture_helper_done
+wait_frames 6
+expect_text "Include app text, on"

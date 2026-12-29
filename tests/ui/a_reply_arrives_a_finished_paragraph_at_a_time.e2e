@@ -1,0 +1,19 @@
+# The device's streaming choice holds a live reply back while its worker is
+# still in flight -- the mock holds after six deltas, inside the second
+# paragraph -- and the settled turn arrives whole either way.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","response_streaming":"paragraph"}
+# env: HANABI_OPEN=t2 HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=6
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 20
+expect_text "Ledger check"
+expect_no_text "settlement"
+expect_no_text "Nothing else needs you"
+mock_release_stream
+wait_frames 80
+expect_text "Ledger check"
+expect_text "Nothing else needs you"
+expect_no_ui stream_caret

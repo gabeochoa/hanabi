@@ -1,0 +1,15 @@
+Captured window
+App: Field Notes
+Window: Spring planting list
+
+Text and controls
+- Text: Three beds, one greenhouse, and a very optimistic calendar.
+- Text: First bed
+- Text field "First bed": Tomatoes, basil, and sweet peas
+- Checkbox "Watered this morning" (checked)
+- Checkbox "Order more compost" (unchecked)
+- Text: Next frost is expected on Friday night.
+- Button "Save list"
+- Button "Print"
+- Button "Archive" (disabled)
+- Secure text field "Garden code" (value not included)

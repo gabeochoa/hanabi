@@ -159,6 +159,31 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         }
     }
 
+    // A recognised key leaves the draft the frame it's seen, however
+    // it got there -- pasted, typed, restored from the draft file, or
+    // recalled from history. Only its label stays, on the chip below,
+    // and the send holds until the reader removes that chip. Running
+    // here covers what the draft arrived with; the same routine runs
+    // again after the field takes input and once more before the draft
+    // is persisted, so a paste can't reach the draft file on the frame
+    // it lands.
+    const auto quarantine_reply = [&]() {
+        if (composerState.secretScanDone &&
+            replyDraft == composerState.secretScanned)
+            return false;
+        auto held = hanabi::redact::quarantine_secrets(replyDraft);
+        composerState.secretScanDone = true;
+        composerState.secretScanned = held.text;
+        if (held.labels.empty()) return false;
+        replyDraft = std::move(held.text);
+        composerState.heldSecrets.insert(
+            composerState.heldSecrets.end(),
+            std::make_move_iterator(held.labels.begin()),
+            std::make_move_iterator(held.labels.end()));
+        return true;
+    };
+    quarantine_reply();
+
     // Screenshot affordance: HANABI_SEND_DEMO=<text> fires an actual reply
     // ONCE (sets the one-shot requestSendPrompt) so a headless capture over
     // the render frames shows the appended User + synthetic Assistant turn.
@@ -270,9 +295,13 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // a send — you can line up the next message. Only truly-unavailable
     // (no backend / empty field) disables it. Kickoff needs supports_send
     // (create_session shares the chat_path) and no in-flight kickoff.
+    // A held secret blocks the button the same way the router blocks
+    // Return: the rest of the message doesn't go until the chip is
+    // removed, because the reader may not know a key was in it at all.
     const bool sendEnabled =
-        targetKickoff ? (canSend && hasContent && !app.kickoffPending)
-                      : (canSend && hasContent && !brake.refuses_input);
+        composerState.heldSecrets.empty() &&
+        (targetKickoff ? (canSend && hasContent && !app.kickoffPending)
+                       : (canSend && hasContent && !brake.refuses_input));
 
     // Two-step Escape's own sentence outranks everything: the reader
     // pressed a key half a second ago and the whole point of the arm is
@@ -358,6 +387,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         shelfLines.empty()
             ? 0.0f
             : static_cast<float>(shelfLines.size()) * 16.0f + 8.0f;
+    const float secretH = composerState.heldSecrets.empty() ? 0.0f : 40.0f;
 
     // The dock is flush with its pane and takes the pane width; its
     // shelf, toolbar and ask card all stand at the same 14 inset. It
@@ -378,7 +408,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     }
     const AskPaneScope askScope(
         ownPane, paneW, askContentH,
-        composer_base_h() + shelfCaptionH +
+        composer_base_h() + shelfCaptionH + secretH +
             attachH + composer_extra_h(composerRows_[static_cast<std::size_t>(paneIndex)]) +
             queueH,
         paneIndex == focused);
@@ -392,7 +422,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // and the toolbar all stood below the pane. Growing the bar
     // upward keeps its bottom where the pane's bottom is.
     {
-        const float bandsH = queueH + askH + shelfCaptionH + attachH + fieldH +
+        const float bandsH = queueH + askH + shelfCaptionH + secretH + attachH + fieldH +
                              (capsule ? 0.0f : 1.0f) +
                              (capsule ? 46.0f : 38.0f);
         if (bandsH > composerH) {
@@ -496,7 +526,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         ? theme::over_opacity(theme::roles().stripe, theme::roles().field, 0.02)
         : theme::color::to_color(theme::roles().field);
     const theme::Color clear{0, 0, 0, 0};
-    auto shelfBand = band(11, askH + shelfCaptionH + attachH,
+    auto shelfBand = band(11, askH + shelfCaptionH + secretH + attachH,
                           capsule ? clear : dockGround, "composer_shelf");
     // No askH gate: render_ask_card is the only writer of askOnScreen
     // and askFocused, so skipping the call once a card leaves left the
@@ -513,6 +543,17 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             .with_align_items(AlignItems::FlexStart)
             .with_transparent_bg().with_roundness(0.0f)
             .with_debug_name(cname("composer_caption_band")));
+    auto secretBand = div(ctx, mk(shelfBand.ent(), 91),
+        ComponentConfig{}
+            .with_size(ComponentSize{percent(1.0f), pixels(secretH)})
+            .with_padding(Padding{.top = pixels(5),
+                                  .right = pixels(composerGutter),
+                                  .left = pixels(composerGutter)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg().with_roundness(0.0f)
+            .with_debug_name(cname("composer_secret_band")));
     auto attachBand = div(ctx, mk(shelfBand.ent(), 90),
         ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(attachH)})
@@ -885,7 +926,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         capsule ? std::max(0.0f, paneW - 4.0f) : paneW, tbChips, tbActions,
         toolbarRung_[static_cast<std::size_t>(paneIndex)]);
     toolbarRung_[static_cast<std::size_t>(paneIndex)] = stripPlan.rung;
-    dockExtra_[static_cast<std::size_t>(paneIndex)] = shelfCaptionH;
+    dockExtra_[static_cast<std::size_t>(paneIndex)] = shelfCaptionH + secretH;
     auto toolbarBand = band(13, capsule ? 46.0f : 38.0f,
                             capsule ? clear : dockGround, "composer_toolbar");
 
@@ -901,6 +942,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // "Enter to st..." teaches nothing.
     const bool tbHintFits =
         !tbCaption && shelfCaption.empty() && hasText &&
+        composerState.heldSecrets.empty() &&
         tbLeftover >= theme::text_px(tbHint, theme::type::STRIP_LABEL) +
                           afterhours::ui::kTextInset + 10.0f;
     const float tbCaptionW = (tbCaption || tbHintFits) ? tbLeftover : 0.0f;
@@ -1580,6 +1622,96 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                              theme::type::STRIP_LABEL_PT);
         if (sel != app.chatSelection) app.chatSelection = sel;
         app.chatSelectionGrace = 4;
+    }
+
+    // The secret chip. It says what was kept out and what removing it
+    // does, and it doesn't offer to send the key or store it anywhere:
+    // putting a key somewhere an agent can use it without it entering
+    // history is server work, and a button that pretended otherwise
+    // would be the dangerous kind of helpful.
+    if (!composerState.heldSecrets.empty()) {
+        const std::size_t held = composerState.heldSecrets.size();
+        const std::string label =
+            (held == 1 ? composerState.heldSecrets.front()
+                       : std::to_string(held) + " secrets") +
+            " kept out of this message";
+        const theme::Color chipGround =
+            theme::over_opacity(theme::warning(), dockGround, 0.16);
+        const float contentW =
+            std::max(0.0f, paneW - composerGutter * 2.0f);
+        const float chipW = std::min(
+            contentW, 64.0f + std::ceil(theme::text_px(label, theme::type::SM)) +
+                          2.0f * afterhours::ui::kTextInset);
+        auto chip = div(ctx, mk(secretBand.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(chipW), pixels(30)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{.right = pixels(4), .left = pixels(8)})
+                .with_custom_background(chipGround)
+                .with_border(theme::hairline_on(chipGround), pixels(1.0f))
+                .with_roundness(0.3f)
+                .with_debug_name(cname("composer_secret_chip")));
+        div(ctx, mk(chip.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(16), pixels(20)})
+                .with_margin(Margin{.right = pixels(4)})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_on_draw_fg([](RectangleType r) {
+                    hanabi::icons::draw_at("blocked", r.x + r.width * 0.5f,
+                                           r.y + r.height * 0.5f, 13.0f,
+                                           theme::warning());
+                })
+                .with_debug_name("composer_secret_icon"));
+        div(ctx, mk(chip.ent(), 2),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{pixels(std::max(0.0f, chipW - 64.0f)),
+                                         pixels(20)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(cname("composer_secret_label")));
+        hanabi::a11y::set_name(
+            chip.ent(),
+            label + ". Send is blocked until you remove this chip.");
+        auto x = button(ctx, mk(chip.ent(), 3),
+            ComponentConfig{}
+                .with_size(ComponentSize{
+                    pixels(hanabi::control::kComfortableHitTarget),
+                    pixels(hanabi::control::kComfortableHitTarget)})
+                .with_custom_background(chipGround)
+                .with_custom_hover_bg(theme::hover_over(chipGround))
+                .with_custom_text_color(theme::text_primary())
+                .with_alignment(TextAlignment::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_roundness(0.3f)
+                .with_on_draw_fg(hanabi::icons::draw_fg(
+                    "close", "\xc3\x97", theme::text_primary(), 12.0f))
+                .with_debug_name(cname("composer_secret_remove")));
+        hanabi::a11y::set_name(x.ent(), "Remove the secret chip");
+        if (x) composerState.heldSecrets.clear();
+        if (contentW - chipW > 120.0f)
+            div(ctx, mk(secretBand.ent(), 2),
+                ComponentConfig{}
+                    .with_label("Send is blocked. Remove the chip to send the rest.")
+                    .with_size(ComponentSize{pixels(contentW - chipW - 10.0f),
+                                             pixels(20)})
+                    .with_margin(Margin{.left = pixels(10)})
+                    .with_transparent_bg()
+                    .with_custom_text_color(tbInk)
+                    .with_font_size(theme::type::SM)
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_debug_name(cname("composer_secret_note")));
     }
 
     const auto& attachmentState = staged_state(composerTarget);
@@ -2460,6 +2592,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // storage, so clearing replyDraft up there is not enough.
     if (clearFieldAfterSubmit) set_field("");
     if (restoreFieldAfterSubmit) set_field(*restoreFieldAfterSubmit);
+    // What this frame's typing or paste brought in. The chip stands
+    // from the next frame, when the dock can price it; the value is
+    // already out of the field on this one.
+    if (quarantine_reply()) set_field(replyDraft);
     // The queue hold follows what this composer has open (a thread switch
     // swaps the composer state, and with it the hold).
     app.queued_editing(app.clamp_pane(paneIndex)) =
@@ -3163,6 +3299,9 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             walked = true;
         } else if (walkBack && history.editingQueued != 0) {
             walked = true;  // the held edit is as far back as this goes
+        } else if (walkForward && history.editingQueued != 0 &&
+                   !composerState.heldSecrets.empty()) {
+            walked = true;  // the chip holds this edit here too
         } else if (walkForward && history.editingQueued != 0) {
             const std::string stashed = history.stashedDraft;
             history.editingQueued = 0;
@@ -3691,6 +3830,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         replyDraft = inputRes.ent()
                          .get<afterhours::text_input::HasTextAreaState>()
                          .text();
+    // History, a template or a restored edit can put a key in the
+    // field after the pass above. Nothing reaches the draft file
+    // without this last look.
+    if (quarantine_reply()) set_field(replyDraft);
     if (!draftKey.empty() &&
         (replyDraft != composerState.persistedReplyDraft ||
          composerState.attachments != composerState.persistedAttachments)) {

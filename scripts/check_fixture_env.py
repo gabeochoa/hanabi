@@ -51,6 +51,16 @@ def strip_code(text):
             j = n if j < 0 else j + 2
             out.append(''.join(ch if ch == '\n' else ' ' for ch in text[i:j]))
             i = j
+        elif c == 'R' and i + 1 < n and text[i + 1] == '"':
+            # A raw string: fixtures carry whole JSON documents in these,
+            # quotes and braces included, and none of it is structure.
+            open_at = text.find('(', i + 2)
+            delim = text[i + 2:open_at] if open_at >= 0 else ''
+            close = ')' + delim + '"'
+            j = text.find(close, open_at + 1) if open_at >= 0 else -1
+            j = n if j < 0 else j + len(close)
+            out.append(''.join(ch if ch == '\n' else ' ' for ch in text[i:j]))
+            i = j
         elif c == '"':
             j = i + 1
             while j < n and text[j] != '"':
@@ -58,7 +68,9 @@ def strip_code(text):
             j = min(j + 1, n)
             # Keep the literal's TEXT: the env names we are looking for are
             # string literals, and blanking them is blanking the evidence.
-            out.append(text[i:j])
+            # Its braces go, though -- a fixture carrying a patch holds
+            # plenty, and they aren't this file's structure.
+            out.append(text[i:j].replace('{', ' ').replace('}', ' '))
             i = j
         elif c == "'":
             j = i + 1

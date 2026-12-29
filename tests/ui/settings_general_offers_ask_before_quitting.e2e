@@ -4,20 +4,20 @@ wait_frames 8
 expect_focused settings_search
 type "quit"
 wait_frames 8
-expect_text "Confirm Cmd+Q"
+expect_text "Quit with Cmd+Q"
 click_ui settings_result_0
 wait_frames 10
 expect_text "Restore tabs on restart"
-expect_text "Confirm Cmd+Q"
-assert_ui settings_confirm_quit hidden=false
+expect_text "Quit with Cmd+Q"
+assert_ui settings_quit_mode_row hidden=false
 expect_confirm_quit on
-click_ui settings_confirm_quit
+click_ui settings_quit_mode_direct
 wait_frames 8
 expect_confirm_quit off
 reload_settings
 wait_frames 8
 expect_confirm_quit off
-click_ui settings_confirm_quit
+click_ui settings_quit_mode_ask
 wait_frames 8
 expect_confirm_quit on
 reload_settings
