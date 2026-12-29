@@ -822,11 +822,27 @@ def _serve(conn):
                 else:
                     msg = {"type": "page", "frames": [], "done": True}
             elif kind == "models":
-                msg = {"type": "models", "harnesses": [{
-                    "harness": "acme_code", "offered": True, "models": [{
-                        "model_key": "acme-spark-1.2",
-                        "friendly_name": "Acme Spark", "default": True,
-                        "effort": {"default": "high", "supported": ["high"]}}]}]}
+                # Invented descriptors, several harnesses deep: the picker
+                # searches across them, the same key under two harnesses
+                # stays two choices, and a harness the server doesn't
+                # offer carries models nobody should be able to pick.
+                def model(key, name, default=False):
+                    return {"model_key": key, "friendly_name": name,
+                            "default": default,
+                            "effort": {"default": "high",
+                                       "supported": ["low", "high"]}}
+                msg = {"type": "models", "harnesses": [
+                    {"harness": "acme_code", "offered": True, "models": [
+                        {"model_key": "acme-spark-1.2",
+                         "friendly_name": "Acme Spark", "default": True,
+                         "effort": {"default": "high", "supported": ["high"]}},
+                        model("bramble-deep", "Bramble Deep"),
+                        model("shared-1", "Shared One")]},
+                    {"harness": "pi", "offered": True, "models": [
+                        model("cinder-quick", "Cinder Quick", True),
+                        model("shared-1", "Shared One")]},
+                    {"harness": "retired", "offered": False, "models": [
+                        model("bramble-old", "Bramble Old", True)]}]}
             elif kind == "nodes":
                 msg = {"type": "nodes", "nodes": [{
                     "node_id": "box-1",

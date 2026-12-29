@@ -961,6 +961,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                                [](bool v) { Settings::get().set_auto_settle_idle(v); });
     else if (id == "auto_settle_days") render_auto_settle_days_row(ctx, parent, app);
     else if (id == "default_model") render_default_model_row(ctx, parent, app);
+    else if (id == "model_preferences")
+        render_model_preferences_row(ctx, parent, app);
     else if (id == "default_effort")
         render_default_effort_row(ctx, parent, app);
     else if (id == "slash_commands")

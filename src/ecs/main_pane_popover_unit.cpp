@@ -32,6 +32,10 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
             afterhours::ui::overlay::Placement::Above);
         modelPopoverWasOpen_ = false;
         app.modelMenuPage.clear();
+        app.modelPickerQuery.clear();
+        app.modelPickerProvider.clear();
+        app.modelPickerJump = 0;
+        app.modelPickerProviderStep = 0;
         return;
     }
     // The panel's OPEN EDGE, whichever way it opened (the chip, /model,
@@ -49,6 +53,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         app.modelMenu.launched(
             c, std::async(std::launch::async, [c] { return c->model_menu(); }));
     }
+    if (!modelPopoverWasOpen_) app.modelPickerFocusSearch = true;
     modelPopoverWasOpen_ = true;
 
     const api::Session* session = ownPane.openSession ? &*ownPane.openSession : nullptr;
@@ -96,61 +101,71 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     else if (unconfirmed)
         restriction = "Last change unconfirmed; reopen the thread to see what the server holds.";
 
-    // The rows are what the DEPLOYMENT serves (the `models` command's
-    // harness row for this session's harness): key, friendly name, the
-    // default marker, and each model's own effort menu. Until the server
-    // has answered -- or when it cannot -- the catalog hanabi knows is
-    // shown WITH a line saying the server was not asked / did not answer,
-    // never as an authoritative list.
+    // The rows are what the DEPLOYMENT serves (the `models` command):
+    // key, friendly name, the default marker, and each model's own effort
+    // menu. A conversation searches its own harness, because that harness
+    // owns its runtime and another one's models aren't choices it can
+    // make; a compose surface searches every harness the server offers,
+    // and picking a row stages that harness with the model. Until the
+    // server has answered -- or when it cannot -- the catalog hanabi knows
+    // is shown WITH a line saying the server was not asked / did not
+    // answer, never as an authoritative list.
+    namespace picker = hanabi::model_picker;
     struct ModelRow {
         std::string id;
         std::string name;
         bool serverDefault = false;
     };
-    std::vector<ModelRow> modelRows;
+    std::vector<ModelRow> modelRows;  // the current provider's, for families
+    std::vector<picker::Candidate> candidates;
     std::vector<std::string> effortTokens;
     std::string effortDefaultFromMenu;
     std::string menuNote;
     const bool menuCan = app.client && app.client->supports_model_menu();
-    std::vector<std::string> providerModels;
-    std::size_t providerModelsTotal = 0;
-    if (providerChat && app.client) {
-        providerModels = app.client->provider_chat_models(sessionId);
-        providerModelsTotal = providerModels.size();
-        // A picker is a list a reader scans, not a catalog dump. The
-        // chat's own model comes first when the list has to be cut, so
-        // the lit row is never the one that fell off.
-        constexpr std::size_t kShown = 14;
-        if (providerModels.size() > kShown) {
-            const std::string current = tuning ? tuning->requested : std::string();
-            const auto at = std::find(providerModels.begin(), providerModels.end(), current);
-            if (at != providerModels.end() &&
-                static_cast<std::size_t>(at - providerModels.begin()) >= kShown) {
-                providerModels.erase(at);
-                providerModels.insert(providerModels.begin(), current);
-            }
-            providerModels.resize(kShown);
-        }
-        for (const std::string& m : providerModels)
-            modelRows.push_back({m, m, false});
-    }
+    const auto chatId = api::chat_provider::parse(sessionId);
+    const std::string currentProvider =
+        providerChat && chatId ? "provider:" + chatId->provider
+        : tuning && !tuning->harness.empty() ? "harness:" + tuning->harness
+                                              : std::string("catalog");
     // The row for THIS session's harness only: a menu that carries no row
     // for it -- or a session whose harness the attach did not name --
     // gets no row, never another harness's models.
     const api::ModelMenuHarness* menuRow =
         tuning ? app.modelMenu.row_for(tuning->harness) : nullptr;
-    if (providerChat) {
-        // The provider's own models, discovered or configured. The
-        // deployment catalog has nothing to say about this chat.
+    const auto add_harness = [&](const api::ModelMenuHarness& h) {
+        for (const auto& m : h.models)
+            candidates.push_back({"harness:" + h.harness,
+                                  hanabi::harness::display_name(h.harness),
+                                  m.key, m.name, m.is_default});
+    };
+    bool offeredAny = false;
+    if (!session && app.modelMenu.loaded)
+        for (const auto& h : app.modelMenu.menu.harnesses)
+            offeredAny = offeredAny || (h.offered && !h.models.empty());
+    if (providerChat && app.client) {
+        // The provider's own models, discovered or configured, all of
+        // them: the list used to be cut at fourteen with a line telling
+        // the reader to narrow a config file, and search is the honest
+        // answer to a long list. The deployment catalog has nothing to
+        // say about this chat.
+        for (const std::string& m : app.client->provider_chat_models(sessionId))
+            candidates.push_back({currentProvider,
+                                  chatId ? chatId->provider : std::string("Provider"),
+                                  m, m, false});
+    } else if (offeredAny) {
+        for (const auto& h : app.modelMenu.menu.harnesses)
+            if (h.offered) add_harness(h);
+        if (!app.modelMenu.error.empty()) menuNote = "Menu refresh failed; showing the last one.";
     } else if (menuRow != nullptr) {
-        for (const auto& m : menuRow->models) {
-            modelRows.push_back({m.key, m.name, m.is_default});
-        }
+        add_harness(*menuRow);
         if (!app.modelMenu.error.empty()) menuNote = "Menu refresh failed; showing the last one.";
     } else {
         for (const auto& m : hanabi::models::all())
-            if (m.id != "default") modelRows.push_back({std::string(m.id),
-                                                        std::string(m.name), false});
+            if (m.id != "default")
+                candidates.push_back({currentProvider, tuning && !tuning->harness.empty()
+                                          ? hanabi::harness::display_name(tuning->harness)
+                                          : std::string("Catalog"),
+                                      std::string(m.id), std::string(m.name), false});
         if (!menuCan)
             menuNote = "This backend serves no model menu; showing the catalog.";
         else if (app.modelMenu.loaded && tuning && tuning->harness.empty())
@@ -168,6 +183,9 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         else
             menuNote = "The server has not been asked for its menu yet; showing the catalog.";
     }
+    for (const auto& c : candidates)
+        if (c.provider == currentProvider)
+            modelRows.push_back({c.id, c.name, c.server_default});
     // Effort rows: the CURRENT model's own menu when the server gave one
     // (the reference's `models.first{key}.efforts`), else the flat ladder.
     {
@@ -180,6 +198,151 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
                 }
         if (effortTokens.empty())
             for (const auto& l : hanabi::effort::all()) effortTokens.emplace_back(l.id);
+    }
+
+    // ---- what this showing draws --------------------------------------
+    // The chords leave wants here rather than acting themselves, because
+    // only the panel knows which rows a query left standing. A provider
+    // step lands before the list is built; a digit picks from the list
+    // exactly as it would have been drawn.
+    const auto& prefs = Settings::get().model_preferences();
+    std::vector<std::string> providers;
+    for (const auto& c : candidates)
+        if (!picker::holds(providers, c.provider)) providers.push_back(c.provider);
+    if (app.modelPickerProviderStep != 0) {
+        app.modelPickerProvider = picker::step_provider(
+            providers, app.modelPickerProvider, app.modelPickerProviderStep);
+        app.modelPickerProviderStep = 0;
+        app.modelMenuPage.clear();
+        app.modelPickerFocusSearch = true;
+    }
+    if (!app.modelPickerProvider.empty() &&
+        !picker::holds(providers, app.modelPickerProvider))
+        app.modelPickerProvider.clear();
+    const std::string page = app.modelMenuPage;
+    const bool searching =
+        page.empty() &&
+        (!app.modelPickerQuery.empty() || !app.modelPickerProvider.empty());
+    const std::string resolvedEarly =
+        providerChat ? (tuning ? tuning->requested : std::string())
+                     : tuning ? app.modelMenu.resolved_model(tuning->harness,
+                                                             tuning->requested)
+                              : std::string();
+    const bool pinnedEarly = tuning && tuning->model_pinned;
+    const auto is_current = [currentProvider, resolvedEarly, pinnedEarly,
+                             providerChat](const picker::Row& r) {
+        return r.model.provider == currentProvider &&
+               r.model.id == resolvedEarly && (providerChat || pinnedEarly);
+    };
+    const int paneAt = pane_index(app, ownPane);
+    // Captured by value where it's stack state, because a row's press
+    // listener outlives this frame (act_on_press.h).
+    const auto apply_model = [&app, canChange, sessionId, paneAt, is_current](
+                                 const picker::Row& r) {
+        if (!canChange || r.hidden || is_current(r)) return false;
+        if (sessionId.empty()) {
+            // The harness travels with the model, or a create could ask
+            // one runtime for another's model. An effort the chosen model
+            // doesn't serve goes back to its own default for the same
+            // reason.
+            if (r.model.provider.rfind("harness:", 0) == 0)
+                app.newThreadHarness = r.model.provider.substr(8);
+            for (const auto& h : app.modelMenu.menu.harnesses)
+                if ("harness:" + h.harness == r.model.provider)
+                    for (const auto& m : h.models)
+                        if (m.key == r.model.id && !m.efforts.empty() &&
+                            !picker::holds(m.efforts,
+                                           Settings::get().get_default_effort()))
+                            Settings::get().set_default_effort(m.effort_default);
+            Settings::get().set_default_model(r.model.id);
+            app.newThreadSelection = "manual";
+        } else {
+            app.requestSessionOptions = AppComponent::SessionOptionsAsk{
+                sessionId, paneAt, api::SessionOptionsPatch::set_model(r.model.id)};
+        }
+        app.modelPopoverOpen = false;
+        return true;
+    };
+    constexpr std::size_t kPinnedShown = 5;
+    constexpr std::size_t kListShown = 12;
+    picker::Results results;
+    std::vector<picker::Row> pinnedRows, listRows, hiddenRows, familyRows;
+    std::size_t listLeftOut = 0, hiddenLeftOut = 0;
+    const auto number = [](std::vector<picker::Row>& rows, int from) {
+        int next = from;
+        for (auto& r : rows)
+            if (!r.hidden && next <= 9) r.jump = next++;
+        return next;
+    };
+    if (searching) {
+        results = picker::search(candidates, prefs, app.modelPickerQuery,
+                                 app.modelPickerProvider, kListShown);
+    } else if (page == "Hidden") {
+        for (const auto& c : candidates)
+            if (picker::is_hidden(prefs, c.provider, c.id)) {
+                if (hiddenRows.size() < kListShown)
+                    hiddenRows.push_back(picker::row_for(c, prefs));
+                else
+                    ++hiddenLeftOut;
+            }
+    } else if (!page.empty() && page != "Effort" && page != "Harness") {
+        for (const auto& c : candidates)
+            if (c.provider == currentProvider &&
+                !picker::is_hidden(prefs, c.provider, c.id) &&
+                hanabi::models::family(c.id, c.name) == page)
+                familyRows.push_back(picker::row_for(c, prefs));
+        number(familyRows, 1);
+    } else if (page.empty()) {
+        pinnedRows = picker::favourites(candidates, prefs);
+        if (pinnedRows.size() > kPinnedShown) pinnedRows.resize(kPinnedShown);
+        int next = number(pinnedRows, 1);
+        if (providerChat) {
+            for (const auto& c : candidates) {
+                if (picker::is_hidden(prefs, c.provider, c.id)) continue;
+                bool pinned = false;
+                for (const auto& r : pinnedRows) pinned = pinned || r.model.id == c.id;
+                if (!pinned) listRows.push_back(picker::row_for(c, prefs));
+            }
+            // The chat's own model comes first when the list has to be
+            // cut, so the lit row is never the one that fell off.
+            if (listRows.size() > kListShown - 2) {
+                const auto at = std::find_if(
+                    listRows.begin(), listRows.end(),
+                    [&](const picker::Row& r) { return is_current(r); });
+                if (at != listRows.end() &&
+                    static_cast<std::size_t>(at - listRows.begin()) >= kListShown - 2) {
+                    picker::Row current = *at;
+                    listRows.erase(at);
+                    listRows.insert(listRows.begin(), current);
+                }
+                listLeftOut = listRows.size() - (kListShown - 2);
+                listRows.resize(kListShown - 2);
+            }
+            number(listRows, next);
+        }
+    }
+    std::size_t hiddenCount = 0;
+    for (const auto& c : candidates)
+        if (picker::is_hidden(prefs, c.provider, c.id)) ++hiddenCount;
+    if (app.modelPickerJump != 0) {
+        const int want = app.modelPickerJump;
+        app.modelPickerJump = 0;
+        std::vector<picker::Row> drawn = pinnedRows;
+        drawn.insert(drawn.end(), listRows.begin(), listRows.end());
+        drawn.insert(drawn.end(), familyRows.begin(), familyRows.end());
+        for (const auto& section : results.sections)
+            drawn.insert(drawn.end(), section.rows.begin(), section.rows.end());
+        for (const auto& r : drawn)
+            if (r.jump == want && apply_model(r)) {
+                afterhours::ui::imm::popover(
+                    ctx, popRoot, anchor, app.modelPopoverOpen,
+                    afterhours::ui::overlay::Placement::Above);
+                modelPopoverWasOpen_ = false;
+                app.modelMenuPage.clear();
+                app.modelPickerQuery.clear();
+                app.modelPickerProvider.clear();
+                return;
+            }
     }
 
     // Measured from the capture, in pt from the panel's top edge: header
@@ -198,6 +361,8 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     constexpr float kLineH = 16.0f;     // restriction / footnote line
     constexpr float kNoteGap = 3.0f;    // above the harness note
     constexpr float kNoteLineH = 11.0f; // nano line pitch 10.5, rounded up
+    constexpr float kSearchH = 36.0f;   // the field and the air under it
+    constexpr float kSectionH = 18.0f;  // a provider or Favourites heading
     constexpr float kGlyphX = 12.5f;
     constexpr float kGlyphW = 8.0f;
     constexpr float kLabelX = 30.0f;
@@ -221,18 +386,35 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     std::vector<std::string> familyNames;
     for (const auto& fam : hanabi::models::families())
         for (const auto& m : modelRows)
-            if (hanabi::models::family(m.id,m.name)==fam) { familyNames.push_back(fam); break; }
-    const std::string page = app.modelMenuPage;
+            if (!picker::is_hidden(prefs, currentProvider, m.id) &&
+                hanabi::models::family(m.id,m.name)==fam) { familyNames.push_back(fam); break; }
     const auto row_h = [](bool subtitle){ return subtitle ? 35.0f : 23.0f; };
     const std::string resolvedForHeight = tuning ? app.modelMenu.resolved_model(tuning->harness,tuning->requested) : "";
     const bool automaticOn = tuning && tuning->selection=="automatic";
     const bool automaticOffered = menuRow && menuRow->automatic;
     float contentH = 0;
-    if (providerChat) {
+    const float pinnedH =
+        pinnedRows.empty()
+            ? 0.0f
+            : kSectionH + row_h(false) * static_cast<float>(pinnedRows.size()) + kRuleH;
+    const float hiddenNavH = hiddenCount > 0 ? row_h(false) : 0.0f;
+    if (searching) {
+        contentH = kSearchH + kLineH;  // the chord hint closes the panel
+        if (results.sections.empty()) contentH += kLineH;
+        for (const auto& section : results.sections)
+            contentH += kSectionH +
+                        row_h(false) * static_cast<float>(section.rows.size());
+        if (results.left_out > 0) contentH += kLineH;
+    } else if (page == "Hidden") {
         contentH = kHeadH + kRuleH +
-                   row_h(false) * static_cast<float>(providerModels.size()) +
-                   (providerModelsTotal > providerModels.size() ? kLineH : 0.0f);
+                   row_h(false) * static_cast<float>(std::max<std::size_t>(hiddenRows.size(), 1)) +
+                   (hiddenLeftOut > 0 ? kLineH : 0.0f);
+    } else if (providerChat) {
+        contentH = kSearchH + pinnedH +
+                   row_h(false) * static_cast<float>(listRows.size()) +
+                   (listLeftOut > 0 ? kLineH : 0.0f) + hiddenNavH;
     } else if (page.empty()) {
+        contentH = kSearchH + pinnedH + hiddenNavH;
         if (automaticOffered) contentH += row_h(automaticOn && !resolvedForHeight.empty());
         for (const auto& fam: familyNames) {
             bool running=false; for(auto&m:modelRows) if(m.id==resolvedForHeight&&hanabi::models::family(m.id,m.name)==fam)running=true;
@@ -247,9 +429,9 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         int n=session?0:1; for(auto&h:app.modelMenu.menu.harnesses) if(h.offered)++n; if(n==0)n=1;
         contentH = kHeadH + kRuleH + row_h(false)*static_cast<float>(n) + kNoteGap + kNoteLineH*2.0f;
     } else {
-        int n=0; bool def=false;
-        for(auto&m:modelRows) if(hanabi::models::family(m.id,m.name)==page){++n; if(m.id==resolvedForHeight)def=true;}
-        contentH = kHeadH + kRuleH + row_h(false)*static_cast<float>(n) + (def?kRuleH+row_h(false):0.0f);
+        bool def=false;
+        for(auto&r:familyRows) if(r.model.id==resolvedForHeight)def=true;
+        contentH = kHeadH + kRuleH + row_h(false)*static_cast<float>(familyRows.size()) + (def?kRuleH+row_h(false):0.0f);
     }
     const float popH = kPadTop + (restriction.empty()?0:kLineH) + (menuNote.empty()?0:kLineH) +
                        contentH + (hasFootnote?kLineH:0) + kPadBottom;
@@ -444,8 +626,10 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     int rowKey = 0;
     const auto choice = [&](const std::string& label, bool current,
                             const std::string& detail, const std::string& name,
-                            api::SessionOptionsPatch patch) {
-        const bool disabled = !canChange && !current;
+                            api::SessionOptionsPatch patch,
+                            std::function<void()> pick = {},
+                            bool actionable = true) -> Entity& {
+        const bool disabled = !actionable || (!canChange && !current);
         // No fill band: the reference's row is radio + ink only, and a
         // hover is the plain row hover. Lit = primary ink + accent radio.
         auto row = button(
@@ -530,12 +714,13 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         // no-op too).
         if (disabled) {
             row.ent().removeComponentIfExists<afterhours::ui::HasClickListener>();
-            return;
+            return row.ent();
         }
         const int paneAt = pane_index(app, ownPane);
         hanabi::ui::act_on_press(
-            row, [&app, current, sessionId, paneAt, patch] {
+            row, [&app, current, sessionId, paneAt, patch, pick] {
                 if (current) return;
+                if (pick) { pick(); return; }
                 if (sessionId.empty()) {
                     if (patch.model.has_value())
                         Settings::get().set_default_model(
@@ -552,22 +737,188 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
                     AppComponent::SessionOptionsAsk{sessionId, paneAt, patch};
                 app.modelPopoverOpen = false;
             });
+        return row.ent();
     };
 
+    // The search field the panel opens with, a section heading, and one
+    // curated model row: the ordinary radio row, plus the star and the eye
+    // that curate it and the digit that reaches it. The two small buttons
+    // keep the panel open, because curating is something a reader does
+    // several times in one visit. They stay out of the focus cluster:
+    // measured, cluster children stop Enter reaching the row itself, and
+    // the screen reader still reaches both by name.
+    const auto search_field = [&] {
+        auto chrome = hanabi::surface::field(innerW, 1008, 28.0f);
+        chrome.with_corner_radius(6.0f);
+        auto input = hanabi::ui::edged_text_input(
+            ctx, mk(col, key++), app.modelPickerQuery, chrome,
+            "model_picker_search", theme::type::SM,
+            session == nullptr && providers.size() > 1
+                ? "Search models across harnesses"
+                : "Search models");
+        hanabi::a11y::set_name(input.ent(), "Search models");
+        if (app.modelPickerFocusSearch) {
+            app.modelPickerFocusSearch = false;
+            ctx.set_focus(focusable_field(input.ent()));
+        }
+        div(ctx, mk(col, key++), ComponentConfig{}
+                .with_size(ComponentSize{pixels(innerW), pixels(kSearchH - 28.0f)})
+                .with_transparent_bg().with_debug_name("model_picker_search_gap"));
+    };
+    const auto section = [&](const std::string& title, const std::string& name) {
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
+                       .with_label(title)
+                       .with_size(ComponentSize{pixels(innerW), pixels(kSectionH)})
+                       .with_transparent_bg()
+                       .with_custom_text_color(theme::text_faint())
+                       .with_font_size(theme::type::NANO)
+                       .with_font_weight(theme::type::EMPHASIS)
+                       .with_alignment(TextAlignment::Left)
+                       .with_debug_name(name));
+        div(ctx, mk(col, key++), cfg);
+    };
+    const auto model_row = [&](const picker::Row& r, bool nameProvider) {
+        const bool current = is_current(r);
+        const std::string label =
+            r.model.name +
+            (nameProvider ? "  \xc2\xb7  " + r.model.provider_name : "");
+        // The current provider keeps the plain name every script knows;
+        // another provider's row of the same key says whose it is.
+        const std::string name =
+            r.model.provider == currentProvider
+                ? "model_row_" + r.model.id
+                : "model_row_" +
+                      r.model.provider.substr(r.model.provider.find(':') + 1) +
+                      "_" + r.model.id;
+        Entity& row = choice(label, current, "", name,
+                             api::SessionOptionsPatch::set_model(r.model.id),
+                             [apply_model, r] { apply_model(r); }, !r.hidden);
+        if (r.jump > 0)
+            div(ctx, mk(row, 7), ComponentConfig{}
+                    .with_label("\xe2\x8c\x98" + std::to_string(r.jump))
+                    .with_size(ComponentSize{pixels(30), pixels(kRowH)})
+                    .with_absolute_position().with_translate(innerW - 82.0f, 5.0f - kRowH)
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_faint())
+                    .with_font_size(theme::type::NANO)
+                    .with_alignment(TextAlignment::Right)
+                    .with_render_layer(1009)
+                    .with_debug_name(name + "_jump"));
+        const auto small = [&](int slot, float x, const std::string& dbg,
+                               const std::string& spoken, auto draw, auto act) {
+            auto b = button(ctx, mk(row, slot), ComponentConfig{}
+                .with_size(ComponentSize{pixels(22), pixels(22)})
+                .with_absolute_position().with_translate(x, 5.5f - kRowH)
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::hover_over(ground))
+                .with_corner_radius(6.0f)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_render_layer(1010)
+                .with_on_draw_fg(draw)
+                .with_debug_name(dbg));
+            hanabi::a11y::describe(b.ent(), {.value = spoken,
+                                             .role = hanabi::a11y::Role::Button});
+            hanabi::ui::act_on_press(b, act);
+        };
+        const std::string provider = r.model.provider, id = r.model.id;
+        small(8, innerW - 48.0f, name + "_favourite",
+              std::string(r.favourite ? "Unstar " : "Star ") + r.model.name,
+              [on = r.favourite](RectangleType rc) {
+                  hanabi::icons::draw_at("star", rc.x + rc.width * 0.5f,
+                                         rc.y + rc.height * 0.5f, 12.0f,
+                                         on ? theme::accent() : theme::text_faint());
+              },
+              [&app, provider, id] {
+                  Settings::get().toggle_model_favourite(provider, id);
+                  app.modelMenuStayOpen = true;
+              });
+        small(9, innerW - 24.0f, name + "_hide",
+              std::string(r.hidden ? "Show " : "Hide ") + r.model.name,
+              [hidden = r.hidden](RectangleType rc) {
+                  const theme::Color c =
+                      hidden ? theme::accent() : theme::text_faint();
+                  const float cx = rc.x + rc.width * 0.5f;
+                  const float cy = rc.y + rc.height * 0.5f;
+                  afterhours::draw_ring_segment(cx, cy + 1.6f, 4.8f, 6.0f,
+                                                195.0f, 345.0f, 24, c);
+                  afterhours::draw_ring_segment(cx, cy - 1.6f, 4.8f, 6.0f,
+                                                15.0f, 165.0f, 24, c);
+                  afterhours::draw_circle_v(Vector2Type{cx, cy}, 1.8f, c);
+                  // The slash is the state, not the action: a hidden model
+                  // wears it, and pressing the eye takes it off.
+                  if (hidden)
+                      afterhours::draw_line_ex({cx - 6.0f, cy + 6.0f},
+                                               {cx + 6.0f, cy - 6.0f}, 1.4f, c);
+              },
+              [&app, provider, id] {
+                  Settings::get().toggle_model_hidden(provider, id);
+                  app.modelMenuStayOpen = true;
+              });
+    };
+    const auto chord_hint = [&] {
+        text_line("\xe2\x8c\x98\xe2\x87\xa7\xe2\x86\x95 provider    "
+                  "\xe2\x8c\x98" "1\xe2\x80\x93" "9 pick",
+                  theme::text_faint(), kLineH, theme::type::NANO,
+                  "model_picker_chords");
+    };
+
+    const auto pinned_section = [&] {
+        if (pinnedRows.empty()) return;
+        section("Favourites", "model_picker_favourites");
+        for (const auto& r : pinnedRows) model_row(r, providers.size() > 1);
+        rule("model_picker_favourites_rule");
+    };
+    const auto hidden_nav = [&] {
+        if (hiddenCount > 0)
+            nav("Hidden (" + std::to_string(hiddenCount) + ")", "",
+                "model_picker_hidden", "Hidden");
+    };
+    if (searching || page == "Hidden") {
+        if (page == "Hidden") {
+            nav("Hidden", "", "model_back", "", true);
+            rule("model_popover_rule_a");
+            if (hiddenRows.empty())
+                text_line("Nothing is hidden.", theme::text_faint(), kRowH,
+                          theme::type::SM, "model_picker_empty");
+            for (const auto& r : hiddenRows) model_row(r, providers.size() > 1);
+            if (hiddenLeftOut > 0)
+                text_line(std::to_string(hiddenLeftOut) +
+                              " more hidden models aren't shown.",
+                          theme::text_faint(), kLineH, theme::type::NANO,
+                          "model_popover_more");
+        } else {
+            search_field();
+            if (results.sections.empty())
+                text_line("No model matches that.", theme::text_faint(), kLineH,
+                          theme::type::SM, "model_picker_empty");
+            for (const auto& sec : results.sections) {
+                section(sec.title, "model_picker_section_" + sec.title);
+                for (const auto& r : sec.rows)
+                    model_row(r, sec.title == "Hidden" && providers.size() > 1);
+            }
+            if (results.left_out > 0)
+                text_line(std::to_string(results.left_out) +
+                              " more match. Keep typing to narrow it.",
+                          theme::text_faint(), kLineH, theme::type::NANO,
+                          "model_popover_more");
+            chord_hint();
+        }
+        if (refused)
+            text_line("Refused: " + app.tuningOutcomeText,
+                      theme::status_review(), kLineH, theme::type::NANO,
+                      "model_popover_footnote");
+        return;
+    }
     if (providerChat) {
-        text_line("Model", theme::text_primary(), kHeadH, theme::type::SM,
-                  "model_popover_title", true);
-        rule("model_popover_rule_a");
-        const std::string current = tuning ? tuning->requested : std::string();
-        for (const std::string& m : providerModels)
-            choice(m, m == current, "", "model_row_" + m,
-                   api::SessionOptionsPatch::set_model(m));
-        if (providerModelsTotal > providerModels.size())
-            text_line(std::to_string(providerModelsTotal - providerModels.size()) +
-                          " more models aren't shown. Narrow \"models\" in "
-                          ".settings.json.",
+        search_field();
+        pinned_section();
+        for (const auto& r : listRows) model_row(r, false);
+        if (listLeftOut > 0)
+            text_line(std::to_string(listLeftOut) +
+                          " more models. Search reaches all of them.",
                       theme::text_faint(), kLineH, theme::type::NANO,
                       "model_popover_more");
+        hidden_nav();
         if (refused)
             text_line("Refused: " + app.tuningOutcomeText,
                       theme::status_review(), kLineH, theme::type::NANO,
@@ -581,7 +932,10 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         : !effortDefaultFromMenu.empty() ? effortDefaultFromMenu
         : std::string(hanabi::effort::default_id());
     if (page.empty()) {
-        // No title. Automatic, families, then Effort and Harness.
+        // Search first, then what's pinned, then the menu as it was:
+        // Automatic, families, Effort and Harness.
+        search_field();
+        pinned_section();
         if (automaticOffered) {
             if (automaticOn) {
                 // Current Automatic is a row, not a drill target.
@@ -596,6 +950,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
             for (auto&m:modelRows) if(m.id==resolvedModel&&hanabi::models::family(m.id,m.name)==fam) sub=m.name;
             nav(fam, sub, "model_family_"+fam, fam);
         }
+        hidden_nav();
         rule("model_popover_rule_b");
         nav("Effort", effortPin.empty() ? "Default ("+effortResolved+")" : effortPin, "effort_section", "Effort");
         nav("Harness", harnessName, "harness_section", "Harness");
@@ -682,10 +1037,8 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
             for(std::size_t i=0;i<noteLines.size();++i)
                 text_line(noteLines[i],theme::text_faint(),kNoteLineH,theme::type::NANO,i==0?"harness_note":"harness_note_2");
         } else {
-            for(auto&m:modelRows) if(hanabi::models::family(m.id,m.name)==page)
-                choice(m.name, tuning&&modelPinned&&resolvedModel==m.id, "", "model_row_"+m.id,
-                       api::SessionOptionsPatch::set_model(m.id));
-            bool def=false; for(auto&m:modelRows) if(m.id==resolvedModel&&hanabi::models::family(m.id,m.name)==page)def=true;
+            for (const auto& r : familyRows) model_row(r, false);
+            bool def=false; for(auto&r:familyRows) if(r.model.id==resolvedModel)def=true;
             if(def){
                 rule("model_popover_rule_c");
                 choice("Default", tuning&&!modelPinned&&!automaticOn,

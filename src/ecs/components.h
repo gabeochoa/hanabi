@@ -2046,6 +2046,15 @@ struct AppComponent : public afterhours::BaseComponent {
     // family name, "Effort", or "Harness". Reset whenever it closes.
     std::string modelMenuPage;
     bool modelMenuStayOpen = false;
+    // One showing of the picker: what the reader typed, which provider a
+    // chord narrowed it to ("" is every provider), and wants the chords
+    // leave for the panel that knows which rows are drawn. The query and
+    // filter clear when the panel closes, so reopening starts whole.
+    std::string modelPickerQuery;
+    std::string modelPickerProvider;
+    int modelPickerJump = 0;
+    int modelPickerProviderStep = 0;
+    bool modelPickerFocusSearch = false;
     long long modelMenuPanelId = -1;
     // The composer strip's effort picker. One flag: the popover is a list of
     // levels and a click, with nothing in flight behind it.

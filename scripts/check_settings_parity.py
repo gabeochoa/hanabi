@@ -152,6 +152,7 @@ CLASS = {
     "auto_settle_days": ("settings", "auto_settle_days"),
     "memory_backend": ("settings", "memory_backend"),
     "default_model": ("settings", "default_model"),
+    "model_preferences": ("settings", "model_preferences"),
     "default_effort": ("settings", "default_effort"),
     "native_diff_companion": ("settings", "native_diffs"),
     "open_items_in": ("settings", "open_items_in"),

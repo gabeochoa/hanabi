@@ -1243,9 +1243,17 @@ int main() {
         }
         const auto menu = client.model_menu();
         const auto nodes = client.list_nodes();
-        if (!menu.ok || menu.value.harnesses.size() != 1 ||
+        if (!menu.ok || menu.value.harnesses.size() != 3 ||
             menu.value.harnesses[0].harness != "aurora_code" ||
             menu.value.harnesses[0].models[0].key != "aurora-spark-1.2" ||
+            menu.value.harnesses[0].models[1].name != "Bramble Deep" ||
+            menu.value.harnesses[1].harness != "pi" ||
+            menu.value.harnesses[1].models[0].key != "cinder-quick" ||
+            !menu.value.harnesses[1].models[0].is_default ||
+            // The same key under two harnesses arrived as two rows.
+            menu.value.harnesses[0].models[2].key != "shared-1" ||
+            menu.value.harnesses[1].models[1].key != "shared-1" ||
+            menu.value.harnesses[2].offered ||
             !nodes.ok || nodes.value.size() != 1 ||
             nodes.value[0].host_class != "container") {
             std::fprintf(stderr, "the menus kept the old spellings\n");

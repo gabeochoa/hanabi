@@ -463,6 +463,31 @@ bool Settings::load_save_file_from_disk() {
         memory_backend_ = j.value("memory_backend", memory_backend_);
         default_model_ = j.value("default_model", default_model_);
         default_effort_ = j.value("default_effort", default_effort_);
+        // Absent means no curation, not "keep whatever is in memory", so
+        // undoing an import to an older file really clears it. A bad entry
+        // drops alone: one hand-edited provider mustn't cost the rest.
+        model_preferences_.clear();
+        if (j.contains("model_preferences") &&
+            j["model_preferences"].is_object()) {
+            const auto ids = [](const json& v) {
+                std::vector<std::string> out;
+                if (!v.is_array()) return out;
+                for (const auto& id : v)
+                    if (id.is_string() && out.size() < 512 &&
+                        !hanabi::model_picker::holds(out, id.get<std::string>()))
+                        out.push_back(id.get<std::string>());
+                return out;
+            };
+            for (const auto& [provider, v] : j["model_preferences"].items()) {
+                if (!v.is_object() || provider.empty() || provider.size() > 128)
+                    continue;
+                hanabi::model_picker::ProviderPreferences held{
+                    ids(v.value("favourites", json::array())),
+                    ids(v.value("hidden", json::array()))};
+                if (!held.favourites.empty() || !held.hidden.empty())
+                    model_preferences_[provider] = std::move(held);
+            }
+        }
         set_send_key(j.value("send_key", send_key_));
         custom_shortcuts_.fill(std::nullopt);
         shortcut_off_.fill(false);
@@ -945,6 +970,11 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["memory_backend"] = memory_backend_;
     j["default_model"] = default_model_;
     j["default_effort"] = default_effort_;
+    json model_preferences = json::object();
+    for (const auto& [provider, held] : model_preferences_)
+        model_preferences[provider] = {{"favourites", held.favourites},
+                                       {"hidden", held.hidden}};
+    j["model_preferences"] = std::move(model_preferences);
     j["send_key"] = send_key_;
     json shortcuts = json::object();
     for (const auto& item : hanabi::shortcuts::kDefinitions) {
@@ -2785,6 +2815,27 @@ void Settings::set_default_model(const std::string& model) {
     if (model == default_model_) return;
     default_model_ = model;
     settings_dirty_ = true;
+    request_save();
+}
+
+const hanabi::model_picker::Preferences& Settings::model_preferences() const {
+    return model_preferences_;
+}
+void Settings::toggle_model_favourite(const std::string& provider,
+                                      const std::string& model) {
+    if (provider.empty() || model.empty()) return;
+    hanabi::model_picker::toggle_favourite(model_preferences_, provider, model);
+    request_save();
+}
+void Settings::toggle_model_hidden(const std::string& provider,
+                                   const std::string& model) {
+    if (provider.empty() || model.empty()) return;
+    hanabi::model_picker::toggle_hidden(model_preferences_, provider, model);
+    request_save();
+}
+void Settings::clear_model_preferences() {
+    if (model_preferences_.empty()) return;
+    model_preferences_.clear();
     request_save();
 }
 

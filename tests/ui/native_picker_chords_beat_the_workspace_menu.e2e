@@ -1,0 +1,32 @@
+# NATIVE ARM, real input: Cmd+1 picks a model while the picker is open,
+# even though the workspace menu owns that chord everywhere else. AppKit
+# answers a Cmd chord through the main menu before the app can poll it,
+# so only a real window proves the monitor took it; the headless arm
+# would pass against chords that never arrive on a Mac. The provider
+# chord rides the same path.
+#
+# The descriptors are invented fixture models on two harnesses.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_E2E_WINDOWED=1 HANABI_TEST_OVERLAY=composer HANABI_MOCK_MODELS=native:bramble-fast=Bramble_Fast,native:bramble-deep=Bramble_Deep,pi:cinder-quick=Cinder_Quick,pi:bramble-spark=Bramble_Spark
+wait_frames 20
+native_mode on
+wait_frames 4
+native_click_ui composer_model
+wait_frames 14
+assert_ui model_picker_search hidden=false
+# Down is keycode 125: one press narrows to the first harness, the next
+# to Pi, and neither reaches a menu.
+native_key 125 - cmd shift
+wait_frames 10
+assert_ui model_row_bramble-deep hidden=false
+expect_no_ui model_row_pi_cinder-quick
+native_key 125 - cmd shift
+wait_frames 10
+assert_ui model_row_pi_cinder-quick hidden=false
+expect_no_ui model_row_bramble-deep
+# 1 is keycode 18. The chip naming Pi's model is the receipt: a workspace
+# switch would have left the picker open and the chip alone.
+native_key 18 1 cmd
+wait_frames 14
+expect_no_ui model_popover
+expect_text "cinder-quick"

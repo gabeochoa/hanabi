@@ -609,6 +609,9 @@ inline constexpr auto kRows = std::to_array<Row>({
      "model default server opus fable sonnet gpt aurora pick new "
      "conversation start automatic",
      Origin::Sent, "New conversations"},
+    {"model_preferences", Pane::Model, "Model picker",
+     "model picker favourites favorites hidden hide star search provider harness curate",
+     Origin::Device, "New conversations"},
     {"default_effort", Pane::Model, "Reasoning effort",
      "effort reasoning thinking low medium high xhigh max ladder slow fast server",
      Origin::Sent, "New conversations"},

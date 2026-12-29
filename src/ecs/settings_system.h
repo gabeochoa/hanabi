@@ -1639,6 +1639,38 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                    });
     }
 
+    // Curation itself lives in the picker, where the models are. This row
+    // is the way back a reader looks for in Settings: what this Mac has
+    // starred and hidden, and one button that forgets all of it.
+    void render_model_preferences_row(UIContext<InputAction>& ctx, Entity& parent,
+                                      AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Model picker",
+                 "settings_model_preferences");
+        std::size_t favourites = 0, hidden = 0;
+        for (const auto& [provider, held] : Settings::get().model_preferences()) {
+            (void)provider;
+            favourites += held.favourites.size();
+            hidden += held.hidden.size();
+        }
+        const auto count = [](std::size_t n, const char* one, const char* many) {
+            return std::to_string(n) + " " + (n == 1 ? one : many);
+        };
+        help_line(ctx, parent, row_element_id(1),
+                  favourites == 0 && hidden == 0
+                      ? "Star a model in the picker to pin it, or hide one "
+                        "you never pick. Search finds hidden models again."
+                      : count(favourites, "favourite", "favourites") + " and " +
+                            count(hidden, "hidden model", "hidden models") +
+                            " on this Mac. Search in the picker finds hidden "
+                            "models again.",
+                  "settings_model_preferences_value");
+        if (action_button(ctx, parent, row_element_id(2), "Forget favourites and hidden",
+                          "settings_model_preferences_clear",
+                          favourites + hidden > 0))
+            Settings::get().clear_model_preferences();
+    }
+
     void render_default_effort_row(UIContext<InputAction>& ctx, Entity& parent,
                                    AppComponent& app) {
         (void)app;
