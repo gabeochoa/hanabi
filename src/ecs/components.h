@@ -26,6 +26,7 @@
 
 #include <afterhours/src/core/base_component.h>
 #include "../util/text_hash.h"
+#include "../util/release_notes.h"
 #include "../util/update_ready.h"
 #include "../ui/image_markup.h"
 #include "tab_find_state.h"
@@ -116,6 +117,7 @@ enum class EscapeIntent {
     CloseBugReport,
     CloseMarkup,
     CloseCaptureHelper,
+    CloseReleaseNotes,
     CloseCompanion,
     CloseSettings,
     CloseFind,
@@ -1443,6 +1445,13 @@ struct AppComponent : public afterhours::BaseComponent {
     bool updatePending = false;
     bool requestUpdateBanner = false;
     bool updateRestartRequested = false;  // scripted builds record it, never act
+    // Published release notes (util/release_notes.h), read at launch and
+    // again when an install replaces the bundle, because the second read
+    // is the new build's notes. The sheet shows the versions a restart
+    // brings when updateOnly, and everything published from About.
+    hanabi::release_notes::Manifest releaseNotes;
+    bool releaseNotesOpen = false;
+    bool releaseNotesUpdateOnly = false;
     // A thread being moved between Spaces (row menu > Move to Space, the
     // reference's refile): the request, and the move in flight. On success
     // the local filing moves at once; the next index walk confirms it.

@@ -57,7 +57,8 @@ VARIANTS = {
         "src/ecs/main_pane_unit.cpp", "src/ecs/main_pane_find_unit.cpp",
         "src/ecs/sidebar_chrome_unit.cpp",
         # Restart-to-update must not relaunch anything under the harness.
-        "src/ecs/settings_system.h", "src/keys.h", "src/main.cpp",
+        "src/ecs/settings_system.h", "src/ecs/release_notes_system.h",
+        "src/keys.h", "src/main.cpp",
         # The scripted commands in their own unit; empty without the define.
         "src/ecs/e2e_unit.cpp",
         # Only a script may post a synthetic magnification into the app.

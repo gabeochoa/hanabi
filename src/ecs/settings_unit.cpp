@@ -1093,6 +1093,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "transcript_cache_threads") render_cache_count_row(ctx, parent, app, true);
     else if (id == "transcript_cache_messages") render_cache_count_row(ctx, parent, app, false);
     else if (id == "version") render_version_row(ctx, parent, app);
+    else if (id == "release_notes") render_release_notes_row(ctx, parent, app);
 
     // The help sentence as its own row, where a switch needs one to be
     // understood. Kept beside the dispatch rather than in each renderer

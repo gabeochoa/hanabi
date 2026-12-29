@@ -112,6 +112,8 @@ There's no CI, so the local gate matters. After a pull, run
 `git submodule update --init --recursive`; the build checks the afterhours pin
 before compiling and will stop with that command if the checkout is stale.
 
+[Release notes](docs/RELEASE_NOTES.md) explains how a draft comes from commits and why only a maintainer's edit publishes it.
+
 The deterministic screenshot set lives in `docs/screenshots/baselines/`, with
 notes in its README. Performance measurements are under `docs/perf/`, and
 [`docs/mock-knobs.md`](docs/mock-knobs.md) lists the fixtures and failure

@@ -1,0 +1,14 @@
+# A newer build with no published notes past the running one -- a rebuild,
+# or a draft nobody reviewed -- gets a sentence, not an invented changelog.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_UPDATE_READY=1
+
+wait_frames 20
+expect_text "Update ready"
+click_ui sb_update_pill
+wait_frames 8
+expect_text "A newer build is on disk, and no published notes cover it yet."
+click_ui release_notes_later
+wait_frames 6
+expect_no_text "Update ready"

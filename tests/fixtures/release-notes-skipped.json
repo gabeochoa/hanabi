@@ -1,0 +1,35 @@
+{
+  "format": 1,
+  "releases": [
+    {
+      "version": "0.4.0", "date": "2026-12-28", "status": "published",
+      "highlights": [
+        {"text": "Put the old side of a diff beside the new one", "beta": false, "pull_request": 16},
+        {"text": "Let a chord mean different commands by focus", "beta": false, "pull_request": 12},
+        {"text": "Pinch to zoom into panes", "beta": true}
+      ],
+      "fixes": 6, "contributors": ["Gabe Ochoa"],
+      "source": {"compare_url": "https://github.com/gabeochoa/hanabi/compare/00000000...11111111"}
+    },
+    {
+      "version": "0.3.0", "date": "2026-12-24", "status": "published",
+      "highlights": [
+        {"text": "Settle finished threads out of the live list", "beta": false, "pull_request": 15},
+        {"text": "Send the window's own text with its screenshot", "beta": false, "pull_request": 14},
+        {"text": "Keep recognised keys out of the send", "beta": false, "pull_request": 11}
+      ],
+      "fixes": 4, "contributors": ["Gabe Ochoa"],
+      "source": {"compare_url": "https://github.com/gabeochoa/hanabi/compare/22222222...33333333"}
+    },
+    {
+      "version": "0.5.0", "date": "2027-01-04", "status": "draft",
+      "highlights": [{"text": "An unreviewed draft nobody approved", "beta": false}],
+      "fixes": 0, "contributors": []
+    },
+    {
+      "version": "0.2.0", "date": "2026-12-20", "status": "published",
+      "highlights": [{"text": "Give search one grammar and one index", "beta": false}],
+      "fixes": 55, "contributors": ["Gabe Ochoa"]
+    }
+  ]
+}
