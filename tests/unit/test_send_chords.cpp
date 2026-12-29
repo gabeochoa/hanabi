@@ -23,10 +23,12 @@ int main() {
     CHECK(sc::mode_from_key("") == Apply::AfterToolRound);
     CHECK(sc::boundary(Apply::AfterToolRound, sc::Chord::None, true, true, false) ==
           Apply::AfterToolRound);
-    CHECK(sc::classify(true, true, false) == sc::Chord::OtherWay);
-    CHECK(sc::classify(true, false, true) == sc::Chord::SendNow);
-    CHECK(sc::classify(true, false, false) == sc::Chord::None);
-    CHECK(sc::classify(false, true, false) == sc::Chord::None);
+    CHECK(sc::classify(true, false, true, false) == sc::Chord::OtherWay);
+    CHECK(sc::classify(true, false, false, true) == sc::Chord::SendNow);
+    CHECK(sc::classify(true, false, false, false) == sc::Chord::Advance);
+    CHECK(sc::classify(false, true, false, false) == sc::Chord::SteerQueued);
+    CHECK(sc::classify(false, false, true, false) == sc::Chord::None);
+    CHECK(sc::classify(true, false, true, true) == sc::Chord::None);
     // The flip goes both ways, and from interrupt it stops stopping.
     CHECK(sc::other_way(Apply::AfterToolRound) == Apply::EndOfTurn);
     CHECK(sc::other_way(Apply::EndOfTurn) == Apply::AfterToolRound);
@@ -44,13 +46,63 @@ int main() {
     CHECK(std::string(sc::account_word(Apply::Interrupt)).empty());
     CHECK(std::string(sc::account_word(Apply::AfterToolRound)) == "steer");
 
-    const auto idle = sc::hint_rows(false, Apply::AfterToolRound);
-    CHECK(idle.size() == 2 && idle[1].meaning == "The other chords work while a turn runs");
-    const auto running = sc::hint_rows(true, Apply::EndOfTurn);
+    // Idle, the chords say where you land. While a turn runs, they
+    // say when the run reads it, and the queue rows show only while
+    // the server actually holds something.
+    const auto idle = sc::hint_rows({}, Apply::AfterToolRound);
+    CHECK(idle.size() == 3);
+    CHECK(idle[1].chord == "Cmd Return" && idle[1].meaning == "Send, next thread");
+    CHECK(idle[2].chord == "Cmd Opt Return" && idle[2].meaning == "Send, new thread");
+    const auto running = sc::hint_rows({false, true}, Apply::EndOfTurn);
     CHECK(running.size() == 3);
     CHECK(running[0].meaning == "Queue");
     CHECK(running[1].chord == "Cmd Shift Return" && running[1].meaning == "Steer");
     CHECK(running[2].chord == "Cmd Opt Return" && running[2].meaning == "Send now");
+    const auto queued = sc::hint_rows({false, true, false, false, true},
+                                      Apply::AfterToolRound);
+    CHECK(queued.size() == 5);
+    CHECK(queued[3].chord == "Ctrl Return" && queued[3].meaning == "Steer queued now");
+    CHECK(queued[4].chord == "Opt Up" && queued[4].meaning == "Edit queued");
+    // When Command-Return is the send key itself, the card teaches
+    // the chord that actually advances.
+    const auto cmdSends = sc::hint_rows({false, false, false, true},
+                                        Apply::AfterToolRound);
+    CHECK(cmdSends[0].chord == "Cmd Return" && cmdSends[0].meaning == "Send");
+    CHECK(cmdSends[1].chord == "Cmd Shift Return");
+
+    // The whole destination table, because a chord doing the wrong
+    // thing in one place is how send chords lose people.
+    using D = sc::Destination;
+    const sc::Place draft{true};
+    const sc::Place live{false, true};
+    const sc::Place editOpen{false, true, true};
+    const sc::Place cmdKey{false, false, false, true};
+    const sc::Place cmdDraft{true, false, false, true};
+    CHECK(sc::destination(sc::Chord::Advance, {}) == D::NextThread);
+    CHECK(sc::destination(sc::Chord::SendNow, {}) == D::NewThread);
+    CHECK(sc::destination(sc::Chord::OtherWay, {}) == D::Stay);
+    CHECK(sc::destination(sc::Chord::Advance, draft) == D::Background);
+    CHECK(sc::destination(sc::Chord::SendNow, draft) == D::Background);
+    CHECK(sc::destination(sc::Chord::Advance, live) == D::Stay);
+    CHECK(sc::destination(sc::Chord::SendNow, live) == D::Stay);
+    CHECK(sc::destination(sc::Chord::OtherWay, live) == D::Stay);
+    CHECK(sc::destination(sc::Chord::SteerQueued, live) == D::Stay);
+    CHECK(sc::destination(sc::Chord::Advance, editOpen) == D::Stay);
+    // Command-Return keeps sending when it's the send key, and the
+    // advancing meaning moves rather than vanishing.
+    CHECK(sc::destination(sc::Chord::Advance, cmdKey) == D::Stay);
+    CHECK(sc::destination(sc::Chord::OtherWay, cmdKey) == D::NextThread);
+    CHECK(sc::destination(sc::Chord::OtherWay, cmdDraft) == D::Background);
+    CHECK(sc::destination(sc::Chord::SendNow, cmdKey) == D::NewThread);
+
+    // Next wraps past the last thread to a new one, and a thread the
+    // list doesn't hold has no next at all.
+    CHECK(sc::next_thread({"a", "b", "c"}, "b").found &&
+          sc::next_thread({"a", "b", "c"}, "b").id == "c");
+    CHECK(sc::next_thread({"a", "b", "c"}, "c").found &&
+          sc::next_thread({"a", "b", "c"}, "c").id.empty());
+    CHECK(!sc::next_thread({"a", "b"}, "child").found);
+    CHECK(!sc::next_thread({}, "a").found);
 
     // Server rows first, then the held edit, then what's still travelling.
     // Deliver now belongs to the last row the server holds.

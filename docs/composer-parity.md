@@ -67,40 +67,39 @@ Scripts: `two_composers_keep_their_own_drafts`,
 
 ## Send chords (experiment, default off)
 
-Settings › Chat › "Send chords (experiment)". The web's composer, read from
-the parity review extract (R5, R10), gives Return three chords while a turn is
-running: ⌘⇧Return flips steer↔queue for that one message, ⌘⌥Return sends now,
-and ⌘Return opens a new chat. Hanabi does NOT take that table, and a reader of
-this tree should know why without the commit log:
+Settings › Labs › "Send chords (experiment)", with the table itself in
+`ui/send_chords.h` and the hover card on Send reading that same table, so
+the card can't teach a chord the router wouldn't honour.
 
-- **⇧Return is a newline before anything else sees it.** The afterhours text
-  area turns Shift+Return into an inserted line break
-  (`text_area.h`, `config.text_area_submit_on_enter` with the Shift check) and
-  never calls the submit listener, so a Shift chord cannot reach the send.
-  Hanabi's own "New line with" setting rides the same key, and the reference's
-  ComposerReturn also reserves ⇧↩ for a newline.
-- **Ctrl is Cmd under the harness.** The scripted UI cannot hold Super; its
-  `CMD+` becomes Ctrl (afterhours gaps #49, #256), so a Ctrl chord would be
-  indistinguishable from a Cmd one in every test we can write.
-- **"Send now" is what plain Return already does.** Every mid-run steer is sent
-  with `interrupt = true` (the loader sets it for the steer path), so a
-  separate send-now chord would be a second name for the same send.
-- **⌘Return stays the send key.** The extract itself flags ⌘↩-as-new-chat as a
-  change to the Return table; Hanabi keeps ⌘↩ as the ordinary "Send message
-  with" alias and adds no meaning to it.
+| Where you are | ⌘Return | ⌘⌥Return |
+|---|---|---|
+| A turn is running | the ordinary send | send now |
+| An idle thread | send, then the next thread in the list's order | send, then a new thread |
+| A new-thread draft | start it in the background | start it in the background |
 
-What the experiment adds is therefore one chord: **⌘⌥Return queues this one
-message** for the end of the running turn (the path `/queue` uses), while
-plain Return keeps the existing policy (steer while running, send when idle).
-The chord is classified at submit from the live modifiers
-(`ui/send_chords.h`) and rides the `ComposerSubmission`. With the experiment
-on, hovering Send shows a two-row card instead of the one-line tip — Return
-"Steer this one", ⌘⌥↩ "Queue this one" (idle: Return "Send") — each chord
-drawn as keycaps by the shared keycap row. Off, nothing changes: no chord is
-read and the tip is the usual one. Scripts:
-`send_chords_queue_this_one_when_the_experiment_is_on`,
-`send_chords_do_nothing_when_the_experiment_is_off`,
-`the_send_button_teaches_its_chords_with_keycaps`.
+⌘⇧Return flips steer and queue while a turn runs. Past the last thread,
+"next" wraps to a new one, and a thread the list doesn't hold has no next,
+so that send stays where it is. A background start leaves a fresh draft
+with the same nodes, harness, Space, folder and compaction boundary; the
+name and the Sensitive choice belong to the thread that just started.
+Control-Return delivers what the server already queues without sending
+the draft, and Option-Up edits the newest queued message from anywhere
+in a longer draft, where plain Up belongs to the caret.
+
+When ⌘Return is the send key itself, it keeps sending, and the advancing
+meaning moves to ⌘⇧Return in the places where no turn is running. That
+last rule is the one worth knowing without the commit log: taking the
+only send key for "send and move on" would have left the keyboard with
+no ordinary send at all.
+
+The same five sends are commands a keybinding rule can name
+(docs/KEYBINDINGS.md). Scripts:
+`sending_can_move_you_to_the_next_thread_and_wrap`,
+`a_background_start_leaves_a_fresh_draft_with_the_same_setup`,
+`the_queue_chords_leave_the_draft_alone`,
+`option_up_edits_the_queue_from_anywhere_in_the_draft`, and
+`scripts/send_chords_proof.py` for what left the client on the journal
+wire.
 
 ## Icons
 

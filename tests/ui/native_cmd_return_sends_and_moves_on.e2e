@@ -1,0 +1,22 @@
+# NATIVE ARM, real input: Command-Return in a real window sends the
+# draft and opens the next thread. AppKit sees Cmd chords before the
+# app polls them, so this is the arm that proves the chord arrives at
+# all on a Mac; the headless scripts hold the rest of the table.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","send_chords":true}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 12
+native_mode on
+wait_frames 4
+reset_clipboard_probe
+native_click_ui composer_reply_input
+wait_frames 6
+set_clipboard take it from here
+native_key 9 v cmd
+wait_frames 8
+expect_input_text composer_reply_input "take it from here"
+native_key 36 - cmd
+wait_frames 90
+expect_backend_message t2 take it from here
+expect_open t4

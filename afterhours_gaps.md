@@ -1014,7 +1014,7 @@ code; now wired. bubble_height adds +12px when sync!=None. Verified ✓✓ rende
 
 **POSTSCRIPT 2026-08-26 (source-reference audit).** The single-line text_input claim is obsolete for current composer behavior; a nearby source comment still says Shift+Enter is not a newline and should be corrected.
 
-**Hanabi reference.** Current code: `src/ecs/main_pane_composer_unit.cpp` (`auto inputRes = afterhours::ui::imm::text_area`) — composer now uses multiline text_area. `src/ecs/main_pane_composer_unit.cpp` (`.with_submit_on_enter(hanabi::enter_sends`) — plain Enter submit remains configurable while text_area handles newlines. Tests: `tests/ui/composer_shift_enter.e2e` (`Shift+Enter breaks the line instead of sending`) — scripted UI coverage for Shift+Enter newline and Enter submit.
+**Hanabi reference.** Current code: `src/ecs/main_pane_composer_unit.cpp` (`auto inputRes = afterhours::ui::imm::text_area`) — composer now uses multiline text_area. `src/ecs/main_pane_composer_unit.cpp` (`.with_submit_on_enter(`) — plain Enter submit remains configurable while text_area handles newlines. Tests: `tests/ui/composer_shift_enter.e2e` (`Shift+Enter breaks the line instead of sending`) — scripted UI coverage for Shift+Enter newline and Enter submit.
 
 
 

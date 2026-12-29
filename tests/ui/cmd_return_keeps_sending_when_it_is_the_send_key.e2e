@@ -1,0 +1,22 @@
+# When Command-Return is the send key itself, it keeps sending in
+# place. The advancing meaning moves to Command-Shift-Return in the
+# places where no turn is running, rather than leaving the keyboard
+# with no ordinary send.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","send_chords":true,"send_key":"cmd-return"}
+require_thread t2
+wait_frames 14
+click_ui composer_reply_input
+type "stay here"
+key CMD+ENTER
+wait_frames 60
+expect_backend_message t2 stay here
+expect_open t2
+click_ui composer_reply_input
+type "now move on"
+key CMD+SHIFT+ENTER
+wait_frames 60
+expect_backend_message t2 now move on
+# The first send touched t2 to the top of the list, so the thread
+# after it now is the one that used to be first.
+expect_open r5

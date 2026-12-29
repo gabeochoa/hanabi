@@ -126,12 +126,7 @@ inline void step_conversation(AppComponent& app, int delta, bool unread_only) {
     rules.showHidden = Settings::get().get_show_hidden_sessions();
     rules.hidePattern = Settings::get().get_hide_sessions_matching();
     rules.showAutomation = app.showAutomation;
-    std::vector<const api::SessionSummary*> rows;
-    for (const auto& s : app.sessions)
-        if (s.parent_id.empty() && model::sidebar_visible(s, rules) &&
-            !model::is_archived(s))
-            rows.push_back(&s);
-    std::sort(rows.begin(), rows.end(), model::sidebar_before<>);
+    const auto rows = model::conversation_order(app.sessions, rules);
     if (rows.empty()) return;
     const std::string here = app.pane().selectedId;
     int at = -1;
@@ -615,6 +610,19 @@ inline hanabi::keybindings::Context keybinding_context(
             app.pane().openSession &&
                 (app.pane().openSession->summary.state == api::ThreadState::Running ||
                  app.pane().openSession->summary.state == api::ThreadState::Working));
+    out.set("sendChords", Settings::get().get_send_chords());
+    {
+        const auto target = app.current_composer_target();
+        bool queued = false;
+        if (!target.session_id.empty())
+            for (const auto& row : app.queue_rows(
+                     target.session_id,
+                     app.pane().openSession ? &*app.pane().openSession : nullptr))
+                queued = queued ||
+                         (row.kind == hanabi::composer_queue::Kind::Server &&
+                          row.full_text);
+        out.set("queuedMessage", queued);
+    }
     out.set("sidebarOpen", layout == nullptr || !layout->sidebarCollapsed);
     out.set("isMac", true);
     return out;
@@ -644,6 +652,22 @@ inline bool dispatch_extra(std::string_view id, AppComponent& app) {
         app.request_composer_focus();
         app.refocusComposer = true;
         return true;
+    }
+    {
+        using Action = hanabi::send_chords::Action;
+        const std::optional<Action> action =
+            id == "send_in_background" ? std::optional(Action::Background)
+            : id == "send_and_new_thread" ? std::optional(Action::NewThread)
+            : id == "send_and_next_thread" ? std::optional(Action::NextThread)
+            : id == "steer_queued_message" ? std::optional(Action::SteerQueued)
+            : id == "edit_queued_message" ? std::optional(Action::EditQueued)
+                                           : std::nullopt;
+        if (action) {
+            // The composer owns the draft and the queue, so the ask
+            // waits one frame for that pane's composer to build.
+            app.requestComposerAction = {*action, app.clamp_pane(app.focusedPane)};
+            return true;
+        }
     }
     if (id == "show_row_menu") {
         if (app.listCursorId.empty() || app.listCursorRectW <= 0.0f) return false;
@@ -692,6 +716,10 @@ struct System : afterhours::System<> {
         auto* app = find_singleton<AppComponent>();
         auto* layout = find_singleton<LayoutComponent>();
         if (app == nullptr) return;
+        // A composer command that no composer took last frame was
+        // asked in a place with no composer. It doesn't get to fire
+        // later, in whatever surface happens to open next.
+        app->requestComposerAction.reset();
 
         menubar_set_shortcut_recording(app->shortcutRecording);
         const auto revision = Settings::get().shortcut_revision();

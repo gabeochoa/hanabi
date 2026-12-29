@@ -13,6 +13,7 @@
 
 #include "bidi_preview.h"
 #include "main_pane_system.h"
+#include "sidebar_buckets.h"
 #include "../plugins/native_plugins.h"
 #include "../ui/title_emoji.h"
 
@@ -512,6 +513,43 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
     // back rather than swallowed, and the reason is said out loud.
     const bool createInFlight =
         target.session_id.empty() && app.kickoffPending;
+    // Delivering the queue is an interrupt aimed at what the server
+    // already holds. A row the server just confirmed counts before
+    // the pane's older snapshot catches up. One still travelling
+    // can't be delivered yet, because interrupting ahead of its send
+    // would deliver a queue it hasn't joined -- so the press is
+    // remembered and the loader delivers once the sends settle,
+    // instead of the press vanishing while the row sat there.
+    const auto deliver_queue = [&] {
+        bool confirmedWaiting = false;
+        bool travelling = false;
+        for (const auto& q : app.pendingSendQueue) {
+            if (q.sessionId != target.session_id) continue;
+            confirmedWaiting = confirmedWaiting || q.confirmed;
+            travelling = travelling || (q.outgoing && !q.confirmed);
+        }
+        const bool serverQueue =
+            owner.openSession && !owner.openSession->queue.empty();
+        if (!target.session_id.empty() && owner.openSession && travelling) {
+            auto& deferred = app.deliverWhenQueued[target.session_id];
+            deferred.pane = paneIndex;
+            deferred.hadQueue = deferred.hadQueue || serverQueue || confirmedWaiting;
+        } else if (!target.session_id.empty() && owner.openSession &&
+                   (serverQueue || confirmedWaiting)) {
+            app.requestInterruptId = target.session_id;
+            app.requestInterruptPane = paneIndex;
+        }
+    };
+    // Control-Return steers the queued message now and sends nothing
+    // of the draft, so it stands ahead of the secret guard too: a key
+    // sitting in a half-written follow-up isn't travelling, and
+    // quarantining it shouldn't cost the queue its delivery. With
+    // nothing queued the press does nothing, rather than falling
+    // through to an ordinary send nobody asked for.
+    if (submitted.chord == AppComponent::SendChord::SteerQueued) {
+        if (!submittedBrake.refuses_input) deliver_queue();
+        return out;
+    }
     // The router is where Return, the send chords and the early-send
     // path meet, so the secret guard stands here as well as on the
     // button. A submission can carry a key the composer hasn't drawn
@@ -541,7 +579,8 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
         app.composerRestore.offerRetry = false;
         app.composerRestore.adopted = false;
     } else if (!submittedBrake.refuses_input &&
-        (submitted.chord != AppComponent::SendChord::None ||
+        (submitted.destination.has_value() ||
+         submitted.chord != AppComponent::SendChord::None ||
          hanabi::enter_sends(Settings::get().get_send_key(),
                              submitted.withCmd, submitted.withShift,
                              submitted.withOption))) {
@@ -551,33 +590,10 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
             Settings::get().get_send_chords(),
             staged_state(target).editingQueued != 0);
         if (submitted.message.text.empty() && submitted.message.attachments.empty()) {
-            // Return on an empty box delivers the queue. A row the
-            // server just confirmed counts before the pane's older
-            // snapshot catches up. One still travelling can't be
-            // delivered yet, because interrupting ahead of its
-            // send would deliver a queue it hasn't joined -- so
-            // the press is remembered and the loader delivers
-            // once the sends settle, instead of the press
-            // vanishing while the row sat there on screen.
-            bool confirmedWaiting = false;
-            bool travelling = false;
-            for (const auto& q : app.pendingSendQueue) {
-                if (q.sessionId != target.session_id) continue;
-                confirmedWaiting = confirmedWaiting || q.confirmed;
-                travelling = travelling || (q.outgoing && !q.confirmed);
-            }
-            const bool serverQueue =
-                owner.openSession && !owner.openSession->queue.empty();
-            if (!target.session_id.empty() && owner.openSession && travelling) {
-                auto& deferred = app.deliverWhenQueued[target.session_id];
-                deferred.pane = paneIndex;
-                deferred.hadQueue =
-                    deferred.hadQueue || serverQueue || confirmedWaiting;
-            } else if (!target.session_id.empty() && owner.openSession &&
-                       (serverQueue || confirmedWaiting)) {
-                app.requestInterruptId = target.session_id;
-                app.requestInterruptPane = paneIndex;
-            }
+            // Return on an empty box delivers the queue. The
+            // advancing chords don't navigate here: nothing was sent,
+            // so there's no send to move on from.
+            deliver_queue();
         } else if ((staged_state(target).editingQueued == 0 && staged_state(target).slashArmed &&
              hanabi::slash::is_command_text(submitted.message.text) &&
              !hanabi::slash::sends_as_text(submitted.message.text, app.slashMenuOpen)) ||
@@ -597,23 +613,81 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
             app.raise_toast("Queued message updated", std::string(),
                             AppComponent::ToastUndo::None);
         } else if (canStream || canSend) {
+            // Where this send leaves you is read BEFORE it leaves.
+            // Sending touches the thread, and a list re-sorted by that
+            // touch would put "next" somewhere the reader never saw;
+            // the order they were looking at when they pressed is the
+            // one the chord promised.
+            using namespace hanabi::send_chords;
+            const Place place{target.session_id.empty(),
+                              !target.session_id.empty() && running_for(app, target),
+                              false,
+                              Settings::get().get_send_key() ==
+                                  hanabi::kSendKeyCmdReturn,
+                              false};
+            Destination where = submitted.destination.value_or(
+                Settings::get().get_send_chords()
+                    ? destination(submitted.chord, place)
+                    : Destination::Stay);
+            // A named command can ask for a place that isn't here.
+            if (place.draft && (where == Destination::NextThread ||
+                                where == Destination::NewThread))
+                where = Destination::Background;
+            if (!place.draft && where == Destination::Background)
+                where = Destination::Stay;
+            Next following;
+            if (where == Destination::NextThread) {
+                model::VisibilityRules rules;
+                rules.showHidden = Settings::get().get_show_hidden_sessions();
+                rules.hidePattern = Settings::get().get_hide_sessions_matching();
+                rules.showAutomation = app.showAutomation;
+                std::vector<std::string> order;
+                for (const auto* row : model::conversation_order(app.sessions, rules))
+                    order.push_back(row->id);
+                following = next_thread(order, target.session_id);
+                if (!following.found) where = Destination::Stay;
+            }
             remember_composer_snapshot(submitted.message);
             consume_composer_snapshot(submitted.message);
             if (target.session_id.empty()) {
                 Pane& launching = app.panes[static_cast<std::size_t>(paneIndex)];
                 if (launching.nextAutocompactPct > 0 && submitted.message.launch.autocompactPct == 0)
                     submitted.message.launch.autocompactPct = launching.nextAutocompactPct;
-                launching.nextAutocompactPct = 0;
+                // A background start leaves the same setup standing for
+                // the fresh draft: the harness, Space and folder
+                // choices already stay, the loader keeps the staged
+                // nodes, and the compaction boundary stays here. The
+                // name and the Sensitive choice don't -- those belong
+                // to the thread that was just started, not the next.
+                if (where != Destination::Background) launching.nextAutocompactPct = 0;
                 if (!app.slashTitle.empty()) {
                     app.newThreadName = app.slashTitle;
                     app.slashTitle.clear();
                 }
+                submitted.message.stay_on_draft = where == Destination::Background;
                 app.request_kickoff(std::move(submitted.message));
+                if (where == Destination::Background) app.newThreadName.clear();
             } else {
                 dispatch_message(app, std::move(submitted.message));
             }
             hanabi::send_diag::mark("routed");
             out.field = {{target, std::string()}};
+            // Only a send that left moves you. A slash command, a
+            // queued edit and an empty box all returned above, so
+            // none of them can open a thread nobody sent from.
+            if (where == Destination::NextThread && !following.id.empty()) {
+                app.focusedPane = paneIndex;
+                app.requestOpenTab = following.id;
+                app.requestOpenTabPane = paneIndex;
+                app.request_composer_focus();
+            } else if (where == Destination::NewThread ||
+                       (where == Destination::NextThread && following.id.empty())) {
+                // Past the last thread, next is a new one.
+                app.focusedPane = paneIndex;
+                app.requestNewThread = true;
+            } else if (where == Destination::Background) {
+                app.request_composer_focus();
+            }
         }
     }
     return out;
@@ -643,7 +717,16 @@ void MainPaneSystem::route_early_send(AppComponent& app, afterhours::EntityID fo
     // Option-Return breaks the line, so taking it here would send a
     // draft somebody was still writing; Command-Option remains a
     // send chord because enter_sends says so in one place.
-    if (!hanabi::enter_sends(Settings::get().get_send_key(), mods.cmd,
+    // Control-Return stands outside that rule: it delivers the queue
+    // and sends nothing, so whichever key sends shouldn't decide
+    // whether the queue can be steered.
+    const bool chordsOn = Settings::get().get_send_chords();
+    const auto earlyChord = chordsOn
+        ? hanabi::send_chords::classify(mods.cmd, mods.ctrl, mods.shift,
+                                        mods.option)
+        : hanabi::send_chords::Chord::None;
+    if (earlyChord != hanabi::send_chords::Chord::SteerQueued &&
+        !hanabi::enter_sends(Settings::get().get_send_key(), mods.cmd,
                              mods.shift, mods.option))
         return;
     if (!model::composer_holds_keyboard(app.keyboardClaim) ||
@@ -696,7 +779,8 @@ void MainPaneSystem::route_early_send(AppComponent& app, afterhours::EntityID fo
             draft.pop_back();
         if (!app.typedSeed.empty() || text != draft) return;
     }
-    if (state.editingQueued == 0 && state.slashArmed &&
+    if (earlyChord != hanabi::send_chords::Chord::SteerQueued &&
+        state.editingQueued == 0 && state.slashArmed &&
         hanabi::slash::is_command_text(text) &&
         !hanabi::slash::sends_as_text(text, app.slashMenuOpen))
         return;
@@ -707,9 +791,7 @@ void MainPaneSystem::route_early_send(AppComponent& app, afterhours::EntityID fo
     submitted.withCmd = mods.cmd;
     submitted.withShift = mods.shift;
     submitted.withOption = mods.option;
-    if (Settings::get().get_send_chords())
-        submitted.chord = hanabi::send_chords::classify(
-            mods.cmd_or_ctrl(), mods.shift, mods.option);
+    submitted.chord = earlyChord;
     auto routed = route_submission(app, std::move(submitted));
     if (routed.slash) {
         app.composerSubmit = std::move(routed.slash);

@@ -1,0 +1,29 @@
+# Control-Return steers the queued message now without sending the
+# half-written follow-up under it. Empty Return could already deliver
+# the queue; the point of this chord is that the draft doesn't have
+# to be empty, or sent, first.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","send_chords":true}
+# env: HANABI_OPEN=t1 HANABI_MOCK_STREAM_HOLD=1
+require_thread t1
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "queued words"
+key ENTER
+wait_frames 20
+wait_until_wall 10 expect_queued t1 queued words
+type "still being written"
+key CTRL+ENTER
+wait_frames 40
+# The backend has it before the held turn is released, which is what
+# separates steering now from the queue draining on its own.
+wait_until_wall 10 expect_backend_message t1 queued words
+mock_release_stream
+wait_frames 80
+wait_until_wall 10 expect_queued t1 none
+expect_backend_message t1 queued words
+expect_backend_no_message t1 still being written
+expect_text "still being written"

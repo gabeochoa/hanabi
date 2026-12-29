@@ -30,15 +30,25 @@ here stays quiet rather than misfiring.
 The keys are `composerFocus`, `editableFocus`, `findOpen`,
 `findFocus`, `panelOpen`, `viewerOpen`, `paletteOpen`, `listCursor`,
 `chatOpen`, `draftThread`, `composerEmpty`, `turnRunning`,
-`sidebarOpen` and `isMac`.
+`queuedMessage`, `sendChords`, `sidebarOpen` and `isMac`.
 
 ## Commands
 
 Every menu command answers to the id settings already uses for it
-(`close_tab`, `open_palette`, and so on). Five commands have no menu
-row: `close_panel`, `close_find`, `focus_composer`, `show_row_menu`
-(Shift+F10 by default, while a list cursor exists) and
-`star_current_conversation`.
+(`close_tab`, `open_palette`, and so on). The commands with no menu
+row are `close_panel`, `close_find`, `focus_composer`,
+`show_row_menu` (Shift+F10 by default, while a list cursor exists),
+`star_current_conversation`, and the composer's sends:
+`send_in_background`, `send_and_new_thread`, `send_and_next_thread`,
+`steer_queued_message` and `edit_queued_message` (Option+Up by
+default, while the composer holds the caret, a queued message is
+waiting, and the send-chords experiment is on; everywhere else that
+chord is still Previous Conversation).
+
+Binding a send command is its own opt-in, so a rule's send works
+whether or not the experiment is on. The shipped Return chords stay
+with the composer behind the switch in Settings → Labs, and hovering
+Send shows what each one does where you are.
 
 ## What rules can't do
 

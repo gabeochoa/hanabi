@@ -1,0 +1,34 @@
+# Option-Up pulls the newest queued message into the composer from
+# anywhere in a longer draft, where plain Up belongs to the caret.
+# The draft comes back whole when the edit goes back on the queue.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","send_chords":true}
+# env: HANABI_OPEN=t1 HANABI_MOCK_STREAM_HOLD=1
+require_thread t1
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "queued words"
+key ENTER
+wait_frames 20
+wait_until_wall 10 expect_queued t1 queued words
+wait_until_wall 10 assert_ui queued_edit_0 hidden=false
+type "a longer draft"
+key SHIFT+ENTER
+type "still being written"
+key ALT+UP
+wait_frames 10
+expect_text "Editing this message"
+expect_reply_draft t1 0 queued words
+wait_until_wall 10 expect_queue_write remove_queued
+# The turn finishes while the edit is open: the queue holds.
+mock_release_stream
+wait_frames 60
+key CMD+A
+type "queued words, edited"
+key ENTER
+wait_frames 80
+expect_backend_message t1 queued words, edited
+expect_text "still being written"

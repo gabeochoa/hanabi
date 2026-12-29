@@ -258,6 +258,61 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                      afterhours::ui::imm::ui_build_frame);
     }
 
+    // A send or queue command a keybinding rule asked for, taken by
+    // the composer of the pane it was asked in. The sends become an
+    // ordinary submission with the destination said outright, so
+    // slash commands, queued edits, secrets and brakes all judge a
+    // rule's send exactly as they judge Return's.
+    if (app.requestComposerAction &&
+        app.clamp_pane(app.requestComposerAction->pane) == paneIndex) {
+        const auto action = app.requestComposerAction->action;
+        app.requestComposerAction.reset();
+        using Action = hanabi::send_chords::Action;
+        if (action == Action::EditQueued) {
+            if (!targetKickoff && history.editingQueued == 0) {
+                const auto rowsHere = app.queue_rows(
+                    openId, ownPane.openSession ? &*ownPane.openSession : nullptr);
+                const hanabi::composer_queue::Row* newest = nullptr;
+                for (const auto& row : rowsHere)
+                    if (row.kind == hanabi::composer_queue::Kind::Server &&
+                        row.full_text)
+                        newest = &row;
+                if (newest != nullptr && !history.attachments.empty()) {
+                    app.composerRestore.target = composerTarget;
+                    app.composerRestore.notice =
+                        "Stash the draft's attachments before editing a queued message.";
+                    app.composerRestore.offerRetry = false;
+                    app.composerRestore.adopted = false;
+                } else if (newest != nullptr &&
+                           open_queued_edit(app, paneIndex, *newest, replyDraft)) {
+                    app.refocusComposer = true;
+                }
+            }
+        } else if (action == Action::SteerQueued) {
+            AppComponent::ComposerSubmission submitted;
+            submitted.message.target = composerTarget;
+            submitted.chord = hanabi::send_chords::Chord::SteerQueued;
+            app.composerSubmit = std::move(submitted);
+        } else {
+            std::string text = replyDraft;
+            while (!text.empty() &&
+                   (text.back() == '\n' || text.back() == '\r' ||
+                    text.back() == ' '))
+                text.pop_back();
+            if (!text.empty() || !composerState.attachments.empty()) {
+                AppComponent::ComposerSubmission submitted;
+                submitted.message = outgoing(text);
+                submitted.destination =
+                    action == Action::Background
+                        ? hanabi::send_chords::Destination::Background
+                    : action == Action::NewThread
+                        ? hanabi::send_chords::Destination::NewThread
+                        : hanabi::send_chords::Destination::NextThread;
+                app.composerSubmit = std::move(submitted);
+            }
+        }
+    }
+
     std::optional<AppComponent::ComposerSubmission> slashSubmit;
     bool clearFieldAfterSubmit = false;
     std::optional<std::string> restoreFieldAfterSubmit;
@@ -493,7 +548,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // create was already running -- and Enter reached the router (see the
     // guard above). The draft is deliberately KEPT, the way the reference
     // keeps it: this is a lock, not a clear.
-    const bool createLocked = targetKickoff && app.kickoffPending;
+    // A background create leaves a fresh draft, and a fresh draft
+    // isn't locked -- only the second create waits for the first.
+    const bool createLocked = targetKickoff && app.kickoffPending &&
+                              !app.kickoffMessage.stay_on_draft;
     if (createLocked) barCfg.with_opacity(0.55f);
     app.lastComposerPaneW = paneW;
     auto bar = div(ctx, mk(parent, 3 + paneIndex * 64), barCfg);
@@ -2000,7 +2058,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     if (Settings::get().get_send_chords() &&
         composerFocusedLast_[static_cast<std::size_t>(paneIndex)] &&
         hanabi::keys::pressed(hanabi::keys::kEnter) &&
-        hanabi::send_chords::classify(returnMods.cmd_or_ctrl(),
+        hanabi::send_chords::classify(returnMods.cmd, returnMods.ctrl,
                                       returnMods.shift,
                                       returnMods.option) ==
             hanabi::send_chords::Chord::OtherWay) {
@@ -2027,9 +2085,18 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             // breaks the line whenever this is false, which is what
             // Shift and Option both need: it can only poll Shift
             // itself, and it knows nothing about Option.
-            .with_submit_on_enter(hanabi::enter_sends(
-                Settings::get().get_send_key(), returnMods.cmd,
-                returnMods.shift, returnMods.option))
+            // Control-Return submits to the router too, which
+            // delivers the queue and leaves the draft alone; without
+            // this the widget would break the line it was told to keep.
+            .with_submit_on_enter(
+                hanabi::enter_sends(Settings::get().get_send_key(),
+                                    returnMods.cmd, returnMods.shift,
+                                    returnMods.option) ||
+                (Settings::get().get_send_chords() &&
+                 hanabi::send_chords::classify(returnMods.cmd, returnMods.ctrl,
+                                               returnMods.shift,
+                                               returnMods.option) ==
+                     hanabi::send_chords::Chord::SteerQueued))
             .with_size(ComponentSize{percent(1.0f), pixels(kFieldH)})
             .with_margin(Margin{})
             .with_transparent_bg()
@@ -3344,8 +3411,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 submitted.withShift = mods.shift;
                 submitted.withOption = mods.option;
                 if (Settings::get().get_send_chords())
-                    submitted.chord = hanabi::send_chords::classify(
-                        mods.cmd_or_ctrl(), mods.shift, mods.option);
+                    submitted.chord = hanabi::send_chords::classify(mods.cmd, mods.ctrl, mods.shift, mods.option);
                 if (std::getenv("HANABI_DUMP"))
                     std::fprintf(stderr,
                             "composer submit: chords=%d cmd=%d ctrl=%d opt=%d shift=%d chord=%d\n",

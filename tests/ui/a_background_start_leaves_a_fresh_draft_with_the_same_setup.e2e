@@ -1,0 +1,35 @@
+# Command-Return on a new-thread draft starts the thread and stays on
+# a fresh draft, with the staged node still staged. The name was the
+# started thread's, so it doesn't carry over; the thread itself is in
+# the sidebar, which is how the reader can tell it really started.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","send_chords":true,"auto_name_threads":false}
+# env: HANABI_VIEW=chat
+wait_frames 20
+expect_text "Thread name (optional)"
+click_ui composer_nodes
+wait_frames 12
+click_ui node_row_0
+wait_frames 8
+key ESCAPE
+wait_frames 8
+expect_text "1 node"
+click_ui new_thread_name
+type "Background job"
+click_ui composer_reply_input
+type "count the open invoices"
+key CMD+ENTER
+wait_frames 80
+# Still here, empty, same node staged, and the started thread listed.
+expect_text "Thread name (optional)"
+expect_input_text composer_reply_input ""
+expect_text "1 node"
+expect_text "Background job"
+# The fresh draft is a real one: an ordinary send from it opens its
+# thread the usual way, so the stay wasn't a stuck surface.
+click_ui composer_reply_input
+type "and the closed ones"
+key ENTER
+wait_frames 80
+expect_text "and the closed ones"
+expect_no_text "Thread name (optional)"

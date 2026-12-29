@@ -654,7 +654,7 @@ inline constexpr auto kRows = std::to_array<Row>({
      "store url address add remove configure sync installs token settings.json",
      Origin::Device, "Stores"},
     {"send_chords", Pane::Labs, "Send chords",
-     "experiment chords return modifier queue send now steer flip keycaps hover hint",
+     "experiment chords return modifier queue send now steer flip background next thread new thread edit queued keycaps hover hint",
      Origin::Device, "Hanabi experiments"},
     {"node_picker_kinds", Pane::Labs, "Node picker by kind",
      "node picker kinds experiment", Origin::Device, "Hanabi experiments"},
