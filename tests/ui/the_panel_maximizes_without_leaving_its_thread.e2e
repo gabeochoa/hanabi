@@ -1,0 +1,41 @@
+# Cmd+Option+E maximizes the open Companion and puts it back where it
+# came from, including when that was the stage. On a narrow window the
+# same chord takes the sheet to the inset window and back to its
+# preferred width, because there is no conversation column to leave.
+# settings: {"window_width":1440,"window_height":900,"open_tabs":["t1"],"active_tab":"t1","theme":"dark","companions_json":"{\"t1\":{\"active\":0,\"open\":true,\"posture\":\"split\",\"stage\":1,\"tabs\":[{\"artifact\":false,\"kind\":\"D\",\"number\":\"948120\",\"title\":\"\"}],\"width\":460.0}}"}
+# env: HANABI_TRACKER_BASE_URL=https://tracker.example.com HANABI_WIN_W=1440 HANABI_WIN_H=900
+require_thread t1
+wait_frames 24
+assert_ui companion_container w=460
+key CMD+ALT+E
+wait_frames 14
+assert_ui companion_container w=756
+key CMD+ALT+E
+wait_frames 14
+assert_ui companion_container w=460
+click_ui companion_posture_stage
+wait_frames 14
+assert_ui companion_stage_detents hidden=false
+key CMD+ALT+E
+wait_frames 14
+assert_ui companion_container w=756
+key CMD+ALT+E
+wait_frames 14
+assert_ui companion_stage_detents hidden=false
+resize 700 620
+wait_frames 24
+assert_ui companion_stage_detents hidden=false
+expect_no_ui companion_sheet_backdrop
+click_ui companion_posture_split
+wait_frames 16
+assert_ui companion_sheet_backdrop hidden=false
+assert_ui companion_container x=228 y=12 w=460 h=596
+key CMD+ALT+E
+wait_frames 14
+assert_ui companion_container x=12 y=12 w=676 h=596
+key CMD+ALT+E
+wait_frames 14
+assert_ui companion_container x=228 w=460
+key ESCAPE
+wait_frames 12
+expect_no_ui companion_container

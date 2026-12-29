@@ -366,7 +366,7 @@ void MainPaneSystem::render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
                   AppComponent& app, int settingsPane) {
     const auto* layout = find_singleton<LayoutComponent>();
     if (layout == nullptr) return;
-    app.companionHost.valid = false;
+    app.companionHost = {};
     // The strip builds after this system and notes where each selected
     // tab joins its pane (shell_chrome.h); last frame's joins go now.
     shell::clear_tab_joins();
@@ -437,14 +437,19 @@ void MainPaneSystem::render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
         // side pane takes width, the stage takes height above the
         // composer, and Full Focus leaves the conversation its 380.
         // Only the focused pane carves, because only one Companion is
-        // drawn -- the others are records until their thread is.
+        // drawn -- the others are records until their thread is. A card
+        // that can't hold both width floors carves nothing at all: the
+        // panel presents as a sheet, and the transcript and composer
+        // keep the card's full geometry behind it, still naming this
+        // pane and this thread.
         float transcriptW = card.width;
         float transcriptH = bodyH;
         if (i == app.clamp_pane(app.focusedPane) && pane.openSession &&
             i != settingsPane) {
             namespace cc = companion_container;
             if (cc::Record* r = companion_open::record(app, pane.openSession->summary.id);
-                r != nullptr && r->open && r->posture != cc::Posture::Overlay) {
+                r != nullptr && r->open && r->showing() != nullptr &&
+                r->posture != cc::Posture::Overlay) {
                 const float top = card.y + stripH;
                 if (r->posture == cc::Posture::Stage) {
                     const float stageH = std::clamp(
@@ -455,13 +460,16 @@ void MainPaneSystem::render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
                     // onto the stage's top edge.
                     app.companionHost = {true, card.x, top + transcriptH + ownH, card.width,
                                          stageH, pane.openSession->summary.id, i};
+                } else if (cc::presents_as_sheet(r->posture, card.width)) {
+                    app.companionHost = {true, 0.0f, 0.0f, 0.0f, 0.0f,
+                                         pane.openSession->summary.id, i, true};
+                    // The composer below is built later in this same
+                    // system, so the sheet claims the keyboard now rather
+                    // than a frame after it appears.
+                    app.companionCovers = true;
                 } else {
-                    const float wanted = r->posture == cc::Posture::Focus
-                                             ? std::max(cc::kPanelMinWidth,
-                                                        card.width - cc::kFocusColumn)
-                                             : r->width;
-                    const float panelW = std::clamp(wanted, std::min(cc::kPanelMinWidth, card.width * 0.7f),
-                                                    std::max(200.0f, card.width - 260.0f));
+                    const float panelW = cc::side_width(
+                        card.width, r->posture, companion_open::preferred_width(*r));
                     transcriptW = card.width - panelW;
                     app.companionHost = {true, card.x + transcriptW, top, panelW,
                                          card.height - stripH,
@@ -474,6 +482,7 @@ void MainPaneSystem::render_shell(UIContext<InputAction>& ctx, Entity& uiRoot,
         const bool menuOwnsPress = app.menuOpenAtFrameStart || app.rowMenuOpen ||
                                    (strip != nullptr && strip->menuOpen);
         if (ctx.mouse.just_pressed && app.focusedPane != i && !menuOwnsPress &&
+            !overlay_up(app) &&
             afterhours::ui::is_mouse_inside(ctx.mouse.pos, card)) {
             app.focusedPane = i;
             app.paneFocusPending = i;
@@ -794,6 +803,7 @@ void MainPaneSystem::pane_column(UIContext<InputAction>& ctx, Entity& parent,
     const bool menuOwnsPress = app.menuOpenAtFrameStart || app.rowMenuOpen ||
                                (strip != nullptr && strip->menuOpen);
     if (ctx.mouse.just_pressed && !focused && !menuOwnsPress &&
+        !overlay_up(app) &&
         afterhours::ui::is_mouse_inside(
             ctx.mouse.pos, pane_screen_rect(app, index))) {
         app.focusedPane = index;

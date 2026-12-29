@@ -418,14 +418,18 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
                                        static_cast<float>(leaf.rect.y),
                                        static_cast<float>(leaf.rect.width),
                                        static_cast<float>(leaf.rect.height)};
+                // A sheet takes no room from the composer. Without the
+                // sheet check its empty rect would read as a stage at
+                // the origin and lift this composer off its card.
+                const bool carved = app->companionHost.valid &&
+                                    !app->companionHost.sheet &&
+                                    app->companionHost.pane == i;
                 const float composerW =
-                    app->companionHost.valid && app->companionHost.pane == i &&
-                            app->companionHost.x > lr.x + 1.0f
+                    carved && app->companionHost.x > lr.x + 1.0f
                         ? app->companionHost.x - lr.x
                         : lr.width;
                 const float composerY =
-                    app->companionHost.valid && app->companionHost.pane == i &&
-                            app->companionHost.x <= lr.x + 1.0f
+                    carved && app->companionHost.x <= lr.x + 1.0f
                         ? app->companionHost.y - ownH
                         : lr.y + lr.height - ownH;
                 const PaneTextScope paneText(pane_factor(leaf.mini));

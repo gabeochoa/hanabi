@@ -1,0 +1,62 @@
+# The dangerous narrow layout is the one where the visible composer
+# stops naming the thread that will receive the send. This split starts
+# docked with a draft in the right thread, narrows until the panel can
+# only be a sheet, then tries every ordinary way to retarget it behind
+# the sheet: typing, a pane chord, a tab chord, a click on the sheet
+# over the left pane, and a click over its tab strip. Widening docks the
+# same stored panel again first, because a sheet is presentation rather
+# than a posture somebody has to undo.
+#
+# settings: {"window_width":1600,"window_height":900,"open_tabs":["t2","t6"],"active_tab":"t6","split_open":true,"split_ratio":0.5,"split_panes":["t2","t6"],"split_focused_pane":1,"theme":"dark","companions_json":"{\"t6\":{\"active\":0,\"open\":true,\"posture\":\"split\",\"stage\":1,\"tabs\":[{\"artifact\":false,\"kind\":\"D\",\"number\":\"948120\",\"title\":\"\"}],\"width\":340.0}}"}
+# env: HANABI_TRACKER_BASE_URL=https://tracker.example.com HANABI_WIN_W=1600 HANABI_WIN_H=900
+require_thread t2
+require_thread t6
+wait_frames 24
+expect_panes t2 t6 1
+assert_ui companion_container w=340
+expect_no_ui companion_sheet_backdrop
+click_ui composer_reply_input
+wait_frames 8
+type "right"
+wait_frames 10
+expect_reply_draft t6 1 "right"
+resize 700 620
+wait_frames 24
+assert_ui companion_sheet_backdrop hidden=false
+assert_ui companion_container x=348 y=12 w=340 h=596
+assert_any_ui main_content x=216 w=234
+assert_ui split_right x=458 w=234
+expect_panes t2 t6 1
+resize 1600 900
+wait_frames 24
+expect_no_ui companion_sheet_backdrop
+assert_ui companion_container w=340
+expect_panes t2 t6 1
+resize 700 620
+wait_frames 24
+assert_ui companion_sheet_backdrop hidden=false
+type "leaked"
+wait_frames 12
+key CMD+CTRL+LEFT
+wait_frames 8
+key ALT+TAB
+wait_frames 8
+key CMD+K
+wait_frames 8
+expect_no_ui palette_input
+click 400 400
+wait_frames 10
+click 400 38
+wait_frames 10
+assert_ui companion_sheet_backdrop hidden=false
+expect_panes t2 t6 1
+expect_reply_draft t6 1 "right"
+expect_reply_draft t2 0 <empty>
+click 250 300
+wait_frames 14
+expect_no_ui companion_container
+expect_panes t2 t6 1
+type " again"
+wait_frames 12
+expect_reply_draft t6 1 "right again"
+expect_reply_draft t2 0 <empty>

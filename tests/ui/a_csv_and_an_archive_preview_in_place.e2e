@@ -39,6 +39,8 @@ expect_text "LICENSE"
 click_ui archive_folder_folded_0
 wait_frames 6
 expect_text "summary.md"
-click_ui artifact_viewer_backdrop
+# The visible scrim beside the panel, not its centre: empty panel space
+# belongs to the panel and no longer dismisses what you're reading.
+click 20 20
 wait_frames 6
 expect_no_ui artifact_preview

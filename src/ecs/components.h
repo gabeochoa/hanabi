@@ -3227,15 +3227,19 @@ struct AppComponent : public afterhours::BaseComponent {
     bool companionsLoaded = false;
     std::string companionLoadedKey;  // session + tab the content states hold
     bool companionRosterOpen = false;
-    // A docked Companion doesn't cover the app; an overlay one does. The
-    // container keeps this current so key owners don't have to know
-    // postures.
+    // A docked Companion doesn't cover the app; an overlay or a narrow
+    // sheet does. The shell and container keep this current so key owners
+    // don't have to know postures.
     bool companionCovers = false;
     struct CompanionHost {
         bool valid = false;
         float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
         std::string session;
         int pane = -1;
+        // A sheet carves no room from its card, so its rect stays empty
+        // here and the container places it against the window. The pane
+        // and session still name exactly whose panel it is.
+        bool sheet = false;
     };
     CompanionHost companionHost;  // carved by the shell each frame
     CompanionHost companionContent;  // below the container's chrome

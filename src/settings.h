@@ -898,6 +898,13 @@ struct Settings {
     void set_open_items_in(std::string where);
     const std::string& get_companions_json() const;
     void set_companions_json(std::string json);
+    // One panel width across threads, when the reader asks for it. The
+    // shared number lives beside the switch rather than in the records,
+    // so turning sharing off gives every conversation its own width back.
+    bool get_shared_panel_width() const;
+    void set_shared_panel_width(bool on);  // auto-persists
+    float get_shared_panel_width_pt() const;
+    void set_shared_panel_width_pt(float width);
 
     // Plugin stores this reader added in Settings, as canonical base URLs,
     // and the two documents the plugin host owns: installed plugins with
@@ -1291,6 +1298,8 @@ struct Settings {
     bool tasks_in_companion_ = true;
     std::string open_items_in_ = "split";
     std::string companions_json_;
+    bool shared_panel_width_ = false;
+    float shared_panel_width_pt_ = 340.0f;
     std::vector<std::string> store_urls_;
     std::string plugin_installs_json_;
     std::string plugin_storage_json_;

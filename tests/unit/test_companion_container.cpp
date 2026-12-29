@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -56,6 +57,52 @@ int main() {
     CHECK(c::route('T', "browser", std::nullopt, true, false) == c::Destination::Browser);
     CHECK(c::route('T', "split", std::nullopt, false, true) == c::Destination::Browser);
 
+    // Widths: sharing reads a second number and leaves the record alone,
+    // so turning it off isn't a lossy operation. Hostile numbers land on
+    // the same bounds the divider produces.
+    c::Record own;
+    own.width = 620;
+    CHECK(c::preferred_width(own, false, 460) == 620);
+    CHECK(c::preferred_width(own, true, 460) == 460);
+    CHECK(own.width == 620);
+    CHECK(c::preferred_width(own, true, 10) == c::kPanelMinWidth);
+    CHECK(c::preferred_width(own, true, 99999) == c::kPanelMaxWidth);
+    CHECK(c::clamp_panel_width(std::nan("")) == c::kSplitWidth);
+
+    // The narrow line is the two floors, not a window size. The card in
+    // the screenshot that motivated this is 476pt, where the old clamp
+    // drew a 340pt panel at 216pt; a card holding both floors docks.
+    CHECK(c::presents_as_sheet(c::Posture::Split, 476));
+    CHECK(c::presents_as_sheet(c::Posture::Focus, 579));
+    CHECK(!c::presents_as_sheet(c::Posture::Split, 580));
+    CHECK(!c::presents_as_sheet(c::Posture::Stage, 300));
+    CHECK(!c::presents_as_sheet(c::Posture::Overlay, 300));
+    CHECK(!c::presents_as_sheet(c::Posture::Split, 0));
+    CHECK(c::side_width(580, c::Posture::Split, 340) == 320);
+    CHECK(c::side_width(1000, c::Posture::Split, 460) == 460);
+    CHECK(c::side_width(1000, c::Posture::Split, 900) == 740);
+    CHECK(c::side_width(1000, c::Posture::Focus, 340) == 620);
+    // A sheet keeps the preferred width, caps it so scrim remains, and
+    // only maximized takes the whole inset window.
+    CHECK(c::sheet_width(700, c::Posture::Split, 340) == 340);
+    CHECK(c::sheet_width(700, c::Posture::Split, 900) == 636);
+    CHECK(c::sheet_width(700, c::Posture::Focus, 340) == 676);
+    CHECK(c::sheet_width(20, c::Posture::Split, 340) == 0);
+
+    // Maximizing remembers where it came from, including the stage and
+    // the overlay, and Escape's leave takes the same door back.
+    for (const auto from : {c::Posture::Split, c::Posture::Stage, c::Posture::Overlay}) {
+        c::Record m;
+        m.move_to(from);
+        m.toggle_maximized();
+        CHECK(m.posture == c::Posture::Focus && m.before_focus == from);
+        m.toggle_maximized();
+        CHECK(m.posture == from);
+        m.toggle_maximized();
+        m.leave_focus();
+        CHECK(m.posture == from);
+    }
+
     CHECK(c::stage_height(0, 700, 56) == c::kStageRail + 56);
     CHECK(c::stage_height(1, 700, 56) == 350);
     CHECK(c::stage_height(2, 700, 56) == 370);
@@ -66,13 +113,14 @@ int main() {
     c::Records records;
     records["t1"].open_payload(c::artifact_payload(ref, "report.md"));
     records["t1"].open_payload(c::entity_payload('T', "42"));
-    records["t1"].posture = c::Posture::Focus;
+    records["t1"].move_to(c::Posture::Stage);
+    records["t1"].toggle_maximized();
     records["t1"].width = 520;
     const auto back = c::decode(c::encode(records));
     CHECK(back.size() == 1 && back.at("t1").tabs.size() == 2);
     CHECK(back.at("t1").tabs[0].ref.version == "v2");
     CHECK(back.at("t1").tabs[0].ref.local_path.empty());
-    CHECK(back.at("t1").posture == c::Posture::Split);  // Focus never survives a relaunch
+    CHECK(back.at("t1").posture == c::Posture::Stage);  // Focus lands where it came from
     CHECK(back.at("t1").width == 520 && back.at("t1").active == 1);
     CHECK(c::decode("not json").empty());
     CHECK(c::decode(R"({"t":{"tabs":[{"artifact":false,"kind":"D","number":""}],"width":99999}})").empty());

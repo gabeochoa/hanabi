@@ -34,7 +34,9 @@ expect_focused composer_reply_input
 click_ui artifact_image
 wait_frames 6
 assert_ui artifact_viewer_image hidden=false
-click_ui artifact_viewer_backdrop
+# The visible scrim beside the panel, not its centre: empty panel space
+# belongs to the panel and no longer dismisses what you're reading.
+click 20 20
 wait_frames 6
 expect_no_ui artifact_viewer_image
 expect_input_text composer_reply_input "a draft the viewer must not eat"

@@ -57,7 +57,7 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
             // Escape leaves Full Focus before it closes anything.
             if (auto* r = companion_open::record(*app, companion_open::focused_session(*app));
                 r != nullptr && r->open && r->posture == companion_container::Posture::Focus) {
-                r->posture = companion_container::Posture::Split;
+                r->leave_focus();
                 companion_open::persist(*app);
             } else {
                 close_and_restore(*app, ctx);
@@ -122,39 +122,87 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
         const float sw = hanabi::viewport::width();
         const float sh = hanabi::viewport::height();
         float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
-        const bool overlay = record.posture == cc::Posture::Overlay || !app.companionHost.valid;
-        if (overlay) {
-            auto backdrop = button(ctx, mk(uiRoot, 8300),
-                                   hanabi::surface::scrim(sw, sh, 11)
-                                       .with_debug_name("artifact_viewer_backdrop"));
+        const std::string host_session = companion_open::focused_session(app);
+        // The shell decided this from the focused card and named the pane
+        // and session it belongs to. A host for anyone else isn't a sheet
+        // this record may borrow.
+        const bool sheet = app.companionHost.valid && app.companionHost.sheet &&
+                           app.companionHost.session == host_session;
+        const bool overlay = !sheet &&
+                             (record.posture == cc::Posture::Overlay ||
+                              !app.companionHost.valid);
+        if (overlay || sheet) {
+            ComponentConfig scrim_cfg =
+                hanabi::surface::scrim(sw, sh, 11)
+                    .with_debug_name(sheet ? "companion_sheet_backdrop"
+                                           : "artifact_viewer_backdrop");
+            if (sheet) {
+                // A sheet stands over a conversation the reader should
+                // still recognise. The shared scrim pre-composites over
+                // the window ground, which would paint that conversation
+                // out entirely; keep the alpha instead, the way the
+                // palette does.
+                const theme::Color dim = theme::color::to_color(
+                    theme::color::kBlack,
+                    theme::is_dark() ? theme::opacity::kScrimDark
+                                     : theme::opacity::kScrimLight);
+                scrim_cfg.with_custom_background(dim).with_custom_hover_bg(dim);
+            }
+            auto backdrop = button(ctx, mk(uiRoot, 8300), scrim_cfg);
             app.viewerBackdropEntity = static_cast<long long>(backdrop.ent().id);
             if (backdrop) {
                 close_and_restore(app, ctx);
                 app.companionContent.valid = false;
                 return;
             }
-            w = std::max(360.0f, sw - 96.0f);
-            h = std::max(240.0f, sh - 96.0f);
-            x = (sw - w) * 0.5f;
-            y = (sh - h) * 0.5f;
+            if (sheet) {
+                // Anchored to the window's right edge, not centred like a
+                // pop-out and not squeezed into the card. The stored
+                // posture hasn't changed, so widening the window docks
+                // this same panel again.
+                w = cc::sheet_width(sw, record.posture,
+                                    companion_open::preferred_width(record));
+                h = std::max(0.0f, sh - 2.0f * cc::kSheetInset);
+                x = sw - cc::kSheetInset - w;
+                y = cc::kSheetInset;
+            } else {
+                w = std::max(360.0f, sw - 96.0f);
+                h = std::max(240.0f, sh - 96.0f);
+                x = (sw - w) * 0.5f;
+                y = (sh - h) * 0.5f;
+            }
         } else {
             x = app.companionHost.x;
             y = app.companionHost.y;
             w = app.companionHost.w;
             h = app.companionHost.h;
         }
-        auto panel = div(ctx, mk(uiRoot, 8400),
-                         ComponentConfig{}
-                             .with_size(ComponentSize{pixels(w), pixels(h)})
-                             .with_absolute_position()
-                             .with_translate(x, y)
-                             .with_flex_direction(FlexDirection::Column)
-                             .with_flex_wrap(FlexWrap::NoWrap)
-                             .with_custom_background(theme::panel_bg())
-                             .with_border(theme::hairline_on(theme::panel_bg()), pixels(1.0f))
-                             .with_corner_radius(overlay ? 13.0f : 0.0f)
-                             .with_render_layer(kLayer)
-                             .with_debug_name("companion_container"));
+        ComponentConfig panel_cfg = hanabi::ui::built_config(ComponentConfig{}
+                                        .with_size(ComponentSize{pixels(w), pixels(h)})
+                                        .with_absolute_position()
+                                        .with_translate(x, y)
+                                        .with_flex_direction(FlexDirection::Column)
+                                        .with_flex_wrap(FlexWrap::NoWrap)
+                                        .with_custom_background(theme::panel_bg())
+                                        .with_custom_hover_bg(theme::panel_bg())
+                                        .with_border(theme::hairline_on(theme::panel_bg()),
+                                                     pixels(1.0f))
+                                        .with_corner_radius(overlay || sheet ? 13.0f : 0.0f)
+                                        .with_render_layer(kLayer)
+                                        .with_debug_name("companion_container"));
+        if (sheet)
+            panel_cfg.with_soft_shadow(
+                0.0f, theme::shadow::kPopover.y, theme::shadow::kPopover.radius,
+                theme::color::to_color(theme::color::kBlack,
+                                       theme::shadow::kPopover.alpha));
+        auto panel = div(ctx, mk(uiRoot, 8400), panel_cfg);
+        // The panel takes its own presses. A plain div isn't a hot
+        // element, so a click on empty sheet or overlay space fell
+        // through to the scrim and closed the panel the reader was
+        // clicking inside.
+        if (overlay || sheet)
+            panel.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
+                [](Entity&) {});
 
         const std::string session = companion_open::focused_session(app);
         std::string title = "Companion";
@@ -172,7 +220,7 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                            .with_render_layer(kLayer)
                            .with_debug_name("companion_title_bar"));
         const bool roomy = w >= 430.0f;
-        const float controlsW = roomy ? 270.0f : 230.0f;
+        const float controlsW = sheet && !roomy ? 185.0f : roomy ? 270.0f : 230.0f;
         // The reference's 12 semibold. A raw 12 drew it at 9.3pt.
         label(ctx, bar.ent(), 1, "  " + title, std::max(60.0f, w - controlsW), kTitleH,
               theme::text_primary(), theme::type::chrome_points(12.0f),
@@ -181,16 +229,20 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
         const auto posture = [&](int id, const char* text, cc::Posture wanted,
                                  const char* dbg) {
             if (small_button(ctx, bar.ent(), id, text, record.posture == wanted, dbg)) {
-                record.posture = wanted;
+                record.move_to(wanted);
                 companion_open::persist(app);
             }
         };
         // Every posture stays reachable at 340pt; the words get shorter,
         // the choices don't disappear.
-        posture(2, roomy ? "Panel" : "Side", cc::Posture::Split, "companion_posture_split");
+        posture(2, sheet ? "Sheet" : roomy ? "Panel" : "Side", cc::Posture::Split,
+                "companion_posture_split");
         posture(3, "Stage", cc::Posture::Stage, "companion_posture_stage");
         posture(4, "Focus", cc::Posture::Focus, "companion_posture_focus");
-        if (!overlay)
+        // No pop-out beside a sheet: it's a second floating shape doing
+        // the same job, and the room belongs to the thread's name. Dock
+        // Companion still reaches the overlay from the menu or a chord.
+        if (!overlay && !sheet)
             posture(5, roomy ? "Pop out" : "Pop", cc::Posture::Overlay,
                     "companion_posture_overlay");
         if (small_button(ctx, bar.ent(), 6, roomy ? "Close" : "\xc3\x97", false,
@@ -228,7 +280,7 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
             chrome += kStripH;
         }
         app.companionContent = {true, x, y + chrome, w, std::max(40.0f, h - chrome), session,
-                                app.companionHost.pane};
+                                app.companionHost.pane, sheet};
 
         // A showing artifact whose bytes haven't landed. The container says
         // so, because the viewer has nothing to draw and a blank panel would
@@ -246,9 +298,10 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                   theme::type::SM, "companion_loading_artifact");
         }
 
-        // The divider, on a side pane. Dragging it is how a 340 inline pane
-        // becomes the 520 docked one, and the width is the conversation's
-        // own rather than the app's.
+        // The divider, on a side pane or its narrow sheet. Dragging it is
+        // how a 340 inline pane becomes the 520 docked one. It writes the
+        // conversation's own width, or the one shared width when the
+        // reader asked threads to share it.
         if (!overlay && record.posture == cc::Posture::Split) {
             auto grip = divider(ctx, mk(uiRoot, 8450), Axis::X,
                                 ComponentConfig{}
@@ -260,8 +313,9 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                                     .with_render_layer(kLayer + 1)
                                     .with_debug_name("companion_divider"));
             if (grip) {
-                record.width = std::clamp(record.width - grip.template as<float>(),
-                                          cc::kPanelMinWidth, 900.0f);
+                companion_open::set_preferred_width(
+                    record, companion_open::preferred_width(record) -
+                                grip.template as<float>());
                 divider_dirty_ = true;
             }
             const bool dragging = grip.ent().template has<afterhours::ui::HasDragListener>() &&

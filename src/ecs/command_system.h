@@ -187,12 +187,29 @@ inline void walk_journey(AppComponent& app, int delta) {
 // command system down (triage/global recording didn't). The palette and
 // shortcuts sheet keep their own toggle chord; an open artifact is not in
 // this list because Cmd+F/G belong to it.
+//
+// A narrow Companion sheet is in the list, with the panel's own chords
+// let through. It covers the conversation it belongs to, so a focus or
+// tab chord behind it could move the keyboard to another thread while
+// the sheet still named the first one -- exactly the silent retargeting
+// narrow layouts must not do. Find stays only when an artifact owns it;
+// searching the transcript behind the sheet would count unseen matches.
 inline bool command_blocked_by_sheet(const AppComponent& app,
                                      hanabi::shortcuts::Command command) {
     using C = hanabi::shortcuts::Command;
     if (app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
         app.globalRecording >= 0)
         return true;
+    if (app.companionHost.valid && app.companionHost.sheet && app.companionCovers) {
+        const bool panel = command == C::DockCompanion ||
+                           command == C::MaximizeCompanion ||
+                           command == C::ZoomIn || command == C::ZoomOut ||
+                           command == C::ZoomActual || command == C::Count;
+        const bool find = !app.viewerImagePath.empty() &&
+                          (command == C::FindInThread || command == C::FindNext ||
+                           command == C::FindPrevious);
+        if (!panel && !find) return true;
+    }
     if (app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
         app.showBugReport || app.showAuth || app.markupOpen)
         return true;
@@ -474,8 +491,17 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             if (auto* record = id.empty() ? nullptr : companion_open::record(app, id);
                 record != nullptr && record->open) {
                 using companion_container::Posture;
-                record->posture = record->posture == Posture::Overlay ? Posture::Split
-                                                                       : Posture::Overlay;
+                record->move_to(record->posture == Posture::Overlay ? Posture::Split
+                                                                    : Posture::Overlay);
+                companion_open::persist(app);
+            }
+            break;
+        }
+        case Command::MaximizeCompanion: {
+            const std::string id = conversation_on_screen(app);
+            if (auto* record = id.empty() ? nullptr : companion_open::record(app, id);
+                record != nullptr && record->open && record->showing() != nullptr) {
+                record->toggle_maximized();
                 companion_open::persist(app);
             }
             break;
@@ -605,6 +631,8 @@ inline hanabi::keybindings::Context keybinding_context(
     out.set("findFocus", find && field);
     out.set("panelOpen", (record != nullptr && record->open) ||
                              !app.viewerImagePath.empty());
+    out.set("panelSheet", app.companionHost.valid && app.companionHost.sheet &&
+                              app.companionCovers);
     out.set("viewerOpen", !app.viewerImagePath.empty());
     out.set("paletteOpen", app.paletteOpen);
     out.set("listCursor", !app.listCursorId.empty());
@@ -641,12 +669,15 @@ inline bool dispatch_extra(std::string_view id, AppComponent& app) {
         return true;
     }
     if (id == "focus_composer") {
+        if (app.companionHost.sheet && app.companionCovers) return false;
         app.request_composer_focus();
         app.refocusComposer = true;
         return true;
     }
     if (id == "show_row_menu") {
-        if (app.listCursorId.empty() || app.listCursorRectW <= 0.0f) return false;
+        if ((app.companionHost.sheet && app.companionCovers) ||
+            app.listCursorId.empty() || app.listCursorRectW <= 0.0f)
+            return false;
         app.close_row_menu();
         app.rowMenuOpen = true;
         app.rowMenuSessionId = app.listCursorId;
@@ -760,6 +791,8 @@ struct System : afterhours::System<> {
             const std::string id = conversation_on_screen(*app);
             const auto* record = id.empty() ? nullptr : companion_open::record(*app, id);
             enable(C::DockCompanion, record != nullptr && record->open);
+            enable(C::MaximizeCompanion, record != nullptr && record->open &&
+                                              record->showing() != nullptr);
             const int pane = app->clamp_pane(app->focusedPane);
             const int at = app->paneJourneyAt[pane];
             enable(C::Back, at > 0);

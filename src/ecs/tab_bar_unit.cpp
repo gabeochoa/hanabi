@@ -634,7 +634,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
         // in that exact strip, unless a close burst has frozen the widths
         // -- then the empty space is where the closed tabs were, and the
         // reader is still closing.
-        if (ctx.mouse.just_pressed && st.frozenCount == nTabs) {
+        if (ctx.mouse.just_pressed && !overlay_up(app) && st.frozenCount == nTabs) {
             const float tabsEnd = baseX + model::compute_content_width(nTabs, uniformW, gap);
             if (ctx.mouse.pos.x > tabsEnd && ctx.mouse.pos.x < stripRight &&
                 ctx.mouse.pos.y >= tabY && ctx.mouse.pos.y < tabY + tabH) {
@@ -686,7 +686,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             return o.valid() && o->has<Tab>() && o->get<Tab>().pinned;
         };
 
-        if (ctx.mouse.just_pressed && nTabs > 0) {
+        if (ctx.mouse.just_pressed && !overlay_up(app) && nTabs > 0) {
             // Which slot (scrolled layout) did we press over? Slots advance by
             // slotStride from baseX; only slots overlapping the visible strip
             // are pressable. (With scroll, tabs keep uniformW.)

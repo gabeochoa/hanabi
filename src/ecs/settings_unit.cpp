@@ -1064,6 +1064,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
         render_notify_kind_row(ctx, parent, "tasks_in_companion",
                                "settings_tasks_in_companion", Settings::get().get_tasks_in_companion(),
                                [](bool v) { Settings::get().set_tasks_in_companion(v); });
+    else if (id == "shared_panel_width")
+        render_notify_kind_row(ctx, parent, "shared_panel_width",
+                               "settings_shared_panel_width", Settings::get().get_shared_panel_width(),
+                               [](bool v) { Settings::get().set_shared_panel_width(v); });
     else if (id == "node_picker_kinds")
         render_notify_kind_row(ctx, parent, "node_picker_kinds",
                                "settings_node_picker_kinds", Settings::get().get_node_picker_kinds(),
@@ -1123,6 +1127,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                "Command-Option-Return sends now.";
     else if (id == "escape_stops") help = "Off, Esc clears the composer.";
     else if (id == "native_diffs") help = "Off, diffs open in your browser.";
+    else if (id == "shared_panel_width")
+        help = "Dragging one panel sets the width for every thread. Off, each thread keeps its own.";
     else if (id == "jump_latest") help = "Only if you left at the bottom.";
     else if (id == "tool_calls_in_chat")
         help = "Approvals, questions and errors always show.";
