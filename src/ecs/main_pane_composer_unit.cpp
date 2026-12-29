@@ -1984,12 +1984,38 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             .with_margin(Margin{}).with_padding(Padding{})
             .with_transparent_bg().with_roundness(0.0f)
             .with_debug_name(cname("composer_field_spacer")));
+    // A skill chip needs the session's catalog to know its name, so a
+    // draft that mentions one asks for it the way the slash menu does.
+    if (!openId.empty() &&
+        (replyDraft.find('/') != std::string::npos ||
+         hanabi::chips::skill_span_start(replyDraft))) {
+        auto& catalog = app.skillCatalogs[openId];
+        if (catalog.state == AppComponent::SkillCatalog::State::Unknown)
+            catalog.state = AppComponent::SkillCatalog::State::Pending;
+    }
+    const hanabi::chips::Known chipKnown =
+        replyDraft.empty() ? hanabi::chips::Known{}
+                           : composer_chips::known_for(app, openId, composerState);
+    // The draft and caret the field starts this frame with, so the edit
+    // it makes -- typing, a paste, a menu cut -- can be reconciled with
+    // the chips below rather than guessed at from the result alone.
+    const std::string draftBeforeField = replyDraft;
+    std::size_t caretBeforeField = composerState.composerCaret;
     auto composerEp = mk(inputWrap.ent(), 1);
     if (composerEp.first.get().has<afterhours::text_input::HasTextAreaState>()) {
         auto& st = composerEp.first.get().get<afterhours::text_input::HasTextAreaState>();
+        caretBeforeField = st.cursor_position;
         edit_actions::apply_pending(static_cast<int>(composerEp.first.get().id), st,
                                     replyDraft, edit_actions::app_clipboard());
-        if (st.text() != replyDraft) st.cursor_position = replyDraft.size();
+        if (st.text() != replyDraft) {
+            st.cursor_position =
+                composerState.pendingCaret >= 0
+                    ? std::min(static_cast<std::size_t>(composerState.pendingCaret),
+                               replyDraft.size())
+                    : replyDraft.size();
+            caretBeforeField = st.cursor_position;
+        }
+        composerState.pendingCaret = -1;
     }
     const hanabi::return_keys::Modifiers returnMods =
         hanabi::return_keys::current();
@@ -2353,6 +2379,168 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         paint_focus_wash(true);
     }
 
+    // INLINE CHIPS. The field just edited a plain string, so first the
+    // edit is reconciled with the tokens in it (deleting into a chip
+    // takes the chip, typing into one lands after it), then the caret
+    // steps out of any interior it may not stand in, and only then are
+    // the pills drawn -- over the field's own visual lines, measured
+    // with the field's own face, so a chip wraps and scrolls with the
+    // sentence instead of being laid out a second time here.
+    if (inputRes.ent().has<afterhours::text_input::HasTextAreaState>()) {
+        auto& st =
+            inputRes.ent().get<afterhours::text_input::HasTextAreaState>();
+        const auto reconciled = hanabi::chips::reconcile(
+            draftBeforeField, replyDraft, st.cursor_position, chipKnown);
+        if (reconciled.changed) {
+            replyDraft = reconciled.text;
+            st.storage.clear();
+            st.storage.insert(0, replyDraft);
+            st.cursor_position = std::min(reconciled.caret, replyDraft.size());
+            st.clear_selection();
+        }
+        const std::vector<hanabi::chips::Chip> draftChips =
+            hanabi::chips::parse(replyDraft, chipKnown);
+        if (!draftChips.empty() && st.is_focused) {
+            if (st.has_selection()) {
+                // A drag that ends inside a chip holds the whole chip,
+                // once, when the pointer lets go. Expanding every frame
+                // would also refuse to let a shift-arrow shrink past one.
+                if (ctx.mouse.just_released) {
+                    const auto [from, to] = hanabi::chips::expand_selection(
+                        draftChips, st.selection_start(), st.selection_end());
+                    const bool forward = st.cursor_position >= st.selection_start();
+                    st.selection_anchor = forward ? from : to;
+                    st.cursor_position = forward ? to : from;
+                }
+            } else if (!reconciled.changed) {
+                st.cursor_position = hanabi::chips::snap_caret(
+                    draftChips, st.cursor_position, caretBeforeField);
+            }
+        }
+        composerState.composerCaret =
+            std::min(st.cursor_position, replyDraft.size());
+        const float chipLineH = st.area_config.line_height > 0.0f
+                                    ? st.area_config.line_height
+                                    : composer_line_h();
+        int chipSlot = 0;
+        for (std::size_t ci = 0; ci < draftChips.size(); ++ci) {
+            const hanabi::chips::Chip& chip = draftChips[ci];
+            const std::string name =
+                chip.kind == hanabi::chips::Kind::Thread
+                    ? composer_chips::thread_name(app, chip)
+                    : std::string();
+            const std::vector<hanabi::chips::Piece> label =
+                hanabi::chips::pieces(replyDraft, chip, name);
+            const char* kindWord =
+                chip.kind == hanabi::chips::Kind::Quote ? "quote"
+                : chip.kind == hanabi::chips::Kind::Thread ? "thread"
+                : chip.kind == hanabi::chips::Kind::Skill ? "skill"
+                                                          : "file";
+            for (std::size_t row = 0; row < st.layout_cache.line_count();
+                 ++row) {
+                const auto& line = st.layout_cache.line(row);
+                const std::size_t from = std::max(chip.begin, line.source_offset);
+                const std::size_t to =
+                    std::min(chip.end, line.end_offset());
+                if (to <= from) continue;
+                const float rowY = composerFieldTop + composerGlyph.y +
+                                   static_cast<float>(row) * chipLineH -
+                                   st.scroll_offset_y;
+                // Rows the field has scrolled away don't draw over the
+                // shelf above it or the toolbar below.
+                if (rowY + chipLineH < composerFieldTop ||
+                    rowY > composerFieldTop + kFieldH)
+                    continue;
+                const std::string rowText =
+                    st.layout_cache.line_text(replyDraft, row);
+                const auto measure = [&st](std::string_view t) {
+                    return st.render_font_name.empty()
+                               ? theme::text_px(t, composer_font_px())
+                               : afterhours::ui::measure_text_line(
+                                     std::string(t), st.render_font_name,
+                                     st.render_font_size, 1.0f)
+                                     .x;
+                };
+                const std::size_t lineFrom = from - line.source_offset;
+                const std::size_t lineTo =
+                    std::min(to - line.source_offset, rowText.size());
+                const float x0 = composerGlyph.x +
+                                 measure(std::string_view(rowText).substr(0, lineFrom));
+                const float x1 = composerGlyph.x +
+                                 measure(std::string_view(rowText).substr(0, lineTo));
+                const float chipW = std::max(10.0f, x1 - x0 + 8.0f);
+                const float chipH = chipLineH + 2.0f;
+                std::string words = hanabi::chips::line_text(label, from, to);
+                const bool fileIcon =
+                    chip.kind == hanabi::chips::Kind::Attachment &&
+                    from == chip.begin;
+                const float textRoom = chipW - (fileIcon ? 20.0f : 7.0f);
+                words = hanabi::text::fit_to_width(
+                    words, textRoom, [&](const char* t) {
+                        return theme::text_px(t, composer_font_px());
+                    });
+                const theme::Color ground = theme::over_opacity(
+                    theme::accent(), theme::color::to_color(theme::roles().field),
+                    chip.kind == hanabi::chips::Kind::Quote ? 0.13 : 0.20);
+                const std::string spoken =
+                    std::string(kindWord) + " chip: " +
+                    (name.empty() ? chip.value : name) +
+                    (chip.comment.empty() ? "" : ", " + chip.comment);
+                auto pill = button(
+                    ctx, mk(inputWrap.ent(), 10 + chipSlot++),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(chipW), pixels(chipH)})
+                        .with_absolute_position()
+                        .with_translate(x0 - 4.0f, rowY - 4.0f)
+                        .with_margin(Margin{})
+                        .with_padding(Padding{})
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_skip_tabbing(true)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_render_layer(3)
+                        .with_on_draw_fg([words, ground, fileIcon,
+                                          px = composer_font_px()](
+                                             RectangleType r) {
+                            shell::draw_rounded(r, 6.0f, ground);
+                            float textX = r.x + 5.0f;
+                            if (fileIcon) {
+                                hanabi::icons::draw_at(
+                                    "paperclip", r.x + 9.0f,
+                                    r.y + r.height * 0.5f, 11.0f,
+                                    theme::accent());
+                                textX = r.x + 17.0f;
+                            }
+                            afterhours::draw_text(
+                                words.c_str(), textX, r.y + 4.0f, px,
+                                theme::text_primary());
+                        })
+                        .with_debug_name(cname(("composer_chip_" +
+                                                std::string(kindWord) + "_" +
+                                                std::to_string(ci))
+                                                   .c_str())));
+                hanabi::a11y::set_name(pill.ent(), spoken);
+                if (pill) {
+                    // A quote's click is its comment door; any other chip
+                    // is selected whole, which is what copying or deleting
+                    // it wants. There's no source to open from here that
+                    // the transcript doesn't open better.
+                    refocus_field();
+                    if (chip.kind == hanabi::chips::Kind::Quote &&
+                        chip.hasCommentSlot) {
+                        st.clear_selection();
+                        st.cursor_position = chip.commentEnd;
+                    } else {
+                        st.selection_anchor = chip.begin;
+                        st.cursor_position = chip.end;
+                    }
+                    composerState.composerCaret = st.cursor_position;
+                }
+            }
+        }
+    }
+
     const auto slash_context = [&](const api::OutgoingTarget& target) {
         hanabi::slash::Context c;
         const Pane& owner = app.panes[static_cast<std::size_t>(app.clamp_pane(target.pane_index))];
@@ -2463,6 +2651,31 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             menuRows = rank(all, replyDraft.substr(1));
         }
     }
+    // `$` anywhere in the sentence offers this session's skills, the
+    // way `/` at the start offers everything. A pick writes the skill's
+    // slash words where the `$query` stood, and the composer draws them
+    // as a chip; nothing about the send changes, because slash words are
+    // how the server invokes a skill. Only a ready catalog offers rows,
+    // for the same reason the slash menu won't list an unvouched name.
+    const std::optional<std::size_t> skillSpan =
+        slashChoosing ? std::nullopt
+                      : hanabi::chips::skill_span_start(replyDraft);
+    if (skillSpan) {
+        using namespace hanabi::slash_rank;
+        std::vector<Row> all;
+        int order = 0;
+        if (const auto it = app.skillCatalogs.find(openId);
+            it != app.skillCatalogs.end() &&
+            it->second.state == AppComponent::SkillCatalog::State::Ready)
+            for (std::size_t i = 0; i < it->second.rows.size(); ++i) {
+                const auto& e = it->second.rows[i];
+                if (e.kind == "command") continue;
+                all.push_back({Kind::Skill, e.name, e.argument_hint,
+                               e.description, "Skill", "",
+                               static_cast<int>(i), 0.0, order++});
+            }
+        menuRows = rank(all, replyDraft.substr(*skillSpan + 1));
+    }
     // `@` mentions share the menu (one list over one composer, one set of
     // keys), offered only when the draft is not a slash command.
     // Walked only when the draft (with an open `@`), the catalog or the
@@ -2508,7 +2721,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     if (!slashOpen) app.slashMenuIndex = 0;
     if (app.slashMenuIndex >= slashCount) app.slashMenuIndex = 0;
     app.slashMenuOpen = slashOpen;
-    app.mentionMenuOpen = slashOpen && !mentionRows.empty();
+    // The tail pickers (`@` threads, `$` skills) share this flag: Return
+    // belongs to whichever of them is up, not to the send.
+    app.mentionMenuOpen =
+        slashOpen && (!mentionRows.empty() || skillSpan.has_value());
     app.mentionMenuPane = paneIndex;
 
     // Writing to the field's own state as well as the draft: the widget
@@ -3105,9 +3321,12 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             // is done -- a finished mention wants nothing typed after it.
             const auto& row =
                 mentionRows[static_cast<std::size_t>(index - beforeMentions)];
+            // A chip token in the draft, the canonical URL on the wire
+            // (ui/context_chips.h): the reader sees the thread's name,
+            // and the title still never leaves this Mac.
             set_field(hanabi::mention::completed(
                 replyDraft, row.space ? hanabi::mention::space_reference(row.id)
-                                      : hanabi::mention::link_for(app.webBaseUrl, row.id)));
+                                      : composer_chips::thread_token_for(row.id, row.title)));
             app.slashDismissedFor = replyDraft;
             app.slashMenuOpen = false;
             app.mentionMenuOpen = false;
@@ -3140,6 +3359,12 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 set_field(hanabi::slash::completion(cmd));
                 composerState.slashArmed = true;
             }
+        } else if (skillSpan) {
+            // A `$` pick, mid-sentence: the slash words take the query's
+            // place and the sentence carries on after them.
+            set_field(hanabi::chips::skill_completed(replyDraft, row.name));
+            composerState.slashArmed = false;
+            app.slashNotice.clear();
         } else {
             // A skill or workspace command completes into the field.
             // Return then sends the words themselves, which is how the

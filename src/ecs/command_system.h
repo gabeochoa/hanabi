@@ -19,6 +19,9 @@
 #include "../ui/transcript_copy.h"
 #include "../util/clipboard.h"
 #include "companion_open.h"
+#include "composer_chips.h"
+#include "../ui/reply_quote.h"
+#include "../ui/text_select.h"
 #include "sidebar_buckets.h"
 #include "../ui/link_detect.h"
 #include <algorithm>
@@ -446,6 +449,45 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             }
             break;
         }
+        case Command::CopyThreadReference: {
+            // The chip token, not the URL and never the title: pasted into
+            // any composer it reads as this thread's name, and the send
+            // spells the canonical URL from the id.
+            const std::string id = conversation_on_screen(app);
+            if (id.empty()) break;
+            const api::SessionSummary* sum = app.find_summary(id);
+            const std::string token = composer_chips::thread_token_for(
+                id, sum == nullptr ? id : hanabi::mention::row_title(*sum));
+            hanabi::clipboard::set_text(token);
+            hanabi::test_hooks::record_clipboard_text(token);
+            app.raise_toast("Thread reference copied", "",
+                            AppComponent::ToastUndo::None);
+            break;
+        }
+        case Command::CiteSelection: {
+            // The selection as a quote chip at the caret, with the caret
+            // in its comment. A long or multi-line selection cites its
+            // opening the way the message Quote verb does; adding the
+            // whole thing to the chat is the strip button's job, and it
+            // still fences code and keeps every line.
+            std::string selection = hanabi::text_select::selected_text();
+            if (selection.empty()) selection = app.chatSelection;
+            if (selection.empty() || app.view != SmartView::Chat) break;
+            const std::string collapsed =
+                hanabi::reply_quote::collapsing_whitespace(selection);
+            std::string excerpt = collapsed;
+            if (collapsed.size() > 240) {
+                if (const auto line = hanabi::reply_quote::quoted_line(selection, {}))
+                    excerpt = *line;
+            }
+            if (excerpt.empty()) break;
+            const int pane = app.clamp_pane(app.focusedPane);
+            composer_chips::insert_quote(app, pane,
+                                         app.composer_target_for(pane), excerpt);
+            hanabi::text_select::clear();
+            app.chatSelection.clear();
+            break;
+        }
         case Command::ChooseModel:
             if (app.view == SmartView::Chat) app.modelPopoverOpen = !app.modelPopoverOpen;
             break;
@@ -750,6 +792,11 @@ struct System : afterhours::System<> {
             using C = hanabi::shortcuts::Command;
             enable(C::ExportAsMarkdown, conversation);
             enable(C::CopyConversation, conversation);
+            enable(C::CopyThreadReference, conversation);
+            enable(C::CiteSelection,
+                   app->view == SmartView::Chat &&
+                       (!app->chatSelection.empty() ||
+                        !hanabi::text_select::selected_text().empty()));
             enable(C::ChooseModel, app->view == SmartView::Chat);
             enable(C::PreviousDay, conversation);
             enable(C::NextDay, conversation);

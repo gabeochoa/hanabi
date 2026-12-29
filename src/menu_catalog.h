@@ -90,14 +90,26 @@ inline const std::vector<Menu>& menus() {
                         sys("Redo", "redo:",
                             {key::Z, static_cast<std::uint8_t>(CommandModifier |
                                                                ShiftModifier)}),
-                        sep(), sys("Cut", "cut:", {key::X, CommandModifier}),
+                        sep(),
+                        sys("Cut", "cut:", {key::X, CommandModifier}),
                         sys("Copy", "copy:", {key::C, CommandModifier}),
                         sys("Paste", "paste:", {key::V, CommandModifier}),
-                        sys("Select All", "selectAll:", {key::A, CommandModifier}), sep(),
-                        cmd(Command::FindInThread), cmd(Command::FindNext),
-                        cmd(Command::FindPrevious), sep(), cmd(Command::PreviousDay),
-                        cmd(Command::NextDay), cmd(Command::PreviousTurn),
-                        cmd(Command::NextTurn), sep(), cmd(Command::ChooseModel)}});
+                        sys("Select All", "selectAll:", {key::A, CommandModifier}),
+                        sep(),
+                        cmd(Command::FindInThread),
+                        cmd(Command::FindNext),
+                        cmd(Command::FindPrevious),
+                        sep(),
+                        cmd(Command::PreviousDay),
+                        cmd(Command::NextDay),
+                        cmd(Command::PreviousTurn),
+                        cmd(Command::NextTurn),
+                        sep(),
+                        cmd(Command::CopyThreadReference),
+                        cmd(Command::CiteSelection),
+                        sep(),
+                        cmd(Command::ChooseModel),
+                       }});
         Menu view{"View",
                   {cmd(Command::OpenPalette), cmd(Command::CatchUp),
                    cmd(Command::LiveAgents), cmd(Command::SearchSessions),
@@ -215,6 +227,8 @@ inline std::string_view purpose_of(Command c) {
         case C::NewTask:
         case C::ExportAsMarkdown:
         case C::CopyConversation:
+        case C::CopyThreadReference:
+        case C::CiteSelection:
         case C::ArchiveCurrentConversation:
         case C::SettleThread:
         case C::FindInThread:

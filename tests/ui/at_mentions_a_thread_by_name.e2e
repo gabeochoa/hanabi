@@ -1,7 +1,8 @@
 # `@` in the composer points the message at another thread by name (the
 # reference's 0.8.4): a picker of threads ranked by how their names answer the
-# query, and a pick writes the thread's web URL -- the id, never the title --
-# with a space after it. An @ inside a word (an address) opens nothing, and
+# query, and a pick writes a chip token for the thread -- the id, never the
+# title, which is resolved for the screen only -- with a space after it. The
+# send spells the thread's canonical web URL from that id. An @ inside a word (an address) opens nothing, and
 # Escape puts the picker away without touching the words. Sent, the
 # reference reads as a link in the bubble and opens its thread in a tab.
 #
@@ -24,7 +25,8 @@ assert_ui mention_title_0 text="profiling the disk"
 
 key ENTER
 wait_frames 8
-expect_input_text composer_reply_input "see https://web.example.test/chat/r5 "
+expect_draft_contains see [thread:r5
+assert_ui composer_chip_thread_0 hidden=false
 expect_no_ui slash_menu
 
 # A bare @ lists threads; the one this draft already names keeps its row,
@@ -35,7 +37,8 @@ assert_ui mention_title_0 text="two workers still out"
 key ESCAPE
 wait_frames 6
 expect_no_ui slash_menu
-expect_input_text composer_reply_input "see https://web.example.test/chat/r5 and @two"
+expect_draft_contains and @two
+assert_ui composer_chip_thread_0 hidden=false
 
 # Send it: the URL in the sent bubble is a link to its thread, and a click
 # opens that thread here rather than in a browser.

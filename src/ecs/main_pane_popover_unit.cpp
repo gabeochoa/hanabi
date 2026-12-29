@@ -1647,7 +1647,12 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
         // reference's click-the-card-to-mark-up; Issues iss-xxxx).
         if (thumb && image) app.open_markup(target, i, att.path);
 
-        div(ctx, mk(chip.ent(), 2),
+        // The name is the door into the sentence: pressing it puts a
+        // reference to this file at the caret, so a message can say
+        // which part of it a file belongs to. Staging a file doesn't
+        // insert anything by itself -- the band already says it's going,
+        // and a draft shouldn't sprout tokens nobody asked for.
+        auto nameButton = button(ctx, mk(chip.ent(), 2),
             ComponentConfig{}
                 .with_label(att.name)
                 // Thumb, its gap, the remove control, and the chip's
@@ -1661,7 +1666,14 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
                 .with_debug_name("attach_name_" + idx));
+        hanabi::a11y::set_name(nameButton.ent(),
+                               "Insert " + att.name + " in the message");
+        if (nameButton)
+            composer_chips::insert(app, target.pane_index, target,
+                                   hanabi::chips::file_token(att.name), -1);
 
         auto x = button(ctx, mk(chip.ent(), 3),
             ComponentConfig{}
@@ -1765,7 +1777,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
     // A refusal is the shelf sentence above; saying it again under
     // the chips was two notices for one file.
     const std::string note = (canAttach
-                                        ? "Ready to send · 5 files max"
+                                        ? "Ready to send · click a name to put it in the message"
                                         : "Text will send; files stay in the composer on this backend");
     div(ctx, mk(strip.ent(), 2),
         ComponentConfig{}
@@ -1780,6 +1792,15 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
             .with_debug_name("composer_attach_note"));
 
     if (removeAt >= 0) {
+        // Its references in the sentence go with it, while the name is
+        // still a staged one the parser can see.
+        state.replyDraft = hanabi::chips::without_file(
+            state.replyDraft,
+            composer_chips::known_for(app, target.session_id, state),
+            attachments[static_cast<std::size_t>(removeAt)].name);
+        state.pendingCaret =
+            static_cast<long long>(std::min(state.composerCaret,
+                                            state.replyDraft.size()));
         api::disk_cache::remove_retained_attachment(
             attachments[static_cast<std::size_t>(removeAt)]);
         attachments.erase(attachments.begin() + removeAt);

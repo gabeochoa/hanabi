@@ -76,6 +76,12 @@ enum class Command : int {
     About,
     ExportAsMarkdown,
     CopyConversation,
+    // Edit > Copy Thread Reference / Cite Selection in Composer.
+    // Unassigned: the chord a reader would expect for the first already
+    // copies the whole conversation, and the second only means anything
+    // while text is selected. Either takes a key in Settings.
+    CopyThreadReference,
+    CiteSelection,
     ChooseModel,
     PreviousDay,
     NextDay,
@@ -459,6 +465,16 @@ inline constexpr std::array<Definition,
          "Copy Conversation",
          "File",
          {afterhours::keys::C, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
+        {Command::CopyThreadReference,
+         "copy_thread_reference",
+         "Copy Thread Reference",
+         "Edit",
+         {},},
+        {Command::CiteSelection,
+         "cite_selection",
+         "Cite Selection in Composer",
+         "Edit",
+         {},},
         {Command::ChooseModel,
          "choose_model",
          "Choose Model\xe2\x80\xa6",
@@ -665,12 +681,21 @@ inline constexpr std::array<Definition,
 // and unique; these are empty on purpose until the user records one.
 inline constexpr bool unassigned_by_default(Command command) {
     return command == Command::ArchiveCurrentConversation ||
-           command == Command::ReportBug || command == Command::SearchThreads ||
-           command == Command::About || command == Command::ToggleCompanion ||
-           command == Command::DockCompanion || command == Command::CatchUp ||
-           command == Command::LiveAgents || command == Command::OpenWelcome ||
-           command == Command::ToggleWebPanel ||
-           command == Command::PreviousTurn || command == Command::NextTurn;
+           command == Command::ReportBug ||
+           command == Command::PreviousTurn ||
+           command == Command::NextTurn ||
+           command == Command::SearchThreads ||
+           command == Command::About ||
+           command == Command::ToggleCompanion ||
+           command == Command::CopyThreadReference ||
+           command == Command::CiteSelection ||
+           command == Command::DockCompanion ||
+           command == Command::CatchUp ||
+           command == Command::LiveAgents ||
+           command == Command::OpenWelcome ||
+           command == Command::ToggleWebPanel;
+           command == Command::CopyThreadReference ||
+           command == Command::CiteSelection;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;

@@ -171,6 +171,13 @@ struct PaneState {
     // paste of a long log isn't rescanned every frame.
     std::string secretScanned;
     bool secretScanDone = false;
+    // Where the caret stood when this composer last drew, and where an
+    // outside insertion wants it next. The quote verb and the cite
+    // command run away from the field, but a chip belongs at the caret
+    // rather than wherever the draft happens to end, and a fresh quote
+    // wants the caret in its comment. -1 is no request.
+    std::size_t composerCaret = 0;
+    long long pendingCaret = -1;
     float attachmentLayoutHeight = 0.0f;
     int attachmentLayoutGrace = 0;
 

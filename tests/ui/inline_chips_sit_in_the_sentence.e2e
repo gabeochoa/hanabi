@@ -1,0 +1,60 @@
+# A quote, another thread, a skill and a staged file sit in one sentence
+# as chips at the caret, in the order the sentence needs them. Each one
+# arrives through its own real door -- the message Quote verb, the @
+# picker, the $ skill picker, the staged file's name -- because a chip
+# typed by hand as a token would prove the parser and nothing else.
+#
+# The caret and Backspace keep a chip whole: clicking one selects it, and
+# deleting that selection takes the token rather than its bracket.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WEB_BASE_URL=https://web.example.test/chat HANABI_ATTACH_DEMO=tests/fixtures/attachments/sample.png
+
+require_thread t2
+wait_frames 20
+mouse_move 900 160
+wait_frames 4
+click_ui msg_quote_btn
+wait_frames 8
+type "why this one?"
+wait_frames 8
+key END
+wait_frames 4
+type "with @prof"
+wait_frames 10
+key ENTER
+wait_frames 8
+type "and run $code"
+wait_frames 20
+assert_ui slash_skill_code-review hidden=false
+key ENTER
+wait_frames 8
+type "over "
+wait_frames 6
+click_ui attach_name_0
+wait_frames 10
+
+assert_ui composer_chip_quote_0 hidden=false
+assert_ui composer_chip_thread_1 hidden=false
+assert_ui composer_chip_skill_2 hidden=false
+assert_ui composer_chip_file_3 hidden=false
+expect_draft_contains [thread:r5
+expect_draft_contains /code-review over [file:sample.png]
+expect_no_ui slash_menu
+
+# A price in a sentence doesn't summon the skill picker.
+type "for $5 today"
+wait_frames 8
+expect_no_ui slash_menu
+
+# Clicking the thread chip selects the whole token, and Backspace takes
+# the chip -- not the bracket, which would leave it lying in the
+# sentence as prose. The other chips renumber and stay.
+click_ui composer_chip_thread_1
+wait_frames 6
+key BACKSPACE
+wait_frames 8
+expect_no_ui composer_chip_thread_1
+assert_ui composer_chip_quote_0 hidden=false
+assert_ui composer_chip_skill_1 hidden=false
+assert_ui composer_chip_file_2 hidden=false

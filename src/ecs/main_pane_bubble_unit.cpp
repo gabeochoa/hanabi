@@ -127,14 +127,12 @@ void MainPaneSystem::message_actions(UIContext<InputAction>& ctx, Entity& turn, 
             Entity& q = verb(15,"msg_quote_btn"+paneSuffix,"Quote in composer",false,
                 [](RectangleType r, theme::Color c){ draw_quote_action(r,c); });
             if (q.get<afterhours::ui::HasClickListener>().down) {
-                if (const auto seed=hanabi::reply_quote::seed(rawText,handles)) {
-                    const std::string& draftKey=pane->openSession->summary.id;
-                    auto& cs=model::pane_states().touch(model::pane_key(paneIndex,draftKey));
-                    cs.replyDraft=*seed+cs.replyDraft;
-                    api::disk_cache::save_draft(model::persisted_reply_key(paneIndex,draftKey),cs.replyDraft);
-                    cs.persistedReplyDraft=cs.replyDraft;
-                    app->focusedPane=paneIndex; app->request_composer_focus();
-                }
+                // The opening line as a chip at the caret, not a quoted
+                // line parked over whatever was already typed. The caret
+                // lands in the chip's comment, which is where the reader
+                // was going to type next anyway.
+                if (const auto line=hanabi::reply_quote::quoted_line(rawText,handles))
+                    composer_chips::insert_quote(*app,paneIndex,app->composer_target_for(paneIndex),*line);
             }
         }
         if (!isUser && msg) {

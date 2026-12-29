@@ -15699,3 +15699,19 @@ CLASS: TEXT / WRONG
 **Cost of the workaround.** The app reads Sokol's private pools and replaces its uniform rings, so a pin that moves a field breaks this file at compile time. That's the right way for it to break, and it's still a consumer maintaining a piece of the backend. The live resize also needs the third drawable back for its length -- with two throughout, the resize gate painted 182 of 362 applied sizes and lagged the window by 5 points -- so the app raises and lowers the count around a drag, which is a policy the backend could state once.
 
 CLASS: GRAPHICS / PERF
+
+<a id="gap-675"></a>
+
+### #675 — the text area edits a plain string: no object runs, so a chip in a sentence reserves its token's width
+
+**Class:** TEXT / MISSING (cc889090. Read-only text has priced inline objects -- `TextSpan` carries one and `text_selection.h` wraps it as one box that a line break can't keep half of. The editor has none of that: `text_area.h` lays out `state.text()` through `layout_cache.rebuild` with a plain string measure, places the caret and selection bands from byte offsets in that string, and its clipboard, undo and deletion paths all work on the same bytes. There's no span the caller can declare atomic, priced differently from its bytes, or drawn by somebody else.)
+
+**What happens.** A composer chip -- a quote, another thread, a skill, a staged file -- has to be text in the draft if the field is to wrap, scroll, select and copy it with everything around it. Hanabi makes it a readable token and draws a pill over the token's span on the field's own visual lines, which works, and the bill is width: the chip reserves its token's room even when its label is shorter, a short thread id needs non-breaking spaces in the token before its title fits, and a long quote flows over lines the way highlighted text does rather than standing as one box. Keeping the chip whole is app work too. The field's Backspace takes a closing bracket, its arrows walk through a token nobody can see, and a drag selects half of one, so the composer reconciles the one edit the field just made and snaps the caret out of interiors after the fact. Undo is the seam that shows: the widget's snapshots hold the bytes it edited, not the reconciled ones, so undoing a chip deletion can hand back the bracket the reconcile refused to leave behind.
+
+**What was wanted.** Object runs in the editor, the way read-only text already has them. The caller declares byte ranges that are atomic, with a width in ems and a drawing callback; wrapping prices each range as one box, the caret steps over it, selection expands to it, deletion takes it whole, and clipboard and undo keep carrying the underlying bytes, so an app's token still round-trips through a paste. An editable sub-range inside an object -- a quote chip's comment is the case here -- can follow, but atomic ranges alone would remove the reconcile, the caret snapping and the padding.
+
+**Hanabi reference.** `src/ui/context_chips.h` is the token model, the edit reconcile and the caret rules, held by `tests/unit/test_context_chips.cpp`; the composer's chip block in `src/ecs/main_pane_composer_unit.cpp` draws the pills over `layout_cache` lines measured with the field's own face.
+
+**Cost of the workaround.** Chips are wider than their labels and a long quote isn't one box, which a reader can see. The app also owns editing rules the widget should own, so every field that wants a chip pays for them again, and an upstream change to how the field deletes or selects can quietly stop matching the reconcile's reading of an edit.
+
+CLASS: TEXT / MISSING

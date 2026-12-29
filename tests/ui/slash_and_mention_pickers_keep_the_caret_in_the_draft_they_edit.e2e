@@ -40,9 +40,11 @@ wait_frames 10
 assert_ui mention_title_0 text="profiling the disk"
 key ENTER
 wait_frames 10
-expect_input_text composer_reply_input "see https://web.example.test/chat/r5 "
+expect_draft_contains see [thread:r5
+assert_ui composer_chip_thread_0 hidden=false
 expect_no_ui slash_menu
 expect_focused composer_reply_input
 type "please"
 wait_frames 6
-expect_input_text composer_reply_input "see https://web.example.test/chat/r5 please"
+expect_draft_contains please
+assert_ui composer_chip_thread_0 hidden=false
