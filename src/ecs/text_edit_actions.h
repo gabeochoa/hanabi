@@ -12,6 +12,10 @@
 #include "../edit_verbs.h"
 #include "../util/clipboard.h"
 
+namespace ecs {
+struct AppComponent;
+}
+
 namespace ecs::edit_actions {
 
 using hanabi::EditVerb;
@@ -153,5 +157,16 @@ bool perform_on(State& s, EditVerb verb, const Clipboard& clip) {
     }
     return false;
 }
+
+// Route one edit verb to whoever owns it right now, including an image
+// on the pasteboard for a real composer. Defined beside the chords that
+// first needed it (text_edit_chords_system.h); declared here so the
+// composer's context menu can send its Cut and Paste through the same
+// door instead of growing a second one that forgets the image.
+EditOwner perform(AppComponent& app, EditVerb verb);
+// Stage an image on the pasteboard as an attachment, or refuse it in
+// words. True when there was one either way, so a caller holding the
+// field itself only pastes text when this says no.
+bool paste_image_if_any(AppComponent& app);
 
 }

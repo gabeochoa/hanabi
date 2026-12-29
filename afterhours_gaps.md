@@ -15699,3 +15699,19 @@ CLASS: TEXT / WRONG
 **Cost of the workaround.** The app reads Sokol's private pools and replaces its uniform rings, so a pin that moves a field breaks this file at compile time. That's the right way for it to break, and it's still a consumer maintaining a piece of the backend. The live resize also needs the third drawable back for its length -- with two throughout, the resize gate painted 182 of 362 applied sizes and lagged the window by 5 points -- so the app raises and lowers the count around a drag, which is a policy the backend could state once.
 
 CLASS: GRAPHICS / PERF
+
+<a id="gap-680"></a>
+
+### #680 — a text area gives its caller no say in a keystroke, and no way to claim Tab
+
+**Class:** INPUT / MISSING (cc889090. `text_area` at `plugins/ui/text_input/text_area.h:602` drains the character queue itself, deletes the selection and inserts; at :625 it turns Return into a newline or a submit. The listener it calls afterwards reports a submit and nothing else, so there's no before-input hook, no replacement text a caller can answer with, and no spelling or context-menu surface on the widget. Tab is the same shape one level up: `process_tabbing` moves focus on `WidgetNext` whatever the focused field wanted the key for, with no claim a widget or its caller can make. #680 rather than the next free number because open branches have already claimed the next number three times over.)
+
+**What happens.** A markdown composer couldn't continue a list, wrap a selection in the marker typed over it, or nest an item with Tab, and none of those is exotic — they're what every editor a person has used does with those keys. The app can recognise the ordinary edit after the fact and answer for it, which works and keeps undo in one step, but only for edits it can recognise exactly: a frame that brought in several characters stands as the widget left it, and Tab still traverses the focus before the app takes the caret back, so the ring moves for a frame. `with_max_lines` belongs in this entry too, because it reads like the rows a field shows and caps the text instead (:145 into `insert_newline`); a six-row composer quietly refused a seventh line until the caller stopped asking.
+
+**What was wanted.** One hook the widget consults before it applies a character run or a newline — the text, the selection and what's arriving, answering with the edit to make or nothing to leave it alone — plus a way for the focused field to claim Tab for that frame, and `with_max_lines` split into the two things it currently means. Spelling belongs beside them: the widget knows the word under the pointer through its own layout cache, and a platform checker behind that would save every consumer the same seam.
+
+**Hanabi reference.** `src/ui/composer_editing.h` holds the manners as pure functions, `src/ecs/main_pane_composer_unit.cpp` recognises the widget's edit and applies them, and `src/spelling.h` asks the system checker through `src/native_extras.mm`.
+
+**Cost of the workaround.** An exact-match recogniser for somebody else's edit, which a pin that changes how the widget applies a keystroke breaks silently — the feature stops rather than the build. Tab's half costs a focus traversal and a restore every time a list nests.
+
+CLASS: INPUT / MISSING

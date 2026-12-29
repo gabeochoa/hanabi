@@ -48,6 +48,7 @@
 #include "native_e2e_guard.h"
 #include "native_extras.h"
 #include "paste_image.h"
+#include "spelling.h"
 #include "util/notify_events.h"
 
 // Debug-only native logging. The hotkey register/unregister fires on EVERY
@@ -2217,6 +2218,124 @@ int native_pick_attachments(void) {
         return accepted;
     }
 }
+
+// ---- spelling (src/spelling.h) --------------------------------------------
+
+namespace hanabi::spelling {
+namespace {
+
+// One document tag for the run, so Ignore Spelling means what it means
+// in a native field: this app, this session, and nothing written down.
+NSInteger document_tag() {
+    static const NSInteger tag = [NSSpellChecker uniqueSpellDocumentTag];
+    return tag;
+}
+
+NSString* ns_string(std::string_view text) {
+    return [[[NSString alloc] initWithBytes:text.data()
+                                      length:text.size()
+                                    encoding:NSUTF8StringEncoding]
+        autorelease];
+}
+
+std::size_t byte_offset(NSString* text, NSUInteger utf16) {
+    return [[text substringToIndex:utf16]
+        lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+}
+
+}  // namespace
+
+std::optional<Word> misspelled_at(std::string_view draft, std::size_t offset) {
+    if (draft.empty()) return std::nullopt;
+    offset = std::min(offset, draft.size());
+    // A pasted log shouldn't make a right-click wait on the whole of it.
+    // The window keeps whole lines around the offset, which is also the
+    // context language identification wants; ordinary drafts go whole.
+    std::size_t window = 0;
+    std::string_view text = draft;
+    if (draft.size() > 16384) {
+        window = offset > 4096 ? draft.rfind('\n', offset - 4096) : 0;
+        window = window == std::string_view::npos ? 0 : window + (window > 0);
+        std::size_t stop = draft.find('\n', std::min(draft.size(), offset + 4096));
+        if (stop == std::string_view::npos) stop = draft.size();
+        text = draft.substr(window, stop - window);
+    }
+    const std::size_t at = offset - window;
+    @autoreleasepool {
+        NSString* whole = ns_string(text);
+        if (whole == nil) return std::nullopt;
+        NSSpellChecker* checker = [NSSpellChecker sharedSpellChecker];
+        NSOrthography* orthography = nil;
+        // No language named, on purpose. Unified checking reads the
+        // person's own spellchecking languages and, when they've left
+        // automatic identification on, picks among them per draft --
+        // the older checkSpellingOfString: would use whatever single
+        // language was last set instead.
+        NSArray<NSTextCheckingResult*>* results =
+            [checker checkString:whole
+                           range:NSMakeRange(0, [whole length])
+                           types:NSTextCheckingTypeSpelling |
+                                 NSTextCheckingTypeOrthography
+                         options:nil
+            inSpellDocumentWithTag:document_tag()
+                     orthography:&orthography
+                       wordCount:nil];
+        const NSTextCheckingResult* trailing = nil;
+        for (NSTextCheckingResult* result in results) {
+            if (result.resultType != NSTextCheckingTypeSpelling) continue;
+            const std::size_t start = byte_offset(whole, result.range.location);
+            const std::size_t end =
+                byte_offset(whole, NSMaxRange(result.range));
+            if (at >= start && at < end) {
+                Word out;
+                out.start = window + start;
+                out.end = window + end;
+                NSString* language = [checker languageForWordRange:result.range
+                                                           inString:whole
+                                                        orthography:orthography];
+                if (language != nil) out.language = [language UTF8String];
+                for (NSString* guess in
+                     [checker guessesForWordRange:result.range
+                                          inString:whole
+                                          language:language
+                             inSpellDocumentWithTag:document_tag()]) {
+                    if (out.suggestions.size() >= 5) break;
+                    out.suggestions.emplace_back([guess UTF8String]);
+                }
+                return out;
+            }
+            if (at == end) trailing = result;
+        }
+        // The caret just after the word, which is where typing leaves it.
+        // Rechecked through the same path rather than a second copy of it.
+        if (trailing != nil && at > 0) {
+            auto out = misspelled_at(text, at - 1);
+            if (out) {
+                out->start += window;
+                out->end += window;
+            }
+            return out;
+        }
+        return std::nullopt;
+    }
+}
+
+void ignore(std::string_view word) {
+    if (word.empty()) return;
+    @autoreleasepool {
+        [[NSSpellChecker sharedSpellChecker] ignoreWord:ns_string(word)
+                                   inSpellDocumentWithTag:document_tag()];
+    }
+}
+
+void learn(std::string_view word) {
+    if (word.empty()) return;
+    @autoreleasepool {
+        [[NSSpellChecker sharedSpellChecker] learnWord:ns_string(word)];
+    }
+}
+
+}  // namespace hanabi::spelling
 
 // ---- clipboard ------------------------------------------------------------
 

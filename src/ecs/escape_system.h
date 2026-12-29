@@ -54,7 +54,7 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
                  ((app->boards.catchOpen && app->boards.catchKeyboard) ||
                   (app->boards.liveOpen && app->boards.liveKeyboard)))
             app->escape = EscapeIntent::CloseBoardPanel;
-        else if (app->rowMenuOpen || app->messageMenuOpen ||
+        else if (app->rowMenuOpen || app->messageMenuOpen || app->composerMenuOpen ||
                  (find_singleton<TabStripComponent>() &&
                   find_singleton<TabStripComponent>()->menuOpen))
             app->escape = EscapeIntent::CloseContextMenu;

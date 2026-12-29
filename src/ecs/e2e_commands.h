@@ -3110,6 +3110,7 @@ struct HandleNativeMenuWalkCommand
         if (const ecs::AppComponent* app = app_component()) {
             if (app->nativeRowMenu.open()) return &app->nativeRowMenu;
             if (app->nativeMessageMenu.open()) return &app->nativeMessageMenu;
+            if (app->nativeComposerMenu.open()) return &app->nativeComposerMenu;
         }
         if (auto* strip = ecs::find_singleton<ecs::TabStripComponent>())
             if (strip->nativeMenu.open()) return &strip->nativeMenu;
@@ -3216,6 +3217,10 @@ struct HandleNativeMenuInjectCommand
                 if (scope.empty() && app->nativeMessageMenu.open()) {
                     scope = app->nativeMessageMenu.scope;
                     openState = &app->nativeMessageMenu;
+                }
+                if (scope.empty() && app->nativeComposerMenu.open()) {
+                    scope = app->nativeComposerMenu.scope;
+                    openState = &app->nativeComposerMenu;
                 }
             }
             if (scope.empty())

@@ -13,7 +13,7 @@ inline hanabi::activate::Surfaces activate_surfaces(const AppComponent& app,
     hanabi::activate::Surfaces out;
     out.palette = app.paletteOpen;
     out.sidebarSearch = app.searchFieldFocused;
-    out.contextMenu = app.rowMenuOpen || app.messageMenuOpen || tabMenuOpen;
+    out.contextMenu = app.rowMenuOpen || app.messageMenuOpen || app.composerMenuOpen || tabMenuOpen;
     // Sheets that own Enter by doing nothing with it: the view editor and
     // Space settings save through buttons, so Enter must not fall through
     // to the list or the draft behind them.
@@ -50,7 +50,7 @@ struct ActivateSystem : afterhours::System<UIContext<InputAction>> {
         const bool right = hanabi::keys::pressed(hanabi::keys::kRight);
         if (left != right) {
             const auto* lateralStrip = find_singleton<TabStripComponent>();
-            if (app->rowMenuOpen || app->messageMenuOpen ||
+            if (app->rowMenuOpen || app->messageMenuOpen || app->composerMenuOpen ||
                 (lateralStrip != nullptr && lateralStrip->menuOpen))
                 app->menuLateral = right ? 1 : -1;
         }

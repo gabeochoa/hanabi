@@ -1,0 +1,92 @@
+# Return inside a list writes the next item at the same depth, Tab nests
+# the item the caret is in, and Return on the empty item that follows
+# steps back out. One press is one undo step throughout: the widget
+# pushed its snapshot before it deleted anything, and the manners in
+# src/ui/composer_editing.h don't push a second one, so undo never
+# lands on the bare newline in between.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+click_ui composer_reply_input
+wait_frames 6
+type "- fruit"
+key SHIFT+ENTER
+wait_frames 6
+expect_input_text composer_reply_input "- fruit\n- "
+type "pears"
+key TAB
+wait_frames 10
+expect_input_text composer_reply_input "- fruit\n  - pears"
+key SHIFT+ENTER
+wait_frames 6
+expect_input_text composer_reply_input "- fruit\n  - pears\n  - "
+type "plums"
+key SHIFT+ENTER
+wait_frames 6
+# The empty nested item comes out a level, and the next Return leaves
+# the list where it stands instead of writing another empty item.
+key SHIFT+ENTER
+wait_frames 6
+expect_input_text composer_reply_input "- fruit\n  - pears\n  - plums\n- "
+key SHIFT+ENTER
+wait_frames 6
+expect_input_text composer_reply_input "- fruit\n  - pears\n  - plums\n"
+type "done"
+wait_frames 6
+expect_input_text composer_reply_input "- fruit\n  - pears\n  - plums\ndone"
+
+# A ticked task begets an unticked one, and undo takes the whole
+# keystroke back at once.
+key CMD+A
+type "- [x] water the plants"
+key SHIFT+ENTER
+wait_frames 6
+expect_input_text composer_reply_input "- [x] water the plants\n- [ ] "
+key CMD+Z
+wait_frames 6
+expect_input_text composer_reply_input "- [x] water the plants"
+key CMD+SHIFT+Z
+wait_frames 6
+expect_input_text composer_reply_input "- [x] water the plants\n- [ ] "
+
+# Shift-Tab brings a nested item back out, and the caret is still in
+# the field afterwards -- typing lands where it was.
+key CMD+A
+type "  - nested"
+key SHIFT+TAB
+wait_frames 10
+type "!"
+wait_frames 6
+expect_input_text composer_reply_input "- nested!"
+
+# Return in ordinary prose is still just a newline, and Tab in prose
+# still walks the focus: the composer claims neither key where nesting
+# doesn't mean anything.
+key CMD+A
+type "a sentence"
+key SHIFT+ENTER
+type "another"
+wait_frames 6
+expect_input_text composer_reply_input "a sentence\nanother"
+
+# A draft runs past the rows on screen. The box clamps at six rows and
+# the field scrolls inside it; the sixth line used to be where Return
+# stopped doing anything at all.
+key CMD+A
+type "one"
+key SHIFT+ENTER
+type "two"
+key SHIFT+ENTER
+type "three"
+key SHIFT+ENTER
+type "four"
+key SHIFT+ENTER
+type "five"
+key SHIFT+ENTER
+type "six"
+key SHIFT+ENTER
+type "seven"
+key SHIFT+ENTER
+type "eight"
+wait_frames 16
+expect_input_text composer_reply_input "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight"
+assert_ui composer_input_wrap h=102

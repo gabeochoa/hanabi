@@ -282,6 +282,7 @@ inline void clear_backend_state(AppComponent& app) {
 
     app.rowMenuOpen = false;
     app.messageMenuOpen = false;
+    app.close_composer_menu();
     app.dismiss_toast();
     app.renameOpen = false;
     app.renameSessionId.clear();
