@@ -25,6 +25,7 @@ enum class Role {
     Field,
     Checkbox,
     Heading,
+    Text,
 };
 
 inline const char* role_name(Role r) {
@@ -39,6 +40,7 @@ inline const char* role_name(Role r) {
         case Role::Field: return "field";
         case Role::Checkbox: return "checkbox";
         case Role::Heading: return "heading";
+        case Role::Text: return "text";
     }
     return "";
 }

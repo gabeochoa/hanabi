@@ -1,0 +1,17 @@
+# The document holds the rows the ledger built, and says so by moving.
+# A long thread opens at its end, so its first question isn't in the
+# document; jumping to the start brings that question in and lets the
+# end go. Nothing here parses a whole thread to answer for a viewport.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIG_TRANSCRIPT=1 HANABI_OPEN=rbig
+require_thread rbig
+wait_frames 20
+expect_document "Follow-up question #39:"
+expect_no_document "Follow-up question #0:"
+click_ui pane_header_jump
+wait_frames 20
+expect_document "Follow-up question #0:"
+expect_no_document "Follow-up question #39:"
+# A list in the reply at the top keeps its items and its numbering.
+expect_document "list List,"
+expect_document "1. Pulled the trace and diffed it against the baseline."

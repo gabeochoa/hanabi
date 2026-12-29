@@ -12,6 +12,7 @@
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
 #include "main_pane_system.h"
+#include "transcript_document_geometry.h"
 
 namespace ecs {
 
@@ -1197,6 +1198,13 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
                 hanabi::mprobe::expect("turn#" + std::to_string(r),
                                        led.geom(r).total() - led.geom(r).before -
                                            led.geom(r).after);
+    // The accessibility document builds from the same window, after
+    // layout. It gets the facts rather than deriving a second layout.
+    transcript_document_geometry::record(
+        static_cast<std::size_t>(pane_index(app, pane)),
+        pane.openSession->summary.id, paneKey,
+        static_cast<long long>(scroll.ent().id), win.first, win.last,
+        gutter, colW, ledgerOriginY);
     // Paragraph windowing inside a bubble reads these: where the viewport
     // is, with a margin, in content coordinates.
     const float visTop = scrollY - overscanPx;

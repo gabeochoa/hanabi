@@ -132,6 +132,11 @@ void MainPaneSystem::selectable_text(
     // node malloc per line per frame (afterhours_gaps.md #183). Tabbing
     // through forty paragraphs to reach the composer was not a feature.
     el.addComponentIfMissing<afterhours::ui::SkipWhenTabbing>();
+    // The same fact for the accessibility tree, stated where the
+    // listener is added rather than at each call site: three of them
+    // remembered and the headings, code lines and table cells didn't,
+    // which is how they became buttons.
+    hanabi::control::mark_text_surface(el);
     if (el.has<afterhours::HasColor>())
         el.get<afterhours::HasColor>().skip_hover_override = true;
     el.addComponentIfMissing<afterhours::ui::HasCursor>(

@@ -184,6 +184,7 @@ void MainPaneSystem::render_spaced_lines(
         // The line's own words, for anything reading the tree rather
         // than the pixels: three labels are one sentence.
         hanabi::a11y::set_name(row.ent(), ln, hanabi::a11y::Role::Row);
+        hanabi::control::mark_text_surface(row.ent());
         for (std::size_t k = 0; k < pieces.size(); ++k) {
             const auto& r = pieces[k];
             if (r.text.empty()) continue;
@@ -1681,6 +1682,7 @@ void MainPaneSystem::render_table(UIContext<InputAction>& ctx, Entity& parent, i
             .with_corner_radius(8.0f)
             .with_debug_name("md_table"));
     grid.ent().addComponentIfMissing<afterhours::ui::HasClickListener>([](Entity&) {});
+    hanabi::control::mark_text_surface(grid.ent());
     grid.ent().get<afterhours::HasColor>().skip_hover_override = true;
     if (AppComponent* app = app_singleton();
         app != nullptr && ctx.is_right_click(grid.ent().id))
@@ -1784,6 +1786,10 @@ void MainPaneSystem::render_table(UIContext<InputAction>& ctx, Entity& parent, i
                                  .with_click_activation(ClickActivationMode::Press);
                 auto cellButton = button(ctx, mk(rowDiv.ent(), 1 + static_cast<int>(ci)), cellCfg);
                 cellEnt = &cellButton.ent();
+                // The cell really is a button -- it sorts -- so it says
+                // so, instead of reading as a button called "Count".
+                hanabi::a11y::set_name(*cellEnt,
+                                       "Sort by " + cip.visible);
                 if (cellButton && sortApp) {
                     if (sort.first != static_cast<int>(ci)) sortApp->tableSorts[tableKey] = {static_cast<int>(ci), 1};
                     else if (sort.second > 0) sortApp->tableSorts[tableKey] = {static_cast<int>(ci), -1};

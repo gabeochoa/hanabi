@@ -8,6 +8,7 @@
 #include "../a11y_bridge.h"
 #include "../util/prof.h"
 #include "../ui/accessibility.h"
+#include "../ui/control_state.h"
 #include "components.h"
 #include "ui_imports.h"
 
@@ -122,6 +123,15 @@ struct PublishAccessibilitySystem : afterhours::System<UIContext<InputAction>> {
     };
 
     static bool fingerprint(const Entity& e, Fingerprint& out) {
+        // A text surface carries a click listener for hover and
+        // selection, not because a paragraph can be activated. The
+        // transcript document publishes those words as themselves, so
+        // publishing the label too would read every reply twice, once
+        // as a document and once as a row of buttons named for their
+        // own sentences. A surface can still carry an accessible name
+        // for the harness, which reads a mixed line as one sentence;
+        // that name isn't a claim that the line is a control.
+        if (hanabi::control::is_text_surface(e)) return false;
         if (e.has<hanabi::a11y::AccessibleName>()) {
             const auto& a = e.get<hanabi::a11y::AccessibleName>();
             if (a.value.empty()) return false;

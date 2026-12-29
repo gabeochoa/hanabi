@@ -1,0 +1,34 @@
+# A settled reply as a screen reader meets it: who is talking, the
+# reply's own heading below that, its paragraphs, the table with its
+# cells and columns, the code, and the link with its address. The
+# same words used to arrive as buttons named for their own sentences,
+# and the table's body didn't arrive at all.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["r11"],"active_tab":"r11","theme":"dark"}
+# env: HANABI_OPEN=r11 HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=0
+require_thread r11
+wait_frames 16
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 20
+mock_release_stream
+wait_frames 120
+expect_document "document Daily notes post generator"
+expect_document "heading 2 You"
+expect_document "text | show the rich stream"
+expect_document "heading 2 Assistant"
+expect_document "heading 4 Ledger check"
+expect_document "text | The settlement total matches, and the full report names every row."
+expect_document "link the full report <https://example.com/ledger>"
+expect_document "table Table, 2 rows, 3 columns"
+expect_document "cell Count | 12"
+expect_document "cell Status | done"
+expect_document "group Code, python"
+expect_document "def backoff(attempt, cap_ms=5000):     # doubles from 200ms"
+expect_document "text | Nothing else needs you."
+# The prose isn't a control any more, and the one cell that really is
+# a button says what it does.
+expect_no_a11y "Ledger check"
+expect_no_a11y "asst turn"
+expect_no_a11y "md table"
+expect_a11y "Sort by Count" role=AXButton
