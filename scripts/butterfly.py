@@ -66,6 +66,7 @@ Standard library only, Python 3.9 and up.
 
 import argparse
 import contextlib
+import errno
 import hashlib
 import hmac
 import http.client
@@ -73,6 +74,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import select
 import socket
 import socketserver
@@ -121,6 +123,10 @@ _REMOTE_KEYS = {"url", "base_url", "token", "token_env", "token_file"}
 _COMMON_KEYS = {"id", "name", "kind"}
 _MAX_CHAT = 32           # more rows than this and the parser opens none
 _REMOTE_TTL = 5.0        # seconds a remote discovery may be reused
+_REMOTE_BUDGET = 6.0     # one remote, health through discovery, all of it
+_HEALTH_BUDGET = 2.5     # a machine that hasn't said hello by now isn't answering
+_CATALOG_FILE = ".machines.json"
+_MACHINE_ICONS = ("node", "cpu", "network", "drive", "home", "atom")
 _BODY_CAP = 32 << 20
 _ADMIN_CAP = 1 << 20
 
@@ -576,6 +582,9 @@ class Config:
         self.passthrough = {}        # legacy keys the client still owns
         self.default_endpoint = ""
         self.legacy_error = ""
+        self.catalog = {}            # remote id -> saved name/icon/order
+        self.this_machine = {}       # this machine's saved name and icon
+        self.catalog_error = ""
 
     def by_id(self, ident):
         return next((p for p in self.providers if p.id == ident), None)
@@ -714,8 +723,67 @@ def _read_directory(directory, config):
     return providers
 
 
+def _machine_entry(row):
+    """One saved catalog row, or None when it isn't one worth keeping."""
+    if not isinstance(row, dict) or set(row) - {"name", "icon", "order"}:
+        return None
+    out = {}
+    if "name" in row:
+        try:
+            out["name"] = _name(row["name"], 120)
+        except Refusal:
+            return None
+    if "icon" in row:
+        if row["icon"] not in _MACHINE_ICONS:
+            return None
+        out["icon"] = row["icon"]
+    if "order" in row:
+        order = row["order"]
+        if isinstance(order, bool) or not isinstance(order, int) or not -999 <= order <= 999:
+            return None
+        out["order"] = order
+    return out
+
+
+def _read_catalog(directory, config):
+    """The saved machine catalog beside the providers.
+
+    Names, icons and order live in one small hidden file of their own
+    rather than in the provider files, because renaming a machine should
+    never rewrite the file that holds its token. This machine gets a row
+    too, which a provider file couldn't give it: nobody configures the
+    machine they're already on as a remote. A bad row drops alone, the way
+    a bad provider does.
+    """
+    path = os.path.join(directory, _CATALOG_FILE)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            root = json.load(handle)
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError):
+        config.catalog_error = ("the saved machine catalog isn't readable JSON, "
+                                "so machines keep the names they came with")
+        return
+    if not isinstance(root, dict):
+        config.catalog_error = ("the saved machine catalog isn't an object, "
+                                "so machines keep the names they came with")
+        return
+    mine = _machine_entry(root.get("this_machine"))
+    if mine:
+        mine.pop("order", None)   # this machine stands first; there is no other place for it
+        config.this_machine = mine
+    rows = root.get("machines")
+    for ident, row in (rows.items() if isinstance(rows, dict) else ()):
+        entry = _machine_entry(row) if valid_id(ident) else None
+        if entry:
+            config.catalog[ident] = entry
+
+
+
 def load_config(directory, settings_path):
     config = Config()
+    _read_catalog(directory, config)
     directory_rows = _read_directory(directory, config)
     legacy_rows = _read_legacy(settings_path, config) if settings_path else []
     seen = {}
@@ -734,6 +802,25 @@ def load_config(directory, settings_path):
             continue
         seen[provider.id] = provider
         config.providers.append(provider)
+    # The catalog names the machines, so its name is the one the sidebar
+    # section and every folded service carry too. Remote machines also take
+    # the saved order, in the places remotes already held: a reader who put
+    # the studio first didn't ask it to jump ahead of a local service.
+    remotes = []
+    for provider in config.providers:
+        if provider.kind != "butterfly_remote":
+            continue
+        entry = config.catalog.get(provider.id, {})
+        if entry.get("name"):
+            provider.row = dict(provider.row, name=entry["name"])
+        remotes.append(provider)
+    ordered = sorted(remotes, key=lambda p: (
+        config.catalog.get(p.id, {}).get("order", 0),
+        remotes.index(p)))
+    places = [i for i, p in enumerate(config.providers)
+              if p.kind == "butterfly_remote"]
+    for place, provider in zip(places, ordered):
+        config.providers[place] = provider
     return config
 
 
@@ -785,6 +872,156 @@ def http_exchange(method, url, headers=None, body=None, timeout=10, cap=8 << 20)
         return answer.status, answer.getheaders(), answer.read(cap + 1)[:cap]
     finally:
         connection.close()
+
+
+class _ProbeFailure(Exception):
+    """How a machine failed to answer, in a shape Settings can draw.
+
+    The states stay apart because they ask different things of a reader.
+    A refused connection means start Butterfly there, a timeout means the
+    machine or the network between is gone, and an answer that isn't a
+    Butterfly means something else holds that port. One red dot for all
+    three would send somebody to check the wrong thing, so nothing here
+    collapses them -- and nothing here repeats the saved address either,
+    because a diagnosis is exactly the text a reader pastes somewhere.
+    """
+
+    def __init__(self, state, detail, phase="", status=None):
+        super().__init__(detail)
+        self.state, self.detail, self.phase = state, detail, phase
+        self.status = status
+
+
+def _probe_failure(error, phase):
+    if isinstance(error, _ProbeFailure):
+        return error
+    if isinstance(error, socket.gaierror):
+        return _ProbeFailure(
+            "name_not_found",
+            "the saved name didn't resolve, so nothing was dialled; check "
+            "the spelling, and whether this network can see that machine",
+            "resolve")
+    if isinstance(error, ssl.SSLError):
+        return _ProbeFailure(
+            "tls",
+            "the machine answered, but the TLS handshake didn't finish; "
+            "the certificate or the name it was issued for is the place to look",
+            "tls")
+    if isinstance(error, (TimeoutError, socket.timeout)) or (
+            isinstance(error, OSError) and error.errno == errno.ETIMEDOUT):
+        if phase == "answer":
+            return _ProbeFailure(
+                "timed_out",
+                "the machine accepted the connection and then said nothing "
+                "in time; Butterfly there may be wedged, or something else "
+                "is holding the port open", phase)
+        return _ProbeFailure(
+            "timed_out",
+            "nothing answered in time, and nothing refused either; the "
+            "machine is off, asleep, or on a network this one can't reach",
+            phase or "connect")
+    if isinstance(error, ConnectionRefusedError):
+        return _ProbeFailure(
+            "refused",
+            "the machine refused the connection, so it's up but nothing "
+            "is listening at the saved address; start Butterfly there, or "
+            "check the port", "connect")
+    if isinstance(error, OSError) and error.errno in (
+            errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN,
+            errno.EACCES, errno.EPERM):
+        return _ProbeFailure(
+            "unreachable",
+            "this network has no route to that machine, so the attempt "
+            "never left; check the private network both machines share",
+            "connect")
+    if isinstance(error, (http.client.RemoteDisconnected,
+                          ConnectionResetError, BrokenPipeError)):
+        return _ProbeFailure(
+            "closed",
+            "the connection closed before an answer arrived; Butterfly "
+            "there may have stopped mid-request", phase or "answer")
+    if isinstance(error, http.client.HTTPException):
+        return _ProbeFailure(
+            "wrong_protocol",
+            "something answered, but it didn't speak HTTP the way a "
+            "Butterfly does; another program may hold that port", "answer")
+    return _ProbeFailure(
+        "unreachable", "the connection couldn't be made, and the system "
+        "didn't say which of the usual reasons it was", phase or "connect")
+
+
+def _traced_get(url, headers, deadline, cap):
+    """One GET with its failure kept specific, phase by phase.
+
+    http_exchange is enough when a caller only needs the answer. A
+    diagnosis needs to know whether the name resolved, whether anything
+    accepted, and whether what accepted ever spoke, so this walks the
+    same road in the open. The trace id rides in the headers, which is how
+    the machine on the other end can name this exact attempt later.
+    """
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+
+    def left(phase):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _probe_failure(TimeoutError(), phase)
+        return remaining
+
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError as error:
+        raise _probe_failure(error, "resolve")
+    sock, last = None, None
+    for family, kind, proto, _, address in addresses:
+        candidate = socket.socket(family, kind, proto)
+        try:
+            candidate.settimeout(left("connect"))
+            candidate.connect(address)
+            sock = candidate
+            break
+        except OSError as error:
+            last = _probe_failure(error, "connect")
+            candidate.close()
+            if time.monotonic() >= deadline:
+                break
+    if sock is None:
+        raise last or _probe_failure(TimeoutError(), "connect")
+    try:
+        if parts.scheme == "https":
+            sock.settimeout(left("tls"))
+            sock = ssl.create_default_context().wrap_socket(
+                sock, server_hostname=host)
+        sock.settimeout(left("answer"))
+        connection = http.client.HTTPConnection(host, port, timeout=left("answer"))
+        connection.sock = sock
+        try:
+            target = parts.path or "/"
+            if parts.query:
+                target += "?" + parts.query
+            connection.request("GET", target, headers=headers)
+            answer = connection.getresponse()
+            return answer.status, answer.getheaders(), answer.read(cap + 1)[:cap]
+        finally:
+            connection.close()
+    except _ProbeFailure:
+        raise
+    except (OSError, http.client.HTTPException) as error:
+        raise _probe_failure(error, "answer")
+
+
+def _answer_failure(status, what="that machine"):
+    if status in (401, 403):
+        return _ProbeFailure(
+            "unauthorized",
+            "%s refused the token saved for it; the machine is fine, and "
+            "the token on one side or the other is what changed" % what,
+            "answer", status)
+    return _ProbeFailure(
+        "http_error",
+        "%s answered HTTP %d instead of its services" % (what, status),
+        "answer", status)
 
 
 def _json_body(raw):
@@ -957,13 +1194,42 @@ def format_address(address):
     return "[%s]:%d" % (host, port) if ":" in host else "%s:%d" % (host, port)
 
 
+def _write_private(path, document):
+    """One JSON file, private and whole or not at all."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    handle, held_path = tempfile.mkstemp(dir=folder, prefix=".butterfly-",
+                                         suffix=".tmp")
+    try:
+        os.fchmod(handle, 0o600)
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            json.dump(document, out, indent=2, ensure_ascii=False)
+            out.write("\n")
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(held_path, path)
+        os.chmod(path, 0o600)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(held_path)
+        raise
+    with contextlib.suppress(OSError):
+        directory = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
 class Butterfly:
     def __init__(self, providers_dir, settings_path=None, name="",
                  listen=("127.0.0.1", 18620), socket_path=None,
                  proxy_listen=None, token="", allow_open=False):
         self.providers_dir = os.path.expanduser(providers_dir)
         self.settings_path = os.path.expanduser(settings_path) if settings_path else None
-        self.name = name or socket.gethostname().split(".")[0] or "Butterfly"
+        self._given_name = name or socket.gethostname().split(".")[0] or "Butterfly"
+        self.name = self._given_name
+        self._started_at = time.time()
+        self._traces = []             # recent attempts other machines named
         self.listen = listen
         self.socket_path = os.path.expanduser(socket_path) if socket_path else None
         self.token = token or ""
@@ -1000,6 +1266,25 @@ class Butterfly:
         self._servers = []
         self.tcp_address = None
         self._started = False
+
+    def process(self):
+        return {"pid": os.getpid(),
+                "uptime_seconds": max(0, int(time.time() - self._started_at))}
+
+    def note_trace(self, trace, method, path):
+        """Remember an attempt another machine named, briefly and plainly.
+
+        A trace id is only useful if both ends can say it. The caller puts
+        it beside its diagnosis; this end keeps the last few it was asked
+        with, so `status` here can confirm the attempt really arrived.
+        Routes only, never a query: a query can hold things a name shouldn't.
+        """
+        if not re.fullmatch(r"[A-Za-z0-9-]{4,40}", trace or ""):
+            return
+        with self._lock:
+            self._traces.append({"trace_id": trace, "method": method,
+                                 "path": path, "at": int(time.time())})
+            del self._traces[:-20]
 
     # Lifecycle -------------------------------------------------------------
 
@@ -1098,6 +1383,7 @@ class Butterfly:
                 return False
             self._fingerprint = mark
             self.config = load_config(self.providers_dir, self.settings_path)
+            self.name = self.config.this_machine.get("name") or self._given_name
             self._remotes = {}
             wanted = {}
             if self.proxy_listen:
@@ -1140,33 +1426,66 @@ class Butterfly:
             if cached and now - cached[0] < _REMOTE_TTL:
                 return cached[1]
         row = provider.row
+        trace = "bf-" + secrets.token_hex(4)
+        # Both ends remember the attempt. This end made it, the studio
+        # received it, and either status can name it afterwards.
+        self.note_trace(trace, "GET", "/api/butterfly/health")
+        started = time.monotonic()
         result = {"ok": False, "detail": "", "chat": [], "endpoints": [],
-                  "problems": [], "name": row["name"]}
+                  "problems": [], "name": row["name"], "trace_id": trace,
+                  "state": "not_checked", "phase": "", "version": None,
+                  "platform": "", "http_status": None, "latency_ms": 0,
+                  "checked_at": int(time.time())}
         try:
             token = remote_token(row)
-            headers = {"Accept": "application/json"}
+            headers = {"Accept": "application/json", "X-Hanabi-Trace": trace}
             if token:
                 headers["Authorization"] = "Bearer " + token
-            status, _, raw = http_exchange(
-                "GET", row["url"] + "/api/butterfly/providers",
-                headers=headers, timeout=4, cap=2 << 20)
-            if status in (401, 403):
-                result["detail"] = "the remote Butterfly refused the token for it"
-            elif status != 200:
-                result["detail"] = "the remote Butterfly answered HTTP %d" % status
-            else:
-                listing = _json_body(raw) or {}
-                status, _, raw = http_exchange(
-                    "GET", row["url"] + "/api/butterfly/settings",
-                    headers=headers, timeout=4, cap=4 << 20)
+            deadline = started + _REMOTE_BUDGET
+            # Health first, on its own shorter clock. It's the probe: a
+            # machine that hasn't said hello in a couple of seconds won't
+            # be helped by asking it for discovery as well, and the answer
+            # carries the version and kind the catalog draws.
+            status, _, raw = _traced_get(
+                row["url"] + "/api/butterfly/health", headers,
+                min(deadline, started + _HEALTH_BUDGET), 64 << 10)
+            if status != 200:
+                raise _answer_failure(status)
+            health = _json_body(raw)
+            if (not health or health.get("ok") is not True
+                    or not isinstance(health.get("version"), int)):
+                raise _ProbeFailure(
+                    "wrong_protocol",
+                    "something answered with HTTP, but not like a Butterfly; "
+                    "another program may hold that port", "answer", status)
+            result["version"] = health["version"]
+            if isinstance(health.get("platform"), str):
+                result["platform"] = health["platform"][:32]
+            if isinstance(health.get("name"), str) and health["name"]:
+                result["name"] = health["name"][:120]
+            documents = []
+            for route, cap in (("/api/butterfly/providers", 2 << 20),
+                               ("/api/butterfly/settings", 4 << 20)):
+                status, _, raw = _traced_get(row["url"] + route, headers,
+                                             deadline, cap)
                 if status != 200:
-                    result["detail"] = "the remote Butterfly answered HTTP %d" % status
-                else:
-                    self._fold_remote(provider, listing, _json_body(raw) or {}, result)
+                    raise _answer_failure(status)
+                document = _json_body(raw)
+                if document is None:
+                    raise _ProbeFailure(
+                        "wrong_protocol",
+                        "that Butterfly answered health, then sent services "
+                        "this one couldn't read as JSON", "answer", status)
+                documents.append(document)
+            self._fold_remote(provider, documents[0], documents[1], result)
+            result["state"] = "ok"
+        except _ProbeFailure as failure:
+            result.update(state=failure.state, detail=failure.detail,
+                          phase=failure.phase, http_status=failure.status)
         except Refusal as refusal:
-            result["detail"] = str(refusal)
-        except (OSError, http.client.HTTPException, ssl.SSLError):
-            result["detail"] = "the remote Butterfly didn't answer"
+            result.update(state="config", detail=str(refusal), phase="config")
+        result["latency_ms"] = int(round((time.monotonic() - started) * 1000))
+        result["checked_at"] = int(time.time())
         with self._lock:
             self._remotes[provider.id] = (time.monotonic(), result)
         return result
@@ -1277,7 +1596,7 @@ class Butterfly:
             thread.start()
             threads.append(thread)
         for thread in threads:
-            thread.join(timeout=6)
+            thread.join(timeout=_REMOTE_BUDGET + 1)
         return out
 
     # The documents ---------------------------------------------------------
@@ -1329,9 +1648,132 @@ class Butterfly:
         providers.extend(problems)
         document = {"name": self.name, "version": VERSION,
                     "providers": providers, "providers_dir": self.providers_dir,
-                    "settings": self.settings_path}
+                    "settings": self.settings_path,
+                    "machines": self._machines(config, remotes),
+                    "process": self.process(), "traces": list(self._traces)}
+        if config.catalog_error:
+            document["catalog_error"] = config.catalog_error
         if config.legacy_error:
             document["detail"] = config.legacy_error
+        return document
+
+    def _machines(self, config, remotes):
+        """Every machine Butterfly knows, this one first, none by address.
+
+        The address and the token stay in this process, which is the whole
+        reason the probe runs here: Settings can draw a dot, a reason and a
+        trace id without ever holding where the studio lives.
+        """
+        mine = {"id": "", "this_machine": True, "name": self.name,
+                "icon": config.this_machine.get("icon", "home"),
+                "kind": "this_machine", "platform": sys.platform,
+                "version": VERSION, "ok": True, "state": "ok", "phase": "",
+                "detail": "Butterfly is running here.", "trace_id": "",
+                "latency_ms": 0, "checked_at": int(time.time()),
+                "http_status": None, "order": 0,
+                "services": len([p for p in config.providers
+                                 if p.kind != "butterfly_remote"]),
+                "process": self.process()}
+        out = [mine]
+        for provider in config.providers:
+            if provider.kind != "butterfly_remote":
+                continue
+            entry = config.catalog.get(provider.id, {})
+            result = remotes.get(provider.id) or {}
+            out.append({
+                "id": provider.id, "this_machine": False,
+                "name": provider.row["name"],
+                "reported_name": result.get("name", ""),
+                "icon": entry.get("icon", "node"),
+                "kind": "butterfly_remote",
+                "platform": result.get("platform", ""),
+                "version": result.get("version"),
+                "ok": bool(result.get("ok")),
+                "state": result.get("state", "not_checked"),
+                "phase": result.get("phase", ""),
+                "detail": result.get("detail") or "not asked yet",
+                "trace_id": result.get("trace_id", ""),
+                "latency_ms": result.get("latency_ms", 0),
+                "checked_at": result.get("checked_at", 0),
+                "http_status": result.get("http_status"),
+                "order": entry.get("order", 0),
+                "services": len(result.get("chat", [])) + len(result.get("endpoints", []))})
+        return out
+
+    def status_document(self):
+        document = self.service_list()
+        machines = document["machines"]
+        return {"ok": True,
+                "machines_ok": all(m["ok"] for m in machines),
+                "name": document["name"], "version": VERSION,
+                "platform": sys.platform, "process": document["process"],
+                "providers": len(document["providers"]),
+                "machines": machines, "traces": document["traces"],
+                **({"catalog_error": document["catalog_error"]}
+                   if "catalog_error" in document else {})}
+
+    def diagnose(self, ident=None):
+        """Ask again, one machine or all of them, past the brief cache.
+
+        This is what Retry presses and what `status` runs. A cached answer
+        would make both of them theatre: the reader just started Butterfly
+        on the studio, and the dot has to be about now.
+        """
+        self.reload()
+        with self._lock:
+            if ident:
+                self._remotes.pop(ident, None)
+            else:
+                self._remotes = {}
+        return self.status_document()
+
+    def save_machine(self, row):
+        """Rename or re-icon a machine, or move a remote one place.
+
+        Only the catalog file changes. The provider file with the address
+        and the token in it isn't opened for writing at all.
+        """
+        self.reload()
+        with self._lock:
+            config = self.config
+            catalog = {k: dict(v) for k, v in config.catalog.items()}
+            mine = dict(config.this_machine)
+        remotes = [p.id for p in config.providers if p.kind == "butterfly_remote"]
+        if row.get("move") in (-1, 1) and not isinstance(row.get("move"), bool):
+            ident = row.get("id")
+            if ident not in remotes:
+                raise Refusal("that machine isn't a saved remote")
+            at = remotes.index(ident)
+            to = at + row["move"]
+            if 0 <= to < len(remotes):
+                remotes[at], remotes[to] = remotes[to], remotes[at]
+            for order, other in enumerate(remotes):
+                catalog.setdefault(other, {})["order"] = order
+        else:
+            if set(row) - {"id", "this_machine", "name", "icon"}:
+                raise Refusal("a machine takes a name and an icon, nothing else")
+            entry = {}
+            if "name" in row:
+                entry["name"] = _name(row["name"], 120)
+            if "icon" in row:
+                if row["icon"] not in _MACHINE_ICONS:
+                    raise Refusal("that isn't an icon the catalog knows")
+                entry["icon"] = row["icon"]
+            if not entry:
+                raise Refusal("there's nothing to save for that machine")
+            if row.get("this_machine") is True:
+                mine.update(entry)
+            elif row.get("id") in remotes:
+                catalog.setdefault(row["id"], {}).update(entry)
+            else:
+                raise Refusal("that machine isn't a saved remote")
+        document = {"version": 1}
+        if mine:
+            document["this_machine"] = mine
+        if catalog:
+            document["machines"] = catalog
+        _write_private(os.path.join(self.providers_dir, _CATALOG_FILE), document)
+        self.reload(force=True)
         return document
 
     def settings_document(self, origin):
@@ -1485,14 +1927,19 @@ class Butterfly:
                 headers = {"Accept": "application/json"}
                 if token:
                     headers["Authorization"] = "Bearer " + token
-                status, _, raw = http_exchange(
-                    "GET", clean["url"] + "/api/butterfly/health",
-                    headers=headers, timeout=10)
+                trace = "bf-" + secrets.token_hex(4)
+                headers["X-Hanabi-Trace"] = trace
+                status, _, raw = _traced_get(
+                    clean["url"] + "/api/butterfly/health", headers,
+                    time.monotonic() + 10, 64 << 10)
                 health = _json_body(raw) or {}
-                if status != 200 or not health.get("ok"):
-                    detail = ("that Butterfly refused the token" if status in (401, 403)
-                              else "that address didn't answer like a Butterfly (HTTP %d)" % status)
-                    return {"ok": False, "detail": detail, "models": []}
+                if status != 200:
+                    raise _answer_failure(status)
+                if health.get("ok") is not True or not isinstance(health.get("version"), int):
+                    return {"ok": False, "models": [],
+                            "detail": "something answered with HTTP, but not "
+                                      "like a Butterfly; another program may "
+                                      "hold that port (trace %s)" % trace}
                 name = health.get("name") if isinstance(health.get("name"), str) else "Butterfly"
                 return {"ok": True,
                         "detail": "%s answered, with %s provider(s) of its own"
@@ -1513,13 +1960,15 @@ class Butterfly:
             with socket.create_connection((host, port), timeout=5):
                 pass
             return {"ok": True, "detail": what, "models": []}
+        except _ProbeFailure as failure:
+            return {"ok": False, "detail": failure.detail, "models": [],
+                    "state": failure.state}
         except Refusal as refusal:
             return {"ok": False, "detail": str(refusal), "models": []}
-        except (OSError, http.client.HTTPException, ssl.SSLError):
-            return {"ok": False,
-                    "detail": "nothing answered there; check the address and "
-                              "whether the service is running",
-                    "models": []}
+        except (OSError, http.client.HTTPException, ssl.SSLError) as error:
+            failure = _probe_failure(error, "connect")
+            return {"ok": False, "detail": failure.detail, "models": [],
+                    "state": failure.state}
 
     def save_provider(self, row):
         """Onboarding's write: validated, private, and whole or not at all."""
@@ -1539,27 +1988,7 @@ class Butterfly:
             if isinstance(held, dict) and held.get("id") == clean["id"]:
                 raise Refusal("%s in the providers folder already uses this id; "
                               "edit that file, or pick another id" % name)
-        handle, held_path = tempfile.mkstemp(
-            dir=self.providers_dir, prefix=".butterfly-", suffix=".tmp")
-        try:
-            os.fchmod(handle, 0o600)
-            with os.fdopen(handle, "w", encoding="utf-8") as out:
-                json.dump(clean, out, indent=2, ensure_ascii=False)
-                out.write("\n")
-                out.flush()
-                os.fsync(out.fileno())
-            os.replace(held_path, path)
-            os.chmod(path, 0o600)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(held_path)
-            raise
-        with contextlib.suppress(OSError):
-            directory = os.open(self.providers_dir, os.O_RDONLY)
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
+        _write_private(path, clean)
         self.reload(force=True)
         return clean
 
@@ -1825,6 +2254,9 @@ class Handler(BaseHTTPRequestHandler):
             with contextlib.suppress(Exception):
                 self._body(_BODY_CAP)   # keep the connection usable
             return
+        if path.startswith("/api/butterfly/"):
+            butterfly.note_trace(self.headers.get("X-Hanabi-Trace") or "",
+                                 self.command, path)
 
         match = re.fullmatch(
             r"/p/([^/]+)(/v1/models|/v1/chat/completions|/health|/refresh"
@@ -1853,7 +2285,9 @@ class Handler(BaseHTTPRequestHandler):
                 with butterfly._lock:
                     count = len(butterfly.config.providers)
                 self._json(200, {"ok": True, "version": VERSION,
-                                 "name": butterfly.name, "providers": count})
+                                 "name": butterfly.name, "providers": count,
+                                 "platform": sys.platform,
+                                 "process": butterfly.process()})
             elif path == "/api/butterfly/settings" and self.command == "GET":
                 document = butterfly.settings_document(origin)
                 query = urllib.parse.parse_qs(parts.query)
@@ -1876,6 +2310,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, butterfly.providers_document())
             elif path == "/api/butterfly/test" and self.command == "POST":
                 self._json(200, butterfly.test_provider(self._json_request()))
+            elif path == "/api/butterfly/status" and self.command == "GET":
+                self._json(200, butterfly.status_document())
+            elif path == "/api/butterfly/diagnose" and self.command == "POST":
+                row = self._json_request()
+                ident = row.get("id") if isinstance(row.get("id"), str) else None
+                self._json(200, butterfly.diagnose(ident))
+            elif path == "/api/butterfly/machines" and self.command == "POST":
+                butterfly.save_machine(self._json_request())
+                self._json(200, butterfly.providers_document(fetch_remotes=False))
             elif path.startswith("/api/butterfly/"):
                 with contextlib.suppress(Exception):
                     self._body(_ADMIN_CAP)
@@ -2019,7 +2462,32 @@ def _parser():
                         help="listen beyond this machine without a token")
     parser.add_argument("--url", default=None,
                         help="the running Butterfly status and friends should ask")
+    parser.add_argument("--json", action="store_true", dest="json",
+                        help="status as JSON, for scripts; people get lines")
     return parser
+
+
+def _print_status(document):
+    process = document.get("process") or {}
+    up = process.get("uptime_seconds", 0)
+    print("Butterfly %s, version %s, pid %s, up %s" % (
+        document.get("name", ""), document.get("version", "?"),
+        process.get("pid", "?"),
+        "%dh %dm" % (up // 3600, up % 3600 // 60) if up >= 3600
+        else "%dm %ds" % (up // 60, up % 60) if up >= 60 else "%ds" % up))
+    if document.get("catalog_error"):
+        print("  " + document["catalog_error"])
+    for machine in document.get("machines", []):
+        facts = [machine.get("platform", ""),
+                 "version %s" % machine["version"] if machine.get("version") is not None else "",
+                 "%d service(s)" % machine.get("services", 0),
+                 "%d ms" % machine["latency_ms"] if machine.get("latency_ms") else "",
+                 "trace " + machine["trace_id"] if machine.get("trace_id") else ""]
+        print("%-15s %-28s %s" % (
+            machine.get("state", ""), machine.get("name", ""),
+            ", ".join(f for f in facts if f)))
+        if not machine.get("ok") and machine.get("detail"):
+            print("                " + machine["detail"])
 
 
 def main(argv=None):
@@ -2049,7 +2517,9 @@ def main(argv=None):
         settings = None
 
     if command != "start":
-        routes = {"status": ("GET", "/api/butterfly/health", None),
+        # Status asks again rather than reading a cache: somebody typing
+        # it has usually just started the machine they're asking about.
+        routes = {"status": ("POST", "/api/butterfly/diagnose", {}),
                   "reload": ("POST", "/api/butterfly/reload", {}),
                   "providers": ("GET", "/api/butterfly/providers", None)}
         method, path, body = routes[command]
@@ -2075,8 +2545,32 @@ def main(argv=None):
         except ValueError:
             print("butterfly: the answer wasn't JSON", file=sys.stderr)
             return 2
-        print(json.dumps(document, indent=2, ensure_ascii=False))
-        return 0 if status == 200 else 2
+        if command == "status" and status == 404:
+            # A Butterfly started before this command knew about machines.
+            # Health still answers whether it's there, so say that much and
+            # name the ceiling instead of failing on a route it never had.
+            try:
+                status, raw = client_request(options, "GET", "/api/butterfly/health")
+                document = json.loads(raw)
+            except (OSError, http.client.HTTPException, ValueError):
+                print("butterfly: nothing answered; is Butterfly running?",
+                      file=sys.stderr)
+                return 2
+            document = dict(document, machines=[], machines_ok=True,
+                            detail="the running Butterfly is older than this "
+                                   "command, so it can't diagnose machines; "
+                                   "restart it to get the whole answer")
+        if command == "status" and not options.json:
+            _print_status(document)
+            if document.get("detail"):
+                print("  " + document["detail"])
+        else:
+            print(json.dumps(document, indent=2, ensure_ascii=False))
+        if status != 200:
+            return 2
+        # 1 for a Butterfly that's up with a machine that isn't, so a
+        # script can tell degraded from gone.
+        return 0 if document.get("machines_ok", True) else 1
 
     butterfly = Butterfly(
         providers_dir, settings_path=settings, name=options.name or "",

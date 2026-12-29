@@ -131,6 +131,10 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
+    // The composer strip's nodes chip, without opening it: Automatic, then
+    // each announcing node, then Automatic again. Unassigned, like the
+    // other commands a reader may never want a chord for.
+    CycleHost,
     Count,
 };
 
@@ -659,18 +663,29 @@ inline constexpr std::array<Definition,
          "Open Web Panel",
          "View",
          {},},
+        {Command::CycleHost,
+         "composer_cycle_host",
+         "Cycle Draft Machine",
+         "Edit",
+         {},},
     }};
 
 // The commands that ship with NO key. Every other default must be non-empty
 // and unique; these are empty on purpose until the user records one.
 inline constexpr bool unassigned_by_default(Command command) {
     return command == Command::ArchiveCurrentConversation ||
-           command == Command::ReportBug || command == Command::SearchThreads ||
-           command == Command::About || command == Command::ToggleCompanion ||
-           command == Command::DockCompanion || command == Command::CatchUp ||
-           command == Command::LiveAgents || command == Command::OpenWelcome ||
-           command == Command::ToggleWebPanel ||
-           command == Command::PreviousTurn || command == Command::NextTurn;
+           command == Command::ReportBug ||
+           command == Command::PreviousTurn ||
+           command == Command::NextTurn ||
+           command == Command::SearchThreads ||
+           command == Command::About ||
+           command == Command::ToggleCompanion ||
+           command == Command::DockCompanion ||
+           command == Command::CatchUp ||
+           command == Command::CycleHost ||
+           command == Command::LiveAgents ||
+           command == Command::OpenWelcome ||
+           command == Command::ToggleWebPanel;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;

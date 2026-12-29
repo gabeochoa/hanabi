@@ -492,7 +492,11 @@ struct AppComponent : public afterhours::BaseComponent {
         bool statusOk = false;
         std::string notice;  // the Settings row's reload failure, if any
         int focusFrames = 0;
-        int work = 0;  // 0 none, 1 test, 2 save, 3 reload
+        // The machine being renamed: its id, or "\x01this" for this
+        // machine, which has no provider id to borrow.
+        std::string editingMachine, machineName, machineIcon;
+        int machineFocusFrames = 0;
+        int work = 0;  // 0 none, 1 test, 2 save, 3 reload, 4 diagnose, 5 machine
         std::future<std::pair<bool, std::string>> pending;
         void close() {
             // An async future blocks in its destructor, so a round trip

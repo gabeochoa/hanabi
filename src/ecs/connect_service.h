@@ -126,6 +126,50 @@ inline std::string as_sentence(std::string words) {
     return words;
 }
 
+// What a machine's state is called beside its dot. Butterfly's spelling
+// stays in the document; the reader gets words, and a state this build
+// hasn't heard of still shows rather than hiding the machine.
+inline std::string state_label(const std::string& state) {
+    if (state == "ok") return "Answering";
+    if (state == "refused") return "Refused";
+    if (state == "timed_out") return "Timed out";
+    if (state == "unreachable") return "No route";
+    if (state == "name_not_found") return "Name not found";
+    if (state == "tls") return "TLS failed";
+    if (state == "unauthorized") return "Token refused";
+    if (state == "http_error") return "HTTP error";
+    if (state == "wrong_protocol") return "Not a Butterfly";
+    if (state == "closed") return "Closed early";
+    if (state == "config") return "Not configured";
+    if (state == "not_checked") return "Not checked";
+    return state;
+}
+
+inline constexpr const char* kMachineIcons[6] = {"node", "cpu", "network",
+                                                 "drive", "home", "atom"};
+
+// The facts under a machine's name: what it is, what it's running, and
+// the trace id the other end can also name. No address, ever.
+inline std::string machine_facts(const api::butterfly::MachineInfo& m) {
+    std::string out = m.this_machine ? "This machine" : "Remote Butterfly";
+    const auto add = [&](const std::string& fact) {
+        if (!fact.empty()) out += "  \xc2\xb7  " + fact;
+    };
+    add(m.platform == "darwin" ? "macOS" : m.platform);
+    if (m.version >= 0) add("Butterfly " + std::to_string(m.version));
+    add(std::to_string(m.services) + (m.services == 1 ? " service" : " services"));
+    if (m.latency_ms > 0) add(std::to_string(m.latency_ms) + " ms");
+    if (!m.trace_id.empty()) add("trace " + m.trace_id);
+    if (!m.this_machine && !m.reported_name.empty() && m.reported_name != m.name)
+        add("calls itself " + m.reported_name);
+    return out;
+}
+
+inline const char* permission_words(int state) {
+    return state == 1 ? "allowed" : state == 2 ? "not allowed"
+           : state == 3 ? "not asked yet" : "unknown";
+}
+
 // The provider document one template makes, or the reason there isn't one
 // yet. Only the fields that template needs go in, and optional ones stay
 // out entirely when they're empty, so the file Butterfly writes reads the
@@ -221,11 +265,15 @@ inline void SettingsSystem::drive_butterfly_work(AppComponent& app) {
         app.butterflyReloadRequested = true;
     } else {
         s.notice = ok ? std::string()
-                      : (words.empty() ? "Butterfly didn't reload its services."
+                      : (words.empty() ? "Butterfly didn't finish that."
                                        : words);
-        // Butterfly re-read its folder; this window still holds the old
-        // discovery until the backend switch asks again.
-        if (ok) app.butterflyReloadRequested = true;
+        // Butterfly re-read its folder, asked a machine again, or saved
+        // the catalog; this window still holds the old discovery until
+        // the backend switch asks again.
+        if (ok) {
+            if (work == 5) s.editingMachine.clear();
+            app.butterflyReloadRequested = true;
+        }
     }
 }
 
@@ -235,7 +283,7 @@ inline void SettingsSystem::render_services_row(UIContext<InputAction>& ctx,
     namespace cs = connect_service;
     auto& s = app.connectService;
     const api::butterfly::State& butterfly = api::butterfly::state();
-    row_name(ctx, parent, 180, "Connect a service", "settings_services");
+    row_name(ctx, parent, 180, "Machines and services", "settings_services");
     if (butterfly.connected && !butterfly.name.empty())
         readout_line(ctx, parent, 181, butterfly.name, "settings_butterfly_name",
                      false);
@@ -328,11 +376,216 @@ inline void SettingsSystem::render_services_row(UIContext<InputAction>& ctx,
         return;
     }
 
-    int id = 190;
-    if (butterfly.services.empty()) {
+
+    int id = 400;
+    const auto subhead = [&](const std::string& text, const std::string& dbg) {
+        div(ctx, mk(parent, id++),
+            ComponentConfig{}
+                .with_label(text)
+                .with_size(ComponentSize{pixels(w), pixels(28)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_font_weight(afterhours::colors::FontWeight::SemiBold)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name(dbg));
+    };
+
+    if (!butterfly.machines.empty()) subhead("Machines", "machine_heading");
+    for (const api::butterfly::MachineInfo& m : butterfly.machines) {
+        const std::string key = m.this_machine ? std::string("\x01this") : m.id;
+        const std::string dbg = "machine_" + (m.this_machine ? std::string("this") : m.id);
+        const std::string tail = cs::state_label(m.state);
+        const theme::Color dot = m.ok ? theme::success()
+                                 : m.state == "not_checked" ? theme::text_faint()
+                                 : m.state == "unauthorized" || m.state == "config"
+                                       ? theme::warning()
+                                       : theme::destructive();
+        auto row = div(ctx, mk(parent, id++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(36)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(dbg));
+        hanabi::a11y::set_name(row.ent(), m.name + ", " + tail + ". " + m.detail);
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(16), pixels(36)})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_on_draw_fg([dot](RectangleType r) {
+                    afterhours::draw_circle(
+                        static_cast<int>(r.x + r.width * 0.5f),
+                        static_cast<int>(r.y + r.height * 0.5f),
+                        hanabi::viewport::px(4.0f), dot);
+                })
+                .with_debug_name(dbg + "_dot"));
+        div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(24), pixels(36)})
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_on_draw_fg(hanabi::icons::draw_fg(
+                    m.icon.empty() ? "node" : m.icon, "", theme::text_secondary(), 15.0f))
+                .with_debug_name(dbg + "_icon"));
+        const float tailW = std::ceil(theme::text_px(tail.c_str(), theme::type::SM)) + 10.0f;
+        const float buttonsW = m.this_machine ? 76.0f : 148.0f;
+        div(ctx, mk(row.ent(), 3),
+            ComponentConfig{}
+                .with_label(m.name)
+                .with_size(ComponentSize{
+                    pixels(std::max(60.0f, w - 40.0f - tailW - buttonsW)), pixels(36)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(form_body_px())
+                .with_font_weight(afterhours::colors::FontWeight::Medium)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_name"));
+        div(ctx, mk(row.ent(), 4),
+            ComponentConfig{}
+                .with_label(tail)
+                .with_size(ComponentSize{pixels(tailW), pixels(36)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(m.ok ? theme::text_secondary() : dot)
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Right)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_state"));
+        int at = 5;
+        if (!m.this_machine &&
+            press(row.ent(), at++, s.work == 4 ? "Asking\xe2\x80\xa6" : "Retry",
+                  dbg + "_retry", false)) {
+            s.notice.clear(); s.work = 4;
+            const std::string wanted = m.id;
+            s.pending = std::async(std::launch::async, [wanted] {
+                std::string error;
+                return std::pair<bool, std::string>{
+                    api::butterfly::diagnose(wanted, &error), error};
+            });
+        }
+        if (press(row.ent(), at++, "Edit\xe2\x80\xa6", dbg + "_edit", false)) {
+            s.editingMachine = key;
+            s.machineName = m.name;
+            s.machineIcon = m.icon.empty() ? "node" : m.icon;
+            s.machineFocusFrames = 3;
+        }
+        help_line(ctx, parent, id++, cs::machine_facts(m), dbg + "_facts");
+        // A machine that answered needs no sentence. One that didn't gets
+        // the specific reason, because the dot alone sends the reader to
+        // check the wrong thing.
+        if (!m.ok && !m.detail.empty())
+            help_line(ctx, parent, id++,
+                      cs::as_sentence(m.detail), dbg + "_detail");
+        if (m.this_machine)
+            help_line(ctx, parent, id++,
+                      std::string("Your permissions: notifications ") +
+                          cs::permission_words(native_permission_notifications()) +
+                          ", screen recording " +
+                          cs::permission_words(native_permission_screen_recording()) + ".",
+                      dbg + "_permissions");
+        if (s.editingMachine != key) continue;
+
+        auto fieldRow = div(ctx, mk(parent, id++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(42)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name(dbg + "_editor"));
+        auto chrome = hanabi::ui::built_config(
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(std::max(120.0f, w - 150.0f)), pixels(36)})
+                .with_custom_background(theme::panel_bg_2())
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(hanabi::surface::kControlCorner)
+                .with_disabled(busy));
+        auto input = hanabi::ui::edged_text_input(
+            ctx, mk(fieldRow.ent(), 1), s.machineName, chrome, dbg + "_name_field",
+            theme::type::chrome_points(theme::type::INPUT_PT), "");
+        hanabi::a11y::set_name(input.ent(), "Machine name");
+        if (s.machineFocusFrames > 0) {
+            --s.machineFocusFrames;
+            if (!busy) ctx.set_focus(focusable_field(input.ent()));
+        }
+        if (press(fieldRow.ent(), 2, s.work == 5 ? "Saving\xe2\x80\xa6" : "Save",
+                  dbg + "_save", true)) {
+            using nlohmann::json;
+            json doc;
+            if (m.this_machine) doc["this_machine"] = true;
+            else doc["id"] = m.id;
+            doc["name"] = cs::trimmed(s.machineName);
+            doc["icon"] = s.machineIcon;
+            s.notice.clear(); s.work = 5;
+            const std::string body = doc.dump();
+            s.pending = std::async(std::launch::async, [body] {
+                std::string error;
+                return std::pair<bool, std::string>{
+                    api::butterfly::save_machine(body, &error), error};
+            });
+        }
+        if (press(fieldRow.ent(), 3, "Cancel", dbg + "_cancel", false))
+            s.editingMachine.clear();
+        auto iconRow = div(ctx, mk(parent, id++),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(40)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg().with_roundness(0.0f)
+                .with_debug_name(dbg + "_icons"));
+        int slot = 1;
+        for (const char* icon : cs::kMachineIcons) {
+            const bool chosen = s.machineIcon == icon;
+            auto btn = button(ctx, mk(iconRow.ent(), slot++),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(36), pixels(32)})
+                    .with_margin(Margin{.right = pixels(6)})
+                    .with_custom_background(chosen ? theme::selected_bg()
+                                                   : theme::over_opacity(theme::text_primary(), card_color(), 0.08))
+                    .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_disabled(busy)
+                    .with_corner_radius(7.0f)
+                    .with_on_draw_fg(hanabi::icons::draw_fg(
+                        icon, "", chosen ? theme::text_primary() : theme::text_secondary(), 16.0f))
+                    .with_debug_name(dbg + "_icon_" + icon));
+            hanabi::a11y::set_name(btn.ent(), std::string("Icon ") + icon +
+                                                  (chosen ? ", selected" : ""));
+            if (btn && !busy) s.machineIcon = icon;
+        }
+        if (!m.this_machine) {
+            for (const int move : {-1, 1}) {
+                if (!press(iconRow.ent(), slot++, move < 0 ? "Earlier" : "Later",
+                           dbg + (move < 0 ? "_earlier" : "_later"), false))
+                    continue;
+                using nlohmann::json;
+                const std::string body = json{{"id", m.id}, {"move", move}}.dump();
+                s.notice.clear(); s.work = 5;
+                s.pending = std::async(std::launch::async, [body] {
+                    std::string error;
+                    return std::pair<bool, std::string>{
+                        api::butterfly::save_machine(body, &error), error};
+                });
+            }
+        }
+    }
+    subhead("Services", "connect_service_heading");
+    id = 190;
+    if (std::none_of(butterfly.services.begin(), butterfly.services.end(),
+                     [](const auto& service) { return service.kind != "butterfly_remote"; })) {
         help_line(ctx, parent, id++, "No services yet.", "connect_service_none");
     }
     for (const api::butterfly::ServiceInfo& service : butterfly.services) {
+        if (service.kind == "butterfly_remote") continue;  // a machine, above
         const std::string dbg = "connect_service_service_" + service.id;
         const std::string tail =
             cs::kind_label(service.kind) +
@@ -414,6 +667,15 @@ inline void SettingsSystem::render_services_row(UIContext<InputAction>& ctx,
         press(upkeep.ent(), at++, "Open providers folder", "connect_service_folder",
               false))
         hanabi::links::open(cs::file_url(butterfly.providers_dir));
+    if (!butterfly.machines.empty() &&
+        press(upkeep.ent(), at++, s.work == 4 ? "Asking\xe2\x80\xa6" : "Check machines",
+              "machine_check_all", false)) {
+        s.notice.clear(); s.work = 4;
+        s.pending = std::async(std::launch::async, [] {
+            std::string error;
+            return std::pair<bool, std::string>{api::butterfly::diagnose("", &error), error};
+        });
+    }
     if (press(upkeep.ent(), at++, s.work == 3 ? "Reloading\xe2\x80\xa6" : "Reload services",
               "connect_service_reload", false))
         start_reload();
