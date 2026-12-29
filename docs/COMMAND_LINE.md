@@ -1,6 +1,6 @@
 # The command line
 
-Hanabi answers two commands from the app binary itself, so there's nothing
+Hanabi answers its commands from the app binary itself, so there's nothing
 separate to download and the command can't drift from the app it talks to.
 Settings → General → **Hanabi command** puts it on your PATH.
 
@@ -8,6 +8,7 @@ Settings → General → **Hanabi command** puts it on your PATH.
 hanabi app [path]          # open a folder or file, defaulting to here
 hanabi doctor [--dry-run]  # check local data and change nothing
 hanabi doctor --fix        # repair what's provably broken
+hanabi thread list            # threads and tokens as JSON, below
 hanabi --help
 hanabi --version
 ```
@@ -92,3 +93,80 @@ copy:
 
 Doctor exits 0 when nothing's left to report, 1 when problems remain, and 2
 for a command it doesn't know. Typing `--fix --dry-run` is a dry run.
+
+## Threads, in JSON
+
+The same binary reads and drives threads for scripts. Every answer is JSON
+on stdout — there's no `--json` flag, because a script shouldn't have to ask
+to be spoken to properly — and every failure is JSON on stderr.
+
+```bash
+hanabi thread list [--limit 50]        # --limit 0 is the whole catalog
+hanabi thread start [--title T] [--model M] [--effort E] [--harness H]
+                    [--node N] [--fast] [--autocompact-pct P] <message>
+hanabi thread send <id> [--apply after_tool_round|end_of_turn|interrupt]
+                   <message>
+hanabi thread show <id> [--messages 20]
+hanabi thread show <id> --wait [--timeout 600] [--interval 2]
+hanabi thread configure <id> [--model M] [--effort E] [--fast|--no-fast]
+                        [--autocompact-pct P] [--clear-model] [--automatic]
+hanabi usage <id>
+```
+
+`start` and `send` take the rest of the line as the message, or all of stdin
+with `--stdin`. Both at once is refused rather than guessed at. A start whose
+thread exists but whose message didn't land still prints the id, on stdout,
+with a failing exit code, because the id is the one thing a script can't
+recover from an error line.
+
+The command builds its client the way the window does — the same code picks
+the backend, so a remembered endpoint, a stored token, and Butterfly's
+services all mean the same thing in a terminal. With nothing configured, the
+thread commands refuse rather than serving the app's sample data as JSON that
+looks exactly like real threads.
+
+### Waiting, and the exit codes
+
+`show --wait` polls the thread until the backend reports an outcome. A
+pending question counts immediately, even under a live run, and so do the
+server's blocked and waiting states. What the backend never reported stays
+unknown and the wait times out: a title that happens to say "done" is a guess
+the sidebar can make and an exit code can't.
+
+| Code | Meaning |
+|---|---|
+| 0 | It worked, or the thread finished |
+| 1 | The thread failed |
+| 2 | The thread needs a person |
+| 3 | The backend said no, or couldn't be reached |
+| 64 | The command wasn't understood |
+| 75 | The wait ran out of time |
+
+Every poll re-attaches, so raise `--interval` for a long run rather than
+leaning on the server.
+
+### Tokens, and only tokens
+
+`show` carries the thread's lifetime tokens, and `hanabi usage <id>` prints
+them alone: input, output, cache reads and creation, children, the last call,
+and the context occupancy. A field the backend didn't report doesn't appear,
+and a backend that reports no accounting at all gives `"tokens": null`.
+
+That's the whole of it, deliberately. No transport attributes tokens to a
+date, so there's no "last week" to ask for — attaching to thousands of threads
+and summing lifetimes still wouldn't answer it. Nothing carries a price or a
+limit either, so Hanabi won't invent a cost from a table or a quota bar from
+thin air. A date-bounded token read is a backend ask; when one exists, this
+is where it'll land.
+
+### What isn't here
+
+Configuring offers the knobs the options patch carries, and starting adds
+what only a create carries, a harness and a node. There's no working-directory
+or output-schema flag, because the wire has nowhere to put one. A backend
+without the options verb says so instead of accepting a change it won't make.
+
+Settling stays in the app. It's a record in this Mac's settings store with no
+server verb behind it, and the window holds that store, so a second process
+editing it would lose whichever write landed first. `thread settle` says that
+plainly rather than archiving a thread under settle's name.
