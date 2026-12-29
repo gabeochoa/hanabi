@@ -1775,8 +1775,25 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             }
             if (app.escape == EscapeIntent::CloseChangesPanel)
                 app.changesPopoverOpen = false;
+            // Proactive opening, where the reader opted in: the panel
+            // arrives when a thread first changes files and again when
+            // the change grows, but a panel the reader closed stays
+            // closed for the change they closed it on.
+            if (ownsPopovers && Settings::get().get_open_changes_proactively()) {
+                int& seen = app.changesSeenCounts[stripSession->summary.id];
+                if (static_cast<int>(changed.size()) > seen) {
+                    seen = static_cast<int>(changed.size());
+                    app.changesPopoverOpen = true;
+                }
+            }
             if (ownsPopovers)
-                render_changes_popover(ctx, parent, app, filesChip.ent(), changed);
+                render_changes_popover(ctx, parent, app, filesChip.ent(),
+                                       stripSession->summary.id, ownPane.hasMoreOlder,
+                                       changed);
+            if (app.changesLoadOlder) {
+                app.changesLoadOlder = false;
+                ownPane.requestLoadOlder = true;
+            }
         }
     }
     if (tbShowPlan && stripPlan.draws(model::StripChip::Plan)) {

@@ -359,6 +359,25 @@ struct Settings {
     void set_diff_colors(const std::string& colors);
     bool get_diff_hide_whitespace() const;
     void set_diff_hide_whitespace(bool on);
+    // How the files-changed panel opens a change: "expanded" shows every
+    // unviewed file's diff, "collapsed" shows the file rows alone, which
+    // is where a forty-file review usually wants to start. Viewed files
+    // start collapsed either way; the tick is how the reader said so.
+    const std::string& get_diff_file_state() const;
+    void set_diff_file_state(const std::string& state);
+    // Open the changes panel by itself when a thread first changes files,
+    // and again when it changes more of them. Off by default: a panel
+    // that arrives unasked is only welcome where the reader asked for it.
+    bool get_open_changes_proactively() const;
+    void set_open_changes_proactively(bool on);
+    // Files the reader marked viewed, on this machine only -- no host
+    // this client talks to syncs the tick, so it isn't dressed up as one
+    // that travels. The key is the session and the file; the value is the
+    // fingerprint of the edits that were viewed (ui/diff_nav.h), so a
+    // later edit to the same file earns a fresh look.
+    bool diff_file_viewed(const std::string& key, const std::string& fingerprint) const;
+    void set_diff_file_viewed(const std::string& key, const std::string& fingerprint,
+                              bool viewed);
     bool get_changed_file_rows() const;
     void set_changed_file_rows(bool on);
     bool get_send_chords() const;
@@ -1162,6 +1181,9 @@ struct Settings {
     std::string diff_layout_ = "stacked";
     std::string diff_colors_ = "red_green";
     bool diff_hide_whitespace_ = true;
+    std::string diff_file_state_ = "expanded";
+    bool open_changes_proactively_ = false;
+    std::map<std::string, std::string> diff_viewed_files_;
     std::map<std::string, std::string> triage_bindings_;
     std::map<std::string, bool> triage_enabled_;
     double text_scale_ = 1.0;

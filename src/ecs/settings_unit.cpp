@@ -887,6 +887,9 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "diff_layout") render_diff_layout_row(ctx, parent, app);
     else if (id == "diff_hide_whitespace") render_diff_hide_whitespace_row(ctx, parent, app);
     else if (id == "diff_colors") render_diff_colors_row(ctx, parent, app);
+    else if (id == "diff_file_state") render_diff_file_state_row(ctx, parent, app);
+    else if (id == "open_changes_proactively")
+        render_open_changes_proactively_row(ctx, parent, app);
     else if (id == "minimap") render_minimap_row(ctx, parent, app);
     else if (id == "quiet_preset") render_quiet_preset_row(ctx, parent, app);
     else if (id == "notify_show") render_notify_show_row(ctx, parent, app);

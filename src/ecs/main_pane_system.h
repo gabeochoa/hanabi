@@ -142,6 +142,7 @@
 #include "../ui/send_chords.h"
 #include "../ui/changed_files.h"
 #include "../ui/unified_diff.h"
+#include "../ui/diff_nav.h"
 #include "../ui/diff_view.h"
 #include "../ui/md_table_ops.h"
 #include "../ui/read_cursor.h"
@@ -3821,11 +3822,12 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         return stripFacts_.back();
     }
 
-    // The files-changed panel: the list (name, folder, +adds -dels), and one
-    // file's edits as diffs with context -- or its whole text, when the last
-    // write and every later edit place exactly.
+    // The files-changed panel: a tree beside the diffs themselves, with
+    // viewed ticks, context that grows in place, find across every loaded
+    // file, and a whole file where the transcript knows one exactly.
     void render_changes_popover(UIContext<InputAction>& ctx, Entity& parent,
                                 AppComponent& app, Entity& anchorEnt,
+                                const std::string& sessionId, bool earlierUnloaded,
                                 const std::vector<api::changes::File>& files);
 
     void render_drafts_menu(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app,

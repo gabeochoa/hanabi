@@ -204,6 +204,15 @@ bool Settings::load_save_file_from_disk() {
             diff_colors_ = v;
         diff_hide_whitespace_ =
             j.value("diff_hide_whitespace", diff_hide_whitespace_);
+        if (const std::string v = j.value("diff_file_state", diff_file_state_);
+            v == "expanded" || v == "collapsed")
+            diff_file_state_ = v;
+        open_changes_proactively_ =
+            j.value("open_changes_proactively", open_changes_proactively_);
+        diff_viewed_files_.clear();
+        if (j.contains("diff_viewed_files") && j["diff_viewed_files"].is_object())
+            for (const auto& [k, v] : j["diff_viewed_files"].items())
+                if (v.is_string()) diff_viewed_files_[k] = v.get<std::string>();
         triage_bindings_.clear();
         if (j.contains("triage_bindings") && j["triage_bindings"].is_object())
             for (const auto& [k, v] : j["triage_bindings"].items())
@@ -791,6 +800,9 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["diff_layout"] = diff_layout_;
     j["diff_colors"] = diff_colors_;
     j["diff_hide_whitespace"] = diff_hide_whitespace_;
+    j["diff_file_state"] = diff_file_state_;
+    j["open_changes_proactively"] = open_changes_proactively_;
+    if (!diff_viewed_files_.empty()) j["diff_viewed_files"] = diff_viewed_files_;
     j["triage_bindings"] = triage_bindings_;
     j["triage_enabled"] = triage_enabled_;
     j["text_scale"] = text_scale_;
@@ -1430,6 +1442,39 @@ bool Settings::get_diff_hide_whitespace() const { return diff_hide_whitespace_; 
 void Settings::set_diff_hide_whitespace(bool on) {
     if (on == diff_hide_whitespace_) return;
     diff_hide_whitespace_ = on;
+    request_save();
+}
+const std::string& Settings::get_diff_file_state() const { return diff_file_state_; }
+void Settings::set_diff_file_state(const std::string& state) {
+    if ((state != "expanded" && state != "collapsed") || state == diff_file_state_)
+        return;
+    diff_file_state_ = state;
+    request_save();
+}
+bool Settings::get_open_changes_proactively() const { return open_changes_proactively_; }
+void Settings::set_open_changes_proactively(bool on) {
+    if (on == open_changes_proactively_) return;
+    open_changes_proactively_ = on;
+    request_save();
+}
+bool Settings::diff_file_viewed(const std::string& key,
+                                const std::string& fingerprint) const {
+    const auto at = diff_viewed_files_.find(key);
+    return at != diff_viewed_files_.end() && at->second == fingerprint;
+}
+void Settings::set_diff_file_viewed(const std::string& key,
+                                    const std::string& fingerprint, bool viewed) {
+    if (viewed) {
+        // A bounded local record: the tick is worth a review session, not
+        // forever, and an unbounded map would grow with every thread the
+        // reader ever reviewed.
+        if (diff_viewed_files_.size() >= 4000 && !diff_viewed_files_.count(key))
+            diff_viewed_files_.erase(diff_viewed_files_.begin(),
+                                     std::next(diff_viewed_files_.begin(), 500));
+        diff_viewed_files_[key] = fingerprint;
+    } else if (!diff_viewed_files_.erase(key)) {
+        return;
+    }
     request_save();
 }
 bool Settings::get_changed_file_rows() const { return changed_file_rows_; }

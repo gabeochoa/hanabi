@@ -2139,6 +2139,7 @@ void MainPaneSystem::render_context_popover(UIContext<InputAction>& ctx, Entity&
 
 void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app, Entity& anchorEnt,
+                            const std::string& sessionId, bool earlierUnloaded,
                             const std::vector<api::changes::File>& files) {
     if (files.empty()) app.changesPopoverOpen = false;
     if (!app.changesPopoverOpen && app.changesStayOpen && !files.empty()) {
@@ -2150,116 +2151,252 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
     RectangleType anchor = anchorEnt.get<afterhours::ui::UIComponent>().rect();
     anchor.y -= 24.0f;
     if (!app.changesPopoverOpen) {
-        if (std::getenv("HANABI_DUMP")) {
-            const auto name_of = [](afterhours::EntityID id) {
-                auto opt = afterhours::ui::UICollectionHolder::getEntityForID(id);
-                return opt.valid() && opt.asE().has<afterhours::ui::UIComponentDebug>()
-                           ? opt.asE().get<afterhours::ui::UIComponentDebug>().name()
-                           : std::string("?");
-            };
-            std::fprintf(stderr,
-                         "changes popover closing: focus=%s hot=%s prev_hot=%s pressed=%d "
-                         "released=%d stay=%d fileKey=%s\n",
-                         name_of(ctx.focus_id).c_str(), name_of(ctx.hot_id).c_str(),
-                         name_of(ctx.prev_hot_id).c_str(), ctx.mouse.just_pressed ? 1 : 0,
-                         ctx.mouse.just_released ? 1 : 0, app.changesStayOpen ? 1 : 0,
-                         app.changesFileKey.c_str());
-        }
         afterhours::ui::imm::popover(ctx, popRoot, anchor, app.changesPopoverOpen,
                                      afterhours::ui::overlay::Placement::Above);
         changesPopoverWasOpen_ = false;
-        app.changesFileKey.clear();
-        app.changesShowWhole = false;
+        // One showing's review state ends with the showing. The next open
+        // starts from the reader's settings again. Viewed ticks aren't
+        // here: Settings holds them.
+        app.changesSession.clear();
+        app.changesSeed.clear();
+        app.changesExpandedFiles.clear();
+        app.changesKnownFiles.clear();
+        app.changesCollapsedDirs.clear();
+        app.changesWholeFiles.clear();
+        app.changesExpandedGaps.clear();
+        app.changesHideTests = false;
+        app.changesNodeFilter.clear();
+        app.changesFind.clear();
+        app.changesFindFor.clear();
+        app.changesFindIndex = 0;
+        app.changesJumpFile.clear();
         app.changesStayOpen = false;
         return;
     }
     changesPopoverWasOpen_ = true;
 
-    const api::changes::File* file = nullptr;
-    for (const auto& f : files)
-        if (f.key == app.changesFileKey) file = &f;
-    if (file == nullptr) app.changesFileKey.clear();
-
-    constexpr float kPopW = 520.0f;
-    constexpr float kRowH = 26.0f;
-    constexpr float kLineH = 17.0f;
-    constexpr int kMaxLines = 24;
-    // What the file view draws, flattened: a header per edit when there
-    // are several, then its lines -- or the whole text.
-    struct Shown {
-        api::changes::Side side;
-        std::string text;
-        bool header = false;
+    // A file as this panel draws it: its edits through the same whitespace
+    // model a diff card uses, its whole text where the transcript knows
+    // it, and the fingerprint a viewed tick is earned against. Diffing
+    // forty files is real work and the draw asks every frame, so the
+    // result is memoised on the edits' shape.
+    struct Prepared {
+        std::vector<hanabi::unified_diff::Line> lines;
+        std::vector<hanabi::unified_diff::Line> whole;
+        std::string fingerprint;
     };
-    std::vector<Shown> shown;
-    std::string whole;
-    const bool wholeKnown = file != nullptr && api::changes::whole_text(*file, &whole);
-    if (file != nullptr) {
-        if (app.changesShowWhole && wholeKnown) {
+    const bool hideWhitespace = Settings::get().get_diff_hide_whitespace();
+    const auto prepare = [&](const api::changes::File& f) {
+        std::string key = sessionId + "\n" + f.key + (hideWhitespace ? "\nhide" : "");
+        for (const auto& e : f.edits)
+            key += "/" + std::to_string(e.oldText.size()) + ":" +
+                   std::to_string(e.newText.size()) + (e.writesWhole ? "w" : "");
+        static std::unordered_map<std::string, std::shared_ptr<const Prepared>> memo;
+        static std::deque<std::string> order;
+        if (const auto it = memo.find(key); it != memo.end()) return it->second;
+        auto out = std::make_shared<Prepared>();
+        std::vector<std::string> parts;
+        for (const auto& e : f.edits) {
+            parts.push_back(e.oldText);
+            parts.push_back(e.newText);
+        }
+        out->fingerprint = hanabi::diff_nav::fingerprint(parts);
+        using Kind = hanabi::unified_diff::Kind;
+        for (std::size_t k = 0; k < f.edits.size(); ++k) {
+            if (f.edits.size() > 1)
+                out->lines.push_back({Kind::Header, "edit " + std::to_string(k + 1) +
+                                                         " of " +
+                                                         std::to_string(f.edits.size())});
+            std::vector<hanabi::unified_diff::Line> lines;
+            for (const auto& l :
+                 api::changes::diff_lines(f.edits[k].oldText, f.edits[k].newText))
+                lines.push_back(l.side == api::changes::Side::Added
+                                    ? hanabi::unified_diff::Line{Kind::Added, "+" + l.text}
+                                : l.side == api::changes::Side::Removed
+                                    ? hanabi::unified_diff::Line{Kind::Removed, "-" + l.text}
+                                    : hanabi::unified_diff::Line{Kind::Context, " " + l.text});
+            for (auto& l : hanabi::diff_view::filter(lines, hideWhitespace).lines) {
+                l.text = std::string(hanabi::diff_view::content(l));
+                out->lines.push_back(std::move(l));
+            }
+        }
+        std::string whole;
+        if (api::changes::whole_text(f, &whole))
             for (auto& l : api::changes::split_lines(whole))
-                shown.push_back({api::changes::Side::Context, std::move(l)});
-        } else {
-            for (std::size_t k = 0; k < file->edits.size(); ++k) {
-                if (file->edits.size() > 1)
-                    shown.push_back({api::changes::Side::Context,
-                                     "edit " + std::to_string(k + 1) + " of " +
-                                         std::to_string(file->edits.size()),
-                                     true});
-                // The diff settings reach this panel too: whitespace
-                // folds the way it does in a card, through the same model.
-                // At 520pt the panel stays stacked, because two columns
-                // of it would show less code than one.
-                std::vector<hanabi::unified_diff::Line> lines;
-                for (const auto& l : api::changes::diff_lines(file->edits[k].oldText,
-                                                              file->edits[k].newText))
-                    lines.push_back(
-                        l.side == api::changes::Side::Added
-                            ? hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Added,
-                                                         "+" + l.text}
-                        : l.side == api::changes::Side::Removed
-                            ? hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Removed,
-                                                         "-" + l.text}
-                            : hanabi::unified_diff::Line{hanabi::unified_diff::Kind::Context,
-                                                         " " + l.text});
-                for (const auto& l : hanabi::diff_view::filter(
-                         lines, Settings::get().get_diff_hide_whitespace())
-                         .lines)
-                    shown.push_back({l.kind == hanabi::unified_diff::Kind::Added
-                                         ? api::changes::Side::Added
-                                     : l.kind == hanabi::unified_diff::Kind::Removed
-                                         ? api::changes::Side::Removed
-                                         : api::changes::Side::Context,
-                                     std::string(hanabi::diff_view::content(l))});
-            }
+                out->whole.push_back({Kind::Context, std::move(l)});
+        memo.emplace(key, out);
+        order.push_back(key);
+        if (order.size() > 256) {
+            memo.erase(order.front());
+            order.pop_front();
         }
+        return std::shared_ptr<const Prepared>(out);
+    };
+    std::vector<std::shared_ptr<const Prepared>> prepared;
+    prepared.reserve(files.size());
+    for (const auto& f : files) prepared.push_back(prepare(f));
+    const auto viewed_key = [&](std::size_t i) { return sessionId + "\n" + files[i].key; };
+    const auto is_viewed = [&](std::size_t i) {
+        return Settings::get().diff_file_viewed(viewed_key(i), prepared[i]->fingerprint);
+    };
+
+    const std::string seed = sessionId + "/" + Settings::get().get_diff_file_state();
+    if (app.changesSeed != seed) {
+        app.changesSeed = seed;
+        app.changesSession = sessionId;
+        app.changesExpandedFiles.clear();
+        app.changesKnownFiles.clear();
+        app.changesCollapsedDirs.clear();
+        app.changesWholeFiles.clear();
+        app.changesExpandedGaps.clear();
+        app.changesHideTests = false;
+        app.changesNodeFilter.clear();
+        app.changesFind.clear();
+        app.changesFindFor.clear();
+        app.changesFindIndex = 0;
     }
-    const int drawnLines = std::min<int>(kMaxLines, static_cast<int>(shown.size()));
-    const bool clipped = static_cast<int>(shown.size()) > drawnLines;
-    float popH = 16.0f + 28.0f;
-    if (file == nullptr) {
-        popH += kRowH * static_cast<float>(files.size());
-        if (Settings::get().get_changed_file_rows()) {
-            std::optional<hanabi::changed_files::Group> last;
-            for (const auto& r : hanabi::changed_files::rows(files)) {
-                if (!last || *last != r.group) popH += 20.0f;
-                last = r.group;
+    const bool expandedByDefault = Settings::get().get_diff_file_state() != "collapsed";
+    for (std::size_t i = 0; i < files.size(); ++i)
+        if (app.changesKnownFiles.insert(files[i].key).second && expandedByDefault &&
+            !is_viewed(i))
+            app.changesExpandedFiles.insert(files[i].key);
+
+    // What the filters leave showing, in path order. The transcript knows
+    // no repository, so the machine an edit ran on is the honest filter.
+    std::vector<std::string> nodes;
+    for (const auto& f : files)
+        if (!f.node.empty() &&
+            std::find(nodes.begin(), nodes.end(), f.node) == nodes.end())
+            nodes.push_back(f.node);
+    std::sort(nodes.begin(), nodes.end());
+    const int testCount = static_cast<int>(std::count_if(
+        files.begin(), files.end(),
+        [](const api::changes::File& f) { return hanabi::diff_nav::is_test(f.path); }));
+    std::vector<std::size_t> visible;
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (app.changesHideTests && hanabi::diff_nav::is_test(files[i].path)) continue;
+        if (!app.changesNodeFilter.empty() && files[i].node != app.changesNodeFilter)
+            continue;
+        visible.push_back(i);
+    }
+    std::sort(visible.begin(), visible.end(), [&](std::size_t a, std::size_t b) {
+        return files[a].path != files[b].path ? files[a].path < files[b].path
+                                              : files[a].node < files[b].node;
+    });
+    std::vector<std::pair<std::size_t, std::string>> visiblePaths;
+    std::vector<std::vector<hanabi::unified_diff::Line>> visibleLines;
+    for (const std::size_t i : visible) {
+        visiblePaths.emplace_back(i, files[i].path);
+        visibleLines.push_back(app.changesWholeFiles.count(files[i].key) &&
+                                       !prepared[i]->whole.empty()
+                                   ? prepared[i]->whole
+                                   : prepared[i]->lines);
+    }
+    if (app.changesFindFor != app.changesFind) {
+        app.changesFindFor = app.changesFind;
+        app.changesFindIndex = 0;
+    }
+    const auto matches =
+        hanabi::diff_nav::find(visiblePaths, visibleLines, app.changesFind);
+    if (app.changesFindIndex >= static_cast<int>(matches.size()))
+        app.changesFindIndex = 0;
+    std::map<std::size_t, std::set<std::size_t>> matchLines;
+    for (const auto& m : matches)
+        if (m.line != hanabi::diff_nav::Match::kPath) matchLines[m.file].insert(m.line);
+
+    const bool rows = Settings::get().get_changed_file_rows();
+    const auto treeRows = rows ? hanabi::diff_nav::tree(visiblePaths, app.changesCollapsedDirs)
+                               : std::vector<hanabi::diff_nav::TreeRow>{};
+
+    constexpr float kTreeRowH = 24.0f;
+    constexpr float kFileHeadH = 30.0f;
+    constexpr float kLineH = 17.0f;
+    constexpr float kGapH = 22.0f;
+    struct Section {
+        std::size_t file = 0;
+        std::vector<hanabi::diff_nav::Item> items;
+        float y = 0.0f;
+        float h = 0.0f;
+    };
+    std::vector<Section> sections;
+    float detailH = 0.0f;
+    for (std::size_t k = 0; k < visible.size(); ++k) {
+        Section sec;
+        sec.file = visible[k];
+        sec.y = detailH;
+        sec.h = kFileHeadH;
+        if (app.changesExpandedFiles.count(files[sec.file].key)) {
+            std::set<int> gaps;
+            const std::string prefix = files[sec.file].key + "\n";
+            for (const std::string& g : app.changesExpandedGaps)
+                if (g.rfind(prefix, 0) == 0) gaps.insert(std::stoi(g.substr(prefix.size())));
+            sec.items = hanabi::diff_nav::fold_context(visibleLines[k], gaps);
+            for (const auto& it : sec.items) sec.h += it.gap ? kGapH : kLineH;
+            sec.h += 6.0f;
+        }
+        detailH += sec.h;
+        sections.push_back(std::move(sec));
+    }
+    const float treeH =
+        kTreeRowH * static_cast<float>(rows ? treeRows.size() : visible.size());
+    const float screenW =
+        ctx.screen_width > 0 ? static_cast<float>(ctx.screen_width) : 1100.0f;
+    const float screenH =
+        ctx.screen_height > 0 ? static_cast<float>(ctx.screen_height) : 760.0f;
+    const float popW = std::clamp(screenW - 24.0f, 560.0f, 860.0f);
+    const float bodyH = std::clamp(std::max({treeH, detailH, 96.0f}), 96.0f,
+                                   std::max(160.0f, std::min(520.0f, screenH - 190.0f)));
+    const float popH = 16.0f + 28.0f + 38.0f + bodyH;
+    const float treeW = popW >= 760.0f ? 292.0f : 230.0f;
+    const float treeRowW = treeW - 10.0f;
+    const float detailW = popW - 20.0f - treeW - 9.0f;
+
+    float jumpDetail = -1.0f, jumpTree = -1.0f;
+    if (!app.changesJumpFile.empty()) {
+        for (const Section& sec : sections) {
+            if (files[sec.file].key != app.changesJumpFile) continue;
+            jumpDetail = sec.y;
+            if (app.changesJumpLine >= 0) {
+                float y = sec.y + kFileHeadH;
+                for (const auto& it : sec.items) {
+                    if (!it.gap && static_cast<int>(it.source) == app.changesJumpLine) {
+                        jumpDetail = std::max(sec.y, y - 110.0f);
+                        break;
+                    }
+                    y += it.gap ? kGapH : kLineH;
+                }
             }
         }
-    } else
-        popH += 26.0f + kLineH * static_cast<float>(drawnLines) + (clipped ? 18.0f : 0.0f);
+        if (app.changesJumpTree) {
+            if (rows) {
+                for (std::size_t i = 0; i < treeRows.size(); ++i)
+                    if (!treeRows[i].directory &&
+                        files[treeRows[i].file].key == app.changesJumpFile)
+                        jumpTree = kTreeRowH * static_cast<float>(i) - 48.0f;
+            } else {
+                for (std::size_t i = 0; i < visible.size(); ++i)
+                    if (files[visible[i]].key == app.changesJumpFile)
+                        jumpTree = kTreeRowH * static_cast<float>(i) - 48.0f;
+            }
+        }
+        app.changesJumpFile.clear();
+        app.changesJumpLine = -1;
+        app.changesJumpTree = false;
+    }
 
     const auto previousSurface = ctx.theme.surface;
-    ctx.theme.surface = theme::panel_bg_2();
+    // Opaque, unlike the small popovers: this panel is wide enough to
+    // stand over the sidebar, and a translucent ground lets it read through.
+    ctx.theme.surface = theme::panel_bg();
     auto pop = afterhours::ui::imm::popover(
         ctx, popRoot, anchor, app.changesPopoverOpen,
         afterhours::ui::overlay::Placement::Above,
-        hanabi::surface::menu(kPopW, popH, 7)
+        hanabi::surface::menu(popW, popH, 7)
             .with_padding(Padding{.top = pixels(8), .right = pixels(10),
                                   .bottom = pixels(8), .left = pixels(10)})
             .with_debug_name("changes_popover"));
     ctx.theme.surface = previousSurface;
     if (!pop) {
-        // Dismissed by a press that was a step inside the panel: reopen.
         if (app.changesStayOpen) {
             app.changesStayOpen = false;
             app.changesPopoverOpen = true;
@@ -2268,56 +2405,330 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
     }
     publish_popover_occluder(pop.ent());
 
-    const auto sum = api::changes::summary(files);
-    const auto text_row = [&](int key, const std::string& label, float h,
-                              theme::Color ink, const std::string& dbg,
-                              float pt = theme::type::CHROME_BODY_PT,
-                              bool emphasis = false) {
-        auto row = div(ctx, mk(pop.ent(), key),
-                       ComponentConfig{}
-                           .with_size(ComponentSize{percent(1.0f), pixels(h)})
-                           .with_flex_direction(FlexDirection::Row)
-                           .with_flex_wrap(FlexWrap::NoWrap)
-                           .with_align_items(AlignItems::Center)
-                           .with_transparent_bg()
-                           .with_roundness(0.0f)
-                           .with_debug_name(dbg));
-        hanabi::a11y::set_name(row.ent(), label);
-        numeric_text::render(
-            ctx, row.ent(), label, h, ink, pt, false,
-            emphasis ? theme::type::EMPHASIS : theme::type::REGULAR,
-            kPopW - 20.0f, false, 8);
+    const auto stay = [&app](auto&& fn) {
+        return [&app, fn]() mutable {
+            fn();
+            app.changesStayOpen = true;
+        };
     };
-    if (file == nullptr && Settings::get().get_changed_file_rows()) {
-        text_row(1, api::changes::header_label(sum) + "   " +
-                        api::changes::counts(sum.additions, sum.deletions),
-                 28.0f, theme::text_primary(), "changes_header", theme::type::CHROME_BODY_PT, true);
-        const auto rows = hanabi::changed_files::rows(files);
-        std::optional<hanabi::changed_files::Group> lastGroup;
-        int key = 20;
-        for (const auto& r : rows) {
-            const auto& f = files[r.index];
-            if (!lastGroup || *lastGroup != r.group) {
-                lastGroup = r.group;
-                text_row(key++, std::string(hanabi::changed_files::group_label(r.group)),
-                         20.0f, theme::text_faint(),
-                         "changes_group_" + hanabi::changed_files::lower(
-                                                hanabi::changed_files::group_label(r.group)),
-                         theme::type::CAPTION_PT);
+    const auto label = [&](Entity& at, int key, const std::string& words, float w, float h,
+                           theme::Color ink, const std::string& dbg, float pt,
+                           TextAlignment align = TextAlignment::Left,
+                           bool emphasis = false, bool mono = false) {
+        auto cfg = hanabi::ui::built_config(ComponentConfig{}
+                       .with_label(words.empty() ? " " : words)
+                       .with_size(ComponentSize{pixels(w), pixels(h)})
+                       .with_transparent_bg()
+                       .with_custom_text_color(ink)
+                       .with_font_size(pt)
+                       .with_alignment(align)
+                       .with_text_overflow(TextOverflow::Ellipsis)
+                       .with_text_inset(0.0f, 0.0f)
+                       .with_roundness(0.0f)
+                       .with_render_layer(8)
+                       .with_debug_name(dbg));
+        if (emphasis) cfg.with_font_weight(theme::type::EMPHASIS);
+        if (mono) cfg.with_font("mono", pt);
+        return div(ctx, mk(at, key), cfg);
+    };
+    const auto small_button = [&](Entity& at, int key, const std::string& words, float w,
+                                  bool on, const std::string& dbg) {
+        return button(ctx, mk(at, key),
+            ComponentConfig{}
+                .with_label(words)
+                .with_size(ComponentSize{pixels(w), pixels(26)})
+                .with_custom_background(on ? theme::accent_soft() : theme::Color{0, 0, 0, 0})
+                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                .with_border(on ? theme::accent() : theme::border_raised(), pixels(1.0f))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_render_layer(8)
+                .with_debug_name(dbg));
+    };
+
+    const auto sum = api::changes::summary(files);
+    int viewedCount = 0;
+    for (std::size_t i = 0; i < files.size(); ++i)
+        if (is_viewed(i)) ++viewedCount;
+    auto head = div(ctx, mk(pop.ent(), 1),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(popW - 20.0f), pixels(28)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_render_layer(8)
+            .with_debug_name("changes_head"));
+    std::string title = api::changes::header_label(sum) + "   " +
+                        api::changes::counts(sum.additions, sum.deletions);
+    if (viewedCount > 0)
+        title += "   \xc2\xb7   " + std::to_string(viewedCount) + " of " +
+                 std::to_string(files.size()) + " viewed";
+    if (visible.size() != files.size())
+        title += "   \xc2\xb7   showing " + std::to_string(visible.size());
+    // The fold reads the loaded transcript, and a thread opens on its
+    // newest window. A panel that stayed quiet about that would call
+    // twenty files the whole change.
+    if (earlierUnloaded) title += "   \xc2\xb7   earlier history isn't loaded";
+    label(head.ent(), 1, title, popW - 20.0f - 196.0f, 24.0f, theme::text_primary(),
+          "changes_header", theme::type::CHROME_BODY_PT, TextAlignment::Left, true);
+    {
+        std::vector<std::string> keys;
+        for (const std::size_t i : visible) keys.push_back(files[i].key);
+        auto expand = small_button(head.ent(), 2, "Expand all", 92.0f, false,
+                                   "changes_expand_all");
+        hanabi::ui::act_on_press(expand, stay([&app, keys] {
+            for (const auto& k : keys) app.changesExpandedFiles.insert(k);
+        }));
+        auto collapse = small_button(head.ent(), 3, "Collapse all", 100.0f, false,
+                                     "changes_collapse_all");
+        hanabi::ui::act_on_press(collapse, stay([&app, keys] {
+            for (const auto& k : keys) app.changesExpandedFiles.erase(k);
+        }));
+    }
+
+    auto controls = div(ctx, mk(pop.ent(), 2),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(popW - 20.0f), pixels(38)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_render_layer(8)
+            .with_debug_name("changes_controls"));
+    auto findField = hanabi::ui::edged_text_input(
+        ctx, mk(controls.ent(), 1), app.changesFind,
+        hanabi::surface::field(230.0f, 8, 28.0f)
+            .with_font_size(theme::type::chrome_points(theme::type::INPUT_PT)),
+        "changes_find", theme::type::chrome_points(theme::type::INPUT_PT),
+        "Find in every file");
+
+    struct Target {
+        int index = 0;
+        std::string key;
+        std::string directory;
+        int line = -1;
+        std::string gap;
+    };
+    const auto target_of = [&](int index) {
+        Target t;
+        if (matches.empty()) return t;
+        const int n = static_cast<int>(matches.size());
+        const int at = ((index % n) + n) % n;
+        const auto& m = matches[static_cast<std::size_t>(at)];
+        t.index = at;
+        t.key = files[m.file].key;
+        t.directory = files[m.file].directory();
+        if (m.line != hanabi::diff_nav::Match::kPath) {
+            t.line = static_cast<int>(m.line);
+            for (std::size_t k = 0; k < visible.size(); ++k)
+                if (visible[k] == m.file) {
+                    const int gap = hanabi::diff_nav::gap_holding(visibleLines[k], m.line);
+                    if (gap >= 0) t.gap = t.key + "\n" + std::to_string(gap);
+                }
+        }
+        return t;
+    };
+    const auto apply = [&app](const Target& t) {
+        if (t.key.empty()) return;
+        app.changesFindIndex = t.index;
+        app.changesExpandedFiles.insert(t.key);
+        std::string dir = t.directory;
+        while (!dir.empty()) {
+            app.changesCollapsedDirs.erase(dir);
+            const std::size_t slash = dir.rfind('/');
+            if (slash == std::string::npos) break;
+            dir = dir.substr(0, slash);
+        }
+        if (!t.gap.empty()) app.changesExpandedGaps.insert(t.gap);
+        app.changesJumpFile = t.key;
+        app.changesJumpLine = t.line;
+        app.changesJumpTree = true;
+    };
+    if (findField.ent().has<afterhours::text_input::HasTextInputState>() &&
+        findField.ent().get<afterhours::text_input::HasTextInputState>().is_focused &&
+        hanabi::keys::pressed(hanabi::keys::kEnter) && !matches.empty())
+        apply(target_of(app.changesFindIndex + (hanabi::keys::shift_down() ? -1 : 1)));
+    const std::string tally = app.changesFind.empty() ? std::string()
+                              : matches.empty()       ? "no matches"
+                                                      : std::to_string(app.changesFindIndex + 1) +
+                                                            " of " +
+                                                            std::to_string(matches.size());
+    label(controls.ent(), 2, tally, 86.0f, 24.0f, theme::text_faint(), "changes_find_tally",
+          theme::type::SM, TextAlignment::Center);
+    {
+        auto prev = small_button(controls.ent(), 3, "\xe2\x80\xb9", 30.0f, false,
+                                 "changes_find_prev");
+        hanabi::ui::act_on_press(
+            prev, stay([apply, t = target_of(app.changesFindIndex - 1)] { apply(t); }));
+        auto next = small_button(controls.ent(), 4, "\xe2\x80\xba", 30.0f, false,
+                                 "changes_find_next");
+        hanabi::ui::act_on_press(
+            next, stay([apply, t = target_of(app.changesFindIndex + 1)] { apply(t); }));
+        if (testCount > 0) {
+            auto hide = small_button(
+                controls.ent(), 5,
+                app.changesHideTests ? "Tests hidden (" + std::to_string(testCount) + ")"
+                                     : "Hide tests (" + std::to_string(testCount) + ")",
+                138.0f, app.changesHideTests, "changes_hide_tests");
+            hanabi::ui::act_on_press(hide, stay([&app] {
+                app.changesHideTests = !app.changesHideTests;
+                app.changesFindIndex = 0;
+            }));
+        }
+        if (nodes.size() > 1) {
+            std::string nextNode;
+            if (app.changesNodeFilter.empty()) {
+                nextNode = nodes.front();
+            } else {
+                const auto at = std::find(nodes.begin(), nodes.end(), app.changesNodeFilter);
+                if (at != nodes.end() && std::next(at) != nodes.end())
+                    nextNode = *std::next(at);
             }
-            auto row = button(ctx, mk(pop.ent(), key++),
-                hanabi::surface::option_row(kPopW - 20.0f, kRowH, false, 8)
-                    .with_label("")
-                    .with_flex_direction(FlexDirection::Row)
-                    .with_flex_wrap(FlexWrap::NoWrap)
-                    .with_align_items(AlignItems::Center)
-                    .with_debug_name("changes_file_" + std::to_string(r.index)));
-            const bool added = r.mark == hanabi::changed_files::Mark::Written;
-            auto markTile = button(ctx, mk(row.ent(), 1),
+            auto machine = small_button(
+                controls.ent(), 6,
+                app.changesNodeFilter.empty() ? "Every machine" : app.changesNodeFilter,
+                132.0f, !app.changesNodeFilter.empty(), "changes_node_filter");
+            hanabi::ui::act_on_press(machine, stay([&app, nextNode] {
+                app.changesNodeFilter = nextNode;
+                app.changesFindIndex = 0;
+            }));
+        }
+    }
+    if (earlierUnloaded) {
+        auto load = small_button(controls.ent(), 7, "Load them", 92.0f, false,
+                                 "changes_load_older");
+        hanabi::ui::act_on_press(load, stay([&app] { app.changesLoadOlder = true; }));
+    }
+
+    auto body = div(ctx, mk(pop.ent(), 3),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(popW - 20.0f), pixels(bodyH)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_render_layer(8)
+            .with_debug_name("changes_body"));
+    const auto scroll_column = [&](int key, float w, float contentH, float jump,
+                                   const std::string& dbg) -> Entity* {
+        auto scroll = div(ctx, mk(body.ent(), key),
+            preset::ScrollPanel()
+                .with_size(ComponentSize{pixels(w), pixels(bodyH)})
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_custom_background(theme::panel_bg_2())
+                .with_roundness(0.0f)
+                .with_render_layer(8)
+                .with_debug_name(dbg));
+        hanabi::apply_scroll_prefs(scroll.ent());
+        if (jump >= 0.0f && scroll.ent().has<afterhours::ui::HasScrollView>()) {
+            auto& sv = scroll.ent().get<afterhours::ui::HasScrollView>();
+            const float want = std::clamp(jump, 0.0f, std::max(0.0f, contentH - bodyH));
+            sv.scroll_offset.y = want;
+            hanabi::set_scroll_target_y(sv, want);
+        }
+        auto content = div(ctx, mk(scroll.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(std::max(contentH, bodyH))})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_render_layer(8)
+                .with_debug_name(dbg + "_content"));
+        return &content.ent();
+    };
+    Entity& treeContent = *scroll_column(1, treeW, treeH, jumpTree, "changes_tree");
+    div(ctx, mk(body.ent(), 2),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(1.0f), pixels(bodyH)})
+            .with_margin(Margin{.right = pixels(8.0f)})
+            .with_custom_background(theme::border())
+            .with_roundness(0.0f)
+            .with_render_layer(8)
+            .with_debug_name("changes_divider"));
+    Entity& detailContent = *scroll_column(3, detailW, detailH, jumpDetail, "changes_diffs");
+
+    const auto tick = [&](Entity& at, int key, std::size_t i, float w,
+                          const std::string& dbg) {
+        const bool viewed = is_viewed(i);
+        auto box = button(ctx, mk(at, key),
+            ComponentConfig{}
+                .with_label(viewed ? (w > 30.0f ? "\xe2\x9c\x93 Viewed" : "\xe2\x9c\x93")
+                                   : (w > 30.0f ? "Viewed" : " "))
+                .with_size(ComponentSize{pixels(w), pixels(22)})
+                .with_custom_background(viewed ? theme::accent_soft()
+                                               : theme::Color{0, 0, 0, 0})
+                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                .with_border(viewed ? theme::accent() : theme::border_raised(), pixels(1.0f))
+                .with_custom_text_color(viewed ? theme::accent() : theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_corner_radius(w > 30.0f ? 6.0f : 4.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_render_layer(8)
+                .with_debug_name(dbg));
+        hanabi::a11y::set_name(box.ent(),
+                               (viewed ? "Viewed: " : "Mark viewed: ") + files[i].path);
+        hanabi::ui::act_on_press(
+            box, stay([&app, key2 = viewed_key(i), print = prepared[i]->fingerprint,
+                       fileKey = files[i].key, viewed] {
+                Settings::get().set_diff_file_viewed(key2, print, !viewed);
+                if (viewed)
+                    app.changesExpandedFiles.insert(fileKey);
+                else
+                    app.changesExpandedFiles.erase(fileKey);
+            }));
+    };
+
+    if (visible.empty()) {
+        label(detailContent, 1, "No files match these filters.", detailW, 28.0f,
+              theme::text_secondary(), "changes_none", theme::type::SM);
+        auto show = small_button(detailContent, 2, "Show everything", 140.0f, false,
+                                 "changes_show_all");
+        hanabi::ui::act_on_press(show, stay([&app] {
+            app.changesHideTests = false;
+            app.changesNodeFilter.clear();
+        }));
+        return;
+    }
+
+    const auto file_row = [&](int key, std::size_t i, int depth, const std::string& shown) {
+        const api::changes::File& f = files[i];
+        const bool viewed = is_viewed(i);
+        auto row = div(ctx, mk(treeContent, key),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(treeRowW), pixels(kTreeRowH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_render_layer(8)
+                .with_debug_name("changes_tree_row_" + std::to_string(i)));
+        const float indent = static_cast<float>(depth) * 14.0f;
+        if (indent > 0.0f)
+            div(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
-                    .with_label(std::string(1, hanabi::changed_files::letter(r.mark)))
+                    .with_size(ComponentSize{pixels(indent), pixels(kTreeRowH)})
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_render_layer(8)
+                    .with_debug_name("changes_tree_indent"));
+        tick(row.ent(), 2, i, 22.0f, "changes_viewed_" + std::to_string(i));
+        float rest = treeRowW - indent - 26.0f;
+        if (rows) {
+            const auto mark = hanabi::changed_files::mark_of(f);
+            const bool added = mark == hanabi::changed_files::Mark::Written;
+            div(ctx, mk(row.ent(), 3),
+                ComponentConfig{}
+                    .with_label(std::string(1, hanabi::changed_files::letter(mark)))
                     .with_size(ComponentSize{pixels(18), pixels(18)})
-                    .with_margin(Margin{.right = pixels(8), .left = pixels(4)})
+                    .with_margin(Margin{.right = pixels(6), .left = pixels(4)})
                     .with_custom_background(added ? theme::status_review()
                                                   : theme::status_active())
                     .with_custom_text_color(theme::window_bg())
@@ -2325,177 +2736,245 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
                     .with_alignment(TextAlignment::Center)
                     .with_roundness(0.3f)
                     .with_render_layer(8)
-                    .with_cursor(afterhours::ui::CursorType::Pointer)
-                    .with_debug_name(added ? "changes_mark_written" : "changes_mark_modified"));
-            hanabi::ui::act_on_press(markTile, [&app, key = f.key] {
-                app.changesFileKey = key;
-                app.changesShowWhole = false;
-                app.changesStayOpen = true;
-            });
-            div(ctx, mk(row.ent(), 2),
+                    .with_debug_name(added ? "changes_mark_written"
+                                           : "changes_mark_modified"));
+            rest -= 28.0f;
+        }
+        auto jump = button(ctx, mk(row.ent(), 4),
+            hanabi::surface::option_row(std::max(40.0f, rest), kTreeRowH, false, 8,
+                                            theme::panel_bg_2())
+                .with_label("")
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_padding(Padding{})
+                .with_debug_name("changes_file_" + std::to_string(i)));
+        label(jump.ent(), 1, shown, std::max(30.0f, rest - 64.0f), 18.0f,
+              viewed ? theme::text_faint() : theme::text_primary(),
+              "changes_path_" + std::to_string(i), theme::type::SM);
+        label(jump.ent(), 2, api::changes::counts(f.additions(), f.deletions()), 60.0f,
+              18.0f, theme::text_faint(), "changes_counts_" + std::to_string(i),
+              theme::type::mono_chrome_points(10.0f), TextAlignment::Right, false, true);
+        hanabi::ui::act_on_press(jump, stay([&app, fileKey = f.key] {
+            app.changesExpandedFiles.insert(fileKey);
+            app.changesJumpFile = fileKey;
+            app.changesJumpLine = -1;
+            app.changesJumpTree = false;
+        }));
+    };
+    if (rows) {
+        for (std::size_t r = 0; r < treeRows.size(); ++r) {
+            const auto& t = treeRows[r];
+            if (!t.directory) {
+                file_row(10 + static_cast<int>(r), t.file, t.depth, t.label);
+                continue;
+            }
+            const bool folded = app.changesCollapsedDirs.count(t.dir) != 0;
+            auto wrap = div(ctx, mk(treeContent, 10 + static_cast<int>(r)),
                 ComponentConfig{}
-                    .with_label(r.shown + (f.node.empty() ? std::string() : "   \xc2\xb7 " + f.node))
-                    .with_size(ComponentSize{pixels(kPopW - 20.0f - 30.0f - 90.0f), pixels(18)})
+                    .with_size(ComponentSize{pixels(treeRowW), pixels(kTreeRowH)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
                     .with_transparent_bg()
-                    .with_custom_text_color(theme::text_primary())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
                     .with_render_layer(8)
-                    .with_debug_name("changes_path_" + std::to_string(r.index)));
-            div(ctx, mk(row.ent(), 3),
-                ComponentConfig{}
-                    .with_label(api::changes::counts(f.additions(), f.deletions()))
-                    .with_size(ComponentSize{pixels(80), pixels(18)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(theme::text_secondary())
-                    .with_font("mono", theme::type::mono_chrome_points(10.0f))
-                    .with_alignment(TextAlignment::Right)
-                    .with_roundness(0.0f)
-                    .with_render_layer(8)
-                    .with_debug_name("changes_counts_" + std::to_string(r.index)));
-            hanabi::ui::act_on_press(row, [&app, key = f.key] {
-                app.changesFileKey = key;
-                app.changesShowWhole = false;
-                app.changesStayOpen = true;
-            });
+                    .with_debug_name("changes_dir_row_" + t.dir));
+            const float indent = static_cast<float>(t.depth) * 14.0f;
+            if (indent > 0.0f)
+                div(ctx, mk(wrap.ent(), 1),
+                    ComponentConfig{}
+                        .with_size(ComponentSize{pixels(indent), pixels(kTreeRowH)})
+                        .with_transparent_bg()
+                        .with_roundness(0.0f)
+                        .with_render_layer(8)
+                        .with_debug_name("changes_tree_indent"));
+            auto row = button(ctx, mk(wrap.ent(), 2),
+                hanabi::surface::option_row(treeRowW - indent, kTreeRowH, false, 8,
+                                            theme::panel_bg_2())
+                    .with_label("")
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_padding(Padding{})
+                    .with_debug_name("changes_dir_" + t.dir));
+            label(row.ent(), 1,
+                  std::string(folded ? "\xe2\x96\xb8 " : "\xe2\x96\xbe ") + t.label,
+                  treeRowW - indent - 44.0f, 18.0f, theme::text_secondary(),
+                  "changes_dir_label_" + t.dir, theme::type::SM, TextAlignment::Left, true);
+            label(row.ent(), 2, std::to_string(t.files), 36.0f, 18.0f, theme::text_faint(),
+                  "changes_dir_count_" + t.dir, theme::type::SM, TextAlignment::Right);
+            hanabi::ui::act_on_press(row, stay([&app, dir = t.dir, folded] {
+                if (folded)
+                    app.changesCollapsedDirs.erase(dir);
+                else
+                    app.changesCollapsedDirs.insert(dir);
+            }));
         }
-        return;
+    } else {
+        for (std::size_t k = 0; k < visible.size(); ++k)
+            file_row(10 + static_cast<int>(k), visible[k], 0, files[visible[k]].path);
     }
-    if (file == nullptr) {
-        text_row(1, api::changes::header_label(sum) + "   " +
-                        api::changes::counts(sum.additions, sum.deletions),
-                 28.0f, theme::text_primary(), "changes_header", theme::type::CHROME_BODY_PT, true);
-        for (std::size_t i = 0; i < files.size(); ++i) {
-            const auto& f = files[i];
-            std::string label = f.name();
-            if (!f.directory().empty()) label += "   " + f.directory();
-            if (!f.node.empty()) label += "   \xc2\xb7 " + f.node;
-            label += "   " + api::changes::counts(f.additions(), f.deletions());
-            auto row = button(ctx, mk(pop.ent(), 20 + static_cast<int>(i)),
-                hanabi::surface::option_row(kPopW - 20.0f, kRowH, false, 8)
-                    .with_label(label)
-                    .with_custom_text_color(theme::text_primary())
-                    .with_font_size(theme::type::SM)
-                    .with_alignment(TextAlignment::Left)
-                    .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_debug_name("changes_file_" + std::to_string(i)));
-            // Acted on in the listener: a popover row's `if (row)` is
-            // read after the popover has already dismissed itself
-            // (act_on_press.h, afterhours_gaps #599).
-            hanabi::ui::act_on_press(row, [&app, key = f.key] {
-                app.changesFileKey = key;
-                app.changesShowWhole = false;
-                app.changesStayOpen = true;
-            });
-        }
-        return;
-    }
-    auto bar = div(ctx, mk(pop.ent(), 2),
-        ComponentConfig{}
-            .with_size(ComponentSize{percent(1.0f), pixels(28)})
-            .with_flex_direction(FlexDirection::Row)
-            .with_flex_wrap(FlexWrap::NoWrap)
-            .with_align_items(AlignItems::Center)
-            .with_transparent_bg()
-            .with_debug_name("changes_file_bar"));
-    auto back = button(ctx, mk(bar.ent(), 1),
-        ComponentConfig{}
-            .with_label("\xe2\x80\xb9 Files")
-            .with_size(ComponentSize{pixels(70), pixels(24)})
-            .with_transparent_bg()
-            .with_border(theme::border_raised(), pixels(1.0f))
-            .with_custom_text_color(theme::text_primary())
-            .with_font_size(theme::type::SM)
-            .with_corner_radius(6.0f)
-            .with_cursor(afterhours::ui::CursorType::Pointer)
-            .with_debug_name("changes_back"));
-    hanabi::ui::act_on_press(back, [&app] {
-        app.changesFileKey.clear();
-        app.changesShowWhole = false;
-        app.changesStayOpen = true;
-    });
-    div(ctx, mk(bar.ent(), 2),
-        ComponentConfig{}
-            .with_label(file->path + "   " +
-                        api::changes::counts(file->additions(), file->deletions()))
-            .with_size(ComponentSize{pixels(kPopW - 20.0f - 70.0f - (wholeKnown ? 110.0f : 0.0f)),
-                                     pixels(24)})
-            .with_margin(Margin{.left = pixels(8)})
-            .with_transparent_bg()
-            .with_custom_text_color(theme::text_primary())
-            .with_font_size(theme::type::SM)
-            .with_alignment(TextAlignment::Left)
-            .with_text_overflow(TextOverflow::Ellipsis)
-            .with_debug_name("changes_file_path"));
-    if (wholeKnown) {
-        auto toggle = button(ctx, mk(bar.ent(), 3),
+
+    using Kind = hanabi::unified_diff::Kind;
+    const bool blueOrange = diff_blue_orange();
+    for (std::size_t s = 0; s < sections.size(); ++s) {
+        const Section& sec = sections[s];
+        const api::changes::File& f = files[sec.file];
+        const bool viewed = is_viewed(sec.file);
+        const bool open = app.changesExpandedFiles.count(f.key) != 0;
+        const bool wholeKnown = !prepared[sec.file]->whole.empty();
+        const bool whole = wholeKnown && app.changesWholeFiles.count(f.key) != 0;
+        auto section = div(ctx, mk(detailContent, 10 + static_cast<int>(s)),
             ComponentConfig{}
-                .with_label(app.changesShowWhole ? "Changes" : "Whole file")
-                .with_size(ComponentSize{pixels(100), pixels(24)})
+                .with_size(ComponentSize{pixels(detailW), pixels(sec.h)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
                 .with_transparent_bg()
-                .with_border(theme::border_raised(), pixels(1.0f))
-                .with_custom_text_color(theme::text_primary())
-                .with_font_size(theme::type::SM)
-                .with_corner_radius(6.0f)
-                .with_cursor(afterhours::ui::CursorType::Pointer)
-                .with_debug_name("changes_whole_toggle"));
-        hanabi::ui::act_on_press(toggle, [&app] {
-            app.changesShowWhole = !app.changesShowWhole;
-            app.changesStayOpen = true;
-        });
-    }
-    for (int i = 0; i < drawnLines; ++i) {
-        const Shown& l = shown[static_cast<std::size_t>(i)];
-        const char* sign = l.header ? "" :
-            (l.side == api::changes::Side::Added ? "+ " :
-             (l.side == api::changes::Side::Removed ? "\xe2\x88\x92 " : "  "));
-        const theme::Color ink =
-            l.header ? theme::text_secondary()
-                     : (l.side == api::changes::Side::Added ? theme::diff_added(diff_blue_orange())
-                        : (l.side == api::changes::Side::Removed ? theme::diff_removed(diff_blue_orange())
-                                                                 : theme::text_primary()));
-        // A files-changed line is selectable like a prose line
-        // (iss-xxxx, the reference's quote-code-into-chat): drag-select a diff/whole-file line here and the
-        // composer chip quotes it into the draft. The fill is
-        // transparent, so the band paints in on_draw_bg behind the
-        // glyphs exactly as on a transcript line.
-        const std::string shownLine =
-            std::string(sign) + (l.text.empty() ? " " : l.text);
-        const auto lep = mk(pop.ent(), 100 + i);
-        Entity& lineEnt = lep.first.get();
-        auto& ld = lineEnt.addComponentIfMissing<ecs::LineDrawState>();
-        ld.text = shownLine;
-        ld.query.clear();
-        ld.findOffsets.clear();
-        ld.links.clear();
-        ld.id = lineEnt.id;
-        ecs::LineDrawState* ldp = &ld;
-        auto lineEl = div(ctx, lep,
-            ComponentConfig{}
-                .with_label(shownLine)
-                .with_size(ComponentSize{percent(1.0f), pixels(kLineH)})
-                .with_transparent_bg()
-                .with_custom_text_color(ink)
-                .with_font("mono", theme::type::code_chrome_points(12.0f))
-                .with_line_height(pixels(kLineH))
-                .with_alignment(TextAlignment::Left)
-                .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_on_draw_bg([ldp](RectangleType r) {
-                    hanabi::text_select::draw(
-                        ldp->id, r, ldp->text,
-                        theme::type::code_chrome_points(12.0f), {}, {}, 0.0f,
-                        "mono");
-                })
-                .with_debug_name("changes_line_" + std::to_string(i)));
-        selectable_text(ctx, lineEl.ent(), shownLine, theme::type::code_chrome_points(12.0f), {}, {}, 0.0f, "mono");
+                .with_render_layer(8)
+                .with_debug_name("changes_section_" + std::to_string(sec.file)));
+        auto bar = div(ctx, mk(section.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(detailW), pixels(kFileHeadH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_custom_background(theme::hover_over(theme::panel_bg_2()))
+                .with_corner_radius(6.0f)
+                .with_render_layer(8)
+                .with_debug_name("changes_file_bar_" + std::to_string(sec.file)));
+        const float wholeW = wholeKnown ? 92.0f : 0.0f;
+        auto fold = button(ctx, mk(bar.ent(), 1),
+            ComponentConfig{}
+                .with_label("")
+                .with_size(ComponentSize{pixels(detailW - 96.0f - wholeW), pixels(kFileHeadH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_roundness(0.0f)
+                .with_render_layer(8)
+                .with_padding(Padding{})
+                .with_debug_name("changes_fold_" + std::to_string(sec.file)));
+        label(fold.ent(), 1, open ? "\xe2\x96\xbe" : "\xe2\x96\xb8", 20.0f, 18.0f,
+              theme::text_secondary(), "changes_chevron_" + std::to_string(sec.file),
+              theme::type::SM, TextAlignment::Center);
+        std::string path =
+            f.path + "   " + api::changes::counts(f.additions(), f.deletions());
+        if (nodes.size() > 1 && !f.node.empty()) path += "   \xc2\xb7 " + f.node;
+        if (viewed) path += "   \xc2\xb7 viewed";
+        label(fold.ent(), 2, path, detailW - 96.0f - wholeW - 24.0f, 18.0f,
+              viewed ? theme::text_faint() : theme::text_primary(),
+              "changes_file_path_" + std::to_string(sec.file), theme::type::SM,
+              TextAlignment::Left, true);
+        hanabi::ui::act_on_press(fold, stay([&app, fileKey = f.key, open] {
+            if (open)
+                app.changesExpandedFiles.erase(fileKey);
+            else
+                app.changesExpandedFiles.insert(fileKey);
+        }));
+        if (wholeKnown) {
+            auto toggle = small_button(bar.ent(), 2, whole ? "Changes" : "Whole file",
+                                       88.0f, whole,
+                                       "changes_whole_" + std::to_string(sec.file));
+            hanabi::ui::act_on_press(toggle, stay([&app, fileKey = f.key, whole] {
+                if (whole)
+                    app.changesWholeFiles.erase(fileKey);
+                else
+                    app.changesWholeFiles.insert(fileKey);
+                app.changesExpandedFiles.insert(fileKey);
+            }));
+        }
+        tick(bar.ent(), 3, sec.file, 92.0f, "changes_viewed_bar_" + std::to_string(sec.file));
+        if (!open) continue;
+        for (std::size_t i = 0; i < sec.items.size(); ++i) {
+            const auto& item = sec.items[i];
+            if (item.gap) {
+                auto gap = button(ctx, mk(section.ent(), 10 + static_cast<int>(i)),
+                    ComponentConfig{}
+                        .with_label((item.expanded ? "Hide " : "Show ") +
+                                    std::to_string(item.hidden) + " more lines")
+                        .with_size(ComponentSize{pixels(detailW), pixels(kGapH)})
+                        .with_custom_background(theme::accent_soft())
+                        .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                        .with_custom_text_color(theme::accent())
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Center)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_corner_radius(4.0f)
+                        .with_render_layer(8)
+                        .with_debug_name("changes_gap_" + std::to_string(sec.file) + "_" +
+                                         std::to_string(item.gap_id)));
+                hanabi::ui::act_on_press(
+                    gap, stay([&app, id = f.key + "\n" + std::to_string(item.gap_id),
+                               expanded = item.expanded] {
+                        if (expanded)
+                            app.changesExpandedGaps.erase(id);
+                        else
+                            app.changesExpandedGaps.insert(id);
+                    }));
+                continue;
+            }
+            const auto& l = item.line;
+            const bool header = l.kind == Kind::Header;
+            const char* sign = header                 ? ""
+                               : l.kind == Kind::Added ? "+ "
+                               : l.kind == Kind::Removed ? "\xe2\x88\x92 "
+                                                          : "  ";
+            const theme::Color ink = header ? theme::text_secondary()
+                                     : l.kind == Kind::Added ? theme::diff_added(blueOrange)
+                                     : l.kind == Kind::Removed
+                                         ? theme::diff_removed(blueOrange)
+                                         : theme::text_primary();
+            const bool matched = matchLines[sec.file].count(item.source) != 0;
+            const bool current =
+                matched && !matches.empty() &&
+                matches[static_cast<std::size_t>(app.changesFindIndex)].file == sec.file &&
+                matches[static_cast<std::size_t>(app.changesFindIndex)].line == item.source;
+            theme::Color ground{0, 0, 0, 0};
+            if (l.kind == Kind::Added || l.kind == Kind::Removed)
+                ground =
+                    theme::over(theme::Color{ink.r, ink.g, ink.b, 26}, theme::panel_bg_2());
+            if (matched)
+                ground = theme::over_opacity(theme::accent(), theme::panel_bg_2(),
+                                             current ? 0.38 : 0.16);
+            const std::string shownLine = std::string(sign) + (l.text.empty() ? " " : l.text);
+            const auto lep = mk(section.ent(), 10 + static_cast<int>(i));
+            Entity& lineEnt = lep.first.get();
+            auto& ld = lineEnt.addComponentIfMissing<ecs::LineDrawState>();
+            ld.text = shownLine;
+            ld.query.clear();
+            ld.findOffsets.clear();
+            ld.links.clear();
+            ld.id = lineEnt.id;
+            ecs::LineDrawState* ldp = &ld;
+            auto lineEl = div(ctx, lep,
+                ComponentConfig{}
+                    .with_label(shownLine)
+                    .with_size(ComponentSize{pixels(detailW), pixels(kLineH)})
+                    .with_custom_background(ground)
+                    .with_custom_text_color(ink)
+                    .with_font("mono", theme::type::code_chrome_points(12.0f))
+                    .with_line_height(pixels(kLineH))
+                    .with_alignment(TextAlignment::Left)
+                    .with_text_overflow(TextOverflow::Ellipsis)
+                    .with_roundness(0.0f)
+                    .with_render_layer(8)
+                    .with_on_draw_bg([ldp](RectangleType r) {
+                        hanabi::text_select::draw(
+                            ldp->id, r, ldp->text,
+                            theme::type::code_chrome_points(12.0f), {}, {}, 0.0f, "mono");
+                    })
+                    .with_debug_name(current ? "changes_line_current"
+                                     : matched ? "changes_line_match"
+                                               : "changes_line_" + std::to_string(sec.file) +
+                                                     "_" + std::to_string(item.source)));
+            selectable_text(ctx, lineEl.ent(), shownLine,
+                            theme::type::code_chrome_points(12.0f), {}, {}, 0.0f, "mono");
+        }
     }
-    if (clipped)
-        text_row(99, std::to_string(shown.size() - static_cast<std::size_t>(drawnLines)) +
-                         " more lines",
-                 18.0f, theme::text_secondary(), "changes_more");
 }
 
 void MainPaneSystem::render_drafts_menu(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app,

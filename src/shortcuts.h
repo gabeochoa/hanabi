@@ -90,6 +90,11 @@ enum class Command : int {
     PreviousUnread,
     NextUnread,
     ToggleCompanion,
+    // View > Changes. The files a thread changed, on a chord: the chip
+    // that opens the panel is small and the panel is where a review
+    // happens, so it earns Cmd+D. On a thread that changed nothing the
+    // composer clears the flag again rather than opening an empty panel.
+    ToggleChanges,
     DockCompanion,
     NextView,
     PreviousView,
@@ -509,6 +514,11 @@ inline constexpr std::array<Definition,
          "Companion",
          "View",
          {},},
+        {Command::ToggleChanges,
+         "toggle_changes",
+         "Changes",
+         "View",
+         {afterhours::keys::D, CommandModifier},},
         {Command::DockCompanion,
          "dock_companion",
          "Dock Companion",

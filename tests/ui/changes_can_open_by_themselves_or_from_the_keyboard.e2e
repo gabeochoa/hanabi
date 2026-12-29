@@ -1,0 +1,24 @@
+# Proactive changes and Cmd+D. With the setting on, the panel arrives by
+# itself for a thread that changed files -- and a panel the reader closed
+# stays closed for that change rather than arguing. The chord brings it
+# back, and the machine filter narrows the change.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","diff_file_state":"collapsed","open_changes_proactively":true}
+# env: HANABI_CHANGES_DEMO=2 HANABI_OPEN=rchanges
+require_thread rchanges
+wait_frames 18
+expect_text "40 files changed"
+key ESCAPE
+wait_frames 12
+expect_no_ui changes_popover
+wait_frames 12
+expect_no_ui changes_popover
+key CMD+D
+wait_frames 16
+expect_text "40 files changed"
+click_ui changes_node_filter
+wait_frames 10
+expect_text "showing 4"
+expect_text "build-box"
+key ESCAPE
+wait_frames 10
+expect_no_ui changes_popover

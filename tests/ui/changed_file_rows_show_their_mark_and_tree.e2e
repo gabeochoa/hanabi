@@ -5,16 +5,12 @@ wait_frames 10
 click_ui composer_changes
 wait_frames 10
 expect_text "2 files changed"
-assert_ui changes_group_docs hidden=false
-expect_text "Docs"
-assert_ui changes_group_code hidden=false
-expect_text "Code"
-expect_no_ui changes_group_tests
-assert_ui changes_path_0 text="src/orchard/irrigate.ts"
-assert_ui changes_path_1 text="docs/upgrade-plan.md"
+assert_ui changes_dir_docs hidden=false
+assert_ui changes_dir_src/orchard hidden=false
+assert_ui changes_path_0 text="irrigate.ts"
+assert_ui changes_path_1 text="upgrade-plan.md"
 assert_any_ui changes_mark_modified text="M"
 expect_no_ui changes_mark_written
-expect_ui_rel changes_group_docs above changes_group_code
 expect_ui_rel changes_counts_0 same_y changes_path_0
 hover_top_ui changes_mark_modified
 wait_frames 45
