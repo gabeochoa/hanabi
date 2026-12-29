@@ -921,6 +921,47 @@ static void test_a_split_panel_resizes_and_restores() {
 }
 
 
+static void test_a_panel_copy_sits_beside_its_source_and_keeps_its_name() {
+    const std::string search = M::surface_tab_id(M::Surface::Search, "ledger");
+    const std::string copy = M::panel_copy_id(search, 2);
+    M::LayoutDocument doc = chats({"a"});
+    CHECK(M::layout_open(doc, search));
+    CHECK(M::layout_open(doc, "b"));
+    CHECK(M::layout_set_pinned(doc, search, true));
+    // A conversation can't be copied, nor can a copy change kind or take an
+    // id the document already holds.
+    CHECK(!M::layout_duplicate_tab(doc, "a", "a2"));
+    CHECK(!M::layout_duplicate_tab(doc, search,
+                                   M::surface_tab_id(M::Surface::Spaces)));
+    CHECK(!M::layout_duplicate_tab(doc, search, search));
+    CHECK(M::layout_duplicate_tab(doc, search, copy, "Release notes (2)"));
+    CHECK_EQ(panes(doc), search + "," + copy + ",a,b");
+    CHECK_EQ(shown(doc), copy);
+    // Keeping the original open wasn't a promise about the copy.
+    CHECK(doc.item(search)->pinned);
+    CHECK(!doc.item(copy)->pinned && !doc.item(copy)->preview);
+    CHECK_EQ(M::layout_tab_name(doc, copy), "Release notes (2)");
+
+    // The name is the document's, so it saves, restores, and comes back with
+    // a reopened tab. Resetting clears it rather than storing empty words.
+    CHECK(M::layout_rename_tab(doc, search, "Release notes"));
+    const auto back = M::layout_document_from_json(
+        M::layout_document_json(M::layout_document_for_save(doc)));
+    CHECK(back.has_value());
+    CHECK_EQ(M::layout_tab_name(*back, search), "Release notes");
+    CHECK_EQ(M::layout_tab_name(*back, copy), "Release notes (2)");
+    CHECK(M::layout_close(doc, copy));
+    CHECK(!M::layout_duplicate_tab(doc, search, copy));
+    CHECK(M::layout_reopen(doc));
+    CHECK_EQ(M::layout_tab_name(doc, copy), "Release notes (2)");
+    CHECK(M::layout_rename_tab(doc, copy, ""));
+    CHECK(M::layout_tab_name(doc, copy).empty());
+    CHECK(!M::layout_rename_tab(doc, "a", "Not a panel"));
+    CHECK(!M::layout_rename_tab(doc, M::surface_tab_id(M::Surface::Settings),
+                                "Prefs"));
+}
+
+
 int main() {
     test_one_preview_for_the_whole_document();
     test_a_provider_chat_always_gets_its_own_panel();
@@ -946,6 +987,7 @@ int main() {
     test_every_door_splits_the_panel();
     test_closing_a_multiplex_down_gives_the_tab_back();
     test_a_split_panel_resizes_and_restores();
+    test_a_panel_copy_sits_beside_its_source_and_keeps_its_name();
     if (failures) {
         std::printf("%d failure(s)\n", failures);
         return 1;

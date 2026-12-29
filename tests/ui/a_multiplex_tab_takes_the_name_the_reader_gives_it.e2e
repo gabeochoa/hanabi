@@ -1,0 +1,25 @@
+# The layout document could always rename a group; nothing offered it. The
+# tab menu does now, through the same prompt a panel tab uses, and the name
+# stands on the group node rather than on a conversation inside it.
+# settings: {"window_width":1100,"window_height":900,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=900
+require_thread t2
+wait_frames 12
+right_click_ui tab_active
+wait_frames 10
+click_ui tab_menu_multiplex
+wait_frames 16
+expect_text "Multiplex view"
+right_click_ui tab_active
+wait_frames 10
+expect_text "Rename Tab"
+expect_no_ui tab_menu_duplicate
+click_ui tab_menu_rename_tab
+wait_frames 8
+expect_text "Rename this tab"
+type "Morning work"
+wait_frames 4
+key ENTER
+wait_frames 16
+expect_text "Morning work"
+expect_layout "tabs(group(tabs(t2)),t6)"

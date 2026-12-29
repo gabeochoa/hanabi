@@ -1,5 +1,5 @@
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark"}
-# env: HANABI_OPEN=t2 HANABI_TEST_OVERLAY=tab-menu
+# settings: {"window_width":1100,"window_height":900,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_TEST_OVERLAY=tab-menu HANABI_WIN_W=1100 HANABI_WIN_H=900
 
 require_thread t2
 # No caption row (the reference's tab menu has none). The Halt group (Halt,
@@ -7,17 +7,19 @@ require_thread t2
 # the mock serves halt_v1; Copy Deeplink beside Copy Weblink; Export to
 # Clipboard in its own group; Archive and Archive and Close Tab last, in
 # theirs (the_tab_menu_ends_with_the_archive_group asserts the order).
-# The layout tree added Convert to Multiplex beside Open in split, making
-# nineteen 36pt rows and seven 9pt hairlines inside 4pt of padding:
-# 4 + 19*36 + 7*9 + 4 = 755. (The old comment's row count didn't produce
-# its own 719; eighteen rows and seven hairlines did.)
+# The layout tree added Convert to Multiplex beside Open in split, and Close
+# All Tabs joined the Close group, making twenty 36pt rows and seven 9pt
+# hairlines inside 4pt of padding: 4 + 20*36 + 7*9 + 4 = 791. The window is
+# tall enough to hold the whole menu, because a menu that scrolls builds
+# only the rows in its viewport.
 expect_no_text "TAB ACTIONS"
 expect_no_ui tab_menu_title
-assert_ui tab_menu w=184 h=752
-assert_ui tab_menu_eater w=1100 h=760
+assert_ui tab_menu w=184 h=791
+assert_ui tab_menu_eater w=1100 h=900
 assert_ui tab_menu_close w=176 h=36
 assert_ui tab_menu_close_others w=176 h=36
 assert_ui tab_menu_close_right w=176 h=36
+assert_ui tab_menu_close_all w=176 h=36
 assert_ui tab_menu_divider w=176 h=9
 assert_ui tab_menu_divider_rename w=176 h=9
 assert_ui tab_menu_divider_copy w=176 h=9
@@ -41,6 +43,5 @@ assert_ui tab_menu_multiplex w=176 h=36
 assert_ui tab_menu_divider_archive w=176 h=9
 assert_ui tab_menu_archive w=176 h=36
 assert_ui tab_menu_archive_close w=176 h=36
-# Not on the reference's tab menu: gone from hanabi's.
-expect_no_ui tab_menu_close_all
+# Not on the reference's tab menu, and not on hanabi's either.
 expect_no_ui tab_menu_fork

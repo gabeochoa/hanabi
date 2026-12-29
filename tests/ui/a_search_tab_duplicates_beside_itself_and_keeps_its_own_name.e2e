@@ -1,0 +1,65 @@
+# Duplicate Tab puts another Search beside the original with the same query,
+# and the two fields edit apart from there. Rename Tab names the tab rather
+# than anything behind it, and Reset Tab Name gives the kind its word back.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 20
+click_ui sb_search_text
+type "backfill"
+wait_frames 10
+click_ui sb_open_search_panel
+wait_frames 20
+assert_ui search_panel hidden=false
+expect_input_text search_panel_input "backfill"
+
+right_click_ui tab_active
+wait_frames 10
+assert_ui tab_menu hidden=false
+expect_text "Duplicate Tab"
+expect_text "Rename Tab"
+expect_text "Close All Tabs"
+click_ui tab_menu_duplicate
+wait_frames 16
+expect_no_ui tab_menu
+expect_text "Search (2)"
+expect_input_text search_panel_input "backfill"
+# The copy's field is its own.
+click_ui search_panel_input
+wait_frames 4
+key CMD+A
+type "decision"
+wait_frames 14
+expect_input_text search_panel_input "decision"
+click_ui tab_hanabi:surface/search?q=backfill
+wait_frames 16
+expect_input_text search_panel_input "backfill"
+
+# Rename the original; the copy keeps its own caption.
+right_click_ui tab_active
+wait_frames 10
+click_ui tab_menu_rename_tab
+wait_frames 8
+expect_text "Rename this tab"
+type "Release notes"
+wait_frames 4
+key ENTER
+wait_frames 16
+expect_text "Release notes"
+expect_text "Search (2)"
+
+# A copy of a named tab carries the name with the next free number.
+right_click_ui tab_active
+wait_frames 10
+click_ui tab_menu_duplicate
+wait_frames 16
+expect_text "Release notes (3)"
+expect_input_text search_panel_input "backfill"
+
+# Reset is its own named act, offered only while a chosen name stands.
+right_click_ui tab_active
+wait_frames 10
+expect_text "Reset Tab Name"
+click_ui tab_menu_reset_tab_name
+wait_frames 12
+expect_text "Search (3)"
+expect_text "Release notes"

@@ -116,6 +116,51 @@ int main() {
     CHECK(S::sidebar_age(2000, 1000) == "now");
     CHECK(S::sidebar_age(0, 1000).empty());
 
+    // A copy exists only where its state is a tab's own. Search and a web
+    // page qualify; a conversation and a singleton board don't, however the
+    // verb is reached.
+    const std::string search = S::surface_tab_id(S::Surface::Search, "a&b");
+    CHECK(S::can_duplicate_panel_tab(search));
+    CHECK(S::can_duplicate_panel_tab(S::surface_tab_id(S::Surface::Browser, "notes")));
+    CHECK(!S::can_duplicate_panel_tab("t2"));
+    CHECK(!S::can_duplicate_panel_tab(S::surface_tab_id(S::Surface::Artifacts)));
+    CHECK(!S::can_duplicate_panel_tab(S::surface_tab_id(S::Surface::Settings)));
+    // Naming goes further, terminal kinds included, and stops at the tabs
+    // that are the app's own places.
+    CHECK(S::can_rename_panel_tab(S::surface_tab_id(S::Surface::Terminal)));
+    CHECK(S::can_rename_panel_tab(S::surface_tab_id(S::Surface::Space, "one")));
+    CHECK(S::can_rename_panel_tab("hanabi:group/group-1"));
+    CHECK(!S::can_rename_panel_tab(S::surface_tab_id(S::Surface::Settings)));
+    CHECK(!S::can_rename_panel_tab("t2"));
+    CHECK(!S::can_rename_panel_tab("hanabi:empty/cell-1"));
+
+    // The copy number rides after the payload, so the query an older build
+    // reads is still the query, ampersand and all.
+    const std::string copy = S::panel_copy_id(search, 2);
+    CHECK(S::surface_ref_of(copy)->payload == "a&b");
+    CHECK(S::panel_copy_number(copy) == 2);
+    CHECK(S::panel_tab_without_copy(copy) == search);
+    CHECK(S::panel_copy_id(copy, 3) == S::panel_copy_id(search, 3));
+    CHECK(S::panel_copy_number(S::surface_tab_id(S::Surface::Search)) == 1);
+    CHECK(S::panel_copy_number(search + "&copy=0") == 1);
+    CHECK(S::panel_copy_number(search + "&copy=x") == 1);
+    CHECK(S::panel_copy_number(search + "&copy=12345") == 1);
+    // Closed tabs count as taken when the caller passes them, which is how a
+    // reopen never meets a live copy holding its id.
+    CHECK(S::fresh_panel_copy_id(search, {search, copy}) == S::panel_copy_id(search, 3));
+    CHECK(S::surface_ref_of(S::panel_copy_id(S::surface_tab_id(S::Surface::Search), 2))
+              ->payload.empty());
+
+    // A typed name is trimmed and bounded by characters; controls and an
+    // empty field aren't names.
+    CHECK(S::clean_tab_name("  Release notes\t") == std::optional<std::string>("Release notes"));
+    CHECK(!S::clean_tab_name("   "));
+    CHECK(!S::clean_tab_name("a\nb"));
+    CHECK(!S::clean_tab_name(std::string(61, 'x')));
+    std::string accented;
+    for (int i = 0; i < 60; ++i) accented += "\xc3\xa9";
+    CHECK(S::clean_tab_name(accented).has_value());
+
     if (failures == 0) std::printf("OK\n");
     return failures == 0 ? 0 : 1;
 }

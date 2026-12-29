@@ -1,0 +1,57 @@
+# Shift-click takes every tab between the anchor and the click, Command-click
+# toggles one tab, and the bar closes the range in one act. A pinned tab in
+# the middle stays, and the button says so before anyone presses it.
+#
+# Strip order: t2 (active) - t9 (pinned) - t6 - t7 - t5.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t9","t6","t7","t5"],"active_tab":"t2","pinned_tabs":["t9"],"theme":"dark"}
+# env: HANABI_OPEN=t2
+require_thread t2
+wait_frames 12
+expect_open t2
+
+# A plain click on the shown tab is the anchor a range starts from.
+click_ui tab_active
+wait_frames 8
+hold_key SHIFT
+click_ui tab_t7
+release_key SHIFT
+wait_frames 8
+# Selecting does not switch the pane or start a drag.
+expect_open t2
+assert_ui tab_selection_bar hidden=false
+expect_text "4 tabs selected"
+expect_text "Close 3 of 4"
+assert_ui tab_selected_t2 hidden=false
+assert_ui tab_selected_t9 hidden=false
+assert_ui tab_selected_t6 hidden=false
+assert_ui tab_selected_t7 hidden=false
+expect_no_ui tab_selected_t5
+
+# Command adds one tab, then takes the same tab back out.
+hold_key CMD
+click_ui tab_t5
+release_key CMD
+wait_frames 8
+expect_text "5 tabs selected"
+hold_key CMD
+click_ui tab_t5
+release_key CMD
+wait_frames 8
+expect_text "4 tabs selected"
+
+click_ui tab_selection_close
+wait_frames 16
+expect_no_ui tab_selection_bar
+expect_no_ui tab_t2
+expect_no_ui tab_t6
+expect_no_ui tab_t7
+# The pinned tab was in the range and is still here, now shown; t5 was
+# outside it and never moved.
+expect_open t9
+expect_tab t9 pinned
+assert_ui tab_t5 hidden=false
+# Every closed tab was banked on its own, so reopening brings the last one
+# back where it sat.
+key CMD+SHIFT+T
+wait_frames 16
+expect_open t7

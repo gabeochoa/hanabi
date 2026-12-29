@@ -1,0 +1,41 @@
+# Close All Tabs closes this strip's unkept tabs from any tab's menu. The
+# pinned tab stays, a conversation offers no Duplicate Tab (its id is the
+# thread, and the document holds one node for it), and reopening walks the
+# closed tabs back one at a time.
+#
+# Strip order: t2 (active) - t9 - t6 - t7 (pinned) - t5.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t9","t6","t7","t5"],"active_tab":"t2","pinned_tabs":["t7"],"theme":"dark"}
+# env: HANABI_OPEN=t2
+require_thread t2
+wait_frames 12
+right_click_ui tab_t6
+wait_frames 10
+assert_ui tab_menu hidden=false
+expect_text "Close All Tabs"
+expect_no_ui tab_menu_duplicate
+expect_no_ui tab_menu_rename_tab
+click_ui tab_menu_close_all
+wait_frames 18
+expect_no_ui tab_menu
+expect_no_ui tab_t2
+expect_no_ui tab_t9
+expect_no_ui tab_t6
+expect_no_ui tab_t5
+expect_open t7
+expect_tab t7 pinned
+
+# Nothing in this strip can close now, so the row is offered disabled.
+right_click_ui tab_active
+wait_frames 10
+click_ui tab_menu_close_all
+wait_frames 8
+assert_ui tab_menu hidden=false
+key ESCAPE
+wait_frames 8
+expect_open t7
+
+# The last tab closed comes back first, in its old place.
+key CMD+SHIFT+T
+wait_frames 16
+expect_open t5
+expect_tab t7 pinned
