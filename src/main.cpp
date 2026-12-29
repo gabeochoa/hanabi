@@ -78,6 +78,8 @@
 #include "api/butterfly_client.h"
 #include "api/chat_providers.h"
 #include "api/http_client.h"
+#include "api/launch_backend.h"
+#include "thread_commands.h"
 #include "api/token_store.h"
 #include "ecs/system_prelude.h"  // the components and the UI layer, precompiled
 #include "core/surface_tabs.h"
@@ -380,38 +382,17 @@ static void setup_app_state() {
         app.raise_toast("Some of the appearance in .settings.json didn't "
                         "apply: " + appearanceError,
                         "", ecs::AppComponent::ToastUndo::None);
-    api::Config cfg = api::Config::from_env();
-
-    // Phase AUTH: a previously-authed user is silently logged in. If a token is
-    // persisted at ~/.config/hanabi/token.json, adopt it (unless a static
-    // HANABI_TOKEN already set one via env — that takes precedence) and select
-    // the http backend so the flow never re-prompts. The token value is never
-    // logged.
-    if (cfg.token.empty()) {
-        api::StoredToken stored = api::load_token();
-        if (stored.valid()) {
-            cfg.token = stored.access_token;
-            if (cfg.backend != "http" && cfg.http_ready()) cfg.backend = "http";
-        }
-    }
-
-    // Named endpoints first, the old environment when there's no file.
-    // A malformed file gets an unavailable client and its error in
-    // Settings, never sample data dressed as the backend it named.
+    // Which backend this launch starts on, decided in
+    // api/launch_backend.cpp so the command line makes exactly the
+    // same choice. Named endpoints first, the old environment when
+    // there's no file, and a malformed file gets the unavailable
+    // client rather than sample data.
+    api::LaunchBackend launched = api::launch_backend(
+        backend_settings_once(), Settings::get().get_backend_endpoint(),
+        /*touch_cache=*/true);
+    api::Config cfg = launched.config;
     app.backendBaseConfig = cfg;
-    app.backendSettings = backend_settings_once();
-    // A file that only names a layout, a look, a web panel or a chat provider doesn't
-    // describe a backend, so it doesn't replace one. A file that tried to
-    // and got it wrong still does, error and all. A Butterfly document
-    // keeps both halves of that rule: a Butterfly that didn't answer
-    // arrives present with its error and becomes the unavailable client
-    // below, while one holding only chat services doesn't invent a
-    // journal backend -- or refuse the mock and environment the same
-    // settings in a file would have kept.
-    const bool endpointFile =
-        app.backendSettings.present &&
-        (!app.backendSettings.endpoints.empty() ||
-         !app.backendSettings.error.empty());
+    app.backendSettings = launched.settings;
     if (!app.backendSettings.web_panels_error.empty())
         std::fprintf(stderr, "[settings] %s\n",
                      app.backendSettings.web_panels_error.c_str());
@@ -422,78 +403,11 @@ static void setup_app_state() {
                             app.backendSettings.chat_providers_error,
                         "", ecs::AppComponent::ToastUndo::None);
     }
-    if (!endpointFile) {
-        if (auto env = api::environment_endpoint(cfg))
-            app.backendSettings.endpoints.push_back(std::move(*env));
-        // What the environment itself would have started, before a
-        // remembered choice or a one-launch override has its say.
-        const std::string envLabel = api::make_client(cfg)->backend_label();
-        app.backendSettings.default_endpoint =
-            envLabel == "mock" ? api::kMockEndpointId
-                               : api::kEnvironmentEndpointId;
-    }
-    {
-        const char* overrideId = std::getenv("HANABI_BACKEND_ENDPOINT");
-        // An explicit HANABI_BACKEND=mock still means Mock for this
-        // launch. Every gate and capture script says it that way, and a
-        // developer's endpoint file must not turn their fixtures live.
-        const char* backendEnv = std::getenv("HANABI_BACKEND");
-        const std::string overrideValue =
-            overrideId != nullptr && *overrideId != '\0' ? overrideId
-            : backendEnv != nullptr && std::string(backendEnv) == "mock"
-                ? "mock"
-                : "";
-        // `make live` names the environment outright, and Butterfly may
-        // hold journal services of its own beside it. The explicit name
-        // has to keep meaning the socket this launch configured, rather
-        // than becoming unknown because a providers folder exists.
-        if (overrideValue == api::kEnvironmentEndpointId &&
-            app.backendSettings.find(overrideValue) == nullptr) {
-            if (auto env = api::environment_endpoint(cfg))
-                app.backendSettings.endpoints.push_back(std::move(*env));
-        }
-        const api::EndpointSelection choice =
-            app.backendSettings.error.empty() || overrideValue == "mock"
-                ? api::select_backend_endpoint(
-                      app.backendSettings,
-                      Settings::get().get_backend_endpoint(),
-                      overrideValue)
-                : api::EndpointSelection{{}, app.backendSettings.error};
-        app.backendError = choice.error;
-        app.backendEndpointId = choice.id;
-        const api::BackendEndpoint* endpoint =
-            app.backendSettings.find(choice.id);
-        if (!choice.error.empty()) {
-            app.client = api::with_chat_providers(
-                api::make_unavailable_client(choice.error), app.backendSettings);
-            api::disk_cache::set_namespace("endpoint:unavailable", false);
-        } else if (endpoint != nullptr) {
-            app.client = api::with_chat_providers(
-                api::make_endpoint_client(*endpoint, cfg), app.backendSettings);
-            app.webBaseUrl = endpoint->web_base_url;
-            // The environment's own HTTP launch keeps its old cache and
-            // the one-time flat migration. Every named endpoint, and a
-            // remembered trip away from the default, gets its own
-            // namespace and adopts nothing.
-            if (!endpointFile &&
-                choice.id == app.backendSettings.default_endpoint) {
-                if (endpoint->type == "http")
-                    api::disk_cache::set_namespace(cfg.base_url);
-            } else {
-                api::disk_cache::set_namespace(endpoint->cache_key(), false);
-            }
-        } else {
-            app.client = api::with_chat_providers(api::make_client(api::Config{}),
-                                                  app.backendSettings);
-            // Mock has no endpoint record to carry a web base, so the
-            // ordinary configured one still applies. A selected endpoint
-            // above keeps its own, empty included, and never borrows this.
-            app.webBaseUrl = cfg.web_base_url;
-            if (endpointFile ||
-                choice.id != app.backendSettings.default_endpoint)
-                api::disk_cache::set_namespace("endpoint:mock", false);
-        }
-    }
+    app.backendError = launched.error;
+    app.backendEndpointId = launched.endpoint_id;
+    app.client = std::move(launched.client);
+    app.webBaseUrl = launched.web_base_url;
+    const bool endpointFile = launched.endpoint_file;
     app.backend_label = app.client ? app.client->backend_label() : "none";
     // The Issues filer runs the real CLI only against a real backend in a
     // shipping build. The mock backend and every scripted run file into a
@@ -4849,6 +4763,53 @@ int main(int argc, char* argv[]) {
             !args.empty() && args[0] == "doctor"
                 ? Settings().serialize_settings()
                 : std::string();
+        // Threads and tokens need a client, built by the same choice
+        // the window makes. The remembered endpoint comes straight
+        // out of the settings file, because the app's own Settings
+        // would create its folders on the way to answering.
+        if (!args.empty() && (args[0] == "thread" || args[0] == "usage")) {
+            const auto loc = hanabi::command::locations_from_env();
+            std::string remembered;
+            {
+                const auto held = nlohmann::json::parse(
+                    hanabi::command::read_small_file(loc.settings), nullptr,
+                    false);
+                if (held.is_object() && held.contains("backend_endpoint") &&
+                    held.at("backend_endpoint").is_string())
+                    remembered = held.at("backend_endpoint").get<std::string>();
+            }
+            api::LaunchBackend launched = api::launch_backend(
+                backend_settings_once(), remembered, /*touch_cache=*/false);
+            // Sample threads in JSON would be indistinguishable from
+            // real ones to the script reading them, and a thread one
+            // process started in the mock won't exist for the next.
+            if (launched.client->backend_label() == "mock" &&
+                launched.settings.chat_providers.empty()) {
+                std::fprintf(stderr,
+                             "{\"error\": \"no backend is configured, so "
+                             "there are no threads to read. The app's sample "
+                             "data isn't offered here.\"}\n");
+                return hanabi::command::kBackendFailed;
+            }
+            hanabi::command::ThreadIo io;
+            io.read_stdin = [] {
+                std::string text;
+                char buf[8192];
+                while (const std::size_t got =
+                           std::fread(buf, 1, sizeof(buf), stdin))
+                    text.append(buf, got);
+                return text;
+            };
+            const std::vector<std::string> rest(args.begin() + 1, args.end());
+            const auto done = args[0] == "thread"
+                                  ? hanabi::command::run_thread_command(
+                                        *launched.client, rest, io)
+                                  : hanabi::command::run_usage_command(
+                                        *launched.client, rest);
+            std::fwrite(done.out.data(), 1, done.out.size(), stdout);
+            std::fwrite(done.err.data(), 1, done.err.size(), stderr);
+            return done.code;
+        }
         if (const auto code = hanabi::command::run_command(args, defaults))
             return *code;
     }

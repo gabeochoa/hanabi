@@ -1,7 +1,9 @@
 #pragma once
 
 // `hanabi app [path]` and `hanabi doctor`, answered by the app binary
-// itself before a window is sized.
+// itself before a window is sized. The thread commands live in
+// thread_commands.h, because they need a backend client and these
+// two deliberately don't.
 //
 // The running app listens on a private socket in the state directory, the
 // way Butterfly does. That choice matters more than it looks: a URL scheme
@@ -494,11 +496,16 @@ inline void print_usage(const Locations& loc) {
         "  %s doctor [--dry-run]  check local data and change nothing\n"
         "  %s doctor --fix        repair what doctor can prove is broken,\n"
         "                         backing up every file it edits first\n"
+        "  %s thread list|start|send|show|configure ...\n"
+        "                         threads as JSON; show --wait exits 0 done,\n"
+        "                         1 failed, 2 when a person is needed\n"
+        "  %s usage <thread>      that thread's lifetime tokens, as JSON\n"
         "  %s --version\n\n"
         "Opening a path starts a new thread whose draft names it. Nothing\n"
         "is sent, and Hanabi starts first if it isn't running. Settings >\n"
         "General installs or removes this command.\n",
-        loc.name.c_str(), loc.name.c_str(), loc.name.c_str(), loc.name.c_str());
+        loc.name.c_str(), loc.name.c_str(), loc.name.c_str(), loc.name.c_str(),
+        loc.name.c_str(), loc.name.c_str());
 }
 
 inline bool start_app(const fs::path& executable) {

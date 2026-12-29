@@ -58,9 +58,10 @@ zig build install-app
 The bundle is ad-hoc signed and isn't notarized. See
 [`docs/macos-bundle.md`](docs/macos-bundle.md) for identity and install
 options. The app also carries a small command line — `hanabi app <path>`
-opens a folder in a new thread, and `hanabi doctor` checks local data —
-which Settings can put on your PATH. [`docs/COMMAND_LINE.md`](docs/COMMAND_LINE.md)
-covers both.
+opens a folder in a new thread, `hanabi doctor` checks local data, and
+`hanabi thread` reads and drives threads in JSON for scripts — which
+Settings can put on your PATH. [`docs/COMMAND_LINE.md`](docs/COMMAND_LINE.md)
+covers it.
 
 ## Connect a backend
 

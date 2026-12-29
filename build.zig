@@ -84,6 +84,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_e2e_coord_args", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_e2e_coord_args.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_update_ready", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_update_ready.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_command_line", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_command_line.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_thread_commands", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_thread_commands.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_faces", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_faces.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_md_list_gap", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_md_list_gap.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_link_preview", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_link_preview.cpp" }, .frameworks = &.{  } },
@@ -325,6 +326,7 @@ const run_by_default = [_][]const u8{
     "test_e2e_coord_args",
     "test_update_ready",
     "test_command_line",
+    "test_thread_commands",
     "test_faces",
     "test_md_list_gap",
     "test_link_preview",
@@ -582,7 +584,7 @@ const client_sources = [_][]const u8{
     "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/api/auth.cpp",
     "src/api/backend_endpoints.cpp", "src/api/butterfly_client.cpp", "src/api/chat_providers.cpp", "src/api/config.cpp",
     "src/api/disk_cache.cpp", "src/api/http_client.cpp", "src/api/mock_client.cpp",
-    "src/api/token_store.cpp",
+    "src/api/token_store.cpp", "src/api/launch_backend.cpp",
 };
 // The socket is Foundation, compiled under ARC. It's the client's one
 // Objective-C++ file, and it imports no AppKit.
@@ -1406,7 +1408,7 @@ fn precompiledPrelude(b: *std.Build, header: []const u8, flags: []const []const 
 const library_prelude_sources = [_][]const u8{ "src/preload.cpp", "src/ui_context.cpp", "src/ui/font_system.cpp" };
 const api_prelude_sources = [_][]const u8{
     "src/api/auth.cpp", "src/api/backend_endpoints.cpp", "src/api/butterfly_client.cpp", "src/api/chat_providers.cpp", "src/api/config.cpp",
-    "src/api/disk_cache.cpp", "src/api/token_store.cpp", "src/settings.cpp",
+    "src/api/disk_cache.cpp", "src/api/token_store.cpp", "src/api/launch_backend.cpp", "src/settings.cpp",
     "src/api/mock_client.cpp",
 };
 const http_prelude_sources = [_][]const u8{ "src/api/journal_auth.cpp", "src/api/journal_client.cpp", "src/api/http_client.cpp" };
