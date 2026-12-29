@@ -60,6 +60,7 @@
 #include "util/quiet_hours.h"
 #include "util/spotlight_catalog.h"
 #include "version.h"
+#include "triage.h"
 #include "ui_context.h"
 #include "ui/inline_image.h"
 #include "ui/font_system.h"
@@ -223,12 +224,14 @@ static LaunchLayoutImport& launch_layout_import_cache() {
         const char* home = std::getenv("HOME");
         out.path = M::layout_file_path(choice.value, home != nullptr ? home : "", base);
         out.result = M::load_layout_import(out.path);
+        // Through the logger, not stderr: a layout that didn't import is
+        // exactly what triage should be able to read back.
         if (out.result.document)
-            std::fprintf(stderr, "[layout] imported %zu window(s) from %s (read-only)\n",
-                         out.result.document->windows.size(), out.path.string().c_str());
+            log_info("[layout] imported {} window(s) from {} (read-only)",
+                     out.result.document->windows.size(), out.path.string());
         else
-            std::fprintf(stderr, "[layout] couldn't import %s: %s\n",
-                         out.path.string().c_str(), out.result.error.c_str());
+            log_error("[layout] couldn't import {}: {}", out.path.string(),
+                      out.result.error);
         return out;
     }();
     return launch;
@@ -256,8 +259,8 @@ static const LaunchLayoutImport& launch_layout_import_for_setup() {
             launch.result.error =
                 "that path is this client's own layout store, so it wasn't "
                 "imported as an external file";
-            std::fprintf(stderr, "[layout] couldn't import %s: %s\n",
-                         launch.path.string().c_str(), launch.result.error.c_str());
+            log_error("[layout] couldn't import {}: {}", launch.path.string(),
+                      launch.result.error);
         }
     }
     return launch;
@@ -314,7 +317,7 @@ static void setup_app_state() {
     // setup is one thing and shouldn't need three files to describe.
     const std::string appearanceError = backend_settings_once().appearance_error;
     if (!appearanceError.empty())
-        std::fprintf(stderr, "[settings] %s\n", appearanceError.c_str());
+        log_error("[settings] {}", appearanceError);
     Settings::get().apply_appearance_file(backend_settings_once().appearance);
     api::mock_hooks::set_seed_rss_reader(hanabi::soak::rss_kb);
 
@@ -412,11 +415,9 @@ static void setup_app_state() {
         (!app.backendSettings.endpoints.empty() ||
          !app.backendSettings.error.empty());
     if (!app.backendSettings.web_panels_error.empty())
-        std::fprintf(stderr, "[settings] %s\n",
-                     app.backendSettings.web_panels_error.c_str());
+        log_error("[settings] {}", app.backendSettings.web_panels_error);
     if (!app.backendSettings.chat_providers_error.empty()) {
-        std::fprintf(stderr, "[settings] %s\n",
-                     app.backendSettings.chat_providers_error.c_str());
+        log_error("[settings] {}", app.backendSettings.chat_providers_error);
         app.raise_toast("A chat provider in .settings.json didn't open: " +
                             app.backendSettings.chat_providers_error,
                         "", ecs::AppComponent::ToastUndo::None);
@@ -940,6 +941,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(ecs::make_settings_system());
     sm.register_update_system(ecs::make_shortcuts_system());
     sm.register_update_system(ecs::make_bug_report_system());
+    sm.register_update_system(ecs::make_triage_system());
     sm.register_update_system(ecs::make_markup_system());
     sm.register_update_system(ecs::make_capture_helper_system());
     sm.register_update_system(ecs::make_plugin_system());
@@ -4812,6 +4814,16 @@ int main(int argc, char* argv[]) {
     // Before anything can open a socket: a peer that closes mid-write
     // must hand the caller EPIPE, not end the process (util/no_sigpipe.h).
     hanabi::net::ignore_sigpipe();
+    // Log lines wait in memory until this process knows it's the app. A
+    // command-line run and a refused windowed script both leave the log
+    // file exactly as they found it.
+    hanabi::triage::buffer_log();
+    if (argc > 1 && (std::string(argv[1]) == "triage" ||
+                     std::string(argv[1]) == "feedback"))
+        return hanabi::triage::cli(
+            std::vector<std::string>(argv + 1, argv + argc),
+            hanabi::macos_version(), hanabi::triage::state_dir(),
+            hanabi::triage::home_dir());
 #ifdef AFTER_HOURS_ENABLE_E2E_TESTING
     // The drag source a windowed script drags files from, in its own process
     // (resize_drive.h). Before anything else: it reads no settings and opens
@@ -4961,10 +4973,12 @@ int main(int argc, char* argv[]) {
                              why->c_str());
                 return 3;
             }
+            hanabi::triage::open_log(hanabi::triage::state_dir());
             windowed_e2e_arm(script);
             // Falls through to the windowed run below; the runner's verdict
             // is the exit code.
         } else {
+            hanabi::triage::open_log(hanabi::triage::state_dir());
             return run_e2e(script, sw, sh);
         }
     }
@@ -4972,6 +4986,13 @@ int main(int argc, char* argv[]) {
 
     // --atlas-stress: fill the glyph atlas and prove the detector notices.
     if (cmdl["--atlas-stress"]) return run_atlas_stress();
+
+    // The app proper, windowed or captured. Idempotent where a windowed
+    // script already opened it above.
+    if (hanabi::triage::log_handle() == nullptr) {
+        hanabi::triage::open_log(hanabi::triage::state_dir());
+        log_info("[app] Hanabi {} started", hanabi::kVersion);
+    }
 
     // --screenshot <path>: headless one-shot render + capture (docs/smoke).
     // Accepts both "--screenshot <path>" and "--screenshot=<path>".

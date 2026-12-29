@@ -17,13 +17,7 @@
 
 namespace ecs {
 
-inline std::string macos_version() {
-    char buf[64] = {0};
-    size_t len = sizeof buf;
-    if (::sysctlbyname("kern.osproductversion", buf, &len, nullptr, 0) == 0 && buf[0] != 0)
-        return std::string("macOS ") + buf;
-    return {};
-}
+using hanabi::macos_version;
 
 struct IssueSystem : afterhours::System<AppComponent> {
     void for_each_with(afterhours::Entity&, AppComponent& app, float) override {

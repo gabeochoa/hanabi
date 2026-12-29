@@ -75,6 +75,7 @@ std::unique_ptr<afterhours::SystemBase> make_memory_system();
 // overlay_unit.cpp
 std::unique_ptr<afterhours::SystemBase> make_auth_system();
 std::unique_ptr<afterhours::SystemBase> make_bug_report_system();
+std::unique_ptr<afterhours::SystemBase> make_triage_system();
 std::unique_ptr<afterhours::SystemBase> make_issue_system();
 std::unique_ptr<afterhours::SystemBase> make_markup_system();
 std::unique_ptr<afterhours::SystemBase> make_capture_helper_system();

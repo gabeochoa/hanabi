@@ -66,6 +66,9 @@ enum class Command : int {
     SettleThread,
     // Help > Report a Bug (the reference's 0.8.9 bug report). Unassigned.
     ReportBug,
+    // Help > Triage an Issue: read the app's own logs and draft the
+    // investigation. Unassigned, like the report it comes before.
+    TriageIssue,
     FocusPreviousPane,
     FocusNextPane,
     SplitRight,
@@ -403,6 +406,11 @@ inline constexpr std::array<Definition,
          "Report a Bug\xe2\x80\xa6",
          "Help",
          {},},
+        {Command::TriageIssue,
+         "triage_issue",
+         "Triage an Issue\xe2\x80\xa6",
+         "Help",
+         {},},
         {Command::FocusPreviousPane,
          "focus_previous_pane",
          "Focus Previous Pane",
@@ -665,7 +673,8 @@ inline constexpr std::array<Definition,
 // and unique; these are empty on purpose until the user records one.
 inline constexpr bool unassigned_by_default(Command command) {
     return command == Command::ArchiveCurrentConversation ||
-           command == Command::ReportBug || command == Command::SearchThreads ||
+           command == Command::ReportBug || command == Command::TriageIssue ||
+           command == Command::SearchThreads ||
            command == Command::About || command == Command::ToggleCompanion ||
            command == Command::DockCompanion || command == Command::CatchUp ||
            command == Command::LiveAgents || command == Command::OpenWelcome ||

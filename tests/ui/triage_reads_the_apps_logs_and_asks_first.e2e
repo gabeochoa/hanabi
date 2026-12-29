@@ -1,0 +1,60 @@
+# Triage reads Hanabi's own logs before anybody files a form, and it
+# stops at a draft. The log lines here are invented, but they go through
+# the app's real logger (app_log), so the file the sheet collects is a
+# log Hanabi wrote in this run's isolated home, startup lines and all.
+#
+# What has to hold: the palette offers the command, the sheet shows the
+# scrubbed lines that matter, the home path and the token never reach
+# the draft, the draft tells the agent to ask before fixing, filing or
+# posting, and nothing is sent: the draft is still sitting in the
+# composer, with no turn running on it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_TEST_OVERLAY=palette
+
+app_log error [layout] couldn't import {home}/layout.json: no such file
+app_log error [settings] chat provider didn't open; token=invented-token-value
+app_log warn [cache] transcript writes did not finish in 3 s
+wait_frames 8
+click_ui palette_input
+type "triage"
+wait_frames 10
+expect_text "Triage an Issue"
+expect_text "Help"
+click_text "Triage an Issue…"
+wait_frames 14
+
+expect_text "Triage an issue"
+expect_text "Logs Hanabi collected"
+expect_text "hanabi.log:"
+expect_text "Scrubbed before anything is drafted"
+expect_text "[settings] chat provider didn't open"
+expect_text "The draft asks the agent to investigate only"
+expect_text "Nothing is sent from here."
+assert_ui triage_panel hidden=false
+
+# No description, no draft: it's the one thing the logs can't supply.
+click_ui triage_draft
+wait_frames 6
+assert_ui triage_panel hidden=false
+
+click_ui triage_text
+type "The sidebar stopped updating after I switched backends"
+wait_frames 6
+click_ui triage_draft
+wait_frames 30
+
+expect_no_ui triage_panel
+expect_text "Thread name (optional)"
+expect_draft_contains What I saw: The sidebar stopped updating
+expect_draft_contains Investigate only. Ask me before fixing anything
+expect_draft_contains before filing or posting anything anywhere
+expect_draft_contains Cite the exact log lines
+expect_draft_contains ### hanabi.log:
+expect_draft_contains [layout] couldn't import ~/layout.json
+expect_draft_lacks {home}
+expect_draft_lacks invented-token-value
+expect_no_text "working on: Triage"
+# One call is the new thread asking for the model menu; a send would
+# be the second.
+expect_mock_outbound_calls 1

@@ -64,7 +64,7 @@ struct CompanionContainerSystem : afterhours::System<UIContext<InputAction>> {
                 return;
             }
         }
-        if (app->paletteOpen || app->renameOpen || app->showShortcuts || app->showBugReport ||
+        if (app->paletteOpen || app->renameOpen || app->showShortcuts || app->showBugReport || app->showTriage ||
             app->markupOpen || app->showAuth) {
             app->companionContent.valid = false;
             return;

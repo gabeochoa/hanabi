@@ -555,7 +555,7 @@ struct ArtifactViewerSystem : afterhours::System<UIContext<InputAction>> {
         service_exit(*app);
         if (app->viewerImagePath.empty()) return;
         Entity& uiRoot = ui_imm::getUIRootEntity();
-        if (app->paletteOpen || app->renameOpen || app->showShortcuts || app->showBugReport ||
+        if (app->paletteOpen || app->renameOpen || app->showShortcuts || app->showBugReport || app->showTriage ||
             app->markupOpen || app->showAuth)
             return;
         // The container owns a tabbed artifact's life. A picture with no

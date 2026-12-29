@@ -105,8 +105,14 @@ Search excludes refused sessions entirely and erases a session that a later
 catalog refuses. Spotlight indexing is optional, bounded, and limited to titles
 and dates for indexable top-level sessions; it has no preview field. Bug reports
 show the exact text, context lines, destination, and capture choice before
-filing, and nothing attaches a window capture invisibly. Hanabi sends no usage
-telemetry of its own. When account preference sync is enabled, it sends only the
+filing, and nothing attaches a window capture invisibly. Triage reads the
+app's own log and the helper's, scrubbing home paths, credentials and
+addresses before any of it reaches a draft; the sheet shows what it found,
+and its only action leaves that draft unsent in a composer for the reader to
+review. The log itself is plaintext and owner-only, so a path a startup error
+named is still on disk until the scrub takes it out of a draft. Feedback kept
+from the command line stays in a local list and gets the same scrub. Hanabi
+sends no usage telemetry of its own. When account preference sync is enabled, it sends only the
 shared choices somebody moved in Hanabi to the configured backend.
 
 ### Data at rest

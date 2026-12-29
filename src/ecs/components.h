@@ -114,6 +114,7 @@ enum class EscapeIntent {
     CancelShortcutRecording,
     CloseShortcuts,
     CloseBugReport,
+    CloseTriage,
     CloseMarkup,
     CloseCaptureHelper,
     CloseCompanion,
@@ -1799,6 +1800,10 @@ struct AppComponent : public afterhours::BaseComponent {
     // sets requestNewThread and nothing else; new_thread.h is the only thing
     // that services it.
     bool requestNewThread = false;
+    // A draft the new thread should open with, where something composed
+    // one (triage). Empty is the ordinary case, and new_thread.h consumes
+    // it either way so a stale draft can't ride a later Cmd+N.
+    std::string requestNewThreadDraft;
     bool requestCloseNewThread = false;
     // A COUNTER, not a flag. Asking twice has to focus twice -- a second Cmd+N
     // on an open new-thread surface puts the caret back in the field -- and a
@@ -3248,6 +3253,12 @@ struct AppComponent : public afterhours::BaseComponent {
     bool bugReportPending = false;
     int bugReportFocusFrames = 0;
     std::future<api::Result<api::issues::Filed>> bugReportFuture;
+    // Help > Triage an Issue (triage_system.h). The logs themselves stay
+    // with the system that collected them; the app only knows the sheet
+    // is up and what the reader has typed into it.
+    bool showTriage = false;
+    std::string triageText;
+    int triageFocusFrames = 0;
 
     std::uint64_t sessionCatalogRevision = 1;
 
@@ -3986,7 +3997,8 @@ inline bool overlay_up(const AppComponent& app) {
     return app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
            app.connectService.open ||
            app.showShortcuts || app.showAuth || app.paletteOpen ||
-           app.showBugReport || app.markupOpen || app.captureHelperOpen ||
+           app.showBugReport || app.showTriage || app.markupOpen ||
+           app.captureHelperOpen ||
            app.companionCovers;
 }
 

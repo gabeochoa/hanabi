@@ -46,7 +46,7 @@ struct InboxTriageSystem : afterhours::System<UIContext<InputAction>> {
             !app->rowMenuOpen && !app->messageMenuOpen &&
             !(strip != nullptr && strip->menuOpen) && !app->paletteOpen &&
             !any_text_field_focused() && !app->renameOpen &&
-            !app->showShortcuts && !app->showBugReport && !app->markupOpen &&
+            !app->showShortcuts && !app->showBugReport && !app->showTriage && !app->markupOpen &&
             !app->companionCovers && !app->showAuth && !app->askFocused &&
             app->shortcutRecording < 0 && app->globalRecording < 0 &&
             app->triageRecording < 0 && app->view != SmartView::Chat;
