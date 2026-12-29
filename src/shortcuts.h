@@ -656,10 +656,14 @@ inline constexpr std::array<Definition,
 // and unique; these are empty on purpose until the user records one.
 inline constexpr bool unassigned_by_default(Command command) {
     return command == Command::ArchiveCurrentConversation ||
-           command == Command::ReportBug || command == Command::SearchThreads ||
-           command == Command::About || command == Command::ToggleCompanion ||
-           command == Command::DockCompanion || command == Command::CatchUp ||
-           command == Command::LiveAgents || command == Command::OpenWelcome ||
+           command == Command::ReportBug ||
+           command == Command::SearchThreads ||
+           command == Command::About ||
+           command == Command::ToggleCompanion ||
+           command == Command::DockCompanion ||
+           command == Command::CatchUp ||
+           command == Command::LiveAgents ||
+           command == Command::OpenWelcome ||
            command == Command::ToggleWebPanel;
 }
 
