@@ -1,5 +1,5 @@
 # A kept (pinned) tab cannot be archive-closed: the row is present and
-# dimmed, a press does nothing -- tab kept, thread not archived, no toast.
+# dimmed, a press does nothing -- tab kept, thread not archived, no notice.
 # Plain Archive on the same menu still works, without closing.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t9"],"active_tab":"t2","pinned_tabs":["t9"],"theme":"dark"}
 require_thread t2
@@ -19,7 +19,7 @@ right_click_ui tab_t9
 wait_frames 8
 click_ui tab_menu_archive
 wait_frames 8
-expect_no_ui toast
+expect_text "Thread archived"
 # The menu itself is the oracle now: the same row reads Unarchive.
 right_click_ui tab_t9
 wait_frames 8

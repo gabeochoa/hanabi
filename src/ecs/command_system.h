@@ -404,7 +404,7 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             // settling says the work finished, not that the reader is
             // done looking at it.
             if (const auto id = settleable_on_screen(app); !id.empty())
-                if (const auto* s = app.find_summary(id)) settle_thread(*s);
+                app.lifecycle.ask_one(hanabi::lifecycle::Verb::Settle, id);
             break;
         case Command::ReportBug:
             open_bug_report(app, "menu");
@@ -552,6 +552,18 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
                                             model::web_entrance_tab_id(panels.front()));
             break;
         }
+        case Command::PinThread:
+            if (const auto id = conversation_on_screen(app); !id.empty())
+                if (const auto* s = app.find_summary(id))
+                    app.lifecycle.ask_one(s->starred
+                                              ? hanabi::lifecycle::Verb::Unpin
+                                              : hanabi::lifecycle::Verb::Pin,
+                                          id);
+            break;
+        case Command::ToggleThreadRead:
+            if (const auto id = conversation_on_screen(app); !id.empty())
+                app.lifecycle.ask_one(hanabi::lifecycle::Verb::ToggleRead, id);
+            break;
         case Command::Count:
             break;
         default: {
@@ -748,6 +760,8 @@ struct System : afterhours::System<> {
                 menubar_set_command_enabled(static_cast<int>(c), on);
             };
             using C = hanabi::shortcuts::Command;
+            enable(C::PinThread, conversation);
+            enable(C::ToggleThreadRead, conversation);
             enable(C::ExportAsMarkdown, conversation);
             enable(C::CopyConversation, conversation);
             enable(C::ChooseModel, app->view == SmartView::Chat);

@@ -1027,7 +1027,7 @@ static void test_shortcuts_round_trip_and_reset() {
 
     s.reset_shortcuts();
     const Shortcut custom{
-        P, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)};
+        J, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)};
     CHECK(s.set_shortcut(Command::OpenPalette, custom).ok);
     CHECK(s.get_shortcut(Command::OpenPalette) == custom);
     s.load_save_file();

@@ -49,6 +49,10 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         render_bulk_move_menu(ctx, uiRoot, app);
         return;
     }
+    if (app.rowMenuViewId == kBulkTriageMenuId) {
+        render_bulk_triage_menu(ctx, uiRoot, app);
+        return;
+    }
     if (app.rowMenuViewId.rfind(kSpaceMenuPrefix, 0) == 0) {
         render_space_menu(ctx, uiRoot, app);
         return;
@@ -530,9 +534,11 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                     pickedAction == "auto_settle_on") {
                     set_thread_auto_opt_out(
                         targetId, pickedAction == "auto_settle_off");
-                } else if (const auto* s = app.find_summary(targetId)) {
-                    pickedAction == "unsettle" ? unsettle_thread(*s)
-                                               : settle_thread(*s);
+                } else {
+                    lifecycle_apply(app, {pickedAction == "unsettle"
+                                              ? hanabi::lifecycle::Verb::Unsettle
+                                              : hanabi::lifecycle::Verb::Settle,
+                                          {targetId}});
                 }
                 break;
             case Action::ExportClipboard:
@@ -567,10 +573,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 if (pickedAction == hanabi::snooze_menu::kCustomId) {
                     app.requestSnoozeCustom = targetId;
                 } else if (const auto pick = hanabi::snooze_menu::parse(pickedAction)) {
-                    hanabi::inbox_sync::SnoozeRequest req;
-                    req.session_id = targetId;
-                    req.until = pick->until;
-                    app.inbox.request = req;
+                    app.lifecycle.ask_snooze(targetId, pick->until);
                 }
                 break;
             case Action::ResetOrder:

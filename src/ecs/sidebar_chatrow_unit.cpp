@@ -15,7 +15,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                                      const api::SessionSummary& s,
                                      AppComponent& app, bool archived,
                                      float panelW,
-                                     const std::string& sectionKey) {
+                                     const std::string& sectionKey, bool child) {
     hanabi::prof::tick("sidebar.rows_built");
     const SidebarGlyph mark = sidebar_glyph(s);
 
@@ -42,6 +42,11 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     if (!app.searchQuery.empty() && app.searchCursorId == s.id) selected = true;
     const theme::Color selectedFill =
         theme::selected_wash();
+    // A range drag lights every row it would file, in the accent rather
+    // than the selection wash: this is a gesture in flight, not where
+    // the reader is.
+    const bool inRange = app.lifecycle.range.holds(s.id);
+    const theme::Color rangeFill = theme::wash(theme::accent(), 0.20);
     auto row = div(ctx, mk(parent, id),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(panelW - 4.0f), pixels(kRowHeight)})
@@ -53,10 +58,12 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                                   .right = pixels(4),
                                   .bottom = pixels(0),
                                   .left = pixels(12)})
-            .with_custom_background(selected ? selectedFill
-                                             : theme::Color{0, 0, 0, 0})
-            .with_custom_hover_bg(selected ? selectedFill
-                                           : theme::row_hover_wash())
+            .with_custom_background(inRange  ? rangeFill
+                                    : selected ? selectedFill
+                                               : theme::Color{0, 0, 0, 0})
+            .with_custom_hover_bg(inRange  ? rangeFill
+                                  : selected ? selectedFill
+                                             : theme::row_hover_wash())
             .with_cursor(afterhours::ui::CursorType::Pointer)
             .with_click_activation(ClickActivationMode::Release)
             .with_corner_radius(6.0f)
@@ -94,13 +101,32 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         rowHot = (ctx.mouse_was_in_subtree(row.ent().id) &&
                   pointer_in(ctx, row.ent())) ||
                  hanabi::test_hooks::force_hover("row:" + s.id);
-        if (rowHot && !selected) {
+        if (rowHot && !selected && !inRange) {
             if (row.ent().has<afterhours::HasColor>())
                 row.ent()
                     .get<afterhours::HasColor>()
                     .set(theme::row_hover_wash());
         }
     }
+
+    // The filing button a hovered row offers, and what it would do
+    // here. The section says it: a snoozed row wakes, a settled row
+    // un-settles, anything else settles. Asking the settlement rules
+    // per row to learn what the carve already decided would be a second
+    // answer priced into every frame. Children, search results and a
+    // bulk selection don't get one -- none of them is a contiguous run
+    // of parents in one section.
+    namespace lc = hanabi::lifecycle;
+    const std::optional<lc::Verb> filingVerb =
+        child || archived || sectionKey.empty() || app.bulk.selecting ||
+                !app.searchQuery.empty()
+            ? std::nullopt
+            : sectionKey == "snoozed"  ? std::optional{lc::Verb::Wake}
+              : sectionKey == "settled" ? std::optional{lc::Verb::Unsettle}
+                                        : std::optional{lc::Verb::Settle};
+    const bool showFiling =
+        filingVerb && (rowHot || app.lifecycle.range.anchor == s.id);
+    bool filingPressed = false;
 
     row.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
         [](Entity&) {});
@@ -419,7 +445,7 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
     } else if (countW > 0.0f && marksFit) {
         spacer_x(ctx, row.ent(), 7, countW);
     }
-    if (!age.empty())
+    if (!age.empty() && !showFiling)
         div(ctx, mk(row.ent(), 10),
             ComponentConfig{}
                 .with_label(age)
@@ -430,6 +456,49 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
                 .with_debug_name("row_age"));
+
+    if (showFiling) {
+        // Pressing it files this row; holding and dragging files the
+        // contiguous run you drag across, and Escape calls it off. The
+        // range itself is priced in render_group, where the section's
+        // rows and their geometry are in hand.
+        const lc::Verb verb = *filingVerb;
+        auto file = button(ctx, mk(row.ent(), 99),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(26), pixels(21)})
+                .with_absolute_position()
+                .with_translate(panelW - 36.0f, 2.0f)
+                .with_custom_background(inRange ? rangeFill
+                                                : theme::row_hover_wash())
+                .with_custom_hover_bg(theme::wash(theme::accent(), 0.28))
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_render_layer(6)
+                .with_on_draw_fg([verb](RectangleType rc) {
+                    if (verb == lc::Verb::Wake)
+                        draw_sidebar_glyph("moon", rc, theme::accent(),
+                                           theme::chrome::sidebar(), 13.0f);
+                    else
+                        hanabi::icons::draw_at(
+                            "check_circle", rc.x + rc.width * 0.5f,
+                            rc.y + rc.height * 0.5f, 14.0f, theme::accent());
+                })
+                .with_debug_name("row_file_" + s.id));
+        hanabi::a11y::set_name(
+            file.ent(),
+            std::string(lc::verb_word(verb)) +
+                " this thread; drag to file a range");
+        if (file && !app.lifecycle.range.active()) {
+            app.lifecycle.range = lc::Range{};
+            app.lifecycle.range.section = sectionKey;
+            app.lifecycle.range.anchor = s.id;
+            app.lifecycle.range.verb = verb;
+            app.lifecycle.range.ids = {s.id};
+            filingPressed = true;
+        }
+    }
+
 
     // Right-click opens the row's context menu at the cursor. Always
     // offered now: Archive is machine-local, so the menu has an item to
@@ -445,7 +514,8 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
 
     // Apply the deferred row-open: open the thread on a row click UNLESS the
     // star was what got clicked (starring must not also open the thread).
-    if (rowClicked && !bellClicked && !foldClicked) {
+    if (rowClicked && !bellClicked && !foldClicked && !filingPressed &&
+        !app.lifecycle.range.active()) {
         const bool modified = hanabi::keys::cmd_or_ctrl_down() || hanabi::keys::shift_down();
         if (app.bulk.selecting || modified) {
             auto& b = app.bulk;

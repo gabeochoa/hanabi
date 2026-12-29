@@ -1,4 +1,4 @@
-# Undo is offered for mute and pin — one archived thread gets none — and it undoes the
+# Undo is offered for mute and pin, and it undoes the
 # thing that was actually done.
 #
 # What is under test here is WHICH toggle the Undo

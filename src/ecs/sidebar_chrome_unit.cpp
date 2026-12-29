@@ -653,7 +653,7 @@ void SidebarSystem::render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent,
     const float recheckW = 78.0f;
     const float gap = 4.0f;
     const float inner = std::max(60.0f, panelW - 2.0f * kSbInset);
-    const float verbsW = needsRecheck ? recheckW : 4.0f * (iconW + gap);
+    const float verbsW = needsRecheck ? recheckW : 5.0f * (iconW + gap);
     const float labelW = std::max(30.0f, inner - verbsW - cancelW - gap);
     const theme::Color labelInk = t.unknown > 0 && b.phase == bulk::Phase::Idle ? theme::attention_badge()
                                   : t.failed > 0 && b.phase == bulk::Phase::Idle ? theme::status_blocked()
@@ -688,6 +688,14 @@ void SidebarSystem::render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent,
                 const auto r = btn.ent().template get<afterhours::ui::UIComponent>().rect();
                 b.moveMenuOpen = true;
                 app.open_view_menu(kBulkMoveMenuId, r.x, r.y + r.height + 2.0f);
+            } else if (a.kind == bulk::Action::Kind::Archive &&
+                       Settings::get().get_confirm_archive()) {
+                // Ask first; the confirmed act comes back to the bulk
+                // writer, failures and all.
+                app.lifecycle.ask(hanabi::lifecycle::Verb::Archive,
+                                  bulk::actionable(b.selected,
+                                                   app.bulkVisibleOrderShown),
+                                  std::nullopt, true);
             } else {
                 b.request = a;
             }
@@ -720,6 +728,30 @@ void SidebarSystem::render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent,
              [](RectangleType r, theme::Color fg) {
                  hanabi::icons::draw_at("folder_grid", r.x + r.width * 0.5f, r.y + r.height * 0.5f, 14.0f, fg);
              });
+        {
+            auto btn = button(ctx, mk(wrap.ent(), 4),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(iconW), pixels(kSbFieldH)})
+                    .with_margin(Margin{.left = pixels(gap)})
+                    .with_transparent_bg()
+                    .with_custom_hover_bg(theme::row_hover_wash())
+                    .with_cursor(afterhours::ui::CursorType::Pointer)
+                    .with_click_activation(ClickActivationMode::Press)
+                    .with_skip_tabbing(true)
+                    .with_roundness(0.3f)
+                    .with_disabled(!canAct)
+                    .with_on_draw_fg([fg = canAct ? theme::text_primary()
+                                                  : theme::text_faint()](RectangleType r) {
+                        hanabi::icons::draw_at("pin", r.x + r.width * 0.5f,
+                                               r.y + r.height * 0.5f, 14.0f, fg);
+                    })
+                    .with_debug_name("bulk_triage"));
+            hanabi::a11y::set_name(btn.ent(), "Triage: pin, settle, snooze or wake");
+            if (btn && canAct) {
+                const auto r = btn.ent().get<afterhours::ui::UIComponent>().rect();
+                app.open_view_menu(kBulkTriageMenuId, r.x, r.y + r.height + 2.0f);
+            }
+        }
         verb(5, "bulk_read", bulk::verb(bulk::Action::mark_read()), bulk::Action::mark_read(),
              [](RectangleType r, theme::Color fg) { hanabi::glyph::envelope(r, fg, true); });
         verb(6, "bulk_unread", bulk::verb(bulk::Action::mark_unread()), bulk::Action::mark_unread(),
@@ -806,6 +838,60 @@ void SidebarSystem::render_bulk_move_menu(UIContext<InputAction>& ctx, Entity& u
         app.bulk.moveMenuOpen = false;
         app.close_row_menu();
     }
+}
+
+void SidebarSystem::render_bulk_triage_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+    namespace lc = hanabi::lifecycle;
+    const std::vector<std::string> ids =
+        hanabi::bulk::actionable(app.bulk.selected, app.bulkVisibleOrderShown);
+    if (ids.empty()) {
+        app.close_row_menu();
+        return;
+    }
+    // What the selection can actually take, asked of the same facts the
+    // act will use. A menu that offered Wake over nothing snoozed would
+    // be a row that does nothing when you pick it.
+    const std::set<std::string> snoozed = parked_snoozes(app);
+    const auto any = [&](lc::Verb verb) {
+        for (const std::string& id : ids)
+            if (const auto* s = app.find_summary(id))
+                if (lc::changes(verb, lifecycle_facts(app, *s, snoozed),
+                                std::optional<std::int64_t>{1}, std::nullopt))
+                    return true;
+        return false;
+    };
+    std::vector<hanabi::surface::MenuItem> items;
+    const auto add = [&](const char* label, const char* dbg, const char* action,
+                         bool enabled) {
+        hanabi::surface::MenuItem m{label, dbg, !enabled, false};
+        m.action_id = action;
+        items.push_back(std::move(m));
+    };
+    add("Pin", "bulk_triage_pin", "pin", any(lc::Verb::Pin));
+    add("Unpin", "bulk_triage_unpin", "unpin", any(lc::Verb::Unpin));
+    add("Settle", "bulk_triage_settle", "settle", any(lc::Verb::Settle));
+    add("Un-settle", "bulk_triage_unsettle", "unsettle", any(lc::Verb::Unsettle));
+    items.push_back(hanabi::snooze_menu::to_menu_item<hanabi::surface::MenuItem,
+                                                       hanabi::surface::MenuLeaf>(
+        hanabi::snooze_menu::item(std::nullopt, capture_clock::inbox_now(),
+                                  "bulk_triage_snooze", !app.snooze_available())));
+    add("Wake", "bulk_triage_wake", "wake",
+        app.snooze_available() && any(lc::Verb::Wake));
+    const auto picked = run_simple_menu(ctx, uiRoot, app, "bulk-triage",
+                                        "bulk_triage_menu", "TRIAGE", items, 8897);
+    if (!picked || picked->empty()) return;
+    if (const auto snooze = hanabi::snooze_menu::parse(*picked)) {
+        app.lifecycle.ask(lc::Verb::Snooze, ids, snooze->until, true);
+        return;
+    }
+    const std::optional<lc::Verb> verb =
+        *picked == "pin"        ? std::optional{lc::Verb::Pin}
+        : *picked == "unpin"    ? std::optional{lc::Verb::Unpin}
+        : *picked == "settle"   ? std::optional{lc::Verb::Settle}
+        : *picked == "unsettle" ? std::optional{lc::Verb::Unsettle}
+        : *picked == "wake"     ? std::optional{lc::Verb::Wake}
+                                : std::nullopt;
+    if (verb) app.lifecycle.ask(*verb, ids, std::nullopt, true);
 }
 
 void SidebarSystem::render_search(UIContext<InputAction>& ctx, Entity& parent,

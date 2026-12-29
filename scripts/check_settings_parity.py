@@ -150,6 +150,8 @@ CLASS = {
     "auto_archive_days": ("settings", "auto_archive"),
     "auto_settle_idle": ("settings", "auto_settle_idle"),
     "auto_settle_days": ("settings", "auto_settle_days"),
+    "confirm_unpin": ("settings", "confirm_unpin"),
+    "confirm_archive": ("settings", "confirm_archive"),
     "memory_backend": ("settings", "memory_backend"),
     "default_model": ("settings", "default_model"),
     "default_effort": ("settings", "default_effort"),

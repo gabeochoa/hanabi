@@ -133,6 +133,8 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "auto_archive_days",
     "auto_settle_idle",
     "auto_settle_days",
+    "confirm_unpin",
+    "confirm_archive",
     "memory_backend",
     "open_items_in",
     "notification_sound",

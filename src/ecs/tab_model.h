@@ -1345,7 +1345,8 @@ inline void close_others(TabStripComponent& strip, AppComponent& app,
 // not unpin the thread (the reference's iss-xxxx rule): the tab flag dies
 // with the tab, the thread pin lives on in Settings.
 inline void pin_thread_tab(TabStripComponent& strip, AppComponent& app,
-                           afterhours::Entity& tabEntity, bool pinned) {
+                           afterhours::Entity& tabEntity, bool pinned,
+                           bool select = true) {
     if (!tabEntity.has<Tab>()) return;
     Tab& tab = tabEntity.get<Tab>();
     const std::string id = tab.sessionId;
@@ -1358,18 +1359,21 @@ inline void pin_thread_tab(TabStripComponent& strip, AppComponent& app,
     set_tab_pinned(tab, pinned);
     layout_set_pinned(app.layoutDocument, id, pinned);
     materialize_layout(strip, app, false, false);
-    if (pinned)
+    if (pinned && select)
         if (auto opt = afterhours::EntityHelper::getEntityForID(tabEntity.id); opt.valid())
             switch_to_tab(app, opt.asE());
 }
 
+// `select` is what a bulk act turns off: pinning one thread says you
+// are keeping it, pinning six shouldn't leave you on the sixth.
 inline bool set_thread_pinned(AppComponent& app, TabStripComponent* strip,
-                              const std::string& id, bool pinned) {
+                              const std::string& id, bool pinned,
+                              bool select = true) {
     if (strip != nullptr) {
         for (auto tabId : strip->tabOrder) {
             auto tab = afterhours::EntityHelper::getEntityForID(tabId);
             if (!tab.valid() || !tab->has<Tab>() || tab->get<Tab>().sessionId != id) continue;
-            pin_thread_tab(*strip, app, tab.asE(), pinned);
+            pin_thread_tab(*strip, app, tab.asE(), pinned, select);
             return true;
         }
     }

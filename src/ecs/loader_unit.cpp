@@ -206,10 +206,7 @@ void LoaderSystem::drive_snooze_custom(AppComponent& app) {
     g.now_unix_sec = capture_clock::inbox_now();
     const auto settled = hanabi::snooze_custom::settle(pending, r, g);
     if (settled.verdict == hanabi::snooze_custom::Verdict::Set) {
-        hanabi::inbox_sync::SnoozeRequest set;
-        set.session_id = settled.session_id;
-        set.until = settled.until_unix_sec;
-        app.inbox.request = set;
+        app.lifecycle.ask_snooze(settled.session_id, settled.until_unix_sec);
     } else if (settled.verdict == hanabi::snooze_custom::Verdict::Refused) {
         app.raise_toast(settled.reason, "", AppComponent::ToastUndo::None);
     }
