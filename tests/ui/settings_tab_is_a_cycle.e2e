@@ -28,6 +28,7 @@ key TAB
 key TAB
 key TAB
 key TAB
+key TAB
 wait_frames 8
 expect_focused settings_nav_sync
 
@@ -75,6 +76,9 @@ expect_focused settings_compress_runs_track
 shift_tab
 wait_frames 6
 expect_focused settings_nav_sync
+shift_tab
+wait_frames 6
+expect_focused settings_nav_licenses
 shift_tab
 wait_frames 6
 expect_focused settings_nav_about
