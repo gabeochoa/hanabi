@@ -80,6 +80,7 @@
 #include "../ui/secondary_surface.h"
 #include "../ui/background.h"
 #include "../ui/settings_catalog.h"
+#include "../ui/settings_keys.h"
 #include "../ui/experiments.h"
 #include "../api/web_experiments.h"
 #include "../build_stamp.h"
@@ -621,6 +622,18 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_row(UIContext<InputAction>& ctx, Entity& parent,
                     AppComponent& app, const cat::Row& row, bool focused,
                     bool activate);
+
+    // The chassis under a row that has moved: Reset, and where threads
+    // carry their own choices, the count and Apply to all threads. A row
+    // at its defaults draws nothing here, so a fresh pane reads exactly
+    // as it did.
+    void render_row_chassis(UIContext<InputAction>& ctx, Entity& parent,
+                            AppComponent& app, std::string_view row,
+                            int baseId);
+    void render_settings_file_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app);
+    void render_file_only_row(UIContext<InputAction>& ctx, Entity& parent,
+                              AppComponent& app, std::string_view row);
 
     // A section card for blocks the catalog doesn't draw row by row
     // (Keyboard's chord lists). Same geometry as the catalog cards.

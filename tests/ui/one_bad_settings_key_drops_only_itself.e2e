@@ -1,0 +1,19 @@
+# The file a reader hand-edited: one key the build can't read, one key
+# from a newer build, and real choices after both. Settings names the
+# dropped key, the choices stand, and the file-only rows say where the
+# config a form shouldn't hold actually lives.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"light","background":"off","visual_migration":1,"text_scale":"enormous","yap_level":1,"a_future_builds_key":{"kept":true},"settings_pane":"sync"}
+# env: HANABI_TEST_OVERLAY=settings
+wait_frames 20
+expect_theme light
+expect_settings_row yap changed
+expect_text "Settings file"
+expect_text "text_scale needs a number, so it was dropped. The rest of the file loaded."
+expect_text "Kept for a newer build: a_future_builds_key."
+expect_text "In files"
+expect_text "Backends"
+expect_text "Web panels"
+reload_settings
+wait_frames 8
+expect_theme light
+expect_settings_row yap changed

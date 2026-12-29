@@ -754,6 +754,131 @@ void SettingsSystem::render_gap_note(UIContext<InputAction>& ctx, Entity& parent
     }
 }
 
+void SettingsSystem::render_row_chassis(UIContext<InputAction>& ctx, Entity& parent,
+                        AppComponent& app, std::string_view row, int baseId) {
+    auto& settings = Settings::get();
+    const bool changed = settings.row_changed(row);
+    const int overrides = settings.row_override_count(row);
+    if (!changed && overrides == 0) return;
+    pendingRowLine_ = nullptr;
+    const auto* own = hanabi::settings_keys::overrides_for(row);
+    const std::string count = overrides == 0 || own == nullptr
+        ? std::string()
+        : std::to_string(overrides) + " " + own->noun + (overrides == 1 ? "" : "s");
+    auto line = div(ctx, mk(parent, baseId),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(content_w()), pixels(34)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_justify_content(JustifyContent::FlexEnd)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("settings_chassis_" + std::string(row)));
+    if (!count.empty())
+        div(ctx, mk(line.ent(), 1),
+            ComponentConfig{}
+                .with_label(count)
+                .with_size(ComponentSize{
+                    pixels(std::ceil(theme::text_px(count.c_str(), theme::type::SM)) + 12.0f),
+                    pixels(24)})
+                .with_margin(Margin{.right = pixels(8)})
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Right)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_overrides_" + std::string(row)));
+    const auto chassis_button = [&](int id, const std::string& label,
+                                    const std::string& dbg) {
+        const float w =
+            std::ceil(theme::text_px(label.c_str(), theme::type::DESIGN_BUTTON,
+                                     afterhours::colors::FontWeight::Medium)) + 24.0f;
+        auto btn = button(ctx, mk(line.ent(), id),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{pixels(w), pixels(24)})
+                .with_margin(Margin{.left = pixels(id > 2 ? 8.0f : 0.0f)})
+                .with_custom_background(theme::over_opacity(theme::text_primary(), card_color(), 0.08))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::DESIGN_BUTTON)
+                .with_font_weight(afterhours::colors::FontWeight::Medium)
+                .with_alignment(TextAlignment::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_debug_name(dbg));
+        const cat::Row* catalog = cat::find_row(row);
+        hanabi::a11y::set_name(btn.ent(),
+                               label + (catalog != nullptr
+                                            ? std::string(": ") + catalog->title
+                                            : std::string()));
+        return static_cast<bool>(btn);
+    };
+    bool apply = false, reset = false;
+    if (overrides > 0)
+        apply = chassis_button(2, "Apply to all threads",
+                               "settings_apply_all_" + std::string(row));
+    // Reset only where the registry says the row owns resettable keys. A
+    // row can reach here on overrides alone, and then applying its value
+    // everywhere is the whole offer.
+    if (!hanabi::settings_keys::resettable_for(row).empty())
+        reset = chassis_button(3, overrides > 0 ? "Reset all" : "Reset",
+                               "settings_reset_" + std::string(row));
+    if (apply) settings.apply_row_to_all_threads(row);
+    if (reset && settings.reset_row(row)) {
+        // The same road an import takes, plus the two rows whose value
+        // drives a live budget rather than just a preference.
+        reapply_imported(app);
+        if (row == "disk_cap") apply_cache_cap(settings.get_cache_cap_bytes());
+        if (row == "message_index_size") app.sync_message_index_limit();
+    }
+}
+
+void SettingsSystem::render_settings_file_row(UIContext<InputAction>& ctx,
+                                              Entity& parent, AppComponent& app) {
+    (void)app;
+    auto& settings = Settings::get();
+    row_name(ctx, parent, row_element_id(), "Settings file", "settings_file_label");
+    readout_line(ctx, parent, row_element_id(1), tilde(settings.get_settings_path()),
+                 "settings_file_path");
+    int id = row_element_id(2);
+    if (!settings.settings_load_problem().empty())
+        help_line(ctx, parent, id++, settings.settings_load_problem(),
+                  "settings_file_problem");
+    for (const auto& dropped : settings.dropped_keys())
+        help_line(ctx, parent, id++,
+                  dropped.key + " " + dropped.problem + ", so it was dropped. The rest of the file loaded.",
+                  "settings_dropped_" + dropped.key);
+    if (!settings.unknown_keys().empty()) {
+        std::string keys;
+        for (const auto& k : settings.unknown_keys())
+            keys += (keys.empty() ? "" : ", ") + k;
+        help_line(ctx, parent, id++,
+                  "Kept for a newer build: " + keys + ".",
+                  "settings_unknown_keys");
+    }
+}
+
+void SettingsSystem::render_file_only_row(UIContext<InputAction>& ctx, Entity& parent,
+                                          AppComponent& app, std::string_view row) {
+    (void)app;
+    const auto* f = hanabi::settings_keys::file_only_for(row);
+    if (f == nullptr) return;
+    const cat::Row* catalog = cat::find_row(row);
+    row_name(ctx, parent, row_element_id(),
+             catalog != nullptr ? catalog->title : std::string(row),
+             "settings_" + std::string(row) + "_label");
+    readout_line(ctx, parent, row_element_id(1),
+                 std::string(f->file) + "  \xc2\xb7  " + f->keys,
+                 "settings_" + std::string(row) + "_keys");
+}
+
+
 void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                 AppComponent& app, const cat::Row& row, bool focused,
                 bool activate) {
@@ -1093,6 +1218,11 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "transcript_cache_threads") render_cache_count_row(ctx, parent, app, true);
     else if (id == "transcript_cache_messages") render_cache_count_row(ctx, parent, app, false);
     else if (id == "version") render_version_row(ctx, parent, app);
+    else if (id == "settings_file") render_settings_file_row(ctx, parent, app);
+    else if (id == "file_backends" || id == "file_web_panels" ||
+             id == "file_chat_providers" || id == "file_stores" ||
+             id == "file_layout" || id == "file_keybindings")
+        render_file_only_row(ctx, parent, app, id);
 
     // The help sentence as its own row, where a switch needs one to be
     // understood. Kept beside the dispatch rather than in each renderer
@@ -1148,6 +1278,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     if (*help != 0)
         help_line(ctx, parent, 9200 + cardRowAt_, help,
                   std::string("settings_help_") + std::string(id));
+
+    render_row_chassis(ctx, parent, app, id, 200000 + rowCatalogAt_ * 8);
 
     // A row whose renderer anchors nothing (templates, a readout) still
     // has to be revealable, so its title line stands in.
@@ -1609,6 +1741,7 @@ void SettingsSystem::render_triage_rows(UIContext<InputAction>& ctx, Entity& out
                     .with_debug_name(std::string("settings_triage_refusal_") +
                                      std::string(item.key)));
     }
+    render_row_chassis(ctx, parent, app, "inbox_triage", 39000);
 }
 
 void SettingsSystem::render_shortcut_reset(UIContext<InputAction>& ctx, Entity& parent,

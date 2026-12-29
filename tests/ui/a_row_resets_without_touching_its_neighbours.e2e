@@ -1,0 +1,40 @@
+# A changed row carries its own way back. Resetting the text size leaves
+# the theme and the reply length where the reader put them, and applying
+# the sound row everywhere clears the threads' sounds, not the switch.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"light","background":"off","visual_migration":1,"text_scale":1.2,"yap_level":1,"notification_sound":false,"sound_override":{"t1":1,"t2":2},"settings_pane":"appearance"}
+# env: HANABI_TEST_OVERLAY=settings
+wait_frames 20
+expect_theme light
+expect_text_scale 1.2
+expect_settings_row text_size changed
+expect_settings_row palette changed 0
+click_ui settings_search
+wait_frames 4
+type "text size"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_text "Text size"
+click_ui settings_reset_text_size
+wait_frames 10
+expect_text_scale 1
+expect_settings_row text_size default
+expect_theme light
+expect_settings_row yap changed
+reload_settings
+wait_frames 8
+expect_text_scale 1
+expect_theme light
+click_ui settings_search
+wait_frames 4
+type "play a sound"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_text "2 thread sounds"
+expect_settings_row notify_sound changed 2
+click_ui settings_apply_all_notify_sound
+wait_frames 10
+expect_settings_row notify_sound changed 0
+expect_sound t1 default
+expect_sound t2 default

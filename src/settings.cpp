@@ -4,6 +4,7 @@
 #include "ui/settings_transfer.h"
 #include "ui/font_plan.h"
 #include "ui/transcript_display.h"
+#include "ui/settings_keys.h"
 #include "text_zoom.h"
 #include "line_spacing.h"
 #include "util/acknowledged.h"
@@ -22,6 +23,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -96,6 +99,94 @@ void json_map(std::string& out, const char* key, const Map& map,
     out += "\n  }";
 }
 
+// One key at a time, which is the whole point. nlohmann's own value()
+// throws when a key exists with the wrong type, and the loader used to
+// catch that around the entire file -- so a hand-edited text_scale that
+// said "enormous" didn't just lose the text size, it lost every setting
+// the loader hadn't reached yet, in file order, with nothing on screen
+// saying so. Here a key that can't be read records what it needed and
+// answers the fallback, and the loader walks on to its neighbours.
+struct Loader {
+    const json& j;
+    std::vector<Settings::DroppedKey>& dropped;
+
+    void drop(std::string key, const char* problem) {
+        for (const auto& d : dropped)
+            if (d.key == key) return;
+        dropped.push_back({std::move(key), problem});
+    }
+
+    template <typename T>
+    T read(const json& obj, const char* key, T fallback,
+           const std::string& report) {
+        const auto at = obj.find(key);
+        if (at == obj.end()) return fallback;
+        const json& v = *at;
+        if constexpr (std::is_same_v<T, bool>) {
+            if (v.is_boolean()) return v.get<bool>();
+            drop(report, "needs true or false");
+        } else if constexpr (std::is_same_v<T, std::string>) {
+            if (v.is_string()) return v.get<std::string>();
+            drop(report, "needs text");
+        } else if constexpr (std::is_floating_point_v<T>) {
+            if (v.is_number()) return v.get<T>();
+            drop(report, "needs a number");
+        } else {
+            // A whole number that fits. A float where a count belongs is
+            // a typo worth naming, and a value past the field's range
+            // would truncate into a different setting entirely.
+            if (v.is_number_unsigned()) {
+                const auto n = v.get<std::uint64_t>();
+                if (n <= static_cast<std::uint64_t>(
+                             std::numeric_limits<T>::max()))
+                    return static_cast<T>(n);
+            } else if (v.is_number_integer()) {
+                const auto n = v.get<std::int64_t>();
+                if (n >= static_cast<std::int64_t>(
+                             std::numeric_limits<T>::min()) &&
+                    (std::is_unsigned_v<T> ||
+                     n <= static_cast<std::int64_t>(
+                              std::numeric_limits<T>::max())) &&
+                    (!std::is_unsigned_v<T> || n >= 0))
+                    return static_cast<T>(n);
+            }
+            drop(report, "needs a whole number");
+        }
+        return fallback;
+    }
+
+    template <typename T>
+    T value(const char* key, T fallback) {
+        return read(j, key, std::move(fallback), key);
+    }
+
+    // A field inside a record. The record's key is what Settings names,
+    // and the fallback is what lets the rest of the record -- and every
+    // record beside it -- load.
+    template <typename T>
+    T nested(const json& obj, const char* top, const char* key, T fallback) {
+        return read(obj, key, std::move(fallback), top);
+    }
+
+    enum class Shape { Array, Object, Text, Boolean, Integer };
+    bool shape(const char* key, Shape want) {
+        const auto at = j.find(key);
+        if (at == j.end()) return false;
+        const bool ok = want == Shape::Array ? at->is_array()
+                        : want == Shape::Object ? at->is_object()
+                        : want == Shape::Text ? at->is_string()
+                        : want == Shape::Boolean ? at->is_boolean()
+                                                 : at->is_number_integer();
+        if (!ok)
+            drop(key, want == Shape::Array ? "needs a list"
+                      : want == Shape::Object ? "needs an object"
+                      : want == Shape::Text ? "needs text"
+                      : want == Shape::Boolean ? "needs true or false"
+                                               : "needs a whole number");
+        return ok;
+    }
+};
+
 }  // namespace
 
 Settings::Settings() {}
@@ -124,30 +215,52 @@ bool Settings::load_save_file() {
 
 bool Settings::load_save_file_from_disk() {
     std::ifstream in(get_settings_path());
-    if (!in.good()) return false;
-    try {
-        json j;
-        in >> j;
-        window_width_ = j.value("window_width", window_width_);
-        window_height_ = j.value("window_height", window_height_);
-        last_session_ = j.value("last_session", last_session_);
-        active_tab_ = j.value("active_tab", active_tab_);
-        theme_ = j.value("theme", theme_);
-        station_layout_ = j.value("station_layout", station_layout_);
-        workspaces_json_ = j.value("workspaces_json", workspaces_json_);
-        split_open_ = j.value("split_open", split_open_);
+    if (!in.good()) { load_problem_.clear(); return false; }
+    const json j = json::parse(in, nullptr, false);
+    if (j.is_discarded() || !j.is_object()) {
+        // Syntax, not a key: there's no honest way to apply half of it,
+        // so nothing moves and Settings says the file wouldn't parse.
+        load_problem_ = "settings.json wouldn't parse, so nothing in it was applied.";
+        return false;
+    }
+    load_problem_.clear();
+    apply_settings_json(j);
+    return true;
+}
+
+void Settings::apply_settings_json(const json& j) {
+    dropped_keys_.clear();
+    Loader load{j, dropped_keys_};
+    // Another build's keys, kept whole. Erasing them on the first save
+    // here would make running an older copy once a one-way trip.
+    unknown_keys_.clear();
+    json unknown = json::object();
+    for (const auto& [k, v] : j.items())
+        if (!hanabi::settings_keys::known_top_level(k)) {
+            unknown_keys_.push_back(k);
+            unknown[k] = v;
+        }
+    unknown_keys_json_ = unknown.empty() ? std::string() : unknown.dump();
+    {
+        window_width_ = load.value("window_width", window_width_);
+        window_height_ = load.value("window_height", window_height_);
+        last_session_ = load.value("last_session", last_session_);
+        active_tab_ = load.value("active_tab", active_tab_);
+        theme_ = load.value("theme", theme_);
+        station_layout_ = load.value("station_layout", station_layout_);
+        workspaces_json_ = load.value("workspaces_json", workspaces_json_);
+        split_open_ = load.value("split_open", split_open_);
         split_ratio_ =
-            hanabi::clamp_split_ratio(j.value("split_ratio", split_ratio_));
+            hanabi::clamp_split_ratio(load.value("split_ratio", split_ratio_));
         const bool hasExplicitSplitFocus =
-            j.contains("split_focused_pane") &&
-            j["split_focused_pane"].is_number_integer();
+            load.shape("split_focused_pane", Loader::Shape::Integer);
         split_focused_pane_ =
             hasExplicitSplitFocus
                 ? std::clamp(j["split_focused_pane"].get<int>(), 0, 1)
                 : 0;
         split_panes_[0].clear();
         split_panes_[1].clear();
-        if (j.contains("split_panes") && j["split_panes"].is_array()) {
+        if (load.shape("split_panes", Loader::Shape::Array)) {
             const auto& arr = j["split_panes"];
             for (size_t i = 0; i < 2 && i < arr.size(); ++i)
                 if (arr[i].is_string())
@@ -162,97 +275,97 @@ bool Settings::load_save_file_from_disk() {
                 split_focused_pane_ = rightMatches ? 1 : 0;
         }
         font_choice_ = hanabi::normalize_font_choice(
-            j.value("font", font_choice_));
+            load.value("font", font_choice_));
         font_weight_ = hanabi::normalize_font_weight(
-            j.value("font_weight", font_weight_));
-        accent_choice_ = j.value("theme_accent", accent_choice_);
-        background_ = j.value("background", background_);
-        background_dim_ = j.value("background_dim", background_dim_);
-        background_color_ = j.value("background_color", background_color_);
-        background_photo_ = j.value("background_photo", background_photo_);
-        highlight_choice_ = j.value("theme_highlight", highlight_choice_);
-        settings_pane_ = j.value("settings_pane", settings_pane_);
-        backend_endpoint_ = j.value("backend_endpoint", backend_endpoint_);
-        web_panel_ = j.value("web_panel", web_panel_);
-        restore_tabs_ = j.value("restore_tabs", restore_tabs_);
-        seen_welcome_ = j.value("seen_welcome", true);
-        preview_tabs_ = j.value("preview_tabs", preview_tabs_);
-        confirm_quit_ = j.value("confirm_quit", confirm_quit_);
-        quit_mode_ = j.value("quit_shortcut_mode", std::string());
-        escape_stops_ = j.value("escape_stops", escape_stops_);
-        inbox_triage_ = j.value("inbox_triage", inbox_triage_);
-        send_chords_ = j.value("send_chords", send_chords_);
-        if (const std::string m = j.value("apply_mode", apply_mode_);
+            load.value("font_weight", font_weight_));
+        accent_choice_ = load.value("theme_accent", accent_choice_);
+        background_ = load.value("background", background_);
+        background_dim_ = load.value("background_dim", background_dim_);
+        background_color_ = load.value("background_color", background_color_);
+        background_photo_ = load.value("background_photo", background_photo_);
+        highlight_choice_ = load.value("theme_highlight", highlight_choice_);
+        settings_pane_ = load.value("settings_pane", settings_pane_);
+        backend_endpoint_ = load.value("backend_endpoint", backend_endpoint_);
+        web_panel_ = load.value("web_panel", web_panel_);
+        restore_tabs_ = load.value("restore_tabs", restore_tabs_);
+        seen_welcome_ = load.value("seen_welcome", true);
+        preview_tabs_ = load.value("preview_tabs", preview_tabs_);
+        confirm_quit_ = load.value("confirm_quit", confirm_quit_);
+        quit_mode_ = load.value("quit_shortcut_mode", std::string());
+        escape_stops_ = load.value("escape_stops", escape_stops_);
+        inbox_triage_ = load.value("inbox_triage", inbox_triage_);
+        send_chords_ = load.value("send_chords", send_chords_);
+        if (const std::string m = load.value("apply_mode", apply_mode_);
             m == "after_tool_round" || m == "end_of_turn" || m == "interrupt")
             apply_mode_ = m;
         experiments_.clear();
-        if (j.contains("experiments") && j["experiments"].is_object())
-            for (const auto& [k, v] : j["experiments"].items())
+        if (load.shape("experiments", Loader::Shape::Object))
+            for (const auto& [k, v] : j["experiments"].items()) {
                 if (v.is_boolean()) experiments_[k] = v.get<bool>();
+                else load.drop("experiments." + k, "needs true or false");
+            }
         // Send chords predates the registry and kept its own key. The
         // registry's key wins once it exists; until then the old key is the
         // choice, so moving the switch to Labs cannot reset a reader.
         if (const auto at = experiments_.find("sendChords"); at != experiments_.end())
             send_chords_ = at->second;
-        changed_file_rows_ = j.value("changed_file_rows", changed_file_rows_);
-        diff_cards_ = j.value("diff_cards", diff_cards_);
-        if (const std::string v = j.value("diff_layout", diff_layout_);
+        changed_file_rows_ = load.value("changed_file_rows", changed_file_rows_);
+        diff_cards_ = load.value("diff_cards", diff_cards_);
+        if (const std::string v = load.value("diff_layout", diff_layout_);
             v == "stacked" || v == "split")
             diff_layout_ = v;
-        if (const std::string v = j.value("diff_colors", diff_colors_);
+        if (const std::string v = load.value("diff_colors", diff_colors_);
             v == "red_green" || v == "blue_orange")
             diff_colors_ = v;
         diff_hide_whitespace_ =
-            j.value("diff_hide_whitespace", diff_hide_whitespace_);
+            load.value("diff_hide_whitespace", diff_hide_whitespace_);
         triage_bindings_.clear();
-        if (j.contains("triage_bindings") && j["triage_bindings"].is_object())
+        if (load.shape("triage_bindings", Loader::Shape::Object))
             for (const auto& [k, v] : j["triage_bindings"].items())
                 if (v.is_string()) triage_bindings_[k] = v.get<std::string>();
         triage_enabled_.clear();
-        if (j.contains("triage_enabled") && j["triage_enabled"].is_object())
+        if (load.shape("triage_enabled", Loader::Shape::Object))
             for (const auto& [k, v] : j["triage_enabled"].items())
                 if (v.is_boolean()) triage_enabled_[k] = v.get<bool>();
-        text_scale_ = hanabi::text_zoom::sanitize(j.value("text_scale", text_scale_));
+        text_scale_ = hanabi::text_zoom::sanitize(load.value("text_scale", text_scale_));
         user_text_scale_ =
-            hanabi::text_zoom::sanitize(j.value("user_text_scale", user_text_scale_));
+            hanabi::text_zoom::sanitize(load.value("user_text_scale", user_text_scale_));
         assistant_text_scale_ =
-            hanabi::text_zoom::sanitize(j.value("assistant_text_scale", assistant_text_scale_));
-        line_spacing_ = hanabi::line_spacing::clamp(j.value("line_spacing", line_spacing_));
-        pane_focus_ring_ = j.value("pane_focus_ring", pane_focus_ring_);
+            hanabi::text_zoom::sanitize(load.value("assistant_text_scale", assistant_text_scale_));
+        line_spacing_ = hanabi::line_spacing::clamp(load.value("line_spacing", line_spacing_));
+        pane_focus_ring_ = load.value("pane_focus_ring", pane_focus_ring_);
         double_click_tab_handle_zoom_ =
-            j.value("double_click_tab_handle_zoom", double_click_tab_handle_zoom_);
-        pane_zoom_path_ = j.value("pane_zoom_path", pane_zoom_path_);
+            load.value("double_click_tab_handle_zoom", double_click_tab_handle_zoom_);
+        pane_zoom_path_ = load.value("pane_zoom_path", pane_zoom_path_);
         pane_ring_strength_ = hanabi::clamp_pane_ring_strength_percent(
-            j.value("pane_ring_strength", pane_ring_strength_));
-        load_earlier_automatically_ = j.value("load_earlier_automatically", load_earlier_automatically_);
-        pin_prompt_at_top_ = j.value("pin_prompt_at_top", pin_prompt_at_top_);
-        broadcast_mode_ = j.value("broadcast_mode", broadcast_mode_);
+            load.value("pane_ring_strength", pane_ring_strength_));
+        load_earlier_automatically_ = load.value("load_earlier_automatically", load_earlier_automatically_);
+        pin_prompt_at_top_ = load.value("pin_prompt_at_top", pin_prompt_at_top_);
+        broadcast_mode_ = load.value("broadcast_mode", broadcast_mode_);
         hanabi::redact::set_broadcast_mode(broadcast_mode_);
-        jump_to_latest_ = j.value("jump_to_latest", jump_to_latest_);
-        show_minimap_ = j.value("show_minimap", show_minimap_);
+        jump_to_latest_ = load.value("jump_to_latest", jump_to_latest_);
+        show_minimap_ = load.value("show_minimap", show_minimap_);
         minimap_hidden_marks_ =
-            j.value("minimap_hidden_marks", minimap_hidden_marks_);
-        user_font_ = j.value("user_font", user_font_);
-        assistant_font_ = j.value("assistant_font", assistant_font_);
+            load.value("minimap_hidden_marks", minimap_hidden_marks_);
+        user_font_ = load.value("user_font", user_font_);
+        assistant_font_ = load.value("assistant_font", assistant_font_);
         // Absent means unset here, not "keep whatever is in memory", so
         // undoing an import to a file that predates these rows restores
         // the defaults those rows would have shown.
         user_font_weight_ = hanabi::normalize_side_font_weight(
-            j.contains("user_font_weight") && j["user_font_weight"].is_string()
+            load.shape("user_font_weight", Loader::Shape::Text)
                 ? j["user_font_weight"].get<std::string>()
                 : std::string());
         assistant_font_weight_ = hanabi::normalize_side_font_weight(
-            j.contains("assistant_font_weight") &&
-                    j["assistant_font_weight"].is_string()
+            load.shape("assistant_font_weight", Loader::Shape::Text)
                 ? j["assistant_font_weight"].get<std::string>()
                 : std::string());
         code_font_ = hanabi::normalize_code_font(
-            j.contains("code_font") && j["code_font"].is_string()
+            load.shape("code_font", Loader::Shape::Text)
                 ? j["code_font"].get<std::string>()
                 : std::string());
         {
-            const int stored = j.contains("code_font_size") &&
-                                       j["code_font_size"].is_number_integer()
+            const int stored = load.shape("code_font_size", Loader::Shape::Integer)
                                    ? j["code_font_size"].get<int>()
                                    : 0;
             code_font_size_ =
@@ -264,153 +377,152 @@ bool Settings::load_save_file_from_disk() {
         notify_finished_ = notify_blocked_ = notify_waiting_ = notify_updates_ = true;
         kinds_on_by_default_ = true;
         notifications_enabled_ =
-            j.value("notifications_enabled", notifications_enabled_);
-        run_chime_ = j.value("run_chime", run_chime_);
-        notify_subagents_ = j.value("notify_subagents", notify_subagents_);
-        notify_finished_ = j.value("notify_finished", notify_finished_);
-        notify_blocked_ = j.value("notify_blocked", notify_blocked_);
-        notify_waiting_ = j.value("notify_waiting", notify_waiting_);
-        notify_updates_ = j.value("notify_updates", notify_updates_);
-        spoken_alerts_ = j.value("spoken_alerts", spoken_alerts_);
-        spoken_blocked_ = j.value("spoken_blocked", spoken_blocked_);
-        spoken_waiting_ = j.value("spoken_waiting", spoken_waiting_);
-        spoken_finished_ = j.value("spoken_finished", spoken_finished_);
-        run_music_ = j.value("run_music", run_music_);
-        dock_badge_ = j.value("dock_badge", dock_badge_);
-        menu_bar_counts_ = j.value("menu_bar_counts", menu_bar_counts_);
+            load.value("notifications_enabled", notifications_enabled_);
+        run_chime_ = load.value("run_chime", run_chime_);
+        notify_subagents_ = load.value("notify_subagents", notify_subagents_);
+        notify_finished_ = load.value("notify_finished", notify_finished_);
+        notify_blocked_ = load.value("notify_blocked", notify_blocked_);
+        notify_waiting_ = load.value("notify_waiting", notify_waiting_);
+        notify_updates_ = load.value("notify_updates", notify_updates_);
+        spoken_alerts_ = load.value("spoken_alerts", spoken_alerts_);
+        spoken_blocked_ = load.value("spoken_blocked", spoken_blocked_);
+        spoken_waiting_ = load.value("spoken_waiting", spoken_waiting_);
+        spoken_finished_ = load.value("spoken_finished", spoken_finished_);
+        run_music_ = load.value("run_music", run_music_);
+        dock_badge_ = load.value("dock_badge", dock_badge_);
+        menu_bar_counts_ = load.value("menu_bar_counts", menu_bar_counts_);
         before_quiet_.reset();
-        if (j.contains("notifications_before_quiet") &&
-            j["notifications_before_quiet"].is_object()) {
+        if (load.shape("notifications_before_quiet", Loader::Shape::Object)) {
             const auto& q = j["notifications_before_quiet"];
             before_quiet_ = hanabi::notification_prefs::Prefs{
-                q.value("show", true), q.value("blocked", false),
-                q.value("waiting", false), q.value("finished", false),
-                q.value("updates", false), q.value("chime", false),
-                q.value("spoken", false)};
+                load.nested(q, "notifications_before_quiet", "show", true), load.nested(q, "notifications_before_quiet", "blocked", false),
+                load.nested(q, "notifications_before_quiet", "waiting", false), load.nested(q, "notifications_before_quiet", "finished", false),
+                load.nested(q, "notifications_before_quiet", "updates", false), load.nested(q, "notifications_before_quiet", "chime", false),
+                load.nested(q, "notifications_before_quiet", "spoken", false)};
         }
         finish_watches_.clear();
-        if (j.contains("finish_watches") && j["finish_watches"].is_array())
+        if (load.shape("finish_watches", Loader::Shape::Array))
             for (const auto& v : j["finish_watches"])
                 if (v.is_string() && !v.get<std::string>().empty())
                     finish_watches_.insert(v.get<std::string>());
-        spotlight_indexing_ = j.value("spotlight_indexing", spotlight_indexing_);
-        send_usage_data_ = j.value("send_usage_data", send_usage_data_);
-        export_dir_ = j.value("export_dir", export_dir_);
-        sidebar_collapsed_ = j.value("sidebar_collapsed", sidebar_collapsed_);
-        cache_cap_bytes_ = j.value("cache_cap_bytes", cache_cap_bytes_);
+        spotlight_indexing_ = load.value("spotlight_indexing", spotlight_indexing_);
+        send_usage_data_ = load.value("send_usage_data", send_usage_data_);
+        export_dir_ = load.value("export_dir", export_dir_);
+        sidebar_collapsed_ = load.value("sidebar_collapsed", sidebar_collapsed_);
+        cache_cap_bytes_ = load.value("cache_cap_bytes", cache_cap_bytes_);
         transcript_cache_threads_ = hanabi::transcript_cache_limits::clamp_threads(
-            j.value("transcript_cache_threads",
+            load.value("transcript_cache_threads",
                     hanabi::transcript_cache_limits::kDefaultThreads));
         transcript_cache_messages_ = hanabi::transcript_cache_limits::clamp_messages(
-            j.value("transcript_cache_messages",
+            load.value("transcript_cache_messages",
                     hanabi::transcript_cache_limits::kDefaultMessages));
         message_index_bytes_ = hanabi::message_index_limits::normalize(
-            j.value("message_index_bytes",
+            load.value("message_index_bytes",
                     hanabi::message_index_limits::kDefaultBytes));
-        yap_level_ = j.value("yap_level", yap_level_);
-        auto_archive_days_ = j.value("auto_archive_days", auto_archive_days_);
-        auto_settle_idle_ = j.value("auto_settle_idle", false);
+        yap_level_ = load.value("yap_level", yap_level_);
+        auto_archive_days_ = load.value("auto_archive_days", auto_archive_days_);
+        auto_settle_idle_ = load.value("auto_settle_idle", false);
         ++settlement_revision_;
         auto_settle_days_ = hanabi::settlement::clamped_days(
-            j.value("auto_settle_days", hanabi::settlement::kDefaultIdleDays));
+            load.value("auto_settle_days", hanabi::settlement::kDefaultIdleDays));
         notification_sound_ =
-            j.value("notification_sound", notification_sound_);
-        show_timestamps_ = j.value("show_timestamps", show_timestamps_);
-        mark_status_ = j.value("mark_status", mark_status_);
-        mark_pin_ = j.value("mark_pin", mark_pin_);
-        mark_muted_bell_ = j.value("mark_muted_bell", mark_muted_bell_);
-        mark_archive_ = j.value("mark_archive", mark_archive_);
+            load.value("notification_sound", notification_sound_);
+        show_timestamps_ = load.value("show_timestamps", show_timestamps_);
+        mark_status_ = load.value("mark_status", mark_status_);
+        mark_pin_ = load.value("mark_pin", mark_pin_);
+        mark_muted_bell_ = load.value("mark_muted_bell", mark_muted_bell_);
+        mark_archive_ = load.value("mark_archive", mark_archive_);
         // Before the split the age rode show_timestamps; inherit it once.
-        mark_last_updated_ = j.value("mark_last_updated", show_timestamps_);
-        mark_subagent_total_ = j.value("mark_subagent_total", mark_subagent_total_);
-        mark_working_subagents_ = j.value("mark_working_subagents", mark_working_subagents_);
-        bare_replies_ = j.value("bare_replies", bare_replies_);
-        find_newest_first_ = j.value("find_newest_first", find_newest_first_);
-        auto_name_threads_ = j.value("auto_name_threads", auto_name_threads_);
-        sort_order_ = j.value("session_sort_order", std::string("activity"));
+        mark_last_updated_ = load.value("mark_last_updated", show_timestamps_);
+        mark_subagent_total_ = load.value("mark_subagent_total", mark_subagent_total_);
+        mark_working_subagents_ = load.value("mark_working_subagents", mark_working_subagents_);
+        bare_replies_ = load.value("bare_replies", bare_replies_);
+        find_newest_first_ = load.value("find_newest_first", find_newest_first_);
+        auto_name_threads_ = load.value("auto_name_threads", auto_name_threads_);
+        sort_order_ = load.value("session_sort_order", std::string("activity"));
         if (sort_order_ != "oldest" && sort_order_ != "newest") sort_order_ = "activity";
-        artifacts_scope_ = j.value("artifacts_scope", std::string("open")) == "mac"
+        artifacts_scope_ = load.value("artifacts_scope", std::string("open")) == "mac"
                                ? "mac" : "open";
-        artifacts_sort_ = j.value("artifacts_sort", std::string("newest"));
-        artifacts_kinds_ = j.value("artifacts_kinds", std::string());
-        pins_migrated_version_ = j.value("pins_migrated_to_web", pins_migrated_version_);
-        account_autocompact_ = j.value("account_autocompact", 0);
+        artifacts_sort_ = load.value("artifacts_sort", std::string("newest"));
+        artifacts_kinds_ = load.value("artifacts_kinds", std::string());
+        pins_migrated_version_ = load.value("pins_migrated_to_web", pins_migrated_version_);
+        account_autocompact_ = load.value("account_autocompact", 0);
         if (account_autocompact_ < 25 || account_autocompact_ > 90) account_autocompact_ = 0;
-        capture_hotkey_enabled_ = j.value("capture_hotkey", capture_hotkey_enabled_);
-        capture_app_text_ = j.value("capture_app_text", capture_app_text_);
+        capture_hotkey_enabled_ = load.value("capture_hotkey", capture_hotkey_enabled_);
+        capture_app_text_ = load.value("capture_app_text", capture_app_text_);
         // Strictly a JSON true: anything else (absent, a number, a string)
         // is the default, the browser.
         native_diffs_chosen_ =
-            j.contains("native_diff_companion") && j["native_diff_companion"].is_boolean();
+            load.shape("native_diff_companion", Loader::Shape::Boolean);
         native_diffs_ = native_diffs_chosen_ && j["native_diff_companion"].get<bool>();
-        tasks_in_companion_ = j.value("tasks_in_companion", tasks_in_companion_);
-        open_items_in_ = j.value("open_items_in", open_items_in_);
+        tasks_in_companion_ = load.value("tasks_in_companion", tasks_in_companion_);
+        open_items_in_ = load.value("open_items_in", open_items_in_);
         if (open_items_in_ != "overlay" && open_items_in_ != "browser") open_items_in_ = "split";
-        companions_json_ = j.value("companions_json", companions_json_);
+        companions_json_ = load.value("companions_json", companions_json_);
         store_urls_.clear();
-        if (j.contains("store_urls") && j["store_urls"].is_array())
+        if (load.shape("store_urls", Loader::Shape::Array))
             for (const auto& e : j["store_urls"])
                 if (e.is_string() && store_urls_.size() < 32)
                     store_urls_.push_back(e.get<std::string>());
-        plugin_installs_json_ = j.value("plugin_installs_json", plugin_installs_json_);
-        plugin_storage_json_ = j.value("plugin_storage_json", plugin_storage_json_);
+        plugin_installs_json_ = load.value("plugin_installs_json", plugin_installs_json_);
+        plugin_storage_json_ = load.value("plugin_storage_json", plugin_storage_json_);
         {
-            const std::string g = j.value("session_grouping", std::string("space"));
+            const std::string g = load.value("session_grouping", std::string("space"));
             session_grouping_ =
                 (g == "folder" || g == "status" || g == "flat" || g == "origin" || g == "node")
                     ? g
                     : std::string("space");
         }
-        only_ungrouped_ = j.value("only_ungrouped", false);
-        icon_set_ = j.value("icon_set", std::string("normal")) == "faces" ? "faces" : "normal";
+        only_ungrouped_ = load.value("only_ungrouped", false);
+        icon_set_ = load.value("icon_set", std::string("normal")) == "faces" ? "faces" : "normal";
         templates_.clear();
-        if (j.contains("composer_templates") && j["composer_templates"].is_array())
+        if (load.shape("composer_templates", Loader::Shape::Array))
             for (const auto& e : j["composer_templates"]) {
                 if (!e.is_object()) continue;
-                hanabi::templates::Template t{e.value("name", std::string()),
-                                              e.value("text", std::string())};
+                hanabi::templates::Template t{load.nested(e, "composer_templates", "name", std::string()),
+                                              load.nested(e, "composer_templates", "text", std::string())};
                 // A hand-edited file is held to the same rules as the pane,
                 // except the built-in check (the verb list is the app's).
                 if (hanabi::templates::refusal(t.name, t.text, templates_, {}).empty())
                     templates_.push_back(std::move(t));
             }
         launch_setups_.clear();
-        if (j.contains("launch_setups") && j["launch_setups"].is_array())
+        if (load.shape("launch_setups", Loader::Shape::Array))
             for (const auto& e : j["launch_setups"]) {
-                if (!e.is_object() || e.value("name", std::string()).empty()) continue;
+                if (!e.is_object() || load.nested(e, "launch_setups", "name", std::string()).empty()) continue;
                 LaunchSetup x;
-                x.name = e.value("name", std::string());
-                x.model = e.value("model", std::string());
-                x.effort = e.value("effort", std::string());
-                x.harness = e.value("harness", std::string());
-                x.selection = e.value("selection", std::string());
-                x.space = e.value("space", std::string());
-                x.folder = e.value("folder", std::string());
+                x.name = load.nested(e, "launch_setups", "name", std::string());
+                x.model = load.nested(e, "launch_setups", "model", std::string());
+                x.effort = load.nested(e, "launch_setups", "effort", std::string());
+                x.harness = load.nested(e, "launch_setups", "harness", std::string());
+                x.selection = load.nested(e, "launch_setups", "selection", std::string());
+                x.space = load.nested(e, "launch_setups", "space", std::string());
+                x.folder = load.nested(e, "launch_setups", "folder", std::string());
                 if (e.contains("nodes") && e["nodes"].is_array())
                     for (const auto& n : e["nodes"])
                         if (n.is_string()) x.nodes.push_back(n.get<std::string>());
-                x.fast = e.value("fast", false);
-                x.sensitive = std::clamp(e.value("sensitive", 0), 0, 2);
+                x.fast = load.nested(e, "launch_setups", "fast", false);
+                x.sensitive = std::clamp(load.nested(e, "launch_setups", "sensitive", 0), 0, 2);
                 launch_setups_.push_back(std::move(x));
             }
         slash_usage_.clear();
-        if (j.contains("slash_usage") && j["slash_usage"].is_object())
+        if (load.shape("slash_usage", Loader::Shape::Object))
             for (const auto& [k, v] : j["slash_usage"].items())
                 if (v.is_object())
-                    slash_usage_[k] = {v.value("score", 0.0), v.value("updated", std::int64_t{0})};
-        context_detail_ = j.value("context_detail", context_detail_);
+                    slash_usage_[k] = {load.nested(v, "slash_usage", "score", 0.0), load.nested(v, "slash_usage", "updated", std::int64_t{0})};
+        context_detail_ = load.value("context_detail", context_detail_);
         disclosure_chips_open_ =
-            j.value("disclosure_chips_open", disclosure_chips_open_);
-        chip_subagents_ = j.value("chip_subagents", true);
-        chip_nodes_ = j.value("chip_nodes", true);
-        chip_model_ = j.value("chip_model", true);
-        chip_context_ = j.value("chip_context", true);
-        chip_skills_ = j.value("chip_skills", true);
-        chip_changes_ = j.value("chip_changes", true);
-        chip_plan_ = j.value("chip_plan", true);
-        thinking_open_by_default_ = j.value("thinking_open_by_default", false);
+            load.value("disclosure_chips_open", disclosure_chips_open_);
+        chip_subagents_ = load.value("chip_subagents", true);
+        chip_nodes_ = load.value("chip_nodes", true);
+        chip_model_ = load.value("chip_model", true);
+        chip_context_ = load.value("chip_context", true);
+        chip_skills_ = load.value("chip_skills", true);
+        chip_changes_ = load.value("chip_changes", true);
+        chip_plan_ = load.value("chip_plan", true);
+        thinking_open_by_default_ = load.value("thinking_open_by_default", false);
         deliveries_open_by_default_ =
-            j.value("deliveries_open_by_default", false);
+            load.value("deliveries_open_by_default", false);
         {
             // Fit to pane is the default (the reference, D123456789): only a
             // width the reader CHOSE is kept. A choice made in Settings is
@@ -419,11 +531,11 @@ bool Settings::load_save_file_from_disk() {
             // the old default and reads as unset; its "wide" and "full" were
             // always choices and are kept.
             std::string tw;
-            if (j.contains("transcript_width_choice") && j["transcript_width_choice"].is_string()) {
+            if (load.shape("transcript_width_choice", Loader::Shape::Text)) {
                 tw = j["transcript_width_choice"].get<std::string>();
                 transcript_width_chosen_ = true;
             } else {
-                const std::string legacy = j.value("transcript_width", std::string());
+                const std::string legacy = load.value("transcript_width", std::string());
                 if (legacy == "wide" || legacy == "full") {
                     tw = legacy;
                     transcript_width_chosen_ = true;
@@ -435,40 +547,40 @@ bool Settings::load_save_file_from_disk() {
             }
             transcript_width_ = tw;
         }
-        theme_rotate_secs_ = j.value("theme_rotate_secs", theme_rotate_secs_);
+        theme_rotate_secs_ = load.value("theme_rotate_secs", theme_rotate_secs_);
         show_finished_subagents_ =
-            j.value("show_finished_subagents", show_finished_subagents_);
+            load.value("show_finished_subagents", show_finished_subagents_);
         subagent_sidebar_open_ =
-            j.value("subagent_sidebar_open", subagent_sidebar_open_);
+            load.value("subagent_sidebar_open", subagent_sidebar_open_);
         show_date_dividers_ =
-            j.value("show_date_dividers", show_date_dividers_);
-        show_reasoning_ = j.value("show_reasoning", show_reasoning_);
+            load.value("show_date_dividers", show_date_dividers_);
+        show_reasoning_ = load.value("show_reasoning", show_reasoning_);
         fold_long_messages_ =
-            j.value("fold_long_messages", fold_long_messages_);
-        compress_runs_ = j.value("compress_runs", compress_runs_);
+            load.value("fold_long_messages", fold_long_messages_);
+        compress_runs_ = load.value("compress_runs", compress_runs_);
         tool_calls_in_chat_ = std::string(hanabi::transcript_display::tools_id(
             hanabi::transcript_display::tools_from(
-                j.value("tool_calls_in_chat", tool_calls_in_chat_))));
+                load.value("tool_calls_in_chat", tool_calls_in_chat_))));
         response_streaming_ = std::string(hanabi::transcript_display::streaming_id(
             hanabi::transcript_display::streaming_from(
-                j.value("response_streaming", response_streaming_))));
+                load.value("response_streaming", response_streaming_))));
         fold_background_updates_ =
-            j.value("fold_background_updates", fold_background_updates_);
-        render_math_ = j.value("render_math", render_math_);
+            load.value("fold_background_updates", fold_background_updates_);
+        render_math_ = load.value("render_math", render_math_);
         open_at_last_message_ =
-            j.value("open_at_last_message", open_at_last_message_);
+            load.value("open_at_last_message", open_at_last_message_);
         quiet_start_minutes_ =
-            j.value("quiet_start_minutes", quiet_start_minutes_);
-        quiet_end_minutes_ = j.value("quiet_end_minutes", quiet_end_minutes_);
-        memory_backend_ = j.value("memory_backend", memory_backend_);
-        default_model_ = j.value("default_model", default_model_);
-        default_effort_ = j.value("default_effort", default_effort_);
-        set_send_key(j.value("send_key", send_key_));
+            load.value("quiet_start_minutes", quiet_start_minutes_);
+        quiet_end_minutes_ = load.value("quiet_end_minutes", quiet_end_minutes_);
+        memory_backend_ = load.value("memory_backend", memory_backend_);
+        default_model_ = load.value("default_model", default_model_);
+        default_effort_ = load.value("default_effort", default_effort_);
+        set_send_key(load.value("send_key", send_key_));
         custom_shortcuts_.fill(std::nullopt);
         shortcut_off_.fill(false);
         custom_globals_.fill(std::nullopt);
         global_off_.fill(false);
-        if (j.contains("global_shortcuts") && j["global_shortcuts"].is_object())
+        if (load.shape("global_shortcuts", Loader::Shape::Object))
             for (const auto& item : hanabi::globals::kDefinitions) {
                 const auto at =
                     j["global_shortcuts"].find(std::string(item.key));
@@ -481,15 +593,14 @@ bool Settings::load_save_file_from_disk() {
                     custom_globals_[hanabi::globals::index(item.slot)] =
                         *parsed;
             }
-        if (j.contains("global_shortcuts_off") &&
-            j["global_shortcuts_off"].is_array())
+        if (load.shape("global_shortcuts_off", Loader::Shape::Array))
             for (const auto& e : j["global_shortcuts_off"])
                 if (e.is_string())
                     for (const auto& item : hanabi::globals::kDefinitions)
                         if (e.get<std::string>() == std::string(item.key))
                             global_off_[hanabi::globals::index(item.slot)] =
                                 true;
-        if (j.contains("shortcuts_off") && j["shortcuts_off"].is_array())
+        if (load.shape("shortcuts_off", Loader::Shape::Array))
             for (const auto& e : j["shortcuts_off"])
                 if (e.is_string())
                     for (const auto& item : hanabi::shortcuts::kDefinitions)
@@ -497,7 +608,7 @@ bool Settings::load_save_file_from_disk() {
                             shortcut_off_[hanabi::shortcuts::index(
                                 item.command)] = true;
         auto loaded_shortcuts = hanabi::shortcuts::defaults();
-        if (j.contains("shortcuts") && j["shortcuts"].is_object()) {
+        if (load.shape("shortcuts", Loader::Shape::Object)) {
             for (const auto& item : hanabi::shortcuts::kDefinitions) {
                 const auto at = j["shortcuts"].find(std::string(item.key));
                 if (at == j["shortcuts"].end() || !at->is_string()) continue;
@@ -548,36 +659,36 @@ bool Settings::load_save_file_from_disk() {
         }
         ++shortcut_revision_;
         open_tabs_.clear();
-        if (j.contains("open_tabs") && j["open_tabs"].is_array()) {
+        if (load.shape("open_tabs", Loader::Shape::Array)) {
             for (const auto& e : j["open_tabs"])
                 if (e.is_string()) open_tabs_.push_back(e.get<std::string>());
         }
         tab_layout_.clear();
-        if (j.contains("tab_layout") && j["tab_layout"].is_object())
+        if (load.shape("tab_layout", Loader::Shape::Object))
             tab_layout_ = j["tab_layout"].dump();
         pinned_tabs_.clear();
-        if (j.contains("pinned_tabs") && j["pinned_tabs"].is_array()) {
+        if (load.shape("pinned_tabs", Loader::Shape::Array)) {
             for (const auto& e : j["pinned_tabs"])
                 if (e.is_string()) pinned_tabs_.push_back(e.get<std::string>());
         }
         last_read_.clear();
-        if (j.contains("last_read") && j["last_read"].is_object()) {
+        if (load.shape("last_read", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["last_read"].items())
                 if (v.is_number_integer()) last_read_[k] = v.get<int64_t>();
         }
         read_seq_.clear();
-        if (j.contains("read_seq") && j["read_seq"].is_object()) {
+        if (load.shape("read_seq", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["read_seq"].items())
                 if (v.is_number_integer() && v.get<int64_t>() > 0) read_seq_[k] = v.get<int64_t>();
         }
         prune_last_read();
         tool_fold_.clear();
-        if (j.contains("tool_fold") && j["tool_fold"].is_object()) {
+        if (load.shape("tool_fold", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["tool_fold"].items())
                 if (v.is_number_integer()) tool_fold_[k] = v.get<int>();
         }
         starred_turns_.clear();
-        if (j.contains("starred_turns") && j["starred_turns"].is_object()) {
+        if (load.shape("starred_turns", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["starred_turns"].items()) {
                 if (!v.is_array()) continue;
                 std::vector<std::string> ids;
@@ -587,18 +698,17 @@ bool Settings::load_save_file_from_disk() {
             }
         }
         appearance_file_applied_.clear();
-        if (j.contains("appearance_file_applied") &&
-            j["appearance_file_applied"].is_object())
+        if (load.shape("appearance_file_applied", Loader::Shape::Object))
             for (const auto& [k, v] : j["appearance_file_applied"].items())
                 if (v.is_string()) appearance_file_applied_[k] = v.get<std::string>();
         session_theme_.clear();
-        if (j.contains("session_theme") && j["session_theme"].is_object()) {
+        if (load.shape("session_theme", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["session_theme"].items())
                 if (v.is_string() && !v.get<std::string>().empty()) session_theme_[k] = v.get<std::string>();
         }
-        thread_colours_ = j.value("thread_colours", thread_colours_);
+        thread_colours_ = load.value("thread_colours", thread_colours_);
         sound_override_.clear();
-        if (j.contains("sound_override") && j["sound_override"].is_object()) {
+        if (load.shape("sound_override", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["sound_override"].items()) {
                 if (v.is_number_integer() && v.get<int>() != 0)
                     sound_override_[k] = hanabi::session_sound::to_int(
@@ -611,29 +721,28 @@ bool Settings::load_save_file_from_disk() {
         }
         starred_ids_.clear();
         starred_set_.clear();
-        if (j.contains("starred") && j["starred"].is_array()) {
+        if (load.shape("starred", Loader::Shape::Array)) {
             for (const auto& e : j["starred"])
                 if (e.is_string()) starred_ids_.push_back(e.get<std::string>());
             starred_set_ = {starred_ids_.begin(), starred_ids_.end()};
         }
         archived_.clear();
-        if (j.contains("archived") && j["archived"].is_object()) {
+        if (load.shape("archived", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["archived"].items())
                 if (v.is_boolean()) archived_[k] = v.get<bool>();
         }
         thread_settlement_.clear();
-        if (j.contains("thread_settlement") &&
-            j["thread_settlement"].is_object()) {
+        if (load.shape("thread_settlement", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["thread_settlement"].items()) {
                 if (!v.is_object() || k.empty()) continue;
                 hanabi::settlement::Record r;
-                r.settled_at = v.value("settled_at", std::int64_t{0});
-                r.settled_against = {v.value("settled_activity_at", std::int64_t{0}),
-                                     v.value("settled_seq", std::int64_t{0})};
+                r.settled_at = load.nested(v, "thread_settlement", "settled_at", std::int64_t{0});
+                r.settled_against = {load.nested(v, "thread_settlement", "settled_activity_at", std::int64_t{0}),
+                                     load.nested(v, "thread_settlement", "settled_seq", std::int64_t{0})};
                 r.kept_active_against = {
-                    v.value("kept_active_activity_at", std::int64_t{0}),
-                    v.value("kept_active_seq", std::int64_t{0})};
-                r.auto_opt_out = v.value("auto_opt_out", false);
+                    load.nested(v, "thread_settlement", "kept_active_activity_at", std::int64_t{0}),
+                    load.nested(v, "thread_settlement", "kept_active_seq", std::int64_t{0})};
+                r.auto_opt_out = load.nested(v, "thread_settlement", "auto_opt_out", false);
                 // A hand-edited file can name anything. Negative stamps
                 // and an empty record say nothing, so neither survives.
                 if (r.settled_at < 0) r.settled_at = 0;
@@ -642,7 +751,7 @@ bool Settings::load_save_file_from_disk() {
         }
         muted_ids_.clear();
         muted_set_.clear();
-        if (j.contains("muted") && j["muted"].is_array()) {
+        if (load.shape("muted", Loader::Shape::Array)) {
             for (const auto& e : j["muted"])
                 if (e.is_string()) muted_ids_.push_back(e.get<std::string>());
             muted_set_ = {muted_ids_.begin(), muted_ids_.end()};
@@ -652,36 +761,34 @@ bool Settings::load_save_file_from_disk() {
             saved_views_ = std::move(l.store);
             saved_views_unreadable_ = std::move(l.unreadable);
         }
-        selected_view_ = j.value("selected_view", std::string());
-        sidebar_panel_ = j.value("sidebar_panel", std::string("home"));
-        show_hidden_sessions_ = j.value("show_hidden_sessions", false);
+        selected_view_ = load.value("selected_view", std::string());
+        sidebar_panel_ = load.value("sidebar_panel", std::string("home"));
+        show_hidden_sessions_ = load.value("show_hidden_sessions", false);
         hide_sessions_matching_ =
-            j.value("hide_sessions_matching", std::string("^hide-this-session-"));
-        needs_you_first_ = j.value("needs_you_first", false);
-        search_content_ = j.value("search_content", true);
-        search_include_subagents_ = j.value("search_include_subagents", false);
-        search_include_settings_ = j.value("search_include_settings", false);
-        search_include_archived_ = j.value("search_include_archived", true);
-        search_panel_live_ = j.value("search_panel_live", false);
+            load.value("hide_sessions_matching", std::string("^hide-this-session-"));
+        needs_you_first_ = load.value("needs_you_first", false);
+        search_content_ = load.value("search_content", true);
+        search_include_subagents_ = load.value("search_include_subagents", false);
+        search_include_settings_ = load.value("search_include_settings", false);
+        search_include_archived_ = load.value("search_include_archived", true);
+        search_panel_live_ = load.value("search_panel_live", false);
         collapsed_sections_.clear();
-        if (j.contains("collapsed_sections") && j["collapsed_sections"].is_array())
+        if (load.shape("collapsed_sections", Loader::Shape::Array))
             for (const auto& e : j["collapsed_sections"])
                 if (e.is_string()) collapsed_sections_.push_back(e.get<std::string>());
         expanded_parents_.clear();
-        if (j.contains("expanded_parents") && j["expanded_parents"].is_array()) {
+        if (load.shape("expanded_parents", Loader::Shape::Array)) {
             for (const auto& e : j["expanded_parents"])
                 if (e.is_string()) expanded_parents_.push_back(e.get<std::string>());
         }
         acknowledged_blocked_.clear();
-        if (j.contains("acknowledged_blocked") &&
-            j["acknowledged_blocked"].is_array()) {
+        if (load.shape("acknowledged_blocked", Loader::Shape::Array)) {
             for (const auto& e : j["acknowledged_blocked"])
                 if (e.is_string())
                     acknowledged_blocked_.push_back(e.get<std::string>());
         }
         collapsed_shelves_.clear();
-        if (j.contains("collapsed_shelves") &&
-            j["collapsed_shelves"].is_array()) {
+        if (load.shape("collapsed_shelves", Loader::Shape::Array)) {
             for (const auto& e : j["collapsed_shelves"])
                 if (e.is_string())
                     collapsed_shelves_.push_back(e.get<std::string>());
@@ -695,14 +802,14 @@ bool Settings::load_save_file_from_disk() {
         // marker is what makes this once, so choosing Off or Regular in
         // Settings afterwards sticks. Grouping isn't here: status versus
         // Space changes what the list means, not just how it looks.
-        visual_migration_ = j.value("visual_migration", 0);
+        visual_migration_ = load.value("visual_migration", 0);
         if (visual_migration_ < 1) {
             if (background_ == "off") background_ = "smoke";
             if (font_weight_ == "regular") font_weight_ = "semibold";
             visual_migration_ = 1;
         }
         row_order_.clear();
-        if (j.contains("row_order") && j["row_order"].is_object()) {
+        if (load.shape("row_order", Loader::Shape::Object)) {
             for (const auto& [k, v] : j["row_order"].items()) {
                 if (!v.is_array()) continue;
                 std::vector<std::string> ids;
@@ -711,13 +818,12 @@ bool Settings::load_save_file_from_disk() {
                 if (!ids.empty()) row_order_[k] = std::move(ids);
             }
         }
-    } catch (...) {
-        return false;
     }
-    return true;
+    ++change_revision_;
 }
 
 void Settings::request_save() {
+    ++change_revision_;
     if (!auto_save_enabled) return;
     const auto now = std::chrono::steady_clock::now();
     if (!save_pending_) {
@@ -744,10 +850,13 @@ void Settings::write_save_file() {
     (void)write_save_file_now(std::chrono::steady_clock::now());
 }
 
-bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
-    hanabi::prof::Scope _p("settings.write");
-    // Explicit writes still go through; auto_save just gates the setters.
-    json j;
+json Settings::serialize_settings(bool include_big_maps) const {
+    // Another build's keys go in first, so a key this build has since
+    // learned always wins over the copy it preserved.
+    json j = unknown_keys_json_.empty()
+                 ? json::object()
+                 : json::parse(unknown_keys_json_, nullptr, false);
+    if (!j.is_object()) j = json::object();
     j["window_width"] = window_width_;
     j["window_height"] = window_height_;
     j["last_session"] = last_session_;
@@ -995,6 +1104,23 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     hanabi::views::save(j, saved_views_, saved_views_unreadable_);
     j["appearance_file_applied"] = appearance_file_applied_;
     j["thread_colours"] = thread_colours_;
+    if (include_big_maps) {
+        j["archived"] = archived_;
+        j["last_read"] = last_read_;
+        j["read_seq"] = read_seq_;
+        j["row_order"] = row_order_;
+        j["session_theme"] = session_theme_;
+        j["sound_override"] = sound_override_;
+        j["starred_turns"] = starred_turns_;
+        j["tool_fold"] = tool_fold_;
+    }
+    return j;
+}
+
+bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
+    hanabi::prof::Scope _p("settings.write");
+    // Explicit writes still go through; auto_save just gates the setters.
+    json j = serialize_settings(false);
     // Through a temp file and a rename, the way the disk cache writes:
     // a crash during the one write a burst now makes shouldn't leave a
     // half-written file where a launch looks for every choice.
@@ -1087,6 +1213,155 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     save_pending_ = false;
     save_failed_ = false;
     ++save_writes_;
+    return true;
+}
+
+// --- The settings chassis ---------------------------------------------------
+//
+// A row against a fresh store, and a row put back. Everything works on the
+// serialised file rather than on a hand-written list of setters, because a
+// setter list is exactly the kind of second table that drifts: the registry
+// already says which paths a row owns, the serialiser already knows how
+// each field is spelled, and the loader already knows how to read it back
+// with its clamps and migrations. Reset is those three agreeing.
+
+namespace {
+
+const json* at_path(const json& j, std::string_view path) {
+    const std::size_t dot = path.find('.');
+    const auto at = j.find(std::string(path.substr(0, dot)));
+    if (at == j.end()) return nullptr;
+    if (dot == std::string_view::npos) return &*at;
+    if (!at->is_object()) return nullptr;
+    const auto inner = at->find(std::string(path.substr(dot + 1)));
+    return inner == at->end() ? nullptr : &*inner;
+}
+
+void erase_path(json& j, std::string_view path) {
+    const std::size_t dot = path.find('.');
+    if (dot == std::string_view::npos) {
+        j.erase(std::string(path));
+        return;
+    }
+    const auto at = j.find(std::string(path.substr(0, dot)));
+    if (at != j.end() && at->is_object())
+        at->erase(std::string(path.substr(dot + 1)));
+}
+
+void set_path(json& j, std::string_view path, const json& value) {
+    const std::size_t dot = path.find('.');
+    if (dot == std::string_view::npos) {
+        j[std::string(path)] = value;
+        return;
+    }
+    json& parent = j[std::string(path.substr(0, dot))];
+    if (!parent.is_object()) parent = json::object();
+    parent[std::string(path.substr(dot + 1))] = value;
+}
+
+// What a path means when the file doesn't name it. Most keys are always
+// written, so absence only happens where the store keeps "never chose"
+// apart from a choice: an experiment nobody moved, a transcript width
+// nobody picked, diffs nobody routed. Choosing the default on purpose
+// shouldn't light a reset button, so comparison reads through to the
+// value the app obeys.
+std::optional<json> effective(const json& j, std::string_view path) {
+    if (const json* v = at_path(j, path)) return *v;
+    if (path.rfind("experiments.", 0) == 0) {
+        const auto* c =
+            hanabi::experiments::find(path.substr(std::string_view("experiments.").size()));
+        if (c != nullptr) return json(c->defaultOn);
+    }
+    if (path == "transcript_width_choice") return json("fit");
+    if (path == "native_diff_companion") return json(false);
+    return std::nullopt;
+}
+
+}  // namespace
+
+const std::vector<Settings::DroppedKey>& Settings::dropped_keys() const {
+    return dropped_keys_;
+}
+const std::vector<std::string>& Settings::unknown_keys() const {
+    return unknown_keys_;
+}
+const std::string& Settings::settings_load_problem() const {
+    return load_problem_;
+}
+
+bool Settings::row_changed(std::string_view row) const {
+    if (changed_cache_revision_ != change_revision_) {
+        changed_cache_revision_ = change_revision_;
+        changed_rows_.clear();
+        const json current = serialize_settings(false);
+        const Settings fresh;
+        const json defaults = fresh.serialize_settings(false);
+        for (const auto& k : hanabi::settings_keys::kKeys)
+            if (k.resettable &&
+                effective(current, k.path) != effective(defaults, k.path))
+                changed_rows_.insert(k.row);
+    }
+    return changed_rows_.count(std::string(row)) != 0;
+}
+
+int Settings::row_override_count(std::string_view row) const {
+    const auto* o = hanabi::settings_keys::overrides_for(row);
+    if (o == nullptr) return 0;
+    if (std::string_view(o->state) == "session_theme")
+        return static_cast<int>(session_theme_.size());
+    if (std::string_view(o->state) == "sound_override")
+        return static_cast<int>(sound_override_.size());
+    int n = 0;
+    for (const auto& [id, r] : thread_settlement_)
+        if (r.auto_opt_out) ++n;
+    return n;
+}
+
+void Settings::clear_row_overrides(std::string_view row) {
+    const auto* o = hanabi::settings_keys::overrides_for(row);
+    if (o == nullptr) return;
+    if (std::string_view(o->state) == "session_theme") {
+        session_theme_.clear();
+        return;
+    }
+    if (std::string_view(o->state) == "sound_override") {
+        sound_override_.clear();
+        return;
+    }
+    // Opt-outs only. A settled thread stays settled; the row governs
+    // whether idle threads settle themselves, not what anybody filed.
+    for (auto it = thread_settlement_.begin(); it != thread_settlement_.end();) {
+        it->second.auto_opt_out = false;
+        if (it->second.empty()) it = thread_settlement_.erase(it);
+        else ++it;
+    }
+    ++settlement_revision_;
+}
+
+bool Settings::reset_row(std::string_view row) {
+    const auto keys = hanabi::settings_keys::resettable_for(row);
+    if (keys.empty()) return false;
+    json current = serialize_settings(true);
+    const Settings fresh;
+    const json defaults = fresh.serialize_settings(false);
+    for (const auto* k : keys) {
+        if (const json* v = at_path(defaults, k->path)) set_path(current, k->path, *v);
+        else erase_path(current, k->path);
+    }
+    apply_settings_json(current);
+    clear_row_overrides(row);
+    // The loader doesn't move the font revision, and a reset font has to
+    // reach the transcript the way a chosen one does.
+    ++font_revision_;
+    mark_settings_dirty();
+    request_save();
+    return true;
+}
+
+bool Settings::apply_row_to_all_threads(std::string_view row) {
+    if (row_override_count(row) == 0) return false;
+    clear_row_overrides(row);
+    request_save();
     return true;
 }
 

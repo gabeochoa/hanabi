@@ -1107,6 +1107,37 @@ struct Settings {
 
     std::string get_settings_path() const;
 
+    // The settings chassis (ui/settings_keys.h). A key this build can't
+    // read drops only itself: the rest of the file loads, the dropped key
+    // keeps its default or whatever was already in memory, and Settings
+    // names it here. No sentence repeats a value -- a settings file can
+    // hold a path or a pattern somebody wouldn't paste into a bug report.
+    // A key this build doesn't know at all is another build's work, so it
+    // rides through every save verbatim rather than being erased by the
+    // first launch of an older copy.
+    struct DroppedKey {
+        std::string key;
+        std::string problem;  // "needs a number", "needs a list", ...
+    };
+    const std::vector<DroppedKey>& dropped_keys() const;
+    const std::vector<std::string>& unknown_keys() const;
+    // The file itself wouldn't parse, or wasn't an object. Nothing in it
+    // was applied, because half a file is worse than a named refusal.
+    const std::string& settings_load_problem() const;
+
+    // One row against its defaults. `row_changed` compares the keys the
+    // registry says the row owns with a fresh store's, cached on the
+    // change revision so a frame of Settings doesn't reserialise the file.
+    // Reset puts those keys back and drops the row's per-thread overrides;
+    // every other key in the file, neighbours included, keeps its value
+    // because the work happens on the whole serialised file and only the
+    // row's paths move. Applying to all threads keeps the row's value and
+    // clears just the overrides -- the only scope this client has.
+    bool row_changed(std::string_view row) const;
+    int row_override_count(std::string_view row) const;
+    bool reset_row(std::string_view row);
+    bool apply_row_to_all_threads(std::string_view row);
+
     bool auto_save_enabled = true;
 
    private:
@@ -1354,6 +1385,23 @@ struct Settings {
     void request_save();
     bool write_save_file_now(std::chrono::steady_clock::time_point now);
     bool load_save_file_from_disk();
+    // The file as a tree, and a tree folded back in. The write path spells
+    // the big per-thread maps straight to bytes, so it asks for the tree
+    // without them; reset asks for the whole file, because reloading a
+    // partial tree would clear every map the tree left out.
+    nlohmann::json serialize_settings(bool include_big_maps) const;
+    void apply_settings_json(const nlohmann::json& j);
+    void clear_row_overrides(std::string_view row);
+    // Bumped by every setter that asks for a save, and by a load. The
+    // changed-rows cache below is the reader, and it only runs while
+    // Settings is drawing, over the preferences alone.
+    std::uint64_t change_revision_ = 0;
+    mutable std::uint64_t changed_cache_revision_ = ~std::uint64_t{0};
+    mutable std::set<std::string> changed_rows_;
+    std::vector<DroppedKey> dropped_keys_;
+    std::vector<std::string> unknown_keys_;
+    std::string unknown_keys_json_;  // an object, verbatim, or empty
+    std::string load_problem_;
     bool save_pending_ = false;
     bool save_failed_ = false;
     std::chrono::steady_clock::time_point save_first_pending_at_{};
