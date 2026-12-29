@@ -569,9 +569,12 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
         } else if ((staged_state(target).editingQueued == 0 && staged_state(target).slashArmed &&
              hanabi::slash::is_command_text(submitted.message.text) &&
              !hanabi::slash::sends_as_text(submitted.message.text, app.slashMenuOpen)) ||
-            (app.mentionMenuOpen && app.mentionMenuPane == paneIndex &&
-             (hanabi::mention::span_start(submitted.message.text) ||
-              hanabi::chips::skill_span_start(submitted.message.text)))) {
+            // An inline picker that's up owns Return. The composer
+            // recomputes the picker from the caret before it answers, so
+            // the router doesn't re-derive a span the text alone can't
+            // describe -- a $query in the middle of a sentence looks like
+            // ordinary words from here.
+            (app.mentionMenuOpen && app.mentionMenuPane == paneIndex)) {
             out.slash = std::move(submitted);
         } else if (model::PaneState& qs = staged_state(target);
                    qs.editingQueued != 0 && app.held_edit(target.session_id) != nullptr) {

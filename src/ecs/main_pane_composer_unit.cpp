@@ -1988,7 +1988,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     // draft that mentions one asks for it the way the slash menu does.
     if (!openId.empty() &&
         (replyDraft.find('/') != std::string::npos ||
-         hanabi::chips::skill_span_start(replyDraft))) {
+         replyDraft.find('$') != std::string::npos)) {
         auto& catalog = app.skillCatalogs[openId];
         if (catalog.state == AppComponent::SkillCatalog::State::Unknown)
             catalog.state = AppComponent::SkillCatalog::State::Pending;
@@ -2575,15 +2575,19 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             catalog.state = AppComponent::SkillCatalog::State::Pending;
     }
     std::vector<hanabi::slash_rank::Row> menuRows;
+    // One usage read for both menus, so a skill you reach through $ ranks
+    // the same way in the slash menu.
+    const std::int64_t menuNowUnix =
+        static_cast<std::int64_t>(std::time(nullptr));
+    const auto usage_of = [&](const std::string& name) {
+        const auto it = Settings::get().get_slash_usage().find(name);
+        return it == Settings::get().get_slash_usage().end()
+                   ? 0.0
+                   : hanabi::slash_rank::decayed(it->second.score,
+                                                 it->second.updated, menuNowUnix);
+    };
     if (slashChoosing) {
         using namespace hanabi::slash_rank;
-        const std::int64_t nowUnix = static_cast<std::int64_t>(std::time(nullptr));
-        const auto usage_of = [&](const std::string& name) {
-            const auto it = Settings::get().get_slash_usage().find(name);
-            return it == Settings::get().get_slash_usage().end()
-                       ? 0.0
-                       : decayed(it->second.score, it->second.updated, nowUnix);
-        };
         std::vector<Row> all;
         int order = 0;
         for (std::size_t i = 0; i < hanabi::slash::all().size(); ++i) {
@@ -2602,7 +2606,13 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         }
         // A ready session catalog replaces the legacy rows whole, so a
         // skill its author hid no longer appears. Pending or failed
-        // offers none of them rather than a list nobody vouched for.
+        // offers none of them rather than a list nobody vouched for. The
+        // catalog is the filter: it carries this session's person-invocable
+        // skills and workspace commands, with no disabled or agent-only
+        // field for the client to second-guess. Skills spell themselves
+        // skill:name here, so one stays reachable beside a built-in or a
+        // template of the same name, and the setting can take them out of
+        // this menu without touching workspace commands.
         const auto catalogIt = app.skillCatalogs.find(openId);
         const auto catalogState = catalogIt == app.skillCatalogs.end()
                                       ? AppComponent::SkillCatalog::State::Unknown
@@ -2610,12 +2620,19 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         if (catalogState == AppComponent::SkillCatalog::State::Ready) {
             for (std::size_t i = 0; i < catalogIt->second.rows.size(); ++i) {
                 const auto& e = catalogIt->second.rows[i];
-                all.push_back({e.kind == "command" ? Kind::WorkspaceCommand : Kind::Skill,
-                               e.name, e.argument_hint, e.description,
-                               e.kind == "command" ? "Workspace" : "Skill", "",
-                               static_cast<int>(i), usage_of(e.name), order++});
+                if (e.kind == "command") {
+                    all.push_back({Kind::WorkspaceCommand, e.name, e.argument_hint,
+                                   e.description, "Workspace", "",
+                                   static_cast<int>(i), usage_of(e.name), order++});
+                } else if (Settings::get().get_show_skills_in_slash_menu()) {
+                    all.push_back({Kind::Skill, "skill:" + e.name, e.argument_hint,
+                                   e.description, "Skill", "",
+                                   static_cast<int>(i), usage_of(e.name), order++,
+                                   e.name});
+                }
             }
         } else if (catalogState == AppComponent::SkillCatalog::State::Absent &&
+                   Settings::get().get_show_skills_in_slash_menu() &&
                    ownPane.openSession) {
             // Older servers keep the legacy menu: what this
             // conversation already invoked, most-used first.
@@ -2630,10 +2647,10 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             std::stable_sort(invoked.begin(), invoked.end(),
                              [](const auto& a, const auto& b) { return a.second > b.second; });
             for (const auto& [name, n] : invoked)
-                all.push_back({Kind::Skill, name, "",
+                all.push_back({Kind::Skill, "skill:" + name, "",
                                n == 1 ? "Invoked once in this conversation"
                                       : "Invoked " + std::to_string(n) + " times in this conversation",
-                               "Skill", "", -1, usage_of(name), order++});
+                               "Skill", "", -1, usage_of(name), order++, name});
         }
         if (draftSections) {
             all.push_back({Kind::SavedDrafts, "draft", "",
@@ -2651,15 +2668,24 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             menuRows = rank(all, replyDraft.substr(1));
         }
     }
-    // `$` anywhere in the sentence offers this session's skills, the
-    // way `/` at the start offers everything. A pick writes the skill's
-    // slash words where the `$query` stood, and the composer draws them
-    // as a chip; nothing about the send changes, because slash words are
-    // how the server invokes a skill. Only a ready catalog offers rows,
-    // for the same reason the slash menu won't list an unvouched name.
-    const std::optional<std::size_t> skillSpan =
+    // `$` at the caret offers this session's skills wherever in the
+    // sentence the caret is, the way `/` at the start offers everything.
+    // A pick writes the skill where the `$query` stood and the composer
+    // draws it as a chip; on the wire the invocation moves to the front
+    // (ui/context_chips.h), because that's the shape the server consumes.
+    // Only a ready catalog offers rows, and only its skills -- workspace
+    // commands belong to the slash menu, and nobody vouched for the rest.
+    // A `$` inside a chip's own words isn't a picker either.
+    std::optional<hanabi::chips::SkillSpan> skillSpan =
         slashChoosing ? std::nullopt
-                      : hanabi::chips::skill_span_start(replyDraft);
+                      : hanabi::chips::skill_span_at(
+                            replyDraft, composerState.composerCaret);
+    if (skillSpan)
+        for (const auto& chip : hanabi::chips::parse(replyDraft, chipKnown))
+            if (skillSpan->begin >= chip.begin && skillSpan->begin < chip.end) {
+                skillSpan.reset();
+                break;
+            }
     if (skillSpan) {
         using namespace hanabi::slash_rank;
         std::vector<Row> all;
@@ -2672,16 +2698,18 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 if (e.kind == "command") continue;
                 all.push_back({Kind::Skill, e.name, e.argument_hint,
                                e.description, "Skill", "",
-                               static_cast<int>(i), 0.0, order++});
+                               static_cast<int>(i), usage_of(e.name), order++});
             }
-        menuRows = rank(all, replyDraft.substr(*skillSpan + 1));
+        menuRows = rank(all, replyDraft.substr(
+                                 skillSpan->begin + 1,
+                                 skillSpan->end - skillSpan->begin - 1));
     }
     // `@` mentions share the menu (one list over one composer, one set of
     // keys), offered only when the draft is not a slash command.
     // Walked only when the draft (with an open `@`), the catalog or the
     // thread changes -- not every frame a query sits in the box.
     static const std::vector<hanabi::mention::Row> kNoMentions;
-    const bool mentionAsked = menuRows.empty() &&
+    const bool mentionAsked = menuRows.empty() && !skillSpan &&
                               hanabi::mention::span_start(replyDraft).has_value();
     if (mentionAsked &&
         (mentionMemo_.draft != replyDraft ||
@@ -2721,7 +2749,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     if (!slashOpen) app.slashMenuIndex = 0;
     if (app.slashMenuIndex >= slashCount) app.slashMenuIndex = 0;
     app.slashMenuOpen = slashOpen;
-    // The tail pickers (`@` threads, `$` skills) share this flag: Return
+    // The inline pickers (`@` threads, `$` skills) share this flag: Return
     // belongs to whichever of them is up, not to the send.
     app.mentionMenuOpen =
         slashOpen && (!mentionRows.empty() || skillSpan.has_value());
@@ -2961,6 +2989,15 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         app.serverDrafts.picked.reset();
     }
 
+    const auto note_use = [&](const std::string& name) {
+        const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
+        const auto it = Settings::get().get_slash_usage().find(name);
+        Settings::get().note_slash_use(
+            name, now,
+            it == Settings::get().get_slash_usage().end()
+                ? 0.0
+                : hanabi::slash_rank::decayed(it->second.score, it->second.updated, now));
+    };
     const auto run_slash = [&](hanabi::slash::Parsed p,
                                const std::string& typed,
                                const api::OutgoingTarget& target,
@@ -2982,15 +3019,44 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             message.text = text;
             return message;
         };
-        const auto note_use = [&](const std::string& name) {
-            const std::int64_t now = static_cast<std::int64_t>(std::time(nullptr));
-            const auto it = Settings::get().get_slash_usage().find(name);
-            Settings::get().note_slash_use(
-                name, now,
-                it == Settings::get().get_slash_usage().end()
-                    ? 0.0
-                    : hanabi::slash_rank::decayed(it->second.score, it->second.updated, now));
-        };
+        // /skill:name is this client's spelling, not the server's. It
+        // resolves against the catalog the session actually served --
+        // a name nobody vouched for, or a catalog that hasn't arrived,
+        // keeps the draft and says why, because sending the spelling
+        // itself would ask the server to invoke words it never offered.
+        if (p.verb.rfind("skill:", 0) == 0) {
+            const std::string wanted = p.verb.substr(6);
+            if (target.session_id.empty()) {
+                notice("Open a session first.");
+                return;
+            }
+            auto& catalog = app.skillCatalogs[target.session_id];
+            if (catalog.state != AppComponent::SkillCatalog::State::Ready) {
+                if (catalog.state == AppComponent::SkillCatalog::State::Unknown)
+                    catalog.state = AppComponent::SkillCatalog::State::Pending;
+                notice("This thread's skill list hasn't arrived yet, so "
+                       "/skill:" + wanted + " can't be resolved.");
+                return;
+            }
+            const api::SkillCatalogEntry* found = nullptr;
+            for (const auto& e : catalog.rows)
+                if (e.kind != "command" &&
+                    hanabi::slash::lowered(e.name) == wanted)
+                    found = &e;
+            if (found == nullptr) {
+                notice("No skill named " + wanted + " in this thread's list.");
+                return;
+            }
+            note_use(found->name);
+            api::OutgoingMessage message = words_message(
+                "/" + found->name + (p.args.empty() ? "" : " " + p.args));
+            remember_composer_snapshot(message);
+            consume_composer_snapshot(message);
+            dispatch_message(app, std::move(message));
+            app.slashNotice.clear();
+            set_target_field(target, "");
+            return;
+        }
         const hanabi::slash::Command* cmd = hanabi::slash::find(p.verb);
         if (cmd == nullptr && p.args.empty()) {
             if (const auto* tpl = hanabi::templates::find(
@@ -3360,16 +3426,26 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 composerState.slashArmed = true;
             }
         } else if (skillSpan) {
-            // A `$` pick, mid-sentence: the slash words take the query's
-            // place and the sentence carries on after them.
-            set_field(hanabi::chips::skill_completed(replyDraft, row.name));
+            // A `$` pick, mid-sentence: the skill takes the query's place,
+            // the words after it stay, and the caret lands where typing
+            // carries on rather than at the end of the draft.
+            const auto done =
+                hanabi::chips::skill_completed(replyDraft, *skillSpan, row.name);
+            set_field(done.text);
+            if (inputRes.ent().has<afterhours::text_input::HasTextAreaState>())
+                inputRes.ent()
+                    .get<afterhours::text_input::HasTextAreaState>()
+                    .cursor_position = done.caret;
+            composerState.composerCaret = done.caret;
+            note_use(row.name);
             composerState.slashArmed = false;
             app.slashNotice.clear();
         } else {
-            // A skill or workspace command completes into the field.
-            // Return then sends the words themselves, which is how the
+            // A skill or workspace command completes into the field as the
+            // slash words themselves, not the skill:name spelling the
+            // menu showed. Return then sends them, which is how the
             // server invokes it.
-            set_field("/" + row.name + " ");
+            set_field("/" + (row.value.empty() ? row.name : row.value) + " ");
             composerState.slashArmed = true;
             app.slashNotice.clear();
         }
@@ -3829,7 +3905,9 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                         hanabi::slash_rank::heading(r.kind));
             using Kind = hanabi::slash_rank::Kind;
             std::string command =
-                r.kind == Kind::SavedDrafts ? "Drafts" : "/" + r.name;
+                r.kind == Kind::SavedDrafts ? "Drafts"
+                : skillSpan && r.kind == Kind::Skill ? "$" + r.name
+                                                     : "/" + r.name;
             if (!r.hint.empty()) command += " " + r.hint;
             const bool selected = static_cast<int>(i) == app.slashMenuIndex;
             auto rowConfig =
@@ -3857,7 +3935,8 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             slot.blurb = std::max(0.0f, avail - slot.command - slot.status);
             const std::string commandName =
                 r.kind == Kind::Template ? "slash_template_" + r.name
-                : r.kind == Kind::Skill ? "slash_skill_" + r.name
+                : r.kind == Kind::Skill
+                      ? "slash_skill_" + (r.value.empty() ? r.name : r.value)
                 : r.kind == Kind::WorkspaceCommand ? "slash_workspace_" + r.name
                 : r.kind == Kind::SavedDrafts ? "slash_saved_drafts"
                                                : "slash_command_" + std::to_string(i);

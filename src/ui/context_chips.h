@@ -40,8 +40,9 @@
 //
 // On the wire (`wire_text`) a thread token becomes the thread's canonical
 // web URL, for the reasons thread_mention.h already gives: the id is in
-// it, the title never is. Everything else goes as written, because the
-// token already says what it is and a reader of the transcript can read it.
+// it, the title never is, and the first skill moves to the front as the
+// slash words that invoke it, because a slash in the middle of a paragraph
+// is not an invocation anybody contracted. The rest goes as written.
 //
 // Pure: the web base, the known skills and the staged file names come in
 // as arguments. A skill nobody vouched for and a file that isn't staged
@@ -525,15 +526,34 @@ inline std::pair<std::size_t, std::size_t> expand_selection(
 }
 
 // The draft as the server should read it: a thread token becomes the
-// thread's canonical URL (never its title), and every other chip goes as
-// the reader wrote it. With no web base there's no URL to spell, so the
-// token stays -- it still names the thread by id, and inventing a host
-// would be worse.
+// thread's canonical URL (never its title), and the first known skill
+// moves to the front as the slash words that invoke it. Choosing a skill
+// mid-sentence is a composer convenience, not a wire shape anybody
+// contracted -- slash words at the start of the input are the invocation
+// the server is known to consume, so the rest of the sentence becomes
+// their argument rather than the client hoping a slash in the middle of a
+// paragraph does something. Any later skill stays readable in that
+// argument; one input carries one invocation. With no web base there's
+// no URL to spell, so a thread token stays -- it still names the thread
+// by id, and inventing a host would be worse.
 inline std::string wire_text(const std::string& draft, const Known& known) {
     const std::vector<Chip> chips = parse(draft, known);
+    const Chip* skill = nullptr;
+    for (const Chip& c : chips)
+        if (c.kind == Kind::Skill) { skill = &c; break; }
     std::string out;
     std::size_t at = 0;
     for (const Chip& c : chips) {
+        if (&c == skill) {
+            out.append(draft, at, c.begin - at);
+            at = c.end;
+            // The token's own separating space goes with it, so removing
+            // it from the middle doesn't leave a double space behind.
+            if (!out.empty() && out.back() == ' ' && at < draft.size() &&
+                draft[at] == ' ')
+                ++at;
+            continue;
+        }
         if (c.kind != Kind::Thread || c.space) continue;
         const std::string link = mention::link_for(known.webBase, c.value);
         if (link.empty() || draft.substr(c.begin, c.end - c.begin) == link)
@@ -543,7 +563,11 @@ inline std::string wire_text(const std::string& draft, const Known& known) {
         at = c.end;
     }
     out.append(draft, at, std::string::npos);
-    return out;
+    if (skill == nullptr) return out;
+    const std::size_t first = out.find_first_not_of(" \t\n\r");
+    if (first == std::string::npos) return "/" + skill->value;
+    const std::size_t last = out.find_last_not_of(" \t\n\r");
+    return "/" + skill->value + " " + out.substr(first, last - first + 1);
 }
 
 // The draft with one staged file's references taken out, for the remove
@@ -564,25 +588,50 @@ inline std::string without_file(const std::string& draft, const Known& known,
     return out;
 }
 
-// The open `$query` at the draft's tail, the skill picker's half of what
-// `@` does for threads. The `$` must open a word, so a price in a
-// sentence doesn't summon anything, and the query is one word because
-// skill names are.
-inline std::optional<std::size_t> skill_span_start(std::string_view draft) {
-    const std::size_t at = draft.rfind('$');
-    if (at == std::string_view::npos || !detail::word_edge(draft, at))
+// The open `$query` the caret stands in, wherever in the draft that is.
+// The old picker only read the draft's tail, so going back to add a skill
+// to a sentence you'd already finished offered nothing. The `$` must open
+// a word and the query may not start with a digit, so a price doesn't
+// summon anything; the whole token around the caret is the query, because
+// a caret parked inside `$code` still means that word.
+struct SkillSpan {
+    std::size_t begin = 0;  // the `$`
+    std::size_t end = 0;    // one past the query
+};
+inline std::optional<SkillSpan> skill_span_at(std::string_view draft,
+                                              std::size_t caret) {
+    caret = std::min(caret, draft.size());
+    std::size_t query = caret;
+    while (query > 0 && name_char(draft[query - 1])) --query;
+    if (query == 0 || draft[query - 1] != '$') return std::nullopt;
+    const std::size_t at = query - 1;
+    if (!detail::word_edge(draft, at)) return std::nullopt;
+    std::size_t end = caret;
+    while (end < draft.size() && name_char(draft[end])) ++end;
+    if (end - at > 65) return std::nullopt;
+    if (end > at + 1 && draft[at + 1] >= '0' && draft[at + 1] <= '9')
         return std::nullopt;
-    for (std::size_t i = at + 1; i < draft.size(); ++i)
-        if (!name_char(draft[i])) return std::nullopt;
-    if (draft.size() - at > 65) return std::nullopt;
-    return at;
+    return SkillSpan{at, end};
 }
 
-inline std::string skill_completed(std::string_view draft,
-                                   const std::string& name) {
-    const auto at = skill_span_start(draft);
-    if (!at) return std::string(draft);
-    return std::string(draft.substr(0, *at)) + "/" + name + " ";
+struct SkillCompletion {
+    std::string text;
+    std::size_t caret = 0;
+};
+// The pick replaces the token and keeps everything after it. The caret
+// lands where typing should carry on: past the space that already
+// separated the token from the rest, before punctuation, and after a
+// fresh space at the tail.
+inline SkillCompletion skill_completed(std::string_view draft,
+                                       const SkillSpan& span,
+                                       const std::string& name) {
+    const bool tail = span.end >= draft.size();
+    std::string text = std::string(draft.substr(0, span.begin)) + "/" + name +
+                       (tail ? " " : "") +
+                       std::string(draft.substr(span.end));
+    std::size_t caret = span.begin + 1 + name.size();
+    if (tail || draft[span.end] == ' ') ++caret;
+    return {std::move(text), caret};
 }
 
 }  // namespace hanabi::chips

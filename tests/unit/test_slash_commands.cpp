@@ -72,6 +72,27 @@ int main() {
     CHECK(sr::match_class("code-review", "coderev") == 3);
     CHECK(sr::match_class("code-review", "zzz") == -1);
     CHECK(std::abs(sr::decayed(8, 1000, 1000 + 10 * 86400) - 4) < 0.001);
+    // A skill's skill:name spelling beside a same-named built-in and
+    // template: all three stay reachable, and the skill answers to its
+    // bare name as well as to the spelling the menu shows.
+    std::vector<sr::Row> spelled = {
+        {Kind::Builtin, "model", "", "", "Built-in", "", -1, 0, 0},
+        {Kind::Template, "review", "", "mine", "Template", "", -1, 0, 1},
+        {Kind::Skill, "skill:model", "", "skill", "Skill", "", -1, 0, 2, "model"},
+        {Kind::Skill, "skill:review", "", "skill", "Skill", "", -1, 0, 3, "review"},
+        {Kind::Skill, "skill:code-review", "", "skill", "Skill", "", -1, 0, 4,
+         "code-review"},
+    };
+    const auto both = sr::rank(spelled, "model");
+    CHECK(both.size() == 2 && both[0].kind == Kind::Builtin &&
+          both[1].name == "skill:model" && both[1].value == "model");
+    const auto prefixed = sr::rank(spelled, "skill:co");
+    CHECK(prefixed.size() == 1 && prefixed[0].value == "code-review");
+    const auto bare = sr::rank(spelled, "code");
+    CHECK(bare.size() == 1 && bare[0].value == "code-review");
+    // The query narrows the $ menu the same way: a name that doesn't
+    // match isn't a row, however much usage it has.
+    CHECK(sr::rank(spelled, "zzz").empty());
     if (failures == 0) { std::printf("OK\n"); return 0; }
     std::printf("%d failure(s)\n", failures);
     return 1;

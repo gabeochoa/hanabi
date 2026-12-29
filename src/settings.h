@@ -898,6 +898,11 @@ struct Settings {
     struct SlashUsage { double score = 0.0; std::int64_t updated = 0; };
     const std::map<std::string, SlashUsage>& get_slash_usage() const;
     void note_slash_use(const std::string& name, std::int64_t now, double decayed_score);
+    // Whether the slash menu lists this thread's skills as /skill:name.
+    // On by default, the way the menu always behaved; $ in a message and a
+    // typed /skill:name keep working either way.
+    bool get_show_skills_in_slash_menu() const;
+    void set_show_skills_in_slash_menu(bool on);  // auto-persists
 
     // Appearance · Context: the context meter's caption carries the full
     // accounting (lifetime totals, cache split, last call, last compaction,
@@ -1216,6 +1221,7 @@ struct Settings {
     std::vector<hanabi::templates::Template> templates_;
     std::vector<LaunchSetup> launch_setups_;
     std::map<std::string, SlashUsage> slash_usage_;
+    bool show_skills_in_slash_menu_ = true;
     bool context_detail_ = false;
     bool disclosure_chips_open_ = false;
     bool chip_subagents_ = true;
