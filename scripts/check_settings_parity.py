@@ -157,6 +157,8 @@ CLASS = {
     "open_items_in": ("settings", "open_items_in"),
     "tasks_in_companion": ("settings", "tasks_in_companion"),
     "companions_json": ("ui_state", "one Companion per conversation: its tabs and posture"),
+    "shared_panel_width": ("settings", "shared_panel_width"),
+    "shared_panel_width_pt": ("settings", "shared_panel_width"),
     "store_urls": ("settings", "store_urls"),
     "plugin_installs_json": ("settings", "store_installed"),
     "plugin_storage_json": ("settings", "store_installed"),

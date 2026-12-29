@@ -1,0 +1,43 @@
+# Each thread starts with its own panel width. Sharing replaces both with
+# one number, a real divider drag in the first thread is the width the
+# second thread opens at, and turning sharing off gives both threads the
+# widths they had before rather than the shared one.
+# settings: {"window_width":1440,"window_height":900,"open_tabs":["t1","t2"],"active_tab":"t1","theme":"dark","shared_panel_width_pt":460.0,"companions_json":"{\"t1\":{\"active\":0,\"open\":true,\"posture\":\"split\",\"stage\":1,\"tabs\":[{\"artifact\":false,\"kind\":\"D\",\"number\":\"948120\",\"title\":\"\"}],\"width\":340.0},\"t2\":{\"active\":0,\"open\":true,\"posture\":\"split\",\"stage\":1,\"tabs\":[{\"artifact\":false,\"kind\":\"T\",\"number\":\"555\",\"title\":\"\"}],\"width\":620.0}}"}
+# env: HANABI_TRACKER_BASE_URL=https://tracker.example.com HANABI_WIN_W=1440 HANABI_WIN_H=900
+require_thread t1
+wait_frames 24
+assert_ui companion_container w=340
+open_thread t2
+wait_frames 24
+assert_ui companion_container w=620
+click_ui sb_settings
+wait_frames 10
+click_ui settings_nav_companion
+wait_frames 12
+expect_text "Shared panel width"
+click_ui settings_shared_panel_width
+wait_frames 10
+open_thread t1
+wait_frames 24
+assert_ui companion_container x=972 w=460
+mouse_down 972 400
+mouse_move 920 400
+mouse_move 872 400
+mouse_up
+wait_frames 12
+assert_ui companion_container x=872 w=560
+open_thread t2
+wait_frames 24
+assert_ui companion_container x=872 w=560
+click_ui sb_settings
+wait_frames 10
+click_ui settings_nav_companion
+wait_frames 12
+click_ui settings_shared_panel_width
+wait_frames 10
+open_thread t2
+wait_frames 24
+assert_ui companion_container w=620
+open_thread t1
+wait_frames 24
+assert_ui companion_container w=340

@@ -106,6 +106,7 @@ inline const std::vector<Menu>& menus() {
                    cmd(Command::PreviousUnread), cmd(Command::NextUnread), sep(),
                    cmd(Command::ToggleSidebar), cmd(Command::ToggleSplit),
                    cmd(Command::ToggleCompanion), cmd(Command::DockCompanion),
+                   cmd(Command::MaximizeCompanion),
                    cmd(Command::ToggleWebPanel), sep(),
                    cmd(Command::NextView), cmd(Command::PreviousView)}};
         for (int slot = 1; slot <= 9; ++slot)

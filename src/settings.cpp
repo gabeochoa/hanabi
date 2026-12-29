@@ -17,6 +17,7 @@
 #include <array>
 #include <cerrno>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -347,6 +348,14 @@ bool Settings::load_save_file_from_disk() {
         open_items_in_ = j.value("open_items_in", open_items_in_);
         if (open_items_in_ != "overlay" && open_items_in_ != "browser") open_items_in_ = "split";
         companions_json_ = j.value("companions_json", companions_json_);
+        shared_panel_width_ = j.value("shared_panel_width", shared_panel_width_);
+        if (j.contains("shared_panel_width_pt") && j["shared_panel_width_pt"].is_number()) {
+            const float w = j["shared_panel_width_pt"].get<float>();
+            // The panel's own bounds (ecs/companion_container.h), applied
+            // here too so a hand-edited file can't store a width the
+            // divider could never have produced.
+            shared_panel_width_pt_ = std::isfinite(w) ? std::clamp(w, 320.0f, 900.0f) : 340.0f;
+        }
         store_urls_.clear();
         if (j.contains("store_urls") && j["store_urls"].is_array())
             for (const auto& e : j["store_urls"])
@@ -889,6 +898,8 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["tasks_in_companion"] = tasks_in_companion_;
     j["open_items_in"] = open_items_in_;
     if (!companions_json_.empty()) j["companions_json"] = companions_json_;
+    j["shared_panel_width"] = shared_panel_width_;
+    j["shared_panel_width_pt"] = shared_panel_width_pt_;
     if (!store_urls_.empty()) j["store_urls"] = store_urls_;
     if (!plugin_installs_json_.empty()) j["plugin_installs_json"] = plugin_installs_json_;
     if (!plugin_storage_json_.empty()) j["plugin_storage_json"] = plugin_storage_json_;
@@ -2489,6 +2500,19 @@ const std::string& Settings::get_companions_json() const { return companions_jso
 void Settings::set_companions_json(std::string json) {
     if (json == companions_json_) return;
     companions_json_ = std::move(json);
+    request_save();
+}
+bool Settings::get_shared_panel_width() const { return shared_panel_width_; }
+void Settings::set_shared_panel_width(bool on) {
+    if (on == shared_panel_width_) return;
+    shared_panel_width_ = on;
+    request_save();
+}
+float Settings::get_shared_panel_width_pt() const { return shared_panel_width_pt_; }
+void Settings::set_shared_panel_width_pt(float width) {
+    const float w = std::isfinite(width) ? std::clamp(width, 320.0f, 900.0f) : 340.0f;
+    if (w == shared_panel_width_pt_) return;
+    shared_panel_width_pt_ = w;
     request_save();
 }
 const std::vector<std::string>& Settings::get_store_urls() const { return store_urls_; }

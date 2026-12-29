@@ -43,6 +43,18 @@ inline cc::Record* record(AppComponent& app, const std::string& session) {
     return it == app.companions.end() ? nullptr : &it->second;
 }
 
+inline float preferred_width(const cc::Record& record) {
+    return cc::preferred_width(record, Settings::get().get_shared_panel_width(),
+                               Settings::get().get_shared_panel_width_pt());
+}
+
+inline void set_preferred_width(cc::Record& record, float width) {
+    if (Settings::get().get_shared_panel_width())
+        Settings::get().set_shared_panel_width_pt(width);
+    else
+        record.width = cc::clamp_panel_width(width);
+}
+
 inline void clear_content(AppComponent& app) {
     app.companion.open = false;
     app.viewerImagePath.clear();
@@ -61,7 +73,7 @@ inline void open(AppComponent& app, const std::string& session, cc::Payload payl
     // A posture a door names applies when it opens a closed Companion. An
     // open one keeps the shape the reader left it in, so clicking a diff
     // doesn't undo the stage they set up.
-    if (!was_open && posture) r.posture = *posture;
+    if (!was_open && posture) r.move_to(*posture);
     if (!was_open && width > 0.0f) r.width = width;
     app.companionLoadedKey.clear();
     persist(app);
@@ -71,6 +83,8 @@ inline void close_panel(AppComponent& app) {
     const std::string session = focused_session(app);
     if (cc::Record* r = record(app, session)) r->open = false;
     app.companionRosterOpen = false;
+    app.companionHost = {};
+    app.companionCovers = false;
     clear_content(app);
     persist(app);
 }
@@ -109,10 +123,12 @@ inline cc::Record* sync(AppComponent& app) {
         // it the frame it opened.
         if (!app.companionLoadedKey.empty()) clear_content(app);
         app.companionCovers = app.companionRosterOpen || !app.viewerImagePath.empty();
-        app.companionHost.valid = false;
+        app.companionHost = {};
         return nullptr;
     }
-    app.companionCovers = r->posture == cc::Posture::Overlay || app.companionRosterOpen;
+    app.companionCovers = r->posture == cc::Posture::Overlay || app.companionRosterOpen ||
+                          (app.companionHost.valid && app.companionHost.sheet &&
+                           app.companionHost.session == session);
     const cc::Payload& payload = *r->showing();
     const std::string key = session + "|" + payload.id();
     if (app.companionLoadedKey == key && (!payload.artifact || !app.viewerImagePath.empty()))

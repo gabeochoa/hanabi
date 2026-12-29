@@ -1369,6 +1369,24 @@ static void test_tasks_in_companion_round_trips() {
     CHECK(s.get_tasks_in_companion());
 }
 
+static void test_shared_panel_width_round_trips_and_clamps() {
+    std::printf("test_shared_panel_width_round_trips_and_clamps\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(!s.get_shared_panel_width());
+    CHECK(s.get_shared_panel_width_pt() == 340.0f);
+    s.set_shared_panel_width(true);
+    s.set_shared_panel_width_pt(460.0f);
+    s.load_save_file();
+    CHECK(s.get_shared_panel_width());
+    CHECK(s.get_shared_panel_width_pt() == 460.0f);
+    s.set_shared_panel_width_pt(99999.0f);
+    CHECK(s.get_shared_panel_width_pt() == 900.0f);
+    s.set_shared_panel_width_pt(10.0f);
+    CHECK(s.get_shared_panel_width_pt() == 320.0f);
+    s.set_shared_panel_width(false);
+}
+
 static void test_load_earlier_automatically_round_trips() {
     std::printf("test_load_earlier_automatically_round_trips\n");
     isolate_settings();
@@ -1744,6 +1762,7 @@ int main() {
     test_spotlight_indexing_round_trips();
     test_the_pane_focus_ring_round_trips_and_clamps();
     test_tasks_in_companion_round_trips();
+    test_shared_panel_width_round_trips_and_clamps();
     test_load_earlier_automatically_round_trips();
     test_pin_prompt_at_top_starts_off_and_round_trips();
     test_broadcast_mode_starts_off_and_round_trips();

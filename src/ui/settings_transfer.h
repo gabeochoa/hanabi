@@ -135,6 +135,8 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "auto_settle_days",
     "memory_backend",
     "open_items_in",
+    "shared_panel_width",
+    "shared_panel_width_pt",
     "notification_sound",
     "spotlight_indexing",
     "chip_subagents",

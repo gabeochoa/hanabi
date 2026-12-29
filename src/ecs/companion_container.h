@@ -16,6 +16,7 @@
 // isn't a discipline anyone has to keep: it's what drawing means.
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -32,6 +33,13 @@ inline constexpr std::size_t kTabCapacity = 8;
 inline constexpr float kSplitWidth = 340.0f;    // the reference's inline pane
 inline constexpr float kDockedWidth = 520.0f;   // and its docked Companion
 inline constexpr float kPanelMinWidth = 320.0f;
+inline constexpr float kPanelMaxWidth = 900.0f;
+// The conversation floor the side pane always honoured. Naming it is what
+// lets narrow presentation derive from the two floors instead of carrying
+// a third window width somebody chose by eye.
+inline constexpr float kConversationMinWidth = 260.0f;
+inline constexpr float kSheetInset = 12.0f;
+inline constexpr float kSheetScrimStrip = 40.0f;
 inline constexpr float kStageRail = 25.0f;
 inline constexpr float kFocusColumn = 380.0f;
 
@@ -101,7 +109,25 @@ struct Record {
     int active = -1;
     bool open = false;
     Posture posture = Posture::Split;
+    // Where maximizing came from. Focus itself never survives a relaunch,
+    // so this is the posture the encoder writes while Focus is up.
+    Posture before_focus = Posture::Split;
     float width = kSplitWidth;
+
+    void move_to(Posture wanted) {
+        if (wanted == Posture::Focus && posture != Posture::Focus)
+            before_focus = posture;
+        posture = wanted;
+        if (posture != Posture::Focus) before_focus = posture;
+    }
+    void toggle_maximized() {
+        if (posture == Posture::Focus) leave_focus();
+        else move_to(Posture::Focus);
+    }
+    void leave_focus() {
+        if (posture == Posture::Focus)
+            posture = before_focus == Posture::Focus ? Posture::Split : before_focus;
+    }
     int stage_detent = 1;  // 0 rail, 1 half, 2 tall
 
     const Payload* showing() const {
@@ -201,6 +227,53 @@ inline float stage_height(int detent, float available, float chrome) {
     return std::max(kStageRail + chrome, available - 330.0f);
 }
 
+// ---- width and narrow presentation ---------------------------------------
+//
+// A shared width is a second stored number, never a rewrite of every
+// conversation's record. Turning sharing off therefore gives each thread
+// back the width it had, rather than the last one somebody dragged.
+
+inline float clamp_panel_width(float width) {
+    return std::isfinite(width) ? std::clamp(width, kPanelMinWidth, kPanelMaxWidth)
+                                : kSplitWidth;
+}
+
+inline float preferred_width(const Record& record, bool shared, float shared_width) {
+    return clamp_panel_width(shared ? shared_width : record.width);
+}
+
+// The side pane can honour both floors exactly when the card holds them.
+// Below that the old clamp quietly broke the panel's minimum -- at a 476pt
+// card a 340pt panel drew 216pt wide, with its close control off-screen --
+// so a side posture presents as a sheet instead. This is presentation, not
+// a stored posture: widening the card docks the same panel again. A stage
+// already takes height instead of width, and an overlay was the reader's
+// own choice, so neither is overridden here.
+inline bool presents_as_sheet(Posture posture, float card_width) {
+    return (posture == Posture::Split || posture == Posture::Focus) &&
+           card_width > 0.0f &&
+           card_width < kPanelMinWidth + kConversationMinWidth;
+}
+
+inline float side_width(float card_width, Posture posture, float preferred) {
+    const float wanted = posture == Posture::Focus
+                             ? std::max(kPanelMinWidth, card_width - kFocusColumn)
+                             : clamp_panel_width(preferred);
+    const float cap = std::max(0.0f, card_width - kConversationMinWidth);
+    return std::clamp(wanted, std::min(kPanelMinWidth, cap), cap);
+}
+
+// A sheet keeps the preferred width where the window can hold it and always
+// leaves a strip of scrim to dismiss it by. Maximized takes the inset
+// window, which is the one visible difference Focus can still make when
+// there is no room for its conversation column.
+inline float sheet_width(float window_width, Posture posture, float preferred) {
+    const float available = std::max(0.0f, window_width - 2.0f * kSheetInset);
+    if (posture == Posture::Focus) return available;
+    return std::min(clamp_panel_width(preferred),
+                    std::max(0.0f, available - kSheetScrimStrip));
+}
+
 // ---- persistence -----------------------------------------------------------
 // Records as JSON in Settings, bounded on the way in and on the way out: a
 // hand-edited file shouldn't be able to hand the app a thousand tabs or a
@@ -233,9 +306,12 @@ inline std::string encode(const Records& records) {
                         {"open", record.open},
                         // Full Focus is never persisted. A relaunch that comes
                         // back inside it has lost the sidebar for no reason
-                        // the reader can see.
+                        // the reader can see; the posture it came from is the
+                        // honest place to land instead.
                         {"posture", posture_name(record.posture == Posture::Focus
-                                                     ? Posture::Split
+                                                     ? (record.before_focus == Posture::Focus
+                                                            ? Posture::Split
+                                                            : record.before_focus)
                                                      : record.posture)},
                         {"width", record.width},
                         {"stage", record.stage_detent}};
@@ -282,7 +358,7 @@ inline Records decode(const std::string& text) {
         record.open = value.value("open", false);
         record.posture = posture_of(value.value("posture", std::string("split")));
         if (record.posture == Posture::Focus) record.posture = Posture::Split;
-        record.width = std::clamp(value.value("width", kSplitWidth), kPanelMinWidth, 900.0f);
+        record.width = clamp_panel_width(value.value("width", kSplitWidth));
         record.stage_detent = std::clamp(value.value("stage", 1), 0, 2);
         out[session] = std::move(record);
     }

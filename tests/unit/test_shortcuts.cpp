@@ -307,6 +307,12 @@ static void test_the_menu_is_the_one_list() {
     CHECK(commands == static_cast<int>(kDefinitions.size()));
     CHECK(menus().size() == 6);
     CHECK(path_of(Command::FindInThread) == "Edit");
+    CHECK(path_of(Command::MaximizeCompanion) == "View");
+    CHECK(hanabi::shortcuts::definition(Command::MaximizeCompanion).key == "maximize_companion");
+    const Shortcut maximize{afterhours::keys::E,
+                            static_cast<std::uint8_t>(hanabi::shortcuts::CommandModifier |
+                                                      hanabi::shortcuts::OptionModifier)};
+    CHECK(hanabi::shortcuts::definition(Command::MaximizeCompanion).shortcut == maximize);
     CHECK(path_of(Command::CaptureIssue) == "Help");
     // System conventions hide by selector, and the palette drops what can't act.
     CHECK(system_convention("undo:") && !system_convention("onCommand:"));

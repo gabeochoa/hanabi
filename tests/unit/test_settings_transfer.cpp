@@ -27,6 +27,7 @@ int main() {
     CHECK(st::is_allowed("spotlight_indexing"));
     CHECK(st::is_allowed("pane_focus_ring") && st::is_allowed("pane_ring_strength"));
     CHECK(st::is_allowed("tasks_in_companion"));
+    CHECK(st::is_allowed("shared_panel_width") && st::is_allowed("shared_panel_width_pt"));
     CHECK(st::is_allowed("load_earlier_automatically"));
     CHECK(st::is_allowed("pin_prompt_at_top"));
     for (const char* chip : {"chip_subagents", "chip_nodes", "chip_model", "chip_context", "chip_skills",

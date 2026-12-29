@@ -1,0 +1,31 @@
+# An artifact follows the same narrow rule as a diff, and the chords the
+# sheet lets through are the document's own: Cmd+F searches the report,
+# never the transcript behind the scrim. Empty space inside the sheet is
+# still the sheet, so clicking it doesn't dismiss what you're reading.
+# settings: {"window_width":700,"window_height":620,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
+# env: HANABI_ARTIFACT_DEMO=long HANABI_OPEN=t1 HANABI_WIN_W=700 HANABI_WIN_H=620
+require_thread t1
+wait_frames 12
+click_text "long-report.md"
+expect_text_drawn "Long shadow report" within=160
+click_ui companion_posture_split
+wait_frames 16
+assert_ui companion_sheet_backdrop hidden=false
+assert_ui artifact_preview hidden=false
+click 520 560
+wait_frames 10
+assert_ui companion_sheet_backdrop hidden=false
+key CMD+F
+wait_frames 10
+assert_ui artifact_find_bar hidden=false
+click_ui artifact_find_input
+type "zebra needle"
+wait_frames 14
+expect_text "1 of 3"
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_find_bar
+assert_ui companion_sheet_backdrop hidden=false
+key ESCAPE
+wait_frames 10
+expect_no_ui companion_container

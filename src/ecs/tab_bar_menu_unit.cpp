@@ -169,7 +169,8 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                 afterhours::ui::is_mouse_inside(
                     ctx.mouse.pos, RectangleType{tx + tw - 20.0f,
                                                  y + (h - 14.0f) * 0.5f, 14.0f, 14.0f});
-            if (ctx.mouse.just_pressed && !strip.has_drag_candidate() && hovered &&
+            if (ctx.mouse.just_pressed && !overlay_up(app) &&
+                !strip.has_drag_candidate() && hovered &&
                 !overClose && !model::is_empty_cell(id) &&
                 !handle_double_click(app, strip, layout, id)) {
                 strip.dragMini = true;
