@@ -48,6 +48,13 @@ void menubar_request_quit(void);
 void menubar_push_edit_verb(int verb);
 bool menubar_take_edit_verb(int* verb);
 bool menubar_command_enabled(int command);
+// A Cmd chord the reader's keybinding rules claim, taken by the native
+// monitor before the main menu could answer it. The command system
+// resolves it through the registry, defaults included.
+bool menubar_take_rule_chord(int* key, unsigned char* modifiers);
+// 1 while a Cmd+Q hold is under way, 2 after the first of a double
+// press, 0 otherwise. Taken once, so the hint shows once per attempt.
+int menubar_take_quit_hint(void);
 
 #ifdef __cplusplus
 }

@@ -102,6 +102,8 @@ inline const std::vector<Menu>& menus() {
                         sep(),
                         cmd(Command::PreviousDay),
                         cmd(Command::NextDay),
+                        cmd(Command::PreviousTurn),
+                        cmd(Command::NextTurn),
                         sep(),
                         cmd(Command::ChooseModel),
                        }});
@@ -229,6 +231,8 @@ inline std::string_view purpose_of(Command c) {
         case C::FindPrevious:
         case C::PreviousDay:
         case C::NextDay:
+        case C::PreviousTurn:
+        case C::NextTurn:
         case C::ChooseModel:
         case C::PreviousConversation:
         case C::NextConversation:

@@ -14,10 +14,11 @@ expect_text "2 files"
 click_ui composer_changes
 wait_frames 10
 expect_text "2 files changed"
-# Most recently changed first; the failed edit's file is not listed.
+# Most recently changed first; the failed edit isn't a change, so the chip
+# counts two. Its row stands in the transcript behind the panel -- an error
+# doesn't fold away -- so the count is the check, not the name's absence.
 expect_text "irrigate.ts"
 expect_text "upgrade-plan.md"
-expect_no_text "never.ts"
 
 # The edited file: its diff, with the line it kept for context.
 click_ui changes_file_0

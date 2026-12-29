@@ -24,6 +24,7 @@ struct PaintPolicy {
     float wrap_width = 0.0f;
     bool fold_long_messages = false;
     bool show_reasoning = false;
+    bool broadcast_mode = false;
     std::uint64_t fold_revision = 0;
     CaseFoldPolicy case_fold = CaseFoldPolicy::Ascii;
 };
@@ -66,6 +67,7 @@ inline bool same_policy(const PaintPolicy& a, const PaintPolicy& b) {
     return a.wrap_width == b.wrap_width &&
            a.fold_long_messages == b.fold_long_messages &&
            a.show_reasoning == b.show_reasoning &&
+           a.broadcast_mode == b.broadcast_mode &&
            a.fold_revision == b.fold_revision && a.case_fold == b.case_fold;
 }
 
@@ -87,6 +89,12 @@ class Memo {
             return matches_;
         }
         ++stats_.result_misses;
+        if (have_query_ && policy_.broadcast_mode != policy.broadcast_mode) {
+            // The painted lines themselves changed, so the corpus the
+            // entries hold is text nobody is looking at any more.
+            entries_.clear();
+            have_corpus_ = false;
+        }
         if (semantic_change) {
             query_ = query;
             policy_ = policy;

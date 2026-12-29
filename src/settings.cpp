@@ -3,10 +3,12 @@
 #include "ui/inbox_triage.h"
 #include "ui/settings_transfer.h"
 #include "ui/font_plan.h"
+#include "ui/transcript_display.h"
 #include "text_zoom.h"
 #include "line_spacing.h"
 #include "util/acknowledged.h"
 #include "util/prof.h"
+#include "ecs/redact_secrets.h"
 #include <branding.h>
 
 #include <afterhours/src/plugins/files.h>
@@ -176,6 +178,7 @@ bool Settings::load_save_file_from_disk() {
         seen_welcome_ = j.value("seen_welcome", true);
         preview_tabs_ = j.value("preview_tabs", preview_tabs_);
         confirm_quit_ = j.value("confirm_quit", confirm_quit_);
+        quit_mode_ = j.value("quit_shortcut_mode", std::string());
         escape_stops_ = j.value("escape_stops", escape_stops_);
         inbox_triage_ = j.value("inbox_triage", inbox_triage_);
         send_chords_ = j.value("send_chords", send_chords_);
@@ -193,6 +196,14 @@ bool Settings::load_save_file_from_disk() {
             send_chords_ = at->second;
         changed_file_rows_ = j.value("changed_file_rows", changed_file_rows_);
         diff_cards_ = j.value("diff_cards", diff_cards_);
+        if (const std::string v = j.value("diff_layout", diff_layout_);
+            v == "stacked" || v == "split")
+            diff_layout_ = v;
+        if (const std::string v = j.value("diff_colors", diff_colors_);
+            v == "red_green" || v == "blue_orange")
+            diff_colors_ = v;
+        diff_hide_whitespace_ =
+            j.value("diff_hide_whitespace", diff_hide_whitespace_);
         triage_bindings_.clear();
         if (j.contains("triage_bindings") && j["triage_bindings"].is_object())
             for (const auto& [k, v] : j["triage_bindings"].items())
@@ -215,6 +226,8 @@ bool Settings::load_save_file_from_disk() {
             j.value("pane_ring_strength", pane_ring_strength_));
         load_earlier_automatically_ = j.value("load_earlier_automatically", load_earlier_automatically_);
         pin_prompt_at_top_ = j.value("pin_prompt_at_top", pin_prompt_at_top_);
+        broadcast_mode_ = j.value("broadcast_mode", broadcast_mode_);
+        hanabi::redact::set_broadcast_mode(broadcast_mode_);
         jump_to_latest_ = j.value("jump_to_latest", jump_to_latest_);
         show_minimap_ = j.value("show_minimap", show_minimap_);
         minimap_hidden_marks_ =
@@ -324,6 +337,7 @@ bool Settings::load_save_file_from_disk() {
         account_autocompact_ = j.value("account_autocompact", 0);
         if (account_autocompact_ < 25 || account_autocompact_ > 90) account_autocompact_ = 0;
         capture_hotkey_enabled_ = j.value("capture_hotkey", capture_hotkey_enabled_);
+        capture_app_text_ = j.value("capture_app_text", capture_app_text_);
         // Strictly a JSON true: anything else (absent, a number, a string)
         // is the default, the browser.
         native_diffs_chosen_ =
@@ -432,6 +446,17 @@ bool Settings::load_save_file_from_disk() {
         fold_long_messages_ =
             j.value("fold_long_messages", fold_long_messages_);
         compress_runs_ = j.value("compress_runs", compress_runs_);
+        tool_calls_in_chat_ = std::string(hanabi::transcript_display::tools_id(
+            hanabi::transcript_display::tools_from(
+                j.value("tool_calls_in_chat", tool_calls_in_chat_))));
+        response_streaming_ = std::string(hanabi::transcript_display::streaming_id(
+            hanabi::transcript_display::streaming_from(
+                j.value("response_streaming", response_streaming_))));
+        fold_background_updates_ =
+            j.value("fold_background_updates", fold_background_updates_);
+        render_math_ = j.value("render_math", render_math_);
+        open_at_last_message_ =
+            j.value("open_at_last_message", open_at_last_message_);
         quiet_start_minutes_ =
             j.value("quiet_start_minutes", quiet_start_minutes_);
         quiet_end_minutes_ = j.value("quiet_end_minutes", quiet_end_minutes_);
@@ -486,6 +511,39 @@ bool Settings::load_save_file_from_disk() {
                 if (*parsed != item.shortcut)
                     custom_shortcuts_[hanabi::shortcuts::index(item.command)] =
                         *parsed;
+            }
+        }
+        keybinding_rules_.clear();
+        keybinding_warnings_.clear();
+        keybindings_json_.clear();
+        if (j.contains("keybindings")) {
+            keybindings_json_ = j["keybindings"].dump();
+            if (!j["keybindings"].is_array()) {
+                keybinding_warnings_.push_back(
+                    "Keybindings were ignored: they need to be a list of rules.");
+            } else {
+                std::vector<hanabi::keybindings::RawRule> raw;
+                for (const auto& entry : j["keybindings"]) {
+                    hanabi::keybindings::RawRule rule;
+                    if (!entry.is_object())
+                        rule.problem = "it isn't an object with a key and a command.";
+                    else if (!entry.contains("key") || !entry["key"].is_string() ||
+                             !entry.contains("command") ||
+                             !entry["command"].is_string())
+                        rule.problem = "it needs a key and a command, both written out.";
+                    else if (entry.contains("when") && !entry["when"].is_string())
+                        rule.problem = "its when clause needs to be written out.";
+                    else {
+                        rule.key = entry["key"].get<std::string>();
+                        rule.command = entry["command"].get<std::string>();
+                        if (entry.contains("when"))
+                            rule.when = entry["when"].get<std::string>();
+                    }
+                    raw.push_back(std::move(rule));
+                }
+                auto loaded = hanabi::keybindings::load_reader_rules(raw);
+                keybinding_rules_ = std::move(loaded.rules);
+                keybinding_warnings_ = std::move(loaded.warnings);
             }
         }
         ++shortcut_revision_;
@@ -724,6 +782,10 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["seen_welcome"] = seen_welcome_;
     j["preview_tabs"] = preview_tabs_;
     j["confirm_quit"] = confirm_quit_;
+    j["quit_shortcut_mode"] = std::string(
+        hanabi::quit_confirmation::mode_name(get_quit_mode()));
+    if (!keybindings_json_.empty())
+        j["keybindings"] = json::parse(keybindings_json_, nullptr, false);
     j["escape_stops"] = escape_stops_;
     j["inbox_triage"] = inbox_triage_;
     j["send_chords"] = send_chords_;
@@ -731,6 +793,9 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["experiments"] = experiments_;
     j["changed_file_rows"] = changed_file_rows_;
     j["diff_cards"] = diff_cards_;
+    j["diff_layout"] = diff_layout_;
+    j["diff_colors"] = diff_colors_;
+    j["diff_hide_whitespace"] = diff_hide_whitespace_;
     j["triage_bindings"] = triage_bindings_;
     j["triage_enabled"] = triage_enabled_;
     j["text_scale"] = text_scale_;
@@ -743,6 +808,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["pane_ring_strength"] = pane_ring_strength_;
     j["load_earlier_automatically"] = load_earlier_automatically_;
     j["pin_prompt_at_top"] = pin_prompt_at_top_;
+    j["broadcast_mode"] = broadcast_mode_;
     j["jump_to_latest"] = jump_to_latest_;
     j["show_minimap"] = show_minimap_;
     j["minimap_hidden_marks"] = minimap_hidden_marks_;
@@ -823,6 +889,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["pins_migrated_to_web"] = pins_migrated_version_;
     if (account_autocompact_ != 0) j["account_autocompact"] = account_autocompact_;
     j["capture_hotkey"] = capture_hotkey_enabled_;
+    j["capture_app_text"] = capture_app_text_;
     if (native_diffs_chosen_) j["native_diff_companion"] = native_diffs_;
     j["tasks_in_companion"] = tasks_in_companion_;
     j["open_items_in"] = open_items_in_;
@@ -873,6 +940,11 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["show_reasoning"] = show_reasoning_;
     j["fold_long_messages"] = fold_long_messages_;
     j["compress_runs"] = compress_runs_;
+    j["tool_calls_in_chat"] = tool_calls_in_chat_;
+    j["response_streaming"] = response_streaming_;
+    j["fold_background_updates"] = fold_background_updates_;
+    j["render_math"] = render_math_;
+    j["open_at_last_message"] = open_at_last_message_;
     j["quiet_start_minutes"] = quiet_start_minutes_;
     j["quiet_end_minutes"] = quiet_end_minutes_;
     j["memory_backend"] = memory_backend_;
@@ -1322,8 +1394,22 @@ void Settings::set_preview_tabs(bool on) {
 
 bool Settings::get_confirm_quit() const { return confirm_quit_; }
 void Settings::set_confirm_quit(bool on) {
-    if (on == confirm_quit_) return;
-    confirm_quit_ = on;
+    // "Don't ask again" in the sheet lands here: that's the direct
+    // mode now, and saying so keeps the mode and the switch in step.
+    set_quit_mode(on ? hanabi::quit_confirmation::Mode::Ask
+                     : hanabi::quit_confirmation::Mode::Direct);
+}
+
+hanabi::quit_confirmation::Mode Settings::get_quit_mode() const {
+    return hanabi::quit_confirmation::mode_from(quit_mode_, confirm_quit_);
+}
+
+void Settings::set_quit_mode(hanabi::quit_confirmation::Mode mode) {
+    const std::string name(hanabi::quit_confirmation::mode_name(mode));
+    const bool confirm = mode == hanabi::quit_confirmation::Mode::Ask;
+    if (name == quit_mode_ && confirm == confirm_quit_) return;
+    quit_mode_ = name;
+    confirm_quit_ = confirm;
     request_save();
 }
 
@@ -1331,6 +1417,25 @@ bool Settings::get_diff_cards() const { return diff_cards_; }
 void Settings::set_diff_cards(bool on) {
     if (on == diff_cards_) return;
     diff_cards_ = on;
+    request_save();
+}
+const std::string& Settings::get_diff_layout() const { return diff_layout_; }
+void Settings::set_diff_layout(const std::string& layout) {
+    if ((layout != "stacked" && layout != "split") || layout == diff_layout_) return;
+    diff_layout_ = layout;
+    request_save();
+}
+const std::string& Settings::get_diff_colors() const { return diff_colors_; }
+void Settings::set_diff_colors(const std::string& colors) {
+    if ((colors != "red_green" && colors != "blue_orange") || colors == diff_colors_)
+        return;
+    diff_colors_ = colors;
+    request_save();
+}
+bool Settings::get_diff_hide_whitespace() const { return diff_hide_whitespace_; }
+void Settings::set_diff_hide_whitespace(bool on) {
+    if (on == diff_hide_whitespace_) return;
+    diff_hide_whitespace_ = on;
     request_save();
 }
 bool Settings::get_changed_file_rows() const { return changed_file_rows_; }
@@ -1524,6 +1629,14 @@ void Settings::set_pin_prompt_at_top(bool on) {
     if (on == pin_prompt_at_top_) return;
     pin_prompt_at_top_ = on;
     if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_broadcast_mode() const { return broadcast_mode_; }
+void Settings::set_broadcast_mode(bool on) {
+    if (on == broadcast_mode_) return;
+    broadcast_mode_ = on;
+    hanabi::redact::set_broadcast_mode(on);
+    request_save();
 }
 
 bool Settings::get_jump_to_latest() const { return jump_to_latest_; }
@@ -2430,6 +2543,13 @@ void Settings::set_capture_hotkey_enabled(bool on) {
     request_save();
 }
 
+bool Settings::get_capture_app_text() const { return capture_app_text_; }
+void Settings::set_capture_app_text(bool on) {
+    if (on == capture_app_text_) return;
+    capture_app_text_ = on;
+    request_save();
+}
+
 int Settings::get_account_autocompact() const { return account_autocompact_; }
 void Settings::set_account_autocompact(int pct) {
     if (pct < 25 || pct > 90) pct = 0;
@@ -2625,6 +2745,48 @@ void Settings::set_compress_runs(bool on) {
     compress_runs_ = on;
     request_save();
 }
+const std::string& Settings::get_tool_calls_in_chat() const {
+    return tool_calls_in_chat_;
+}
+void Settings::set_tool_calls_in_chat(const std::string& mode) {
+    const std::string next(hanabi::transcript_display::tools_id(
+        hanabi::transcript_display::tools_from(mode)));
+    if (next == tool_calls_in_chat_) return;
+    tool_calls_in_chat_ = next;
+    request_save();
+}
+const std::string& Settings::get_response_streaming() const {
+    return response_streaming_;
+}
+void Settings::set_response_streaming(const std::string& mode) {
+    const std::string next(hanabi::transcript_display::streaming_id(
+        hanabi::transcript_display::streaming_from(mode)));
+    if (next == response_streaming_) return;
+    response_streaming_ = next;
+    request_save();
+}
+bool Settings::get_fold_background_updates() const {
+    return fold_background_updates_;
+}
+void Settings::set_fold_background_updates(bool on) {
+    if (on == fold_background_updates_) return;
+    fold_background_updates_ = on;
+    request_save();
+}
+bool Settings::get_render_math() const { return render_math_; }
+void Settings::set_render_math(bool on) {
+    if (on == render_math_) return;
+    render_math_ = on;
+    request_save();
+}
+bool Settings::get_open_at_last_message() const {
+    return open_at_last_message_;
+}
+void Settings::set_open_at_last_message(bool on) {
+    if (on == open_at_last_message_) return;
+    open_at_last_message_ = on;
+    request_save();
+}
 bool Settings::get_fold_long_messages() const { return fold_long_messages_; }
 void Settings::set_fold_long_messages(bool on) {
     if (on == fold_long_messages_) return;
@@ -2802,6 +2964,14 @@ void Settings::reset_shortcuts() {
 
 std::uint64_t Settings::shortcut_revision() const {
     return shortcut_revision_;
+}
+
+const std::vector<hanabi::keybindings::Rule>& Settings::keybinding_rules() const {
+    return keybinding_rules_;
+}
+
+const std::vector<std::string>& Settings::keybinding_warnings() const {
+    return keybinding_warnings_;
 }
 
 std::uint64_t Settings::font_revision() const { return font_revision_; }

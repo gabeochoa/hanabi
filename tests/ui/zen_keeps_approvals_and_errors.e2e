@@ -1,0 +1,63 @@
+# The quietest transcript still shows what a reader must not miss.
+#
+# One invented turn carries thinking, successful calls, a sub-agent update,
+# an approval and a call that timed out. Hide successful and Zen are picked
+# in Settings itself, then read back in the conversation: the approval card
+# and the timed-out call stand in both, because a mode that hid either one
+# would be hiding the reason the turn needs a person.
+# settings: {"window_width":1100,"window_height":1400,"open_tabs":[],"active_tab":"","theme":"dark","background":"off"}
+# env: HANABI_DISPLAY_DEMO=1 HANABI_OPEN=rdisplay
+require_thread rdisplay
+wait_frames 12
+key HOME
+wait_frames 10
+expect_text "wait_for_first_photo"
+assert_ui thinking_head hidden=false
+key END
+wait_frames 10
+assert_ui delivery_head hidden=false
+expect_text "Approved"
+expect_text "zig build test -- export-full"
+
+click_ui sb_settings
+wait_frames 12
+type "zen"
+wait_frames 8
+expect_text "Tool calls in chat"
+click_ui settings_result_0
+wait_frames 12
+click_ui settings_tool_calls_hide_successful
+wait_frames 10
+click_ui tab_rdisplay
+wait_frames 12
+key HOME
+wait_frames 10
+# The completed calls left; thinking didn't.
+expect_no_text "wait_for_first_photo"
+expect_no_text "album_queue.cpp"
+assert_ui thinking_head hidden=false
+key END
+wait_frames 10
+assert_ui delivery_head hidden=false
+expect_text "Approved"
+expect_text "zig build test -- export-full"
+
+click_ui sb_settings
+wait_frames 12
+click_ui settings_tool_calls_zen
+wait_frames 10
+click_ui tab_rdisplay
+wait_frames 12
+key HOME
+wait_frames 10
+expect_no_text "wait_for_first_photo"
+expect_no_ui thinking_head
+expect_no_ui delivery_head
+# The safety line, in the quietest mode there is.
+assert_ui ask_history hidden=false
+expect_text "Approved"
+expect_text "Run the full export suite"
+key END
+wait_frames 10
+expect_text "zig build test -- export-full"
+expect_text "The empty case is fixed"

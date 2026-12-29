@@ -1,0 +1,18 @@
+# NATIVE ARM, real input: with the quit shortcut set to hold, a tap
+# of Cmd+Q says what it wants and doesn't quit, however long the app
+# sits there afterwards. Letting go is what cancels the hold, so this
+# is also the test that a released key can't quit the app later.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","quit_shortcut_mode":"hold"}
+# env: HANABI_E2E_WINDOWED=1
+require_thread t2
+wait_frames 16
+native_mode on
+wait_frames 4
+native_key 12 q cmd
+wait_frames 8
+expect_text "Keep holding Cmd+Q to quit"
+quit_sheet_expect closed
+wait_wall 1.6
+wait_frames 8
+expect_open t2
+quit_sheet_expect closed

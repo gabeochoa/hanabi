@@ -40,6 +40,9 @@ static std::atomic<int> g_command{-1};
 static std::atomic<int> g_recording_command{-1};
 static std::atomic<int> g_recorded_key{0};
 static std::atomic<unsigned char> g_recorded_modifiers{0};
+static std::atomic<int> g_rule_key{0};
+static std::atomic<unsigned char> g_rule_modifiers{0};
+static std::atomic<int> g_quit_hint{0};
 
 // ---- the status item + its menu rows we mutate on count change -------------
 static NSStatusItem* g_status_item = nil;
@@ -395,6 +398,96 @@ static NSString* status_for_blocked(int n) {
     return @"All caught up";
 }
 
+// ---- the chord monitor -----------------------------------------------------
+//
+// A Cmd chord never becomes a keyDown the app can poll: AppKit answers
+// it through the main menu, or nobody answers it at all. That was fine
+// while every bindable command had a menu row, and it stops being fine
+// the moment a reader's rule gives Cmd+W a second meaning or binds a
+// command no menu lists. So a local monitor looks at Cmd chords first
+// -- but only takes one the reader's rules actually claim, plus Cmd+Q
+// while a hold or double-press mode guards it. Everything else
+// returns untouched and keeps the exact path it always had, menu,
+// Edit bridge and all, which is what makes this safe to add under a
+// working keyboard.
+//
+// The monitor decides nothing about context. It hands the chord to
+// the command system, the one place that knows where the keyboard is.
+static NSTimer* g_quit_hold_timer = nil;
+static double g_quit_first_press = 0.0;
+
+static void cancel_quit_hold(void) {
+    [g_quit_hold_timer invalidate];
+    g_quit_hold_timer = nil;
+}
+
+static void install_chord_monitor(void) {
+    static bool installed = false;
+    if (installed) return;
+    installed = true;
+    [NSEvent addLocalMonitorForEventsMatchingMask:(NSEventMaskKeyDown |
+                                                   NSEventMaskKeyUp |
+                                                   NSEventMaskFlagsChanged)
+                                          handler:^NSEvent*(NSEvent* event) {
+        namespace qc = hanabi::quit_confirmation;
+        const NSEventModifierFlags flags = event.modifierFlags;
+        const bool command = (flags & NSEventModifierFlagCommand) != 0;
+        if (event.type != NSEventTypeKeyDown) {
+            // Letting go of Q, or of Command, ends a hold. The events
+            // themselves travel on: nothing else was waiting on them,
+            // and swallowing a keyUp would leave sokol holding a key.
+            if (!command) cancel_quit_hold();
+            if (event.type == NSEventTypeKeyUp &&
+                [event.charactersIgnoringModifiers isEqualToString:@"q"])
+                cancel_quit_hold();
+            return event;
+        }
+        if (!command || g_recording_command.load() >= 0) return event;
+        NSString* chars = event.charactersIgnoringModifiers != nil ? event.charactersIgnoringModifiers : @"";
+        const qc::Mode mode = Settings::get().get_quit_mode();
+        const bool quitChord =
+            [chars isEqualToString:@"q"] &&
+            (flags & (NSEventModifierFlagShift | NSEventModifierFlagOption |
+                      NSEventModifierFlagControl)) == 0;
+        if (quitChord && (mode == qc::Mode::Hold || mode == qc::Mode::DoublePress)) {
+            if (event.isARepeat) return nil;  // repeats don't count, or restart
+            const double now = [[NSProcessInfo processInfo] systemUptime];
+            if (mode == qc::Mode::Hold) {
+                cancel_quit_hold();
+                g_quit_hint.store(1);
+                g_quit_hold_timer = [NSTimer
+                    scheduledTimerWithTimeInterval:qc::kHoldSeconds
+                                           repeats:NO
+                                             block:^(NSTimer*) {
+                                                 g_quit_hold_timer = nil;
+                                                 [NSApp terminate:nil];
+                                             }];
+            } else if (qc::double_press_completes(g_quit_first_press, now)) {
+                g_quit_first_press = 0.0;
+                [NSApp terminate:nil];
+            } else {
+                g_quit_first_press = now;
+                g_quit_hint.store(2);
+            }
+            return nil;
+        }
+        std::uint8_t modifiers = hanabi::shortcuts::CommandModifier;
+        if (flags & NSEventModifierFlagShift) modifiers |= hanabi::shortcuts::ShiftModifier;
+        if (flags & NSEventModifierFlagOption) modifiers |= hanabi::shortcuts::OptionModifier;
+        if (flags & NSEventModifierFlagControl) modifiers |= hanabi::shortcuts::ControlModifier;
+        const auto chord =
+            hanabi::keybindings::chord_from_native(chars.UTF8String, modifiers);
+        if (!chord) return event;
+        bool claimed = false;
+        for (const auto& rule : Settings::get().keybinding_rules())
+            claimed = claimed || rule.chord == *chord;
+        if (!claimed) return event;
+        g_rule_modifiers.store(chord->modifiers);
+        g_rule_key.store(chord->key);
+        return nil;
+    }];
+}
+
 void menubar_install(void) {
     @autoreleasepool {
         // Idempotent: only ever create one status item.
@@ -406,6 +499,7 @@ void menubar_install(void) {
 
         g_target = [[HanabiMenuTarget alloc] init];
         install_main_menu();
+        install_chord_monitor();
 
         g_status_item = [[NSStatusBar systemStatusBar]
             statusItemWithLength:NSVariableStatusItemLength];
@@ -529,7 +623,8 @@ void menubar_request_quit(void) {
     if (keyDown && event.charactersIgnoringModifiers != nil)
         chars = event.charactersIgnoringModifiers.UTF8String;
     const qc::Invocation invocation = qc::invocation(keyDown, commandDown, chars);
-    if (!qc::should_ask(Settings::get().get_confirm_quit(), invocation)) {
+    if (Settings::get().get_quit_mode() != qc::Mode::Ask ||
+        !qc::should_ask(Settings::get().get_confirm_quit(), invocation)) {
         [NSApp terminate:nil];
         return;
     }
@@ -805,6 +900,16 @@ void menubar_simulate_command(int command) {
 bool menubar_recorded_shortcut_pending(void) {
     return g_recorded_key.load() != 0;
 }
+
+bool menubar_take_rule_chord(int* key, unsigned char* modifiers) {
+    const int value = g_rule_key.exchange(0);
+    if (value == 0 || key == nullptr || modifiers == nullptr) return false;
+    *key = value;
+    *modifiers = g_rule_modifiers.exchange(0);
+    return true;
+}
+
+int menubar_take_quit_hint(void) { return g_quit_hint.exchange(0); }
 
 bool menubar_take_recorded_shortcut(int* key, unsigned char* modifiers) {
     const int value = g_recorded_key.exchange(0);

@@ -8,6 +8,8 @@
 #include "message_index_limits.h"
 #include "transcript_cache_limits.h"
 #include "global_hotkeys.h"
+#include "keybindings.h"
+#include "quit_confirmation.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
 
@@ -337,10 +339,26 @@ struct Settings {
     void set_preview_tabs(bool on);  // auto-persists
     bool get_confirm_quit() const;
     void set_confirm_quit(bool on);
+    // What Cmd+Q does (quit_confirmation.h). The old confirm switch
+    // stays written alongside it, so a settings file this build saved
+    // still says something true to a build that only knows the switch.
+    hanabi::quit_confirmation::Mode get_quit_mode() const;
+    void set_quit_mode(hanabi::quit_confirmation::Mode mode);
     bool get_escape_stops() const;
     void set_escape_stops(bool on);
     bool get_diff_cards() const;
     void set_diff_cards(bool on);
+    // How diffs draw (ui/diff_view.h decides the layout): "stacked" or
+    // "split", "red_green" or "blue_orange", and whether a change that
+    // only moved whitespace folds into context. Hiding it is on by
+    // default, because a formatter touching a whole function shouldn't
+    // bury the three lines that actually changed.
+    const std::string& get_diff_layout() const;
+    void set_diff_layout(const std::string& layout);
+    const std::string& get_diff_colors() const;
+    void set_diff_colors(const std::string& colors);
+    bool get_diff_hide_whitespace() const;
+    void set_diff_hide_whitespace(bool on);
     bool get_changed_file_rows() const;
     void set_changed_file_rows(bool on);
     bool get_send_chords() const;
@@ -431,6 +449,11 @@ struct Settings {
     // they switch it on.
     bool get_pin_prompt_at_top() const;
     void set_pin_prompt_at_top(bool on);  // auto-persists
+    // Mask email and IP addresses on screen, for sharing it. Display
+    // only: copy, export and sends carry the real text. Keys mask
+    // whether this is on or not.
+    bool get_broadcast_mode() const;
+    void set_broadcast_mode(bool on);  // auto-persists
     bool get_jump_to_latest() const;
     void set_jump_to_latest(bool on);  // auto-persists
     bool get_show_minimap() const;
@@ -867,6 +890,12 @@ struct Settings {
     // the one chord held while the app is in the background.
     bool get_capture_hotkey_enabled() const;
     void set_capture_hotkey_enabled(bool on);
+    // "Include app text": the capture also stages the window's accessibility
+    // text as a text file (ui/screen_capture.h). Off by default, separately:
+    // it needs the Accessibility grant the pixels don't, and field contents
+    // are a bigger thing to send than a picture of them.
+    bool get_capture_app_text() const;
+    void set_capture_app_text(bool on);
 
     // Open diff links in the app's Companion rather than the browser. A
     // stored choice wins either way; a reader who never chose gets the
@@ -1021,6 +1050,21 @@ struct Settings {
     bool get_compress_runs() const;
     void set_compress_runs(bool on);
 
+    // How much of a transcript this device draws (ui/transcript_display.h).
+    // All of these stay on this Mac: how quiet a transcript should be is a
+    // fact about the screen it's read on, and there's no project model to
+    // hang a narrower streaming choice on yet.
+    const std::string& get_tool_calls_in_chat() const;
+    void set_tool_calls_in_chat(const std::string& mode);
+    const std::string& get_response_streaming() const;
+    void set_response_streaming(const std::string& mode);
+    bool get_fold_background_updates() const;
+    void set_fold_background_updates(bool on);
+    bool get_render_math() const;
+    void set_render_math(bool on);
+    bool get_open_at_last_message() const;
+    void set_open_at_last_message(bool on);
+
     // Memory backend: "traditional" (default) or "hindsight".
     const std::string& get_memory_backend() const;
     void set_memory_backend(
@@ -1064,6 +1108,12 @@ struct Settings {
     void set_global_enabled(hanabi::globals::Slot slot, bool on);
     hanabi::globals::Requests get_global_requests() const;
     std::uint64_t shortcut_revision() const;
+    // The reader's contextual rules that survived loading, and one
+    // warning for each that didn't (keybindings.h). The file's own
+    // spelling is what gets saved back, bad entries included: a rule
+    // the app couldn't read is still the reader's to fix.
+    const std::vector<hanabi::keybindings::Rule>& keybinding_rules() const;
+    const std::vector<std::string>& keybinding_warnings() const;
     std::uint64_t font_revision() const;
 
     // ── Backend-sync bookkeeping. Any preference change flips settings_dirty_;
@@ -1128,6 +1178,9 @@ struct Settings {
     std::map<std::string, bool> experiments_;
     bool changed_file_rows_ = true;
     bool diff_cards_ = true;
+    std::string diff_layout_ = "stacked";
+    std::string diff_colors_ = "red_green";
+    bool diff_hide_whitespace_ = true;
     std::map<std::string, std::string> triage_bindings_;
     std::map<std::string, bool> triage_enabled_;
     double text_scale_ = 1.0;
@@ -1138,6 +1191,7 @@ struct Settings {
     int pane_ring_strength_ = hanabi::kPaneRingStrengthDefaultPercent;
     bool load_earlier_automatically_ = true;
     bool pin_prompt_at_top_ = false;
+    bool broadcast_mode_ = false;
     bool jump_to_latest_ = true;
     bool show_minimap_ = true;
     std::string minimap_hidden_marks_;
@@ -1251,6 +1305,7 @@ struct Settings {
     int visual_migration_ = 1;
     int account_autocompact_ = 0;
     bool capture_hotkey_enabled_ = false;
+    bool capture_app_text_ = false;
     bool native_diffs_ = false;
     bool native_diffs_chosen_ = false;
     bool tasks_in_companion_ = true;
@@ -1285,6 +1340,11 @@ struct Settings {
     bool show_reasoning_ = true;
     bool fold_long_messages_ = false;  // the reference shows a long reply whole
     bool compress_runs_ = true;
+    std::string tool_calls_in_chat_ = "show_all";
+    std::string response_streaming_ = "live";
+    bool fold_background_updates_ = false;
+    bool render_math_ = true;  // what Hanabi has always drawn
+    bool open_at_last_message_ = false;
     int quiet_start_minutes_ = 0;
     int quiet_end_minutes_ = 0;
     std::string memory_backend_ = "traditional";
@@ -1300,6 +1360,10 @@ struct Settings {
                hanabi::globals::kSlotCount>
         custom_globals_{};
     std::array<bool, hanabi::globals::kSlotCount> global_off_{};
+    std::string quit_mode_;
+    std::string keybindings_json_;
+    std::vector<hanabi::keybindings::Rule> keybinding_rules_;
+    std::vector<std::string> keybinding_warnings_;
     std::uint64_t shortcut_revision_ = 0;
     std::uint64_t read_revision_ = 0;
     std::uint64_t font_revision_ = 0;
