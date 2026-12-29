@@ -256,16 +256,33 @@ static void test_archive_current_conversation_ships_without_a_key() {
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{E, 0}, bindings).ok);
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{W, CommandModifier},
                     bindings).ok);
-    // Archive and Report a Bug ship unassigned as the reference has them;
-    // About and the Companion pair have no chord to copy, the search panel
-    // gave Cmd+Shift+F to Capture, neither board nor the welcome tour earned a chord,
-    // the web panel is disabled until somebody configures one, and mark
-    // read or unread waits for a reader who triages by key.
+    // The commands that ship without a key, named rather than counted.
+    // A spelled-out total is wrong the day a command lands beside it,
+    // and it says nothing about which command lost its chord; the list
+    // is the claim, and the tally only has to agree with it. Why each
+    // one waits is written beside its command in shortcuts.h.
+    const Command shipsWithoutKey[] = {
+        Command::ArchiveCurrentConversation,
+        Command::ReportBug,
+        Command::SearchThreads,
+        Command::About,
+        Command::ToggleCompanion,
+        Command::DockCompanion,
+        Command::CatchUp,
+        Command::LiveAgents,
+        Command::OpenWelcome,
+        Command::ToggleThreadRead,
+        Command::ToggleWebPanel,
+    };
     int unassigned = 0;
     for (const auto& item : kDefinitions)
         if (unassigned_by_default(item.command)) ++unassigned;
-    CHECK(unassigned == 11);
-    CHECK(unassigned_by_default(Command::ReportBug));
+    int named = 0;
+    for (const Command command : shipsWithoutKey) {
+        ++named;
+        CHECK(unassigned_by_default(command));
+    }
+    CHECK(unassigned == named);
 }
 
 static void test_workspace_slots_name_their_position() {
