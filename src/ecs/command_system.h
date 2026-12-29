@@ -440,6 +440,29 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
         case Command::NextConversation: step_conversation(app, 1, false); break;
         case Command::PreviousUnread: step_conversation(app, -1, true); break;
         case Command::NextUnread: step_conversation(app, 1, true); break;
+        case Command::CycleHost: {
+            if (app.nodeRoster.empty()) break;
+            // One machine at a time is what cycling means, so a draft with
+            // several staged nodes lands on the one after its first. The
+            // picker is still where several are chosen.
+            int at = -1;
+            for (int i = 0; i < static_cast<int>(app.nodeRoster.size()); ++i)
+                if (app.nodeRoster[static_cast<std::size_t>(i)].id == app.pendingNodeId)
+                    at = i;
+            const int next = at + 1;
+            if (next >= static_cast<int>(app.nodeRoster.size())) {
+                app.pendingNodeId.clear();
+                app.pendingNodeIds.clear();
+                app.raise_toast("New threads will pick a machine automatically", "",
+                                AppComponent::ToastUndo::None);
+            } else {
+                app.pendingNodeId = app.nodeRoster[static_cast<std::size_t>(next)].id;
+                app.pendingNodeIds = {app.pendingNodeId};
+                app.raise_toast("New threads will run on " + app.pendingNodeId, "",
+                                AppComponent::ToastUndo::None);
+            }
+            break;
+        }
         case Command::ToggleCompanion:
             if (!conversation_on_screen(app).empty())
                 app.companionRosterOpen = !app.companionRosterOpen;
@@ -525,29 +548,6 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             if (!panels.empty())
                 model::request_open_web_tab(app,
                                             model::web_entrance_tab_id(panels.front()));
-            break;
-        }
-        case Command::CycleHost: {
-            if (app.nodeRoster.empty()) break;
-            // One machine at a time is what cycling means, so a draft with
-            // several staged nodes lands on the one after its first. The
-            // picker is still where several are chosen.
-            int at = -1;
-            for (int i = 0; i < static_cast<int>(app.nodeRoster.size()); ++i)
-                if (app.nodeRoster[static_cast<std::size_t>(i)].id == app.pendingNodeId)
-                    at = i;
-            const int next = at + 1;
-            if (next >= static_cast<int>(app.nodeRoster.size())) {
-                app.pendingNodeId.clear();
-                app.pendingNodeIds.clear();
-                app.raise_toast("New threads will pick a machine automatically", "",
-                                AppComponent::ToastUndo::None);
-            } else {
-                app.pendingNodeId = app.nodeRoster[static_cast<std::size_t>(next)].id;
-                app.pendingNodeIds = {app.pendingNodeId};
-                app.raise_toast("New threads will run on " + app.pendingNodeId, "",
-                                AppComponent::ToastUndo::None);
-            }
             break;
         }
         case Command::Count:
