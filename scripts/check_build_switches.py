@@ -47,7 +47,11 @@ VARIANTS = {
                           # The prelude precompiles httplib for those three,
                           # and httplib's types change shape with the define,
                           # so the precompiled copy has to state it too.
-                          "src/api/http_prelude.h"},
+                          "src/api/http_prelude.h",
+                          # The licenses pane credits OpenSSL only in a
+                          # build that links it, which is this define's
+                          # whole question.
+                          "src/core/bundled_licenses.h"},
     "AFTER_HOURS_ENABLE_E2E_TESTING": {
         "src/api/issue_runner.h",
         # A live backend switch must not replace the harness's fake filer.
