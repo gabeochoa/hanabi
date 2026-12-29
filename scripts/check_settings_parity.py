@@ -70,6 +70,7 @@ CLASS = {
     "pane_ring_strength": ("settings", "pane_ring_strength"),
     "text_scale": ("settings", "text_size"),
     "transcript_width_choice": ("settings", "transcript_width"),
+    "html_preview_width": ("settings", "html_preview_width"),
     "context_detail": ("settings", "context_detail"),
     "disclosure_chips_open": ("settings", "disclosure_chips"),
     "chip_subagents": ("settings", "chip_subagents"),

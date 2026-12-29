@@ -1,6 +1,5 @@
-# A PDF, a video, a database and a page: all four arrive coerced to
-# octet-stream, all four used to be a dead end, and none of them is faked
-# now. Each says what it is and offers the download, the save and the web
+# A PDF, a video and a database arrive coerced to octet-stream and still
+# aren't faked. The page beside them draws now, in the sandboxed preview. Each says what it is and offers the download, the save and the web
 # app. The download's bytes are compared to the fixture's, because a toast
 # only says the app thinks it worked.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":["t1"],"active_tab":"t1","theme":"dark"}
@@ -22,7 +21,8 @@ key ESCAPE
 wait_frames 6
 click_text "page.html"
 expect_text_drawn "an HTML page" within=120
-expect_text "doesn't draw HTML artifacts"
+expect_text "Scripts off, no network, no files."
+assert_ui html_preview hidden=false
 key ESCAPE
 wait_frames 6
 click_text "shadow.db"

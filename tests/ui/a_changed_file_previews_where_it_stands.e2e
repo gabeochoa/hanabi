@@ -1,0 +1,70 @@
+# The renderers artifacts already had, applied to the files a conversation
+# wrote, plus the two it didn't: a Mermaid flowchart draws as nodes and
+# edges with its source under it, a notebook and a table keep their existing
+# renderings, and an HTML page stands in the sandboxed room whose Find counts
+# the page's visible words. Headless, no page view exists, so this script
+# holds the room and the tally; the windowed proof holds the page itself.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_CHANGES_DEMO=previews HANABI_OPEN=t1
+require_thread t1
+wait_frames 10
+expect_text "6 files"
+click_ui composer_changes
+wait_frames 10
+expect_text "reconcile-flow.mmd"
+click_ui changes_file_3
+wait_frames 10
+click_ui changes_preview
+wait_frames 14
+assert_ui diagram_canvas hidden=false
+expect_text "a Mermaid flowchart"
+expect_text "Source"
+expect_text "flowchart TD"
+expect_a11y "Flowchart: Harvest ledger leads to Every account matches?; Every account matches? leads to Release the batch (yes); Every account matches? leads to Inspect the rain credits (no); Inspect the rain credits leads to Fix the rounding; Fix the rounding leads to Every account matches?; Release the batch leads to Done"
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_preview
+click_ui composer_changes
+wait_frames 10
+click_ui changes_file_2
+wait_frames 10
+click_ui changes_preview
+wait_frames 14
+expect_text_drawn "Shadow run, in numbers" within=120
+expect_text "In [1]"
+key ESCAPE
+wait_frames 8
+click_ui composer_changes
+wait_frames 10
+click_ui changes_file_0
+wait_frames 10
+click_ui changes_preview
+wait_frames 14
+assert_ui csv_header hidden=false
+key ESCAPE
+wait_frames 8
+click_ui composer_changes
+wait_frames 10
+click_ui changes_file_1
+wait_frames 10
+click_ui changes_preview
+wait_frames 14
+assert_ui html_preview hidden=false
+expect_text "Scripts off, no network, no files."
+key CMD+F
+wait_frames 10
+click_ui artifact_find_input
+wait_frames 4
+set_clipboard rain credit
+key CMD+V
+wait_frames 14
+expect_text "1 of 5"
+key ENTER
+wait_frames 10
+expect_text "2 of 5"
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_find_bar
+key ESCAPE
+wait_frames 8
+expect_no_ui artifact_preview

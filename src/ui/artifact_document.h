@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "../../vendor/nlohmann/json.hpp"
+#include "file_preview.h"
 
 namespace hanabi::artifact_document {
 
@@ -43,7 +44,9 @@ enum class Kind {
     Decision,
     Csv,
     Archive,
-    Web,    // HTML, XHTML and SVG: a page, not a document this app draws
+    Diagram,
+    Font,
+    Web,    // HTML, XHTML and SVG, drawn in the sandboxed page view
     Pdf,
     Video,
     Binary,
@@ -124,16 +127,22 @@ struct Document {
     std::vector<NotebookCell> cells;
     std::optional<Decision> decision;
     std::vector<std::string> hex;
+    std::optional<file_preview::Diagram> diagram;
+    std::optional<file_preview::FontInfo> font;
+    std::string web_text;      // the page's visible words, kept for Find
+    bool web_too_big = false;  // past the page view's cap: exits, not a hang
     std::string note;          // a cap that bit, said plainly; empty when none did
 
     bool paged() const {
         return kind == Kind::Markdown || kind == Kind::Text || kind == Kind::Code;
     }
-    // A card with exits rather than a rendering: plugin views aren't a browser,
-    // no PDF reader and no video player, and it doesn't draw a fake.
+    // A card with exits rather than a rendering: no PDF reader and no video
+    // player, and it doesn't draw a fake. A page past the sandbox's cap
+    // joins them, because handing WebKit a 32 MB document to prove a point
+    // about previews would be its own bug.
     bool exit_card() const {
-        return kind == Kind::Binary || kind == Kind::Web || kind == Kind::Pdf ||
-               kind == Kind::Video || kind == Kind::Audio;
+        return kind == Kind::Binary || kind == Kind::Pdf || kind == Kind::Video ||
+               kind == Kind::Audio || (kind == Kind::Web && web_too_big);
     }
 };
 
@@ -361,6 +370,8 @@ inline std::optional<Signature> signature(std::string_view b) {
     if (starts(b, std::string_view("\x00\x61\x73\x6D", 4))) return Signature{Kind::Binary, "a WebAssembly module"};
     if (starts(b, "SQLite format 3")) return Signature{Kind::Binary, "a SQLite database"};
     if (starts(b, "PAR1")) return Signature{Kind::Binary, "a Parquet file"};
+    if (starts(b, "wOFF") || starts(b, "wOF2"))
+        return Signature{Kind::Binary, "a web font this app can't unpack"};
     return std::nullopt;
 }
 
@@ -746,6 +757,12 @@ inline Document from_bytes(std::string_view bytes, std::string_view media_type,
     Document doc;
     const std::string ext = extension(file);
     const std::string media = lower(media_type);
+    if (auto font = file_preview::parse_font(bytes)) {
+        doc.kind = Kind::Font;
+        doc.what = font->format + " font";
+        doc.font = std::move(*font);
+        return doc;
+    }
     if (const auto sig = signature(bytes)) {
         doc.kind = sig->kind;
         doc.what = sig->what;
@@ -788,7 +805,32 @@ inline Document from_bytes(std::string_view bytes, std::string_view media_type,
         doc.what = lower(body.substr(0, 4096)).find("<svg") != std::string::npos
                        ? "an SVG image"
                        : "an HTML page";
-        doc.hex = hex_lines(bytes);
+        // The words are read here, once, off the same bytes the page view
+        // gets. Find counts them without asking the page anything, which
+        // matters because the page runs no script to answer with.
+        doc.web_text = file_preview::html_text(doc.text);
+        doc.web_too_big = bytes.size() > file_preview::kHtmlPreviewCap;
+        if (doc.web_too_big) doc.hex = hex_lines(bytes);
+        return doc;
+    }
+    if (ext == "mmd" || ext == "mermaid" || media == "text/vnd.mermaid") {
+        if (auto diagram = file_preview::parse_diagram(doc.text)) {
+            doc.kind = Kind::Diagram;
+            doc.what = diagram->kind == file_preview::DiagramKind::Sequence
+                           ? "a Mermaid sequence diagram"
+                           : "a Mermaid flowchart";
+            doc.note = diagram->note;
+            doc.diagram = std::move(*diagram);
+            return doc;
+        }
+        // A diagram family this reader can't draw stays its source, named
+        // honestly, rather than becoming boxes it never described.
+        doc.kind = Kind::Code;
+        doc.what = file_preview::looks_like_diagram(doc.text)
+                       ? "Mermaid source this app can't draw yet"
+                       : "text in a Mermaid file";
+        doc.language = "Mermaid";
+        doc.pages = paginate(doc.text, false);
         return doc;
     }
     // JSON, and the two things that live inside it. The parse is the test:

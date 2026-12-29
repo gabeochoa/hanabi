@@ -2420,7 +2420,7 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
         ComponentConfig{}
             .with_label(file->path + "   " +
                         api::changes::counts(file->additions(), file->deletions()))
-            .with_size(ComponentSize{pixels(kPopW - 20.0f - 70.0f - (wholeKnown ? 110.0f : 0.0f)),
+            .with_size(ComponentSize{pixels(kPopW - 20.0f - 70.0f - (wholeKnown ? 196.0f : 0.0f)),
                                      pixels(24)})
             .with_margin(Margin{.left = pixels(8)})
             .with_transparent_bg()
@@ -2445,6 +2445,42 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             app.changesShowWhole = !app.changesShowWhole;
             app.changesStayOpen = true;
         });
+        // The renderers artifacts already have, applied to the file where
+        // it stands. Only a file whose whole text is known exactly gets
+        // the button: an edit without its file is a diff, and previewing a
+        // reconstruction nobody can check would be worse than no preview.
+        auto preview = button(ctx, mk(bar.ent(), 4),
+            ComponentConfig{}
+                .with_label("Preview")
+                .with_size(ComponentSize{pixels(78), pixels(24)})
+                .with_margin(Margin{.left = pixels(8)})
+                .with_transparent_bg()
+                .with_border(theme::border_raised(), pixels(1.0f))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("changes_preview"));
+        hanabi::a11y::set_name(preview.ent(), "Preview " + file->name());
+        hanabi::ui::act_on_press(
+            preview,
+            [&app, held = std::make_shared<const std::string>(whole), key = file->key,
+             path = file->path, name = file->name()] {
+                app.changesPopoverOpen = false;
+                app.changesStayOpen = false;
+                app.viewerImagePath =
+                    "inline:" + std::to_string(std::hash<std::string>{}(key + *held));
+                app.viewerImageName = name;
+                app.viewerPreviewKind = "document";
+                app.viewerPreviewBytes = held->size();
+                app.viewerArtifact = api::ArtifactRef{};
+                app.viewerSessionId.clear();
+                app.viewerWebUrl.clear();
+                app.viewerTruncated = false;
+                app.viewerInlineBytes = *held;
+                app.viewerInlinePath = path;
+                app.viewerFindOpen = false;
+            });
     }
     for (int i = 0; i < drawnLines; ++i) {
         const Shown& l = shown[static_cast<std::size_t>(i)];

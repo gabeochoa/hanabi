@@ -85,9 +85,12 @@ allowed to cache won't be in a local export.
 Native rendering is the default because conversation content shouldn't need a
 browser to become readable. The companion reads tracker diffs, tasks, and
 projects as structured native data when the configured backend offers those
-routes. Artifact previews draw the document kinds Hanabi understands. HTML,
-PDF, and video get honest exits to a browser or a download rather than a fake
-preview.
+routes. Artifact previews draw the document kinds Hanabi understands, and
+the same renderers open a file the conversation wrote, right where the
+changed-files panel lists it. Mermaid flowcharts and sequence diagrams draw
+natively, fonts draw their own specimen, and an HTML page previews with its
+scripts off and no network. PDF and video still get honest exits to a
+browser or a download rather than a fake preview.
 
 Plugins are the deliberate exception. Somebody can configure a store by URL,
 search its catalog, read a detail page, and consent to a closed list of

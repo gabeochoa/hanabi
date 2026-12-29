@@ -8,7 +8,7 @@ hover_ui settings_pane_scroll
 wait_frames 2
 # The grid is far below the fold in the grouped form, and it rings the live
 # preset rather than naming it in the row, so the store says which is up.
-scroll_wheel 0 -35
+scroll_wheel 0 -40
 wait_frames 8
 assert_ui settings_palette_dark text="Night" hidden=false
 expect_theme dark
@@ -29,7 +29,7 @@ hover_ui settings_pane_scroll
 wait_frames 2
 scroll_wheel 0 900
 wait_frames 8
-scroll_wheel 0 -35
+scroll_wheel 0 -40
 wait_frames 8
 expect_theme win95
 click_ui settings_palette_dark

@@ -891,6 +891,14 @@ static void test_transcript_width_default_and_choice() {
     s.set_transcript_width("comfortable");
     CHECK(s.load_save_file());
     CHECK(s.get_transcript_width() == "comfortable");
+    // A page gets its own width, wide by default, and a word nobody offered
+    // doesn't strand the preview.
+    CHECK(s.get_html_preview_width() == "wide");
+    s.set_html_preview_width("chat");
+    CHECK(s.load_save_file());
+    CHECK(s.get_html_preview_width() == "chat");
+    load(R"({"html_preview_width":"enormous"})");
+    CHECK(s.get_html_preview_width() == "wide");
     load(R"({})");
 }
 

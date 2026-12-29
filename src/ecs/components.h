@@ -1612,6 +1612,13 @@ struct AppComponent : public afterhours::BaseComponent {
     api::ArtifactRef viewerArtifact;
     std::string viewerWebUrl;
     bool viewerTruncated = false;
+    // A file the conversation itself wrote, previewed from the exact text
+    // the transcript last left it with. It never goes to a temporary file:
+    // the viewer reads these bytes, and only an explicit Save or Download
+    // writes them anywhere. The key stands in viewerImagePath so every
+    // surface that asks whether a file is open gets the same answer.
+    std::string viewerInlineBytes;
+    std::string viewerInlinePath;  // the file's own path, for typing it
     // Rows a reader has asked for (artifact_policy.h). The Companion's
     // showing tab is what opens when the bytes land.
     std::set<std::string> artifactWanted;

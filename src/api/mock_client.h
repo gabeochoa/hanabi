@@ -2791,6 +2791,11 @@ class MockClient : public Client {
             {"art-pdf", kArtifactDemoPdf, "application/octet-stream", "paper.pdf"},
             {"art-video", kArtifactDemoVideo, "application/octet-stream", "demo.mp4"},
             {"art-db", kArtifactDemoDb, "application/octet-stream", "shadow.db"},
+            // The app's own bundled face, under the type a server coerces a
+            // font to. A second copy in the fixtures would drift from the
+            // file the app actually ships.
+            {"art-font", kArtifactDemoFont, "application/octet-stream",
+             "AtkinsonHyperlegible-Regular.ttf"},
             {"art-long", "", "text/plain", "long-report.md"},
             {"art-big", "", "text/plain", "big-report.md"},
         };
@@ -3221,6 +3226,8 @@ class MockClient : public Client {
     static constexpr const char* kArtifactDemoPdf = "tests/fixtures/artifacts/paper.pdf";
     static constexpr const char* kArtifactDemoVideo = "tests/fixtures/artifacts/demo.mp4";
     static constexpr const char* kArtifactDemoDb = "tests/fixtures/artifacts/shadow.db";
+    static constexpr const char* kArtifactDemoFont =
+        "resources/fonts/AtkinsonHyperlegible-Regular.ttf";
 
     static std::uint64_t file_size_or_zero(const char* path) {
         FILE* f = std::fopen(path, "rb");
@@ -4235,7 +4242,7 @@ class MockClient : public Client {
                 // shouldn't start with 420 points of chart. Their rows are
                 // unresolved, so opening one runs the real fetch.
                 const bool documents = mode == "report" || mode == "data" || mode == "exits" ||
-                                       mode == "long" || mode == "big";
+                                       mode == "long" || mode == "big" || mode == "previews";
                 if (!documents) {
                     s.messages.push_back(std::move(chart));
                     s.messages.push_back(std::move(clip));
@@ -4258,6 +4265,8 @@ class MockClient : public Client {
                     add("m8", "art-json", mins_ago(8));
                     add("m9", "art-notebook", mins_ago(7));
                     add("m10", "art-decision", mins_ago(6));
+                } else if (mode == "previews") {
+                    add("m8", "art-font", mins_ago(8));
                 } else if (mode == "exits") {
                     add("m8", "art-pdf", mins_ago(8));
                     add("m9", "art-video", mins_ago(7));
@@ -4343,6 +4352,41 @@ class MockClient : public Client {
                      {"old_string", "a"},
                      {"new_string", "b"}},
                     "failed"));
+                // "previews" writes the files a reader would actually want
+                // to look at where they stand: a diagram, a notebook, a page
+                // whose script must stay silent, and a table the existing
+                // renderer already drew for artifacts. Their bytes are the
+                // fixture files, read here so the two can't drift.
+                if (std::string(std::getenv("HANABI_CHANGES_DEMO")) == "previews") {
+                    const auto fixture = [](const char* path) {
+                        FILE* in = std::fopen(path, "rb");
+                        if (!in) return std::string();
+                        std::string bytes;
+                        char buf[8192];
+                        for (std::size_t n; (n = std::fread(buf, 1, sizeof buf, in)) > 0;)
+                            bytes.append(buf, n);
+                        std::fclose(in);
+                        return bytes;
+                    };
+                    const struct {
+                        const char* id;
+                        const char* path;
+                        const char* fixture;
+                    } written[] = {
+                        {"c5", "docs/reconcile-flow.mmd",
+                         "tests/fixtures/artifacts/reconcile-flow.mmd"},
+                        {"c6", "notebooks/analysis.ipynb",
+                         "tests/fixtures/artifacts/analysis.ipynb"},
+                        {"c7", "reports/harvest.html",
+                         "tests/fixtures/artifacts/harvest.html"},
+                        {"c8", "data/rows.csv", "tests/fixtures/artifacts/rows.csv"},
+                    };
+                    for (const auto& w : written)
+                        if (const std::string bytes = fixture(w.fixture); !bytes.empty())
+                            s.messages.push_back(call(
+                                w.id, "write",
+                                {{"path", w.path}, {"content", bytes}}, "completed"));
+                }
             }
             if (std::getenv("HANABI_COMPACT_DEMO") != nullptr) {
                 Message c;

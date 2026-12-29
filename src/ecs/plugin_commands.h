@@ -32,7 +32,10 @@ struct HandlePluginCommands
         const bool mounts = cmd.is("expect_web_mounts");
         const bool widget = cmd.is("expect_chat_widget");
         const bool widget_eval = cmd.is("chat_widget_eval");
-        if (!expect && !storage && !eval && !panel && !mounts && !widget && !widget_eval) return;
+        const bool html_preview = cmd.is("expect_html_preview");
+        if (!expect && !storage && !eval && !panel && !mounts && !widget && !widget_eval &&
+            !html_preview)
+            return;
         const ecs::AppComponent* app = app_component();
         // A count carries nothing about a page, and a backend switch is
         // exactly what a script needs it across. Everything that reads or
@@ -50,6 +53,40 @@ struct HandlePluginCommands
                 return;
             }
             cmd.consume();
+            return;
+        }
+        if (html_preview) {
+            // expect_html_preview [gone] [find=1]: the script-off page view
+            // really loaded in a real window, or really went away when the
+            // file closed. `find=1` also asks WebKit's own finder to have
+            // highlighted a match.
+            const auto state = hanabi::plugins::native::html_preview_state();
+            bool gone = false, wantFind = false;
+            for (const std::string& arg : cmd.args) {
+                if (arg == "gone") gone = true;
+                else if (arg == "find=1") wantFind = true;
+            }
+            const bool ok = gone ? !state.mounted
+                                 : state.mounted && state.loaded && state.visible &&
+                                       state.w > 100 && state.h > 80 &&
+                                       (!wantFind || state.find_found);
+            if (ok) {
+                std::printf("[html-preview-proof] mounted=%d loaded=%d visible=%d "
+                            "find=%d blocked=%llu frame=%.0f,%.0f,%.0fx%.0f\n",
+                            state.mounted ? 1 : 0, state.loaded ? 1 : 0,
+                            state.visible ? 1 : 0, state.find_found ? 1 : 0,
+                            static_cast<unsigned long long>(state.blocked), state.x,
+                            state.y, state.w, state.h);
+                std::fflush(stdout);
+                cmd.consume();
+                return;
+            }
+            if (within::budget_open(e.id, cmd)) { cmd.retry(); return; }
+            within::fail_terminal(
+                cmd, std::format("expect_html_preview: mounted={} loaded={} visible={} "
+                                 "find={} blocked={} {:.0f}x{:.0f}",
+                                 state.mounted, state.loaded, state.visible,
+                                 state.find_found, state.blocked, state.w, state.h));
             return;
         }
         if (widget) {
