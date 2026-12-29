@@ -905,9 +905,11 @@ int native_a11y_perform_press(const char* name) {
     NSString* want = [NSString stringWithUTF8String:name];
     for (HanabiA11yElement* e in g_all) {
         if (![[e accessibilityLabel] isEqualToString:want]) continue;
-        // The protocol method answers NO for a control that cannot be pressed
-        // (not pressable, disabled, or unbound), which is the same reading the
-        // old action-name list gave.
+        // Only a pressable element implements the protocol method, and
+        // AppKit's own answer on anything else is an exception rather
+        // than a refusal. A disabled or unbound pressable still
+        // answers NO for itself.
+        if (!e.hanabiPressable) return 0;
         return [e accessibilityPerformPress] ? 1 : 0;
     }
     return 0;
