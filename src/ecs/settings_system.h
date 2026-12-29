@@ -791,6 +791,44 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         menubar_set_shortcut_recording(-1);
     }
 
+
+    // The reader's contextual rules, as loaded: each rule that
+    // survived, then one line for each that didn't. Editing lives in
+    // settings.json (docs/KEYBINDINGS.md); this is where the app says
+    // what it made of the file, so a dropped rule is visible somewhere
+    // steadier than a toast.
+    void render_keybinding_rules(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app) {
+        (void)app;
+        const auto& rules = Settings::get().keybinding_rules();
+        const auto& warnings = Settings::get().keybinding_warnings();
+        Entity& card = form_card(ctx, parent, 960, "Keybinding rules");
+        // Always here, rules or not: it's the one chord with no menu
+        // row, and the only pointer to the rules file in the app.
+        help_line(ctx, card, 959,
+                  "Shift F10 opens the menu for the row the keyboard is on. "
+                  "Rules in settings.json can give a chord a different "
+                  "command by focus; docs/KEYBINDINGS.md has the format.",
+                  "settings_keybinding_intro");
+        int id = 961;
+        const auto& commands = hanabi::keybindings::all_commands();
+        for (const auto& rule : rules) {
+            const auto* command =
+                hanabi::keybindings::find_command(commands, rule.command);
+            std::string line = hanabi::shortcuts::display(rule.chord) + "  \xc2\xb7  " +
+                               (command != nullptr ? command->title : rule.command);
+            if (!rule.when.source.empty()) line += "  when " + rule.when.source;
+            const int at = id++;
+            help_line(ctx, card, at, line,
+                      "settings_keybinding_rule_" + std::to_string(at));
+        }
+        for (const auto& warning : warnings) {
+            const int at = id++;
+            help_line(ctx, card, at, warning,
+                      "settings_keybinding_warning_" + std::to_string(at));
+        }
+    }
+
     void render_shortcut_rows(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app);
 
@@ -814,6 +852,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             return;
         }
         if (pane == cat::Pane::Shortcuts) {
+            render_keybinding_rules(ctx, parent, app);
             render_global_rows(ctx, parent, app);
             render_shortcut_rows(ctx, parent, app);
             render_triage_rows(ctx, parent, app, dt_);
@@ -2363,11 +2402,20 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_confirm_quit_row(UIContext<InputAction>& ctx, Entity& parent,
                                  AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 198, "Ask before quitting with Cmd+Q",
-                 "settings_confirm_quit");
-        const bool on = Settings::get().get_confirm_quit();
-        real_switch(ctx, parent, 199, on, "settings_confirm_quit",
-                    [](bool v) { Settings::get().set_confirm_quit(v); });
+        row_name(ctx, parent, 198, "Quit with Cmd+Q", "settings_confirm_quit");
+        using Mode = hanabi::quit_confirmation::Mode;
+        const Mode mode = Settings::get().get_quit_mode();
+        real_segmented(ctx, parent, 199, {"Ask", "Direct", "Hold", "Press twice"},
+                       mode == Mode::Ask ? 0 : mode == Mode::Direct ? 1
+                                           : mode == Mode::Hold ? 2 : 3,
+                       "settings_quit_mode",
+                       [](int idx) {
+                           Settings::get().set_quit_mode(
+                               idx == 0 ? Mode::Ask : idx == 1 ? Mode::Direct
+                                                  : idx == 2 ? Mode::Hold
+                                                             : Mode::DoublePress);
+                       },
+                       {"ask", "direct", "hold", "double"});
     }
 
     // Diff links: the browser by default; on, the app's Companion.

@@ -177,6 +177,7 @@ bool Settings::load_save_file_from_disk() {
         seen_welcome_ = j.value("seen_welcome", true);
         preview_tabs_ = j.value("preview_tabs", preview_tabs_);
         confirm_quit_ = j.value("confirm_quit", confirm_quit_);
+        quit_mode_ = j.value("quit_shortcut_mode", std::string());
         escape_stops_ = j.value("escape_stops", escape_stops_);
         inbox_triage_ = j.value("inbox_triage", inbox_triage_);
         send_chords_ = j.value("send_chords", send_chords_);
@@ -487,6 +488,39 @@ bool Settings::load_save_file_from_disk() {
                         *parsed;
             }
         }
+        keybinding_rules_.clear();
+        keybinding_warnings_.clear();
+        keybindings_json_.clear();
+        if (j.contains("keybindings")) {
+            keybindings_json_ = j["keybindings"].dump();
+            if (!j["keybindings"].is_array()) {
+                keybinding_warnings_.push_back(
+                    "Keybindings were ignored: they need to be a list of rules.");
+            } else {
+                std::vector<hanabi::keybindings::RawRule> raw;
+                for (const auto& entry : j["keybindings"]) {
+                    hanabi::keybindings::RawRule rule;
+                    if (!entry.is_object())
+                        rule.problem = "it isn't an object with a key and a command.";
+                    else if (!entry.contains("key") || !entry["key"].is_string() ||
+                             !entry.contains("command") ||
+                             !entry["command"].is_string())
+                        rule.problem = "it needs a key and a command, both written out.";
+                    else if (entry.contains("when") && !entry["when"].is_string())
+                        rule.problem = "its when clause needs to be written out.";
+                    else {
+                        rule.key = entry["key"].get<std::string>();
+                        rule.command = entry["command"].get<std::string>();
+                        if (entry.contains("when"))
+                            rule.when = entry["when"].get<std::string>();
+                    }
+                    raw.push_back(std::move(rule));
+                }
+                auto loaded = hanabi::keybindings::load_reader_rules(raw);
+                keybinding_rules_ = std::move(loaded.rules);
+                keybinding_warnings_ = std::move(loaded.warnings);
+            }
+        }
         ++shortcut_revision_;
         open_tabs_.clear();
         if (j.contains("open_tabs") && j["open_tabs"].is_array()) {
@@ -699,6 +733,10 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["seen_welcome"] = seen_welcome_;
     j["preview_tabs"] = preview_tabs_;
     j["confirm_quit"] = confirm_quit_;
+    j["quit_shortcut_mode"] = std::string(
+        hanabi::quit_confirmation::mode_name(get_quit_mode()));
+    if (!keybindings_json_.empty())
+        j["keybindings"] = json::parse(keybindings_json_, nullptr, false);
     j["escape_stops"] = escape_stops_;
     j["inbox_triage"] = inbox_triage_;
     j["send_chords"] = send_chords_;
@@ -1277,8 +1315,22 @@ void Settings::set_preview_tabs(bool on) {
 
 bool Settings::get_confirm_quit() const { return confirm_quit_; }
 void Settings::set_confirm_quit(bool on) {
-    if (on == confirm_quit_) return;
-    confirm_quit_ = on;
+    // "Don't ask again" in the sheet lands here: that's the direct
+    // mode now, and saying so keeps the mode and the switch in step.
+    set_quit_mode(on ? hanabi::quit_confirmation::Mode::Ask
+                     : hanabi::quit_confirmation::Mode::Direct);
+}
+
+hanabi::quit_confirmation::Mode Settings::get_quit_mode() const {
+    return hanabi::quit_confirmation::mode_from(quit_mode_, confirm_quit_);
+}
+
+void Settings::set_quit_mode(hanabi::quit_confirmation::Mode mode) {
+    const std::string name(hanabi::quit_confirmation::mode_name(mode));
+    const bool confirm = mode == hanabi::quit_confirmation::Mode::Ask;
+    if (name == quit_mode_ && confirm == confirm_quit_) return;
+    quit_mode_ = name;
+    confirm_quit_ = confirm;
     request_save();
 }
 
@@ -2692,6 +2744,14 @@ void Settings::reset_shortcuts() {
 
 std::uint64_t Settings::shortcut_revision() const {
     return shortcut_revision_;
+}
+
+const std::vector<hanabi::keybindings::Rule>& Settings::keybinding_rules() const {
+    return keybinding_rules_;
+}
+
+const std::vector<std::string>& Settings::keybinding_warnings() const {
+    return keybinding_warnings_;
 }
 
 std::uint64_t Settings::font_revision() const { return font_revision_; }

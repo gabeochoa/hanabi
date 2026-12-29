@@ -7,6 +7,8 @@
 #include "message_index_limits.h"
 #include "transcript_cache_limits.h"
 #include "global_hotkeys.h"
+#include "keybindings.h"
+#include "quit_confirmation.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
 
@@ -336,6 +338,11 @@ struct Settings {
     void set_preview_tabs(bool on);  // auto-persists
     bool get_confirm_quit() const;
     void set_confirm_quit(bool on);
+    // What Cmd+Q does (quit_confirmation.h). The old confirm switch
+    // stays written alongside it, so a settings file this build saved
+    // still says something true to a build that only knows the switch.
+    hanabi::quit_confirmation::Mode get_quit_mode() const;
+    void set_quit_mode(hanabi::quit_confirmation::Mode mode);
     bool get_escape_stops() const;
     void set_escape_stops(bool on);
     bool get_diff_cards() const;
@@ -1021,6 +1028,12 @@ struct Settings {
     void set_global_enabled(hanabi::globals::Slot slot, bool on);
     hanabi::globals::Requests get_global_requests() const;
     std::uint64_t shortcut_revision() const;
+    // The reader's contextual rules that survived loading, and one
+    // warning for each that didn't (keybindings.h). The file's own
+    // spelling is what gets saved back, bad entries included: a rule
+    // the app couldn't read is still the reader's to fix.
+    const std::vector<hanabi::keybindings::Rule>& keybinding_rules() const;
+    const std::vector<std::string>& keybinding_warnings() const;
     std::uint64_t font_revision() const;
 
     // ── Backend-sync bookkeeping. Any preference change flips settings_dirty_;
@@ -1251,6 +1264,10 @@ struct Settings {
                hanabi::globals::kSlotCount>
         custom_globals_{};
     std::array<bool, hanabi::globals::kSlotCount> global_off_{};
+    std::string quit_mode_;
+    std::string keybindings_json_;
+    std::vector<hanabi::keybindings::Rule> keybinding_rules_;
+    std::vector<std::string> keybinding_warnings_;
     std::uint64_t shortcut_revision_ = 0;
     std::uint64_t read_revision_ = 0;
     std::uint64_t font_revision_ = 0;
