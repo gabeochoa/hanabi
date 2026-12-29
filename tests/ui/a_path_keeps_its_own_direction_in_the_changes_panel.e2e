@@ -1,0 +1,17 @@
+# The files an Arabic title is about, opened for real. A path is its
+# own field, so it runs left to right whatever its folders are named
+# in: the Hebrew folder reads properly inside its stretch and the
+# segments around it don't move, and the counts stay where the row
+# put them.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_BIDI_DEMO=1 HANABI_OPEN=rbdar HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+require_thread rbdar
+wait_frames 10
+click_ui composer_changes
+wait_frames 10
+expect_text "3 files changed"
+expect_text_left_of "docs/" "/login.md"
+expect_text "/session.cpp"
+expect_text "src/auth/login.cpp"
+key ESCAPE

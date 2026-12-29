@@ -7,7 +7,7 @@
 #include "system_prelude.h"
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
-#include "bidi_preview.h"
+#include "bidi_label.h"
 #include "main_pane_system.h"
 #include "../plugins/native_plugins.h"
 #include "../ui/title_emoji.h"
@@ -539,7 +539,7 @@ void MainPaneSystem::digest_card(UIContext<InputAction>& ctx, Entity& parent, in
     // ellipsizing (defect #4). Fall back to the old 40-char cap only when
     // the caller didn't pass a width (keeps other call sites unchanged).
     const std::string& title = card_title(s.title, cardWidthPx, titleFrac);
-    div(ctx, mk(top.ent(), 1),
+    bidi::label(ctx, mk(top.ent(), 1),
         ComponentConfig{}
             .with_label(title)
             .with_size(ComponentSize{percent(titleFrac), pixels(18)})
@@ -584,59 +584,17 @@ void MainPaneSystem::digest_card(UIContext<InputAction>& ctx, Entity& parent, in
     if (!sparseSub) {
         const theme::Color ink = emphasizeMeta ? theme::text_primary()
                                                : theme::text_secondary();
-        if (!bidi::needs_bidi(subLine)) {
-            div(ctx, mk(card.ent(), 2),
-                ComponentConfig(subLine)
-                    .with_size(ComponentSize{percent(1.0f), pixels(16)})
-                    .with_margin(Margin{.top = pixels(3), .right = pixels(0),
-                                        .bottom = pixels(0), .left = pixels(0)})
-                    .with_transparent_bg()
-                    .with_custom_text_color(ink)
-                    .with_font_size(theme::type::MD)
-                    .with_alignment(TextAlignment::Left)
-                    .with_roundness(0.0f)
-                    .with_debug_name("dc_sub"));
-        } else {
-            // The library reverses every word in a label holding Arabic
-            // and orders Hebrew not at all, so a mixed preview becomes a
-            // row of runs in visual order instead (ecs/bidi_preview.h).
-            // Each Arabic run is pure enough for the library's shaper to
-            // be right about it, which is the whole trick. The row keeps
-            // the label's box and clip, and the 5pt text inset becomes
-            // padding so the line still starts under the title.
-            auto row = div(ctx, mk(card.ent(), 2),
-                ComponentConfig{}
-                    .with_size(ComponentSize{percent(1.0f), pixels(16)})
-                    .with_flex_direction(FlexDirection::Row)
-                    .with_flex_wrap(FlexWrap::NoWrap)
-                    .with_align_items(AlignItems::Center)
-                    .with_margin(Margin{.top = pixels(3), .right = pixels(0),
-                                        .bottom = pixels(0), .left = pixels(0)})
-                    .with_padding(Padding{.left = pixels(5)})
-                    .with_transparent_bg()
-                    .with_overflow(Overflow::Hidden)
-                    .with_roundness(0.0f)
-                    .with_debug_name("dc_sub"));
-            hanabi::a11y::set_name(row.ent(), std::string(subLine),
-                                   hanabi::a11y::Role::None);
-            const auto& runs = bidi::preview_runs(subLine);
-            // A preview can alternate direction for thousands of
-            // characters and the row shows one clipped line of it, so
-            // the runs past a generous screenful aren't built.
-            const size_t shown = std::min<size_t>(runs.size(), 64);
-            for (size_t i = 0; i < shown; ++i)
-                div(ctx, mk(row.ent(), 1 + static_cast<int>(i)),
-                    ComponentConfig{}
-                        .with_label(runs[i].text)
-                        .with_size(ComponentSize{children(), pixels(16)})
-                        .with_text_inset(0.0f, 0.0f)
-                        .with_transparent_bg()
-                        .with_custom_text_color(ink)
-                        .with_font_size(theme::type::MD)
-                        .with_alignment(TextAlignment::Left)
-                        .with_roundness(0.0f)
-                        .with_debug_name("dc_sub_run"));
-        }
+        bidi::label(ctx, mk(card.ent(), 2),
+            ComponentConfig(subLine)
+                .with_size(ComponentSize{percent(1.0f), pixels(16)})
+                .with_margin(Margin{.top = pixels(3), .right = pixels(0),
+                                    .bottom = pixels(0), .left = pixels(0)})
+                .with_transparent_bg()
+                .with_custom_text_color(ink)
+                .with_font_size(theme::type::MD)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("dc_sub"));
     }
 }
 

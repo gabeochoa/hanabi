@@ -10,6 +10,7 @@
 #include "system_prelude.h"
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
+#include "bidi_label.h"
 #include "main_pane_system.h"
 
 namespace ecs {
@@ -1647,7 +1648,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
         // reference's click-the-card-to-mark-up; Issues iss-xxxx).
         if (thumb && image) app.open_markup(target, i, att.path);
 
-        div(ctx, mk(chip.ent(), 2),
+        bidi::label(ctx, mk(chip.ent(), 2),
             ComponentConfig{}
                 .with_label(att.name)
                 // Thumb, its gap, the remove control, and the chip's
@@ -1661,7 +1662,7 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name("attach_name_" + idx));
+                .with_debug_name("attach_name_" + idx), bidi::as_path());
 
         auto x = button(ctx, mk(chip.ent(), 3),
             ComponentConfig{}
@@ -2332,7 +2333,7 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
                 app.changesShowWhole = false;
                 app.changesStayOpen = true;
             });
-            div(ctx, mk(row.ent(), 2),
+            bidi::label(ctx, mk(row.ent(), 2),
                 ComponentConfig{}
                     .with_label(r.shown + (f.node.empty() ? std::string() : "   \xc2\xb7 " + f.node))
                     .with_size(ComponentSize{pixels(kPopW - 20.0f - 30.0f - 90.0f), pixels(18)})
@@ -2343,7 +2344,8 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f)
                     .with_render_layer(8)
-                    .with_debug_name("changes_path_" + std::to_string(r.index)));
+                    .with_debug_name("changes_path_" + std::to_string(r.index)),
+                bidi::as_path());
             div(ctx, mk(row.ent(), 3),
                 ComponentConfig{}
                     .with_label(api::changes::counts(f.additions(), f.deletions()))
@@ -2373,14 +2375,15 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             if (!f.directory().empty()) label += "   " + f.directory();
             if (!f.node.empty()) label += "   \xc2\xb7 " + f.node;
             label += "   " + api::changes::counts(f.additions(), f.deletions());
-            auto row = button(ctx, mk(pop.ent(), 20 + static_cast<int>(i)),
+            auto row = bidi::button(ctx, mk(pop.ent(), 20 + static_cast<int>(i)),
                 hanabi::surface::option_row(kPopW - 20.0f, kRowH, false, 8)
                     .with_label(label)
                     .with_custom_text_color(theme::text_primary())
                     .with_font_size(theme::type::SM)
                     .with_alignment(TextAlignment::Left)
                     .with_text_overflow(TextOverflow::Ellipsis)
-                    .with_debug_name("changes_file_" + std::to_string(i)));
+                    .with_debug_name("changes_file_" + std::to_string(i)),
+                bidi::as_path());
             // Acted on in the listener: a popover row's `if (row)` is
             // read after the popover has already dismissed itself
             // (act_on_press.h, afterhours_gaps #599).
@@ -2416,7 +2419,7 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
         app.changesShowWhole = false;
         app.changesStayOpen = true;
     });
-    div(ctx, mk(bar.ent(), 2),
+    bidi::label(ctx, mk(bar.ent(), 2),
         ComponentConfig{}
             .with_label(file->path + "   " +
                         api::changes::counts(file->additions(), file->deletions()))
@@ -2428,7 +2431,7 @@ void MainPaneSystem::render_changes_popover(UIContext<InputAction>& ctx, Entity&
             .with_font_size(theme::type::SM)
             .with_alignment(TextAlignment::Left)
             .with_text_overflow(TextOverflow::Ellipsis)
-            .with_debug_name("changes_file_path"));
+            .with_debug_name("changes_file_path"), bidi::as_path());
     if (wholeKnown) {
         auto toggle = button(ctx, mk(bar.ent(), 3),
             ComponentConfig{}

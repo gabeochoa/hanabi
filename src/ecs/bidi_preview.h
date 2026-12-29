@@ -1,6 +1,6 @@
 #pragma once
 
-// Right-to-left order for one preview line, app-side.
+// Right-to-left order for one line of somebody else's text, app-side.
 //
 // The library shapes Arabic beautifully and orders almost nothing. Its
 // shape_arabic reverses every word in a label the moment any Arabic
@@ -8,9 +8,13 @@
 // swapped end for end, and Hebrew gets no reordering at all -- its
 // letters draw in logical order, which reads backwards. Vendor isn't
 // ours to edit, and the general fix belongs upstream (afterhours_gaps.md
-// #673), so this is a stand-in with a stated border: a preview sub-line
-// is one line of plain text, and that's what this orders. The transcript,
-// the sidebar and every other label still take the library's answer.
+// #673), so this is a stand-in with a stated border: one line of plain
+// text is what this orders. That covers the rows a reader scans -- a
+// thread's title wherever it stands, its preview or snippet, a board
+// label, a changed file's path. The transcript doesn't fit, because its
+// lines wrap, carry styled runs, and keep a mapping back to logical
+// offsets for selection and the caret, so it still takes the library's
+// answer until the library can order a laid-out line itself.
 //
 // What's implemented is the Unicode bidi algorithm (UAX #9) for a single
 // paragraph with no explicit formatting: first-strong base direction
@@ -18,17 +22,22 @@
 // levels I1/I2, trailing whitespace L1, and L2 reordering with bracket
 // mirroring. What isn't:
 //
-//   * embeddings, isolates and explicit controls (X1-X10, BD6). A
-//     preview is a line an agent wrote, not a document with nested
-//     direction, and a stray control character is treated as a neutral.
+//   * explicit embeddings and controls (X1-X10, BD6). A row is a line
+//     somebody wrote, not a document with nested direction, and a stray
+//     control character is treated as a neutral. The one isolate this
+//     does honour is the one the interface owes a reader rather than the
+//     text asks for: a path, a branch-shaped name or a hashed number inside
+//     Arabic or Hebrew travels as one left-to-right piece, the way a
+//     browser's <bdi> keeps `~/src/auth.cpp` from drawing its leading
+//     punctuation at the far end.
 //   * bracket-pair resolution (N0). Brackets resolve as ordinary
 //     neutrals, which is right for the shapes a preview holds -- a
 //     parenthetical, a quoted phrase -- and can differ from the full
 //     algorithm where pairs nest around mixed text.
 //   * line breaking (L1's line rules, L3/L4). There's one line here by
-//     construction, and it clips rather than wraps, so a long preview
-//     loses its visual tail instead of reflowing. That's the same
-//     clipping the label always did, not a new promise.
+//     construction. A caller that wrapped a title itself passes the
+//     whole title's direction down to each line, so a second line that
+//     happens to start with a file name doesn't turn around.
 //   * shaping for joining scripts beyond Arabic, and full bidi-class
 //     tables. Arabic goes to the library's shaper, Hebrew is reversed by
 //     cluster here, and the classes below cover the scripts this app can
@@ -54,6 +63,12 @@
 
 namespace ecs::bidi {
 
+// Which way one text runs. Auto reads it off the text; the other two are
+// for a field whose direction isn't the text's to choose -- a path runs
+// left to right whatever script its folders are named in -- and for a
+// line of a title somebody already wrapped.
+enum class Direction { Auto, LeftToRight, RightToLeft };
+
 enum class Kind {
     Other,        // Latin, digits, neutrals: drawn as handed over
     Arabic,       // logical order; the library shapes and reverses it
@@ -78,6 +93,9 @@ struct Item {
     Class original = Class::ON;
     Kind kind = Kind::Other;
     int level = 0;
+    // A whole path or branch name, carried through the outer rules as
+    // one neutral and ordered left to right inside itself at the end.
+    bool isolate = false;
 };
 
 inline bool between(std::uint32_t cp, std::uint32_t a, std::uint32_t b) {
@@ -207,6 +225,88 @@ inline std::vector<Item> clusters(std::string_view text) {
     return out;
 }
 
+// Whether a whitespace-delimited token is a name rather than a word: a
+// slash with ASCII letters or digits around it (a path, a branch, a
+// URL), or a hashed number or an `@name`. Narrow on purpose. An Arabic phrase with
+// a slash in it is prose and keeps the paragraph's rules, and ordinary
+// Latin words need no help -- they're strong already, so the algorithm
+// keeps them together without being told.
+inline bool is_identifier(std::string_view token) {
+    bool slash = false;
+    bool ascii = false;
+    for (const char c : token) {
+        slash = slash || c == '/';
+        ascii = ascii || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                (c >= '0' && c <= '9');
+    }
+    // It has to start like a name, too. A Hebrew prefix joined to a
+    // path by a hyphen belongs to the sentence, and isolating the
+    // whole token would file that letter at the wrong end of it.
+    const char first = token.empty() ? '\0' : token[0];
+    const bool starts = (first >= 'A' && first <= 'Z') ||
+                        (first >= 'a' && first <= 'z') ||
+                        (first >= '0' && first <= '9') || first == '~' ||
+                        first == '/' || first == '.' || first == '_';
+    if (slash && ascii && starts) return true;
+    return token.size() > 1 && (token[0] == '#' || token[0] == '@') && ascii;
+}
+
+// Clusters, with each identifier standing as one item. Sentence
+// punctuation stays outside the isolate, so the `!` after a path in an
+// Arabic title still lands where the sentence ends rather than being
+// filed as part of the file name, and a bracket around one mirrors with
+// the text around it.
+inline std::vector<Item> items_of(std::string_view text, bool isolate) {
+    if (!isolate) return clusters(text);
+    std::vector<Item> out;
+    const auto ordinary = [&](std::string_view part) {
+        for (auto& item : clusters(part)) out.push_back(std::move(item));
+    };
+    constexpr std::string_view kLead = "([{<'\"";
+    constexpr std::string_view kTail = ")]}>'\"!?,;:";
+    for (size_t i = 0; i < text.size();) {
+        if (text[i] == ' ' || text[i] == '\t') {
+            size_t j = i;
+            while (j < text.size() && (text[j] == ' ' || text[j] == '\t')) ++j;
+            ordinary(text.substr(i, j - i));
+            i = j;
+            continue;
+        }
+        size_t j = i;
+        while (j < text.size() && text[j] != ' ' && text[j] != '\t') ++j;
+        std::string_view token = text.substr(i, j - i);
+        size_t lead = 0;
+        while (lead < token.size() &&
+               kLead.find(token[lead]) != std::string_view::npos)
+            ++lead;
+        size_t tail = token.size();
+        while (tail > lead &&
+               kTail.find(token[tail - 1]) != std::string_view::npos)
+            --tail;
+        // A trailing full stop is the sentence's, an inner one is the
+        // file's: `src/auth.cpp.` at the end of a title keeps its
+        // extension and gives the stop back.
+        if (tail > lead && token[tail - 1] == '.') --tail;
+        // The ellipsizer's mark isn't part of the name either, and in a
+        // right-to-left title it belongs at the far end of the line.
+        if (tail >= lead + 3 && token.substr(tail - 3, 3) == "\xe2\x80\xa6")
+            tail -= 3;
+        if (!is_identifier(token.substr(lead, tail - lead))) {
+            ordinary(token);
+        } else {
+            ordinary(token.substr(0, lead));
+            Item item;
+            item.text = std::string(token.substr(lead, tail - lead));
+            item.cls = item.original = Class::ON;
+            item.isolate = true;
+            out.push_back(std::move(item));
+            ordinary(token.substr(tail));
+        }
+        i = j;
+    }
+    return out;
+}
+
 inline std::uint32_t mirrored(std::uint32_t cp) {
     switch (cp) {
         case '(': return ')';
@@ -260,7 +360,19 @@ inline std::string encode(std::uint32_t cp) {
 
 }  // namespace detail
 
-// Whether a line holds right-to-left text at all. Cards that don't keep
+// The direction a text runs in, by its first strong character (P2/P3).
+// A field of digits and punctuation has none, and it runs left to right.
+// Callers that wrapped a title ask this once, of the whole title.
+inline Direction direction_of(std::string_view text) {
+    for (const auto& item : detail::clusters(text)) {
+        if (item.cls == detail::Class::L) return Direction::LeftToRight;
+        if (item.cls == detail::Class::R || item.cls == detail::Class::AL)
+            return Direction::RightToLeft;
+    }
+    return Direction::LeftToRight;
+}
+
+// Whether a line holds right-to-left text at all. Rows that don't keep
 // the single label they always had, so this has to be cheap for them:
 // ASCII answers in one pass, and only a line with something beyond it
 // gets decoded.
@@ -288,19 +400,37 @@ inline bool needs_bidi(std::string_view text) {
 // shapes and reverses it; Arabic-Indic digits go over backwards for the
 // same reason in miniature, since the library reverses any word holding
 // an Arabic codepoint and `١٢٣` alone would otherwise draw ٣٢١.
-inline std::vector<Run> visual_runs(std::string_view text) {
-    using namespace detail;
-    std::vector<Item> items = clusters(text);
+namespace detail {
+inline std::vector<Run> ordered(std::string_view text, Direction wanted,
+                                bool isolate);
+}  // namespace detail
+
+inline std::vector<Run> visual_runs(
+    std::string_view text, Direction wanted = Direction::Auto) {
+    return detail::ordered(text, wanted, true);
+}
+
+namespace detail {
+
+inline std::vector<Run> ordered(std::string_view text, Direction wanted,
+                                bool isolate) {
+    std::vector<Item> items = items_of(text, isolate);
     if (items.empty()) return {};
 
     // P2/P3: the first strong character decides the paragraph, and a
-    // paragraph with none runs left to right.
+    // paragraph with none runs left to right. A path standing first
+    // counts as the left-to-right text it is, even though the outer
+    // rules carry it as a neutral.
     int base = 0;
-    for (const auto& item : items) {
-        if (item.cls == Class::L) break;
-        if (item.cls == Class::R || item.cls == Class::AL) {
-            base = 1;
-            break;
+    if (wanted == Direction::RightToLeft) {
+        base = 1;
+    } else if (wanted == Direction::Auto) {
+        for (const auto& item : items) {
+            if (item.isolate || item.cls == Class::L) break;
+            if (item.cls == Class::R || item.cls == Class::AL) {
+                base = 1;
+                break;
+            }
         }
     }
     const Class embedding = base == 1 ? Class::R : Class::L;
@@ -402,12 +532,14 @@ inline std::vector<Run> visual_runs(std::string_view text) {
         std::vector<const Item*> items;
         Kind kind;
         int level;
+        bool isolate = false;
     };
     std::vector<Logical> runs;
     for (const auto& item : items) {
         if (runs.empty() || runs.back().level != item.level ||
-            runs.back().kind != item.kind)
-            runs.push_back(Logical{{}, item.kind, item.level});
+            runs.back().kind != item.kind || runs.back().isolate ||
+            item.isolate)
+            runs.push_back(Logical{{}, item.kind, item.level, item.isolate});
         runs.back().items.push_back(&item);
     }
     // L2: reverse each contiguous stretch at or above each level, from
@@ -430,6 +562,19 @@ inline std::vector<Run> visual_runs(std::string_view text) {
 
     std::vector<Run> out;
     for (const auto& run : runs) {
+        if (run.isolate) {
+            // Left to right inside itself, at whatever place the outer
+            // rules gave it. A folder named in Arabic still reads
+            // properly inside its own stretch; it just can't pull the
+            // slashes and the segments around it out of place.
+            for (auto& inner :
+                 ordered(run.items.front()->text, Direction::LeftToRight,
+                         false)) {
+                inner.level = run.level;
+                out.push_back(std::move(inner));
+            }
+            continue;
+        }
         std::vector<const Item*> order = run.items;
         const bool odd = run.level % 2 == 1;
         if (run.kind == Kind::Arabic) {
@@ -457,16 +602,21 @@ inline std::vector<Run> visual_runs(std::string_view text) {
     return out;
 }
 
-// The runs a card draws, memoized on the line the way the preview itself
-// is. A card rebuilds every frame over text that hasn't moved, and
+}  // namespace detail
+
+// The runs a row draws, memoized on the line the way the preview itself
+// is. A row rebuilds every frame over text that hasn't moved, and
 // ordering it again would allocate a cluster per character to learn the
-// same answer.
-inline const std::vector<Run>& preview_runs(std::string_view text) {
+// same answer. The direction rides the key, because the same folders
+// can stand as a path in one row and as words in a title in another.
+inline const std::vector<Run>& preview_runs(
+    std::string_view text, Direction wanted = Direction::Auto) {
     static constexpr std::size_t kRunEntries = 512;
     static hanabi::text::TextKeyCache<std::vector<Run>> memo(kRunEntries);
-    if (const std::vector<Run>* hit = memo.find(text, 0.0f, 0.0f))
+    const float key = static_cast<float>(static_cast<int>(wanted));
+    if (const std::vector<Run>* hit = memo.find(text, key, 0.0f))
         return *hit;
-    return memo.put(text, 0.0f, 0.0f, visual_runs(text));
+    return memo.put(text, key, 0.0f, visual_runs(text, wanted));
 }
 
 }  // namespace ecs::bidi

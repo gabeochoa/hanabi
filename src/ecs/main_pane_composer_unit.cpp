@@ -11,6 +11,7 @@
 #include "system_prelude.h"
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
+#include "bidi_label.h"
 #include "main_pane_system.h"
 
 namespace ecs {
@@ -3704,7 +3705,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                           hanabi::slash_row::kPad);
             const float kTailW = std::min(120.0f, avail * 0.40f);
             const float titleW = std::max(0.0f, avail - kTailW);
-            div(ctx, mk(row.ent(), 1),
+            bidi::label(ctx, mk(row.ent(), 1),
                 ComponentConfig{}
                     .with_label(m.title)
                     .with_size(ComponentSize{pixels(titleW), pixels(20)})

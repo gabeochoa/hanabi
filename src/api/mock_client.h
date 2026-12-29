@@ -3625,7 +3625,7 @@ class MockClient : public Client {
     // rebuilding a 2000-row catalog on every get_session().
     static constexpr const char* kFixtureEnv[] = {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
-        "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO", "HANABI_PREVIEW_DEMO", "HANABI_THINKING_DEMO",
+        "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO", "HANABI_PREVIEW_DEMO", "HANABI_BIDI_DEMO", "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
         "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO", "HANABI_SETTLEMENT_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
@@ -5096,6 +5096,64 @@ class MockClient : public Client {
             // family, one for the flag, one for the hand.
             rtl("rprevemoji", "the reactions are in", 7,
                 "Family 👨‍👩‍👧‍👦 and 🇨🇦 and 👍🏽, three reactions");
+        }
+
+        // DIRECTION FIXTURE: titles somebody actually wrote in Arabic
+        // and Hebrew, with the paths and branch names that used to come
+        // apart inside them, plus the changed files those titles are
+        // about. The Arabic session carries real edit calls, so the
+        // files-changed panel can be opened on a path whose folder is
+        // named in Arabic rather than on a row invented for the shot.
+        if (const char* bd = std::getenv("HANABI_BIDI_DEMO");
+            bd && *bd && std::string(bd) != "0") {
+            const auto row = [&v](const char* id, const char* title,
+                                  double minutes, const char* preview) {
+                Session s;
+                s.summary = pf(id, title, minutes, "active",
+                               ThreadState::Attention, ThreadTag::Waiting,
+                               preview);
+                s.messages = {
+                    {"bd1", Role::User, "fix the login path", mins_ago(40),
+                     ""},
+                    {"bd2", Role::Assistant,
+                     "The retry is bounded now, and the tests beside it "
+                     "cover the token that used to loop forever.",
+                     mins_ago(minutes), ""},
+                };
+                v.push_back(std::move(s));
+                return &v.back();
+            };
+            Session* arabic = row(
+                "rbdar", "إصلاح تسجيل الدخول في src/auth/login.cpp على fix/login-42",
+                1, "أصبحت إعادة المحاولة محدودة في src/auth/login.cpp");
+            const auto call = [&](const char* id, const char* path,
+                                  const char* before, const char* after) {
+                Message t;
+                t.id = id;
+                t.role = Role::Tool;
+                t.kind = EventKind::ToolCall;
+                t.subtitle = "edit";
+                t.text = path;
+                t.tool_status = "completed";
+                t.tool_input = nlohmann::json{{"file_path", path},
+                                              {"old_string", before},
+                                              {"new_string", after}}
+                                   .dump();
+                t.created_at = mins_ago(3);
+                arabic->messages.push_back(std::move(t));
+            };
+            call("bd3", "src/auth/login.cpp", "  retry();\n",
+                 "  if (tries < 3) retry();\n");
+            call("bd4", "src/المصادقة/session.cpp", "  return token;\n",
+                 "  return token.expired() ? refresh() : token;\n");
+            call("bd5", "docs/מדריך/login.md", "The client retries.\n",
+                 "The client retries three times.\n");
+            row("rbdhe", "תיקון ההתחברות ב-src/auth/login.cpp על fix/login-42",
+                2, "הניסיון החוזר מוגבל עכשיו לשלושה");
+            row("rbdmix", "Deploy مرحبا بالعالم tonight in src/greeting.cpp",
+                3, "Say שלום עולם aloud, then ship it");
+            row("rbdhome", "إصلاح ~/projects/hanabi/src/auth.cpp!", 4,
+                "مرحبا بالعالم 42 ملفاً");
         }
 
         // THINKING FIXTURE: a reply whose reasoning arrives as its own block,

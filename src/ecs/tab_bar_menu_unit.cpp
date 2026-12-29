@@ -7,6 +7,7 @@
 #include "system_prelude.h"
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
+#include "bidi_label.h"
 #include "tab_bar_system.h"
 
 namespace ecs {
@@ -248,13 +249,12 @@ void TabBarSystem::render_mini_strips(UIContext<InputAction>& ctx, Entity& uiRoo
                     .with_text_overflow(TextOverflow::Ellipsis)
                     .with_roundness(0.0f).with_render_layer(6)
                     .with_debug_name("mini_tab_label"));
-            hanabi::title_emoji::apply(
-                titleCfg, title,
-                shown ? tab_colors::tab_text_act() : tab_colors::tab_text(),
-                titleType.weight);
-            div(ctx, mk(btn.ent(), 1),
+            bidi::label(
+                ctx, mk(btn.ent(), 1),
                 wear_title_face(titleCfg, theme::type::MINI_TAB_TITLE,
-                                titleType));
+                                titleType),
+                {bidi::Direction::Auto, true,
+                 std::max(0.0f, tw - miniPad.left - miniPad.right)});
             if (btn && !(strip.dragMini && strip.dragTabId == id)) {
                 // No candidate means this press didn't come from the
                 // pointer -- an accessibility action or the keyboard --

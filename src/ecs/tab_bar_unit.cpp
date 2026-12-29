@@ -7,6 +7,7 @@
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 #include "system_units.h"
 
+#include "bidi_label.h"
 #include "tab_bar_system.h"
 
 namespace ecs {
@@ -497,12 +498,9 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                         .with_render_layer(7)
                         .with_debug_name(chipInfo.isSelected ? std::string("session_chip_active")
                                                              : "session_chip_" + chipInfo.sessionId));
-                hanabi::title_emoji::apply(
-                    chipCfg, label,
-                    chipInfo.isSelected ? tab_colors::tab_text_act()
-                                        : tab_colors::tab_text());
-                auto chipBtn = button(ctx, mk(uiRoot, 7100 + static_cast<int>(ci)),
-                                      chipCfg);
+                auto chipBtn = bidi::button(
+                    ctx, mk(uiRoot, 7100 + static_cast<int>(ci)), chipCfg,
+                    bidi::titled());
                 hanabi::a11y::set_name(chipBtn.ent(), "Chat: " + title);
                 if (chipBtn) {
                     app.workspaces.select(chipInfo.workspace);
@@ -1211,10 +1209,9 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
                     .with_roundness(0.0f)
                     .with_render_layer(baseLayer)
                     .with_debug_name("tab_label"));
-            hanabi::title_emoji::apply(titleCfg, labelText, txt,
-                                       titleType.weight);
-            div(ctx, mk(tabBtn.ent(), 1),
-                wear_title_face(titleCfg, theme::type::ROW, titleType));
+            bidi::label(ctx, mk(tabBtn.ent(), 1),
+                        wear_title_face(titleCfg, theme::type::ROW, titleType),
+                        bidi::titled());
             // Pin glyph, DRAWN: the font silently drops a pushpin codepoint
             // (gap #48), so it is a shape in the tab's left gutter.
             //

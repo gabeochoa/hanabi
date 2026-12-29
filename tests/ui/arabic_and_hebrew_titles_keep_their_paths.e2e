@@ -1,0 +1,30 @@
+# A title used to take the library's answer whole: one Arabic word
+# reversed every word in the label, path and branch included, and
+# Hebrew wasn't ordered at all. Each text takes its own direction now
+# (ecs/bidi_label.h), while the row around it doesn't move.
+#
+# The sidebar is folded so each marker names one label; the same
+# titles stand in the sidebar in the capture, where a script can't
+# tell two copies apart. Hebrew runs below are the visual ones, so
+# they read backwards in an editor. That's the assertion. Arabic
+# arrives shaped into presentation forms, so its markers are the
+# Latin names around it.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","sidebar_collapsed":true}
+# env: HANABI_BIDI_DEMO=1 HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+
+wait_frames 20
+
+# Both names survived whole in the Arabic and Hebrew titles: an
+# ordering that scattered their punctuation wouldn't leave either as
+# one label, and a leading ~/ isn't filed at the far end of its path.
+expect_text "fix/login-42"
+expect_text "src/auth/login.cpp"
+expect_text "~/projects/hanabi/src/auth.cpp"
+# Hebrew reverses inside its title, and in an English preview too.
+expect_text_left_of "לע" "תורבחתהה"
+expect_text_left_of "תורבחתהה" "ןוקית"
+expect_text_left_of "םלוע" "םולש"
+# English around an Arabic phrase keeps its ends where they were.
+expect_text_left_of "Deploy" "tonight in"
+expect_text_left_of "tonight in" "src/greeting.cpp"

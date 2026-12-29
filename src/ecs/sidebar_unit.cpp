@@ -1011,8 +1011,13 @@ void SidebarSystem::render_rail_card(UIContext<InputAction>& ctx, Entity& uiRoot
             })
             .with_debug_name("rail_card"));
     int key = 1;
+    // Each line takes the whole text's direction, not its own first
+    // word's: a second line that starts with a file name is still part
+    // of an Arabic title.
+    const auto titleWay = bidi::direction_of(title);
+    const auto msgWay = bidi::direction_of(message);
     for (std::size_t i = 0; i < titleLines.size(); ++i)
-        div(ctx, mk(card.ent(), key++),
+        bidi::label(ctx, mk(card.ent(), key++),
             ComponentConfig{}
                 .with_label(titleLines[i])
                 .with_size(ComponentSize{pixels(textW), pixels(titleLineH)})
@@ -1022,7 +1027,7 @@ void SidebarSystem::render_rail_card(UIContext<InputAction>& ctx, Entity& uiRoot
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name("rail_card_title"));
+                .with_debug_name("rail_card_title"), {titleWay});
     div(ctx, mk(card.ent(), key++),
         ComponentConfig{}
             .with_size(ComponentSize{pixels(textW), pixels(4.0f)})
@@ -1030,7 +1035,7 @@ void SidebarSystem::render_rail_card(UIContext<InputAction>& ctx, Entity& uiRoot
             .with_roundness(0.0f)
             .with_debug_name("rail_card_gap"));
     for (std::size_t i = 0; i < msgLines.size(); ++i)
-        div(ctx, mk(card.ent(), key++),
+        bidi::label(ctx, mk(card.ent(), key++),
             ComponentConfig{}
                 .with_label(msgLines[i])
                 .with_size(ComponentSize{pixels(textW), pixels(msgLineH)})
@@ -1040,7 +1045,7 @@ void SidebarSystem::render_rail_card(UIContext<InputAction>& ctx, Entity& uiRoot
                 .with_alignment(TextAlignment::Left)
                 .with_text_overflow(TextOverflow::Ellipsis)
                 .with_roundness(0.0f)
-                .with_debug_name("rail_card_message"));
+                .with_debug_name("rail_card_message"), {msgWay});
 }
 
 std::string SidebarSystem::rail_peek_line(AppComponent& app, const api::SessionSummary& s) {

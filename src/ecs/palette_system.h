@@ -54,6 +54,7 @@
 #include "../ui/edged_field.h"
 #include "../util/prof.h"
 #include "ui_imports.h"
+#include "bidi_label.h"
 
 namespace ecs {
 
@@ -388,9 +389,11 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     ? 96.0f
                     : std::clamp(keycap_row::width(r.chord) + 8.0f, 40.0f,
                                  std::max(40.0f, rect.width * 0.45f));
+            const float wordsW =
+                rect.width - 12.0f - 16.0f - 10.0f - rightW - 12.0f;
             auto words = div(ctx, mk(row.ent(), 2),
                 ComponentConfig{}
-                    .with_size(ComponentSize{pixels(rect.width - 12.0f - 16.0f - 10.0f - rightW - 12.0f),
+                    .with_size(ComponentSize{pixels(wordsW),
                                              pixels(kRowH - 4.0f)})
                     .with_margin(Margin{.left = pixels(10)})
                     .with_flex_direction(FlexDirection::Column)
@@ -410,10 +413,11 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                     .with_render_layer(11)
                     .with_debug_name("palette_label_" + std::to_string(i)));
                 if (selected) cfg.with_font_weight(theme::type::EMPHASIS);
-                div(ctx, mk(words.ent(), 1), cfg);
+                bidi::label(ctx, mk(words.ent(), 1), cfg,
+                            {bidi::Direction::Auto, false, wordsW});
             }
             if (!r.detail.empty())
-                div(ctx, mk(words.ent(), 2),
+                bidi::label(ctx, mk(words.ent(), 2),
                     ComponentConfig{}
                         .with_label(r.detail)
                         .with_size(ComponentSize{percent(1.0f), pixels(14)})
@@ -423,7 +427,8 @@ struct PaletteSystem : afterhours::System<UIContext<InputAction>> {
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_render_layer(11)
-                        .with_debug_name("palette_detail"));
+                        .with_debug_name("palette_detail"),
+                    {bidi::Direction::Auto, false, wordsW});
             if (!r.chord.empty()) {
                 // The shared keycap row, so a chord here is the same cap the
                 // shortcuts sheet draws: 12 mono, five points either side,

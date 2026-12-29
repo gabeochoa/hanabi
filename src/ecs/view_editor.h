@@ -23,6 +23,7 @@
 #include "search_hooks.h"
 #include "thread_model.h"
 #include "ui_imports.h"
+#include "bidi_label.h"
 #include "view_editor_open.h"
 
 namespace ecs {
@@ -295,7 +296,7 @@ struct ViewEditorSystem : afterhours::System<UIContext<InputAction>> {
         int pid = 1;
         const auto plabel = [&](const std::string& text, float size,
                                 theme::Color ink, const char* dbg) {
-            div(ctx, mk(preview.ent(), pid++),
+            bidi::label(ctx, mk(preview.ent(), pid++),
                 ComponentConfig{}
                     .with_label(text)
                     .with_size(ComponentSize{pixels(280), pixels(22)})

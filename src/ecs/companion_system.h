@@ -34,6 +34,7 @@
 #include "companion_open.h"
 #include "components.h"
 #include "ui_imports.h"
+#include "bidi_label.h"
 
 namespace ecs {
 
@@ -358,7 +359,10 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 return cfg;
             };
             if (!selectable) {
-                div(ctx, mk(at, id), make_cfg());
+                // A wrapping line goes through untouched inside the
+                // helper; a one-line row takes its text's direction.
+                auto cfg = make_cfg();
+                bidi::label(ctx, mk(at, id), cfg);
                 return;
             }
             auto cfg = make_cfg();
@@ -447,7 +451,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                 std::string label = f.path + "   " + api::changes::counts(f.added, f.deleted);
                 if (f.change == "TYPE_ADD") label += "   new";
                 if (f.change == "TYPE_DELETE") label += "   deleted";
-                auto b = button(ctx, mk(panel.ent(), 10 + static_cast<int>(i)),
+                auto b = bidi::button(ctx, mk(panel.ent(), 10 + static_cast<int>(i)),
                     hanabi::surface::option_row(w, 24.0f,
                                                 static_cast<int>(i) == c.selectedFile, 11)
                         .with_label(label)
@@ -455,7 +459,8 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                         .with_alignment(TextAlignment::Left)
                         .with_text_overflow(TextOverflow::Ellipsis)
                         .with_render_layer(13)
-                        .with_debug_name("companion_file_" + std::to_string(i)));
+                        .with_debug_name("companion_file_" + std::to_string(i)),
+                        bidi::as_path());
                 if (b) c.requestFile = static_cast<int>(i);
             }
             if (d.files.size() > 8)
@@ -707,7 +712,7 @@ struct CompanionSystem : afterhours::System<UIContext<InputAction>> {
                      theme::text_secondary(), theme::type::SM, std::string("companion_related_head_") + name);
                 for (const auto& r : rows) {
                     const std::string ref = std::string(1, r.kind) + r.number;
-                    if (button(ctx, mk(panel.ent(), id++),
+                    if (bidi::button(ctx, mk(panel.ent(), id++),
                                ComponentConfig{}
                                    .with_label(ref + "  " + r.title + "  \xc2\xb7  " + r.status)
                                    .with_size(ComponentSize{pixels(w), pixels(24)})
