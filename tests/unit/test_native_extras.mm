@@ -235,6 +235,70 @@ static void test_app_text_walks_a_real_window() {
     [w close];
 }
 
+
+static void test_a_table_copy_puts_an_image_and_html_on_the_board() {
+    // A private named board of this process's own: the copies write the
+    // board a paste reads, and this test must never cost anyone theirs.
+    const std::string name =
+        "hanabi-e2e-table-copy-" + std::to_string(static_cast<long long>(getpid()));
+    setenv("HANABI_PASTEBOARD_NAME", name.c_str(), 1);
+    @autoreleasepool {
+        NSPasteboard* board =
+            [NSPasteboard pasteboardWithName:[NSString stringWithUTF8String:name.c_str()]];
+        const char* cells[] = {"Check", "Count", "Status",
+                               "call sites that re-parse the same payload", "3", "open",
+                               "flags", "1", "ready"};
+        CHECK(native_copy_table_image(cells, 3, 3, true));
+        CHECK([[board types] containsObject:NSPasteboardTypePNG]);
+        NSData* png = [board dataForType:NSPasteboardTypePNG];
+        CHECK(png != nil && [png length] > 1000);
+        NSBitmapImageRep* rep = [NSBitmapImageRep imageRepWithData:png];
+        CHECK(rep != nil);
+        // Three rows at twice the point size, and the long cell wrapped
+        // inside its column instead of stretching the picture past use.
+        CHECK([rep pixelsWide] > 400 && [rep pixelsWide] < 1600);
+        CHECK([rep pixelsHigh] > 150);
+        // The picture isn't blank: header, stripes and ink differ.
+        std::set<std::string> colours;
+        for (NSInteger y = 4; y < [rep pixelsHigh]; y += 7)
+            for (NSInteger x = 4; x < [rep pixelsWide]; x += 7) {
+                NSColor* c = [rep colorAtX:x y:y];
+                colours.insert(std::to_string(static_cast<int>([c redComponent] * 255)) + "," +
+                               std::to_string(static_cast<int>([c greenComponent] * 255)));
+            }
+        CHECK(colours.size() >= 4);
+        // The header sits at the top and the last column has ink in it.
+        // A flipped bitmap context mirrors the text and a point size set
+        // before drawing halves the canvas, and the first version of
+        // this copy did both while every size check above stayed green.
+        NSColor* top = [rep colorAtX:2 y:2];
+        NSColor* bottom = [rep colorAtX:2 y:[rep pixelsHigh] - 3];
+        CHECK([top redComponent] < [bottom redComponent] + 0.01);
+        int inkRight = 0, inkLeft = 0;
+        for (NSInteger y = 0; y < [rep pixelsHigh]; ++y)
+            for (NSInteger x = 0; x < [rep pixelsWide]; ++x) {
+                NSColor* c = [rep colorAtX:x y:y];
+                if ([c redComponent] <= 0.6) continue;
+                (x > [rep pixelsWide] * 2 / 3 ? inkRight : inkLeft)++;
+            }
+        CHECK(inkLeft > 100 && inkRight > 100);
+        CHECK(!native_copy_table_image(cells, 0, 3, true));
+        CHECK([[board types] containsObject:NSPasteboardTypePNG]);
+
+        CHECK(native_copy_html("<table><tr><td>3</td></tr></table>", "3\n"));
+        CHECK([[board types] containsObject:NSPasteboardTypeHTML]);
+        CHECK([[board stringForType:NSPasteboardTypeHTML]
+                  containsString:@"<td>3</td>"]);
+        CHECK([[board stringForType:NSPasteboardTypeString] isEqualToString:@"3\n"]);
+        // One item carries both, so a destination picks a form instead of
+        // pasting the table twice.
+        CHECK([[board pasteboardItems] count] == 1);
+        CHECK(!native_copy_html("", "x"));
+        [board releaseGlobally];
+    }
+    unsetenv("HANABI_PASTEBOARD_NAME");
+}
+
 int main() {
     test_app_text_walks_a_real_window();
     test_an_audio_clip_probes_its_duration();
@@ -331,6 +395,7 @@ int main() {
     test_a_reset_after_a_disable_brings_both_chords_back();
     test_a_switched_off_slot_keeps_its_chord_and_stays_unregistered();
     test_a_background_app_registers_nothing_and_catches_up_on_focus();
+    test_a_table_copy_puts_an_image_and_html_on_the_board();
 
     if (failures == 0) {
         std::printf("OK\n");

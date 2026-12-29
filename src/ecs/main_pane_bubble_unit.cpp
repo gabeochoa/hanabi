@@ -225,6 +225,12 @@ void MainPaneSystem::render_message_menu(UIContext<InputAction>& ctx, Entity& ui
         hanabi::surface::MenuItem copyTsv{"Copy Table as TSV", "message_menu_copy_table_tsv", false, false};
         copyTsv.action_id = "copy_table_tsv";
         items.push_back(std::move(copyTsv));
+        hanabi::surface::MenuItem copyHtml{"Copy Table as HTML", "message_menu_copy_table_html", false, false};
+        copyHtml.action_id = "copy_table_html";
+        items.push_back(std::move(copyHtml));
+        hanabi::surface::MenuItem copyImage{"Copy Table as Image", "message_menu_copy_table_image", false, false};
+        copyImage.action_id = "copy_table_image";
+        items.push_back(std::move(copyImage));
     }
     const auto turnSpan = hanabi::transcript_copy::turn_around(session->messages,
                                                                app.messageMenuMessageId);
@@ -278,6 +284,37 @@ void MainPaneSystem::render_message_menu(UIContext<InputAction>& ctx, Entity& ui
             payload = hanabi::md_table_ops::to_markdown(app.menuTableRows);
         else if (pickedAction == "copy_table_tsv")
             payload = hanabi::md_table_ops::to_tsv(app.menuTableRows);
+        else if (pickedAction == "copy_table_html" ||
+                 pickedAction == "copy_table_image") {
+            // These two carry what the reader SAW, so the cells lose their
+            // inline markdown first: a bold cell shouldn't arrive in a
+            // document wearing its asterisks, and a link cell reads as its
+            // label. Markdown and TSV above keep the source, as they always
+            // have -- they're for putting the table back into text.
+            hanabi::md_table_ops::Rows visible = app.menuTableRows;
+            std::size_t cols = 0;
+            for (auto& r : visible) {
+                cols = std::max(cols, r.size());
+                for (auto& cell : r) cell = md_to_spans(cell).visible;
+            }
+            bool copied = false;
+            if (pickedAction == "copy_table_html") {
+                copied = native_copy_html(
+                    hanabi::md_table_ops::to_html(visible).c_str(),
+                    hanabi::md_table_ops::to_tsv(visible).c_str());
+            } else {
+                for (auto& r : visible) r.resize(cols);
+                std::vector<const char*> cells;
+                for (const auto& r : visible)
+                    for (const auto& cell : r) cells.push_back(cell.c_str());
+                copied = native_copy_table_image(
+                    cells.data(), static_cast<int>(visible.size()),
+                    static_cast<int>(cols), theme::is_dark());
+            }
+            if (!copied)
+                app.raise_toast("Couldn't copy the table", std::string(),
+                                AppComponent::ToastUndo::None);
+        }
         else if (pickedAction == "share_turn") {
             const auto shared = hanabi::share::turn(
                 hanabi::transcript_copy::copy_turn_payload(session->messages,
