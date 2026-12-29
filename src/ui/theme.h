@@ -1269,6 +1269,22 @@ inline Color status_archived() { return t.status_archived; }
 inline Color status_blocked() { return t.status_blocked; }
 inline Color status_review() { return t.status_review; }
 
+// The diff pair. Red and green are the status hues every other surface
+// already uses; blue and orange are for readers who can't tell that pair
+// apart, which is most colour-vision deficiency. Those two are fixed
+// rather than derived from the theme, because a custom accent could be
+// green and quietly undo the whole point. Both steps clear 6.9:1 on
+// their ground, and the signs stay in the text either way, so colour is
+// never the only thing saying which way a line went.
+inline Color diff_added(bool blue_orange) {
+    if (!blue_orange) return t.status_review;
+    return is_dark() ? Color{121, 184, 255, 255} : Color{5, 80, 174, 255};
+}
+inline Color diff_removed(bool blue_orange) {
+    if (!blue_orange) return t.status_blocked;
+    return is_dark() ? Color{255, 171, 112, 255} : Color{149, 56, 0, 255};
+}
+
 // Tag chip colors.
 inline Color tag_blocked_fg() { return t.tag_blocked_fg; }
 inline Color tag_blocked_bg() { return t.tag_blocked_bg; }

@@ -1,7 +1,9 @@
 #include <cstdio>
 #include <string>
 
+#include "../../src/keybindings.h"
 #include "../../src/menu_catalog.h"
+#include "../../src/quit_confirmation.h"
 #include "../../src/shortcuts.h"
 #include "../../src/util/day_jump.h"
 #include <set>
@@ -256,15 +258,34 @@ static void test_archive_current_conversation_ships_without_a_key() {
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{E, 0}, bindings).ok);
     CHECK(!validate(Command::ArchiveCurrentConversation, Shortcut{W, CommandModifier},
                     bindings).ok);
-    // Archive and Report a Bug ship unassigned as the reference has them;
-    // About and the Companion pair have no chord to copy, the search panel
-    // gave Cmd+Shift+F to Capture, neither board nor the welcome tour earned a chord,
-    // and the web panel is disabled until somebody configures one.
+    // The commands that ship without a key, named rather than counted.
+    // A spelled-out total is wrong the day a command lands beside it,
+    // and it says nothing about which command lost its chord; the list
+    // is the claim, and the tally only has to agree with it. Why each
+    // one waits is written beside its command in shortcuts.h.
+    const Command shipsWithoutKey[] = {
+        Command::ArchiveCurrentConversation,
+        Command::ReportBug,
+        Command::PreviousTurn,
+        Command::NextTurn,
+        Command::SearchThreads,
+        Command::About,
+        Command::ToggleCompanion,
+        Command::DockCompanion,
+        Command::CatchUp,
+        Command::LiveAgents,
+        Command::OpenWelcome,
+        Command::ToggleWebPanel,
+    };
     int unassigned = 0;
     for (const auto& item : kDefinitions)
         if (unassigned_by_default(item.command)) ++unassigned;
-    CHECK(unassigned == 10);
-    CHECK(unassigned_by_default(Command::ReportBug));
+    int named = 0;
+    for (const Command command : shipsWithoutKey) {
+        ++named;
+        CHECK(unassigned_by_default(command));
+    }
+    CHECK(unassigned == named);
 }
 
 static void test_workspace_slots_name_their_position() {
@@ -372,6 +393,122 @@ static void test_day_jumps_stop_at_the_ends() {
 }
 
 
+static void test_when_clauses_parse_and_unknown_keys_are_false() {
+    namespace kb = hanabi::keybindings;
+    kb::Context context;
+    context.set("findOpen", true);
+    context.set("composerFocus", false);
+    CHECK(kb::parse_when("")->holds(context));
+    CHECK(kb::parse_when("findOpen")->holds(context));
+    CHECK(kb::parse_when("!composerFocus && findOpen")->holds(context));
+    CHECK(!kb::parse_when("composerFocus || (findOpen && !findOpen)")->holds(context));
+    // && binds tighter than ||.
+    CHECK(kb::parse_when("findOpen || composerFocus && composerFocus")->holds(context));
+    // A key nothing sets is false, negated or not.
+    CHECK(!kb::parse_when("terminalFocus")->holds(context));
+    CHECK(kb::parse_when("!terminalFocus")->holds(context));
+    CHECK(!kb::parse_when("findOpen composerFocus"));
+    CHECK(!kb::parse_when("findOpen &&"));
+    CHECK(!kb::parse_when("(findOpen"));
+    CHECK(!kb::parse_when("findOpen & composerFocus"));
+    CHECK(!kb::parse_when("2find"));
+}
+
+static void test_last_matching_rule_wins_and_defaults_carry_over() {
+    namespace kb = hanabi::keybindings;
+    using namespace hanabi::shortcuts;
+    const auto loaded = kb::load_reader_rules({
+        {"cmd+w", "close_panel", "panelOpen", ""},
+        {"cmd+w", "close_find", "findFocus", ""},
+        {"cmd+shift+p", "focus_composer", "", ""},
+    });
+    CHECK(loaded.warnings.empty());
+    const auto registry = kb::build(defaults(), loaded.rules);
+    const Shortcut cmdW{afterhours::keys::W, CommandModifier};
+    kb::Context plain;
+    // No clause holds: the chord keeps its menu command.
+    CHECK(registry.resolve(cmdW, plain)->id == "close_tab");
+    kb::Context panel;
+    panel.set("panelOpen", true);
+    CHECK(registry.resolve(cmdW, panel)->id == "close_panel");
+    kb::Context both = panel;
+    both.set("findFocus", true);
+    // Both hold, so the later rule is the answer.
+    CHECK(registry.resolve(cmdW, both)->id == "close_find");
+    // A command with no menu row is in the registry and reachable.
+    const auto* focus = registry.resolve(
+        {afterhours::keys::P, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},
+        plain);
+    CHECK(focus != nullptr && focus->id == "focus_composer" && !focus->menu);
+    // Shift+F10 ships bound, but only while a row holds the cursor.
+    const Shortcut menu{afterhours::keys::F10, ShiftModifier};
+    CHECK(registry.resolve(menu, plain) == nullptr);
+    kb::Context cursor;
+    cursor.set("listCursor", true);
+    CHECK(registry.resolve(menu, cursor)->id == "show_row_menu");
+    // chord_for never advertises a chord a later rule took away.
+    CHECK(!registry.chord_for("close_panel", both));
+    CHECK(registry.chord_for("close_find", both) == std::optional(cmdW));
+    CHECK(registry.reader_claims(cmdW));
+    CHECK(!registry.reader_claims({afterhours::keys::N, CommandModifier}));
+    // Every default still resolves to its own command, which is the
+    // no-reader-rules case this registry has to leave untouched.
+    const auto bare = kb::build(defaults(), {});
+    for (const auto& def : kDefinitions)
+        if (!def.shortcut.empty())
+            CHECK(bare.resolve(def.shortcut, plain)->id == def.key);
+}
+
+static void test_bad_rules_drop_on_their_own() {
+    namespace kb = hanabi::keybindings;
+    const auto loaded = kb::load_reader_rules({
+        {"cmd+shift+p", "focus_composer", "", ""},
+        {"cmd+w", "close_the_moon", "", ""},
+        {"cmd+q", "close_panel", "", ""},
+        {"w", "close_panel", "", ""},
+        {"cmd+w", "close_find", "findOpen &&", ""},
+        {"", "", "", "it isn't an object with a key and a command."},
+        {"cmd+shift+o", "close_panel", "panelOpen", ""},
+    });
+    // The good rules on both sides of the bad ones survived.
+    CHECK(loaded.rules.size() == 2);
+    CHECK(loaded.rules[0].command == "focus_composer");
+    CHECK(loaded.rules[1].command == "close_panel");
+    CHECK(loaded.warnings.size() == 5);
+    CHECK(loaded.warnings[0].find("rule 2") != std::string::npos);
+    CHECK(loaded.warnings[0].find("close_the_moon") != std::string::npos);
+    CHECK(loaded.warnings[1].find("Quit") != std::string::npos);
+}
+
+static void test_native_chords_read_the_menu_spelling_backwards() {
+    namespace kb = hanabi::keybindings;
+    using namespace hanabi::shortcuts;
+    // Every default the menu can spell, the monitor can read back.
+    for (const auto& def : kDefinitions) {
+        if (def.shortcut.empty() ||
+            (def.shortcut.modifiers & CommandModifier) == 0)
+            continue;
+        const auto read = kb::chord_from_native(
+            native_key_equivalent(def.shortcut), def.shortcut.modifiers);
+        CHECK(read.has_value() && *read == def.shortcut);
+    }
+    CHECK(!kb::chord_from_native("", CommandModifier));
+}
+
+static void test_quit_modes_come_from_the_old_switch() {
+    namespace qc = hanabi::quit_confirmation;
+    CHECK(qc::mode_from("", true) == qc::Mode::Ask);
+    CHECK(qc::mode_from("", false) == qc::Mode::Direct);
+    CHECK(qc::mode_from("hold", true) == qc::Mode::Hold);
+    CHECK(qc::mode_from("nonsense", true) == qc::Mode::Ask);
+    for (const auto mode : {qc::Mode::Ask, qc::Mode::Direct, qc::Mode::Hold,
+                            qc::Mode::DoublePress})
+        CHECK(qc::mode_from(qc::mode_name(mode), mode == qc::Mode::Ask) == mode);
+    CHECK(qc::double_press_completes(10.0, 10.5));
+    CHECK(!qc::double_press_completes(10.0, 11.5));
+    CHECK(!qc::double_press_completes(0.0, 10.0));
+}
+
 int main() {
     test_defaults_are_unique_and_valid();
     test_serialization_round_trips();
@@ -389,6 +526,11 @@ int main() {
     test_the_menu_is_the_one_list();
     test_quit_owns_cmd_q_alone();
     test_day_jumps_stop_at_the_ends();
+    test_when_clauses_parse_and_unknown_keys_are_false();
+    test_last_matching_rule_wins_and_defaults_carry_over();
+    test_bad_rules_drop_on_their_own();
+    test_native_chords_read_the_menu_spelling_backwards();
+    test_quit_modes_come_from_the_old_switch();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

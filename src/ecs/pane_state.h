@@ -168,6 +168,17 @@ struct PaneState {
     // it, so its slot needs somewhere to remember a dismissal; the other three
     // slots are cleared at their source.
     bool outboxNoticeDismissed = false;
+    // Secrets the composer took out of this draft, by label only. The
+    // values aren't kept anywhere; the labels stand on a chip and hold
+    // the send until the reader removes the chip, so the rest of a
+    // message can't go out before they know a key was in it. In memory
+    // only: a restart restores the cleaned draft, and the key it once
+    // carried is already gone from it.
+    std::vector<std::string> heldSecrets;
+    // The cleaned draft the guard last looked at, so an unchanged
+    // paste of a long log isn't rescanned every frame.
+    std::string secretScanned;
+    bool secretScanDone = false;
     float attachmentLayoutHeight = 0.0f;
     int attachmentLayoutGrace = 0;
 
@@ -178,7 +189,8 @@ struct PaneState {
     std::string focusedMessageActionKey;
 
     bool worth_keeping() const {
-        return !replyDraft.empty() || !attachments.empty();
+        return !replyDraft.empty() || !attachments.empty() ||
+               !heldSecrets.empty();
     }
 };
 

@@ -122,7 +122,23 @@ Display redaction is similarly narrow. The transcript masks credential-shaped
 values at render time so a secret a person or tool pasted isn't casually visible.
 The underlying message remains unchanged for copy and export, and the redactor
 can miss a readable passphrase that looks like ordinary prose. It's a
-shoulder-surfing defense, not secret detection or data-loss prevention.
+shoulder-surfing defense, not data-loss prevention. Broadcast mode widens the
+same display pass to email and IP addresses for a shared screen; it changes
+nothing underneath, and it doesn't reach thread titles, file names, paths or
+anything a message says in words.
+
+The composer asks the scanner before a send instead of after one. A recognised
+key -- a known key shape, a private-key block, a bearer token, or a credential
+label holding substantial material -- leaves the draft the frame it's seen,
+whether it arrived by paste, typing or restore, and it isn't written to the
+draft file. Only a label stands on a chip, and the send, the queue and slash
+commands all hold until the reader removes that chip. That's the whole claim.
+Hanabi doesn't store the key, send it anywhere safer, or put it where an agent
+could use it; a private server file for that is server work this client
+doesn't fake. Short labelled values (`password=hunter2` in a bug report),
+readable passphrases, secrets inside attachments, and shapes the scanner
+doesn't know all pass, and a key that reached a server before this guard did
+is still in that history, masked on screen and nowhere else.
 
 ## Content from a server
 

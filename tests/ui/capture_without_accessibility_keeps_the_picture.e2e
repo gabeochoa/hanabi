@@ -1,0 +1,19 @@
+# App text on but Accessibility refused: the picture still stages, and the
+# helper shows both switches with their exact panes -- the picture's grant
+# doesn't get punished for the text's.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true,"capture_app_text":true}
+# env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png HANABI_TEST_CAPTURE_TEXT=denied HANABI_TEST_PERMISSIONS=denied
+
+require_thread t2
+wait_frames 6
+press_capture_hotkey Field Notes
+expect_text_drawn "Set up screenshot capture" within=600
+expect_text "1. Screen Recording"
+expect_text "2. Accessibility"
+expect_text "System Settings › Privacy & Security › Accessibility"
+expect_text "Open Accessibility"
+click_ui capture_helper_done
+wait_frames 8
+expect_text "field-notes-window.png"
+expect_no_text "field-notes-window.txt"

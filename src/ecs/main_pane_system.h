@@ -41,6 +41,7 @@
 #include "../api/ask_file.h"
 #include "../api/attachments.h"
 #include "../ui/attachment_chip_draw.h"
+#include "../ui/screen_capture.h"
 #include "../api/compaction.h"
 #include "../api/tool_kinds.h"
 #include "../api/notice_kinds.h"
@@ -61,6 +62,7 @@
 #include "../ui/tool_clock.h"
 #include "../ui/transcript_chrome.h"
 #include "../ui/transcript_metrics.h"
+#include "../ui/transcript_display.h"
 #include "../api/ask_history.h"
 #include "element_card.h"
 #include "../api/element_ladder.h"
@@ -140,6 +142,7 @@
 #include "../ui/send_chords.h"
 #include "../ui/changed_files.h"
 #include "../ui/unified_diff.h"
+#include "../ui/diff_view.h"
 #include "../ui/md_table_ops.h"
 #include "../ui/read_cursor.h"
 #include "../ui/slash_extras.h"
@@ -1160,7 +1163,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         hanabi::prof::tick("text.md_spans");
         hanabi::prof::tick("text.md_bytes", line.size());
         const hanabi::md::Palette palette{ink, ink, ink, theme::message_link()};
-        if (line.find('$') != std::string_view::npos)
+        if (Settings::get().get_render_math() &&
+            line.find('$') != std::string_view::npos)
             return hanabi::md::inline_spans(hanabi::inline_math::rewrite_line(line, prose_glyph_check()),
                                             palette);
         return hanabi::md::inline_spans(line, palette);
@@ -1403,6 +1407,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     std::string renderSessionId_;
     const std::vector<api::Message>* renderMessages_ = nullptr;
     int lastLineSpacing_ = hanabi::line_spacing::kDefault;
+    std::string lastDiffSettings_;
     // Whether each pane's field had the caret last frame (the caret-follow
     // rule acts on the rising edge).
     std::vector<bool> composerFocusedLast_;
@@ -1925,6 +1930,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         static unsigned epoch = hanabi::text::font_epoch();
         if (epoch != hanabi::text::font_epoch()) {
             epoch = hanabi::text::font_epoch();
+            c.clear();
+        }
+        // Math on or off changes what a body says and how tall it stands,
+        // and no cache key carries it. The ledger re-measures on the fact;
+        // this keeps that re-measure from being served the old answer.
+        static bool math = Settings::get().get_render_math();
+        if (math != Settings::get().get_render_math()) {
+            math = Settings::get().get_render_math();
             c.clear();
         }
         return c;
@@ -2514,6 +2527,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         policy.wrap_width = wrapWidth;
         policy.fold_long_messages = fold_long_messages();
         policy.show_reasoning = show_reasoning();
+        policy.broadcast_mode = hanabi::redact::broadcast_mode();
         policy.fold_revision = foldRevision;
         const auto& out = pane.findMemo.collect(
             s, pane.transcriptVersion, q, policy,
@@ -2837,6 +2851,16 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     static constexpr float kAttachChipH = 38.0f;
     static constexpr float kAttachNoteH = 16.0f;
+    // A capture's card: the shot at a size a reader can recognise, its app
+    // text beside it. Fixed, because the preview's line count is fixed --
+    // the band shouldn't jump as drafts restore.
+    static constexpr float kCaptureCardH = 156.0f;
+    static std::size_t capture_cards(const std::vector<api::Attachment>& attachments) {
+        std::size_t n = 0;
+        for (const auto& a : attachments)
+            if (!a.capture_text.empty()) ++n;
+        return n;
+    }
     static float attachment_content_w(const AppComponent& app,
                                       float paneW = 0.0f) {
         // Staged files stand on the dock shelf at 14/14, like the ask card.
@@ -2895,7 +2919,8 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             state.attachments, attachment_content_w(app, paneW));
         state.attachmentLayoutHeight =
             kAttachChipH * static_cast<float>(rows) + kAttachNoteH + 6.0f +
-            (rows > 1 ? 8.0f : 0.0f);
+            (rows > 1 ? 8.0f : 0.0f) +
+            (kCaptureCardH + 8.0f) * static_cast<float>(capture_cards(state.attachments));
         state.attachmentLayoutGrace = 2;
         return state.attachmentLayoutHeight;
     }
@@ -4728,6 +4753,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         if (nLines < 1) nLines = 1;
         return kMathPadTop + prose_h(nLines) + kMathPadBot;
     }
+    // The one door to a display block, so measure, draw, find and the hug
+    // can't disagree about whether math is being rendered at all.
+    static std::optional<hanabi::display_math::Found> display_math_at(
+        std::string_view body, std::size_t start) {
+        if (!Settings::get().get_render_math()) return std::nullopt;
+        return hanabi::display_math::block_at(body, start);
+    }
     static std::vector<std::string> display_math_drawn(const std::string& source,
                                                        bool* typeset = nullptr) {
         return hanabi::display_math::rendered_lines(source, prose_glyph_check(), typeset);
@@ -5471,7 +5503,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             const std::string_view line = std::string_view(body).substr(start, end - start);
             if (is_code_fence(line) || is_table_start(body, start) ||
                 hanabi::md_image::parse_line(line) ||
-                hanabi::display_math::block_at(body, start))
+                display_math_at(body, start))
                 return laneTextW;
             if (!line.empty()) {
                 if (const int level = md_heading_level(line); level > 0) {
@@ -5717,15 +5749,6 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     }
     // The fence's body, when the fence is a ```chart and is CLOSED. A fence
     // still open is still arriving and is not a chart yet.
-    static bool diff_card_applies(const std::string& lang, const std::string& body,
-                                  std::size_t from) {
-        if (!Settings::get().get_diff_cards()) return false;
-        std::string src;
-        std::size_t after = 0;
-        if (!chart_fence_body(body, from, src, after)) return false;
-        if (hanabi::unified_diff::is_lang(lang)) return hanabi::unified_diff::looks_like(src);
-        return lang.empty() && hanabi::unified_diff::looks_like(src);
-    }
     static bool chart_fence_body(const std::string& body, std::size_t from,
                                  std::string& out, std::size_t& after) {
         out.clear();
@@ -5744,6 +5767,109 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
             p = n2 + 1;
         }
         return false;
+    }
+
+    // A diff card as it will be drawn: the visual rows both passes share,
+    // the patch exactly as written for Copy, and the title. Measure and
+    // draw call this one function, so a split card's height can't disagree
+    // with its rows however the two sides wrap.
+    struct DiffDraw {
+        bool split = false;
+        float gutter_w = 0.0f;
+        std::vector<hanabi::diff_view::VisualRow> rows;
+        std::vector<std::string> source;
+        std::string title;
+    };
+    static bool diff_blue_orange() {
+        return Settings::get().get_diff_colors() == "blue_orange";
+    }
+    static std::shared_ptr<const DiffDraw> diff_card_draw(
+        const std::string& lang, const std::string& body, std::size_t from,
+        float textW, std::size_t* afterOut = nullptr) {
+        if (!Settings::get().get_diff_cards()) return nullptr;
+        std::string src;
+        std::size_t after = 0;
+        if (!chart_fence_body(body, from, src, after)) return nullptr;
+        const bool applies = hanabi::unified_diff::is_lang(lang)
+                                 ? hanabi::unified_diff::looks_like(src)
+                                 : lang.empty() && hanabi::unified_diff::looks_like(src);
+        if (!applies) return nullptr;
+        const bool split = Settings::get().get_diff_layout() == "split";
+        const bool hide = Settings::get().get_diff_hide_whitespace();
+        const bool wrap = !(app_singleton() && !app_singleton()->wrapCodeLines);
+        const float inner = std::max(40.0f, textW - kCodeChrome);
+        // Pairing a run is real work and the draw asks every frame. The
+        // source plus everything that can move a row is the whole key, so
+        // an entry can't go stale when a setting flips.
+        const std::string key = std::to_string(static_cast<int>(inner)) + "/" +
+                                std::to_string(static_cast<int>(mono_char_w() * 100.0f)) +
+                                (split ? "/split" : "/stacked") + (hide ? "/hide" : "") +
+                                (wrap ? "/wrap\n" : "\n") + src;
+        static std::unordered_map<std::string, std::shared_ptr<const DiffDraw>> memo;
+        static std::deque<std::string> order;
+        if (afterOut) *afterOut = after;
+        if (const auto it = memo.find(key); it != memo.end()) return it->second;
+        auto draw = std::make_shared<DiffDraw>();
+        draw->split = split;
+        // Tabs become two spaces before anything reads the patch, the way
+        // the code block has always drawn and copied them.
+        std::string expanded;
+        for (const char c : src) {
+            if (c == '\t') expanded += "  ";
+            else expanded.push_back(c);
+        }
+        std::size_t at = 0;
+        while (at <= expanded.size()) {
+            const std::size_t nl = expanded.find('\n', at);
+            draw->source.push_back(expanded.substr(
+                at, (nl == std::string::npos ? expanded.size() : nl) - at));
+            if (nl == std::string::npos) break;
+            at = nl + 1;
+        }
+        const auto parse = hanabi::unified_diff::parse(expanded);
+        if (!parse.ok) return nullptr;
+        const auto shown = hanabi::diff_view::filter(parse.lines, hide);
+        draw->title = parse.title() + "  \xc2\xb7  " +
+                      hanabi::unified_diff::counts(shown.additions, shown.deletions);
+        if (shown.hidden > 0)
+            draw->title += "  \xc2\xb7  " + std::to_string(shown.hidden) +
+                           " whitespace-only hidden";
+        if (split) {
+            int widest = 0;
+            for (const auto& l : shown.lines)
+                widest = std::max({widest, l.old_no, l.new_no});
+            if (widest > 0)
+                draw->gutter_w =
+                    static_cast<float>(std::to_string(widest).size()) * mono_char_w() +
+                    10.0f;
+            const float side = std::floor((inner - 1.0f) / 2.0f);
+            const auto side_cols = static_cast<std::size_t>(std::max(
+                static_cast<float>(kMinCodeCols),
+                std::floor((side - draw->gutter_w) / mono_char_w())));
+            draw->rows = hanabi::diff_view::visual_split(shown.lines, side_cols,
+                                                         code_cols(textW), wrap);
+        } else {
+            for (const auto& l : shown.lines) {
+                const auto pieces =
+                    wrap ? hanabi::code_wrap::wrap(l.text, code_cols(textW))
+                         : std::vector<std::string>{l.text};
+                bool first = true;
+                for (const std::string& piece : pieces) {
+                    hanabi::diff_view::VisualRow row;
+                    row.full = true;
+                    row.left = {true, l.kind, piece, 0, first};
+                    draw->rows.push_back(std::move(row));
+                    first = false;
+                }
+            }
+        }
+        memo.emplace(key, draw);
+        order.push_back(key);
+        if (order.size() > 16) {
+            memo.erase(order.front());
+            order.pop_front();
+        }
+        return draw;
     }
 
     static float chart_scale() {
@@ -5892,8 +6018,11 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                            const std::vector<std::string>& lines,
                            float blockW = 0.0f,
                            const std::vector<unsigned char>* starts = nullptr,
-                           const std::vector<hanabi::unified_diff::Kind>* tints = nullptr,
+                           const DiffDraw* diff = nullptr,
                            bool streamCaret = false);
+    void render_diff_rows(UIContext<InputAction>& ctx, Entity& body,
+                          const DiffDraw& diff, float innerW,
+                          bool streamCaret = false);
 
     // "In progress / thinking" indicator: a pulsing accent dot + a muted label
     // + an elapsed timer, shown on a live assistant turn while it has no
@@ -6474,15 +6603,14 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     // ---- Diff colouring (src/util/diff.h decides WHAT a line is) ---------
     //
-    // The hues are the theme's existing on-background status pair — the red
-    // and green already tuned to read as red and green on BOTH palettes (see
-    // the status_blocked / status_review note in theme.h). A diff does not
-    // need a second opinion about what red means, and inventing a token per
-    // feature is how a palette stops being one.
+    // The theme's diff pair (theme.h): its status red and green by default,
+    // blue and orange for a reader who picked those. Every surface that
+    // colours a diff asks the same pair, so the choice can't apply to one
+    // viewer and quietly miss another.
     static theme::Color diff_line_fg(hanabi::diff::LineKind kind) {
         switch (kind) {
-            case hanabi::diff::LineKind::Added: return theme::status_review();
-            case hanabi::diff::LineKind::Removed: return theme::status_blocked();
+            case hanabi::diff::LineKind::Added: return theme::diff_added(diff_blue_orange());
+            case hanabi::diff::LineKind::Removed: return theme::diff_removed(diff_blue_orange());
             case hanabi::diff::LineKind::Hunk: return theme::accent();
             case hanabi::diff::LineKind::Marker: return theme::text_faint();
             case hanabi::diff::LineKind::Context: break;
@@ -6500,9 +6628,9 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
         };
         switch (kind) {
             case hanabi::diff::LineKind::Added:
-                return wash(theme::status_review());
+                return wash(theme::diff_added(diff_blue_orange()));
             case hanabi::diff::LineKind::Removed:
-                return wash(theme::status_blocked());
+                return wash(theme::diff_removed(diff_blue_orange()));
             default: break;
         }
         return std::nullopt;

@@ -485,6 +485,15 @@ void MainPaneSystem::digest_card(UIContext<InputAction>& ctx, Entity& parent, in
             .with_cursor(afterhours::ui::CursorType::Pointer)
             .with_roundness(theme::layout::ROUNDNESS_BOX)
             .with_debug_name("digest_card"));
+    if (onCursor && card.ent().has<afterhours::ui::UIComponent>()) {
+        const auto rect = card.ent().get<afterhours::ui::UIComponent>().rect();
+        if (rect.width > 0.0f) {
+            app.listCursorRectX = rect.x;
+            app.listCursorRectY = rect.y;
+            app.listCursorRectW = rect.width;
+            app.listCursorRectH = rect.height;
+        }
+    }
     card.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
         [](Entity&) {});
     if (card.ent().get<afterhours::ui::HasClickListener>().down)

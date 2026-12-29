@@ -1,0 +1,135 @@
+# Settled, end to end against the fixture clock. Two threads finished
+# nine days before the runner's pinned now; the reader exempted one of
+# them in the settings below, so the seven-day rule files only the other.
+# The script then moves the rule from Settings -- off, on, and past the
+# thread's own age -- because an automatic settlement is derived rather
+# than stored, and every one of those has to move the row at once. The
+# menu and the chord finish it: un-settling an idle thread sticks, and
+# Cmd+Shift+S settles the thread on screen without closing its tab.
+#
+# env: HANABI_SETTLEMENT_DEMO=1 HANABI_WIN_W=1100 HANABI_WIN_H=1200
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["rexempt"],"active_tab":"rexempt","theme":"dark","session_grouping":"status","auto_settle_idle":true,"auto_settle_days":7,"thread_settlement":{"rexempt":{"auto_opt_out":true}}}
+require_thread rexempt
+wait_frames 12
+expect_settlement rsettled idle
+expect_settlement rexempt active
+expect_text "SETTLED"
+expect_text "harvest ledger reconciliation"
+expect_ui_rel chat_row_id_rexempt above folder_head_Settled
+expect_ui_rel chat_row_id_rsettled outside_below folder_head_Settled
+
+# Settings owns the rule. The linked-change rows aren't switches here,
+# because no backend reports a thread's linked change.
+click_ui sb_settings
+wait_frames 16
+click_ui settings_nav_sidebar
+wait_frames 10
+expect_text "Auto-settle inactive threads"
+expect_text "Days before auto-settle"
+expect_text "7 days"
+expect_text "Auto-settle merged threads"
+expect_text "Needs server support"
+
+# Off gives the rule's thread back; on files it again.
+click_ui settings_auto_settle_idle
+wait_frames 8
+expect_settlement rsettled active
+click_ui settings_auto_settle_idle
+wait_frames 8
+expect_settlement rsettled idle
+
+# Ten days is past this thread's nine, so it comes back until the
+# stepper returns to nine.
+click_ui settings_auto_settle_days_up
+wait_frames 6
+click_ui settings_auto_settle_days_up
+wait_frames 6
+click_ui settings_auto_settle_days_up
+wait_frames 8
+expect_text "10 days"
+expect_settlement rsettled active
+click_ui settings_auto_settle_days_down
+wait_frames 8
+expect_text "9 days"
+expect_settlement rsettled idle
+click_ui tab_close
+wait_frames 12
+require_thread rexempt
+
+# The per-thread opt-out is immediate in both directions, because
+# nothing was stored when the rule filed the thread.
+right_click_ui chat_row_id_rsettled
+wait_frames 8
+click_ui row_menu_settle
+wait_frames 6
+click_ui row_menu_auto_settle
+wait_frames 12
+expect_settlement rsettled active
+right_click_ui chat_row_id_rsettled
+wait_frames 8
+click_ui row_menu_settle
+wait_frames 6
+expect_text "Auto-settle This Thread"
+click_ui row_menu_auto_settle
+wait_frames 12
+expect_settlement rsettled idle
+
+# Un-settling from the row menu sticks for this stretch of quiet. The
+# rule would otherwise file the thread again on the next frame.
+right_click_ui chat_row_id_rsettled
+wait_frames 8
+click_ui row_menu_settle
+wait_frames 6
+expect_text "Un-settle"
+expect_text "Never Auto-settle"
+click_ui row_menu_settle_thread
+wait_frames 12
+expect_settlement rsettled active
+expect_no_text "SETTLED"
+
+# The same menu settles it by hand, and the reason says so.
+right_click_ui chat_row_id_rsettled
+wait_frames 8
+click_ui row_menu_settle
+wait_frames 6
+expect_text "Settle Thread"
+click_ui row_menu_settle_thread
+wait_frames 12
+expect_settlement rsettled manual
+expect_text "SETTLED"
+
+# The chord means the conversation on screen, exempt or not -- opting
+# out of a rule isn't opting out of the filing. The tab stays open, and
+# a second press doesn't toggle it back.
+key CMD+SHIFT+S
+wait_frames 12
+expect_settlement rexempt manual
+expect_open rexempt
+assert_ui tab_active hidden=false
+key CMD+SHIFT+S
+wait_frames 12
+expect_settlement rexempt manual
+
+# The row menu is the way back, and it doesn't close the tab either.
+right_click_ui chat_row_id_rexempt
+wait_frames 8
+click_ui row_menu_settle
+wait_frames 6
+expect_text "Un-settle"
+click_ui row_menu_settle_thread
+wait_frames 12
+expect_settlement rexempt active
+expect_open rexempt
+
+# New activity outranks the filing. Nobody clears a record here: the
+# send moves the catalog row past the watermark the chord recorded, and
+# the next carve simply doesn't find the thread settled.
+key CMD+SHIFT+S
+wait_frames 12
+expect_settlement rexempt manual
+click_ui composer_reply_input
+type "add the south row to the plan"
+key ENTER
+wait_frames 40
+expect_settlement rexempt active
+expect_open rexempt

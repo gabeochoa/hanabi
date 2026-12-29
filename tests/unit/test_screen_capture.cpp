@@ -62,6 +62,48 @@ int main() {
           std::string::npos);
     // Only the first refusal of a launch pulls the reader to the front.
     CHECK(sc::activates_for_refusal(false) && !sc::activates_for_refusal(true));
+    // App text: the file states the app and window once, then what the
+    // window says. Layout stays out, a secure value never crosses, and a
+    // tree past the caps says it was cut.
+    const std::string text = sc::format_app_text(
+        "Field Notes", "Spring planting list",
+        {{0, "AXStaticText", "", "", "Spring planting list", true},
+         {0, "AXGroup", "", "", "", true},
+         {1, "AXStaticText", "", "", "Three beds and a greenhouse.", true},
+         {1, "AXTextField", "", "First bed", "Tomatoes,\n basil", true},
+         {1, "AXCheckBox", "Watered this morning", "", "1", true},
+         {1, "AXSecureTextField", "", "Garden code", "not-a-real-secret", true},
+         {1, "AXButton", "Archive", "", "", false}});
+    CHECK(text.find("App: Field Notes\nWindow: Spring planting list\n") != std::string::npos);
+    CHECK(text.find("Spring planting list", text.find("Text and controls")) == std::string::npos);
+    CHECK(text.find("- Text: Three beds and a greenhouse.") != std::string::npos);
+    CHECK(text.find("Text field \"First bed\": Tomatoes, basil") != std::string::npos);
+    CHECK(text.find("Checkbox \"Watered this morning\" (checked)") != std::string::npos);
+    CHECK(text.find("Secure text field \"Garden code\" (value not included)") != std::string::npos);
+    CHECK(text.find("not-a-real-secret") == std::string::npos);
+    CHECK(text.find("Button \"Archive\" (disabled)") != std::string::npos);
+    CHECK(text.find("Group") == std::string::npos);
+    std::vector<sc::AppTextNode> huge;
+    for (int i = 0; i < 500; ++i)
+        huge.push_back({0, "AXButton", "Button " + std::to_string(i), "", "", true});
+    const std::string cut = sc::format_app_text("Browser", "Page", huge);
+    CHECK(cut.size() <= sc::kAppTextMaxBytes + 128);
+    CHECK(cut.find("[Truncated:") != std::string::npos);
+    CHECK(sc::app_text_field("  a\n\n b\tc  ") == "a b c");
+    CHECK(sc::app_text_role("AXDisclosureTriangle") == "Disclosure Triangle");
+    CHECK(sc::app_text_file_name("Google Chrome") == "google-chrome-window.txt");
+    const auto preview = sc::app_text_preview(text, 3);
+    CHECK(preview.size() == 4 && preview[0] == "App: Field Notes" &&
+          preview[3].find("more lines") != std::string::npos);
+
+    // The helper only asks for what the settings use, and names exact panes.
+    CHECK(sc::capture_permissions_needed(false).size() == 1);
+    CHECK(sc::capture_permissions_needed(true).size() == 2);
+    CHECK(sc::capture_permission_pane(sc::CapturePermission::Accessibility)
+              .find("Privacy & Security") != std::string::npos);
+    CHECK(sc::capture_permission_pane(sc::CapturePermission::Accessibility)
+              .find("Accessibility") != std::string::npos);
+
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

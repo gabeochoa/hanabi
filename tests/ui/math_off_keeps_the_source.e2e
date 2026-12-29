@@ -1,0 +1,10 @@
+# Render math off leaves an equation exactly as it arrived, delimiters
+# and all. Its companion script proves the default typesets the same thread.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["rmath"],"active_tab":"rmath","theme":"dark","render_math":false}
+# env: HANABI_MATH_DEMO=1 HANABI_ALLOW_SYSTEM_FONTS_HEADLESS=1
+require_thread rmath
+wait_frames 30
+expect_text "The average is:"
+expect_text "$$"
+expect_text "\\frac{a + b}{2}"
+expect_no_text "E = (a + b)/2"

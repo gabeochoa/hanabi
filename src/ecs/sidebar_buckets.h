@@ -18,6 +18,11 @@
 //     Pinned and don't count there.
 //   * Away from Home, Status means Waiting on you, Working, Finished, with
 //     the waiting rows longest-waiting first.
+//   * Settled sits between the live list and Archived on Home and in a
+//     saved view. It's this Mac's filing for finished work, so a settled
+//     thread leaves Needs you, Blocked and Review, and any new activity
+//     brings it back. core/thread_settlement.h owns the decision; the
+//     carve only asks it once a row and files the answer.
 //   * Hidden threads have three layers (explicit metadata, a title pattern,
 //     automation birth) and one predicate answers for the list, the rail,
 //     the badges and the alerts, so a thread the sidebar hides doesn't
@@ -61,6 +66,7 @@
 #include "../util/format.h"
 #include "../util/prof.h"
 #include "thread_model.h"
+#include "thread_settlement.h"
 
 namespace ecs::model {
 
@@ -319,6 +325,11 @@ struct ListOptions {
     // Threads parked by a snooze that hasn't woken. Membership lives here
     // rather than in the summary because the inbox store owns it.
     std::set<std::string> snoozed;
+    // The settlement rules, the reader's per-thread records, and the
+    // rounded clock they read. The automatic half is derived here
+    // rather than stored, so this is the whole input and the equality
+    // below is what rebuilds the list when a thread crosses the line.
+    hanabi::settlement::Inputs settlement;
     // Every visible Space and web folder, in the order their lists already
     // carry, so an empty Space still gets its section and a folder the
     // reader made doesn't vanish for being empty.
@@ -343,7 +354,8 @@ struct ListOptions {
                visibility.hidePattern == o.visibility.hidePattern &&
                visibility.showAutomation == o.visibility.showAutomation &&
                sortOrder == o.sortOrder && needsYouFirst == o.needsYouFirst &&
-               snoozed == o.snoozed && spaceKeys == o.spaceKeys &&
+               snoozed == o.snoozed && settlement == o.settlement &&
+               spaceKeys == o.spaceKeys &&
                folderKeys == o.folderKeys && chatSections == o.chatSections &&
                searchContent == o.searchContent &&
                includeSubagents == o.includeSubagents &&
@@ -490,6 +502,7 @@ class SidebarBuckets {
         hooksRevision_ = hooks.revision;
         valid_ = true;
         sections_.clear();
+        settledIds_.clear();
         automationCount_ = 0;
         hiddenCount_ = 0;
 
@@ -535,11 +548,30 @@ class SidebarBuckets {
             if (hidden) return false;
             const bool archived = is_archived(row);
             const bool snoozed = !snoozedIds.empty() && snoozedIds.count(row.id) > 0;
+            // A packed probe is an archived row by construction, and
+            // archive wins the section, so only a whole summary can be
+            // settled. Children live under their parents and don't get
+            // filed on their own.
+            bool settled = false;
+            if constexpr (std::is_same_v<std::decay_t<decltype(row)>,
+                                         api::SessionSummary>) {
+                settled = !child && settlement_of(row, snoozed,
+                                                   options.settlement)
+                                        .settled;
+                if (settled) settledIds_.insert(row.id);
+            }
             if (shelf == "snoozed") {
-                if (!snoozed || archived) return false;
-            } else if (snoozed && !archived && !child) {
+                if (!snoozed || archived || settled) return false;
+            } else if (snoozed && !archived && !child && !settled) {
                 return false;
             }
+            // Settled work doesn't want the reader, whatever its last
+            // testimony said, so it leaves the attention panels and the
+            // automation list. Home and a saved view keep it in its own
+            // section, and Pinned still lists a pin the reader made.
+            if (settled && (shelf == "blocked" || shelf == "review" ||
+                            shelf == "automations"))
+                return false;
             if (shelf == "automations") {
                 if (!automation || archived) return false;
             } else if (!row.starred && !options.visibility.showAutomation &&
@@ -937,9 +969,17 @@ class SidebarBuckets {
             return;
         }
 
-        std::vector<const api::SessionSummary*> live, archivedRows, pinned;
+        std::vector<const api::SessionSummary*> live, archivedRows, pinned,
+            settledRows;
         for (const auto* s : rows) {
-            if (home && s->starred) {
+            if ((home || shelf == "custom") && settledIds_.count(s->id) > 0 &&
+                !is_archived(*s)) {
+                // Settled outranks the pin on Home. The reader settled
+                // this thread -- by hand, since the rules won't touch a
+                // pin -- and a section that kept it at the top anyway
+                // would make the act look like it hadn't happened.
+                settledRows.push_back(s);
+            } else if (home && s->starred) {
                 // Pinned lifts above the whole Home carve, archived pins
                 // included, so a pin never leaves a thread in two places.
                 pinned.push_back(s);
@@ -1036,6 +1076,11 @@ class SidebarBuckets {
             // Not finish(): a provider section reads main chat first,
             // then newest, whatever the sidebar's own sort says.
             sort_chat_rows(s.members);
+        }
+        if (!settledRows.empty()) {
+            ListSection& s = add("settled", "Settled");
+            s.members = settledRows;
+            finish(s, o);
         }
         if (!archivedRows.empty() && (home || shelf == "custom") &&
             (o.includeArchived || shelf == "custom")) {
@@ -1308,6 +1353,10 @@ class SidebarBuckets {
     }
 
     std::vector<ListSection> sections_;
+    // What this rebuild found settled, by id. The shelf test asks the
+    // rules once a row and the carve reads the answer, so a search's
+    // two carves don't pay for the decision twice.
+    std::unordered_set<std::string> settledIds_;
     std::deque<api::SessionSummary> coldRows_;
     std::string coldKey_;
     std::string coldIdentity_;
@@ -1376,12 +1425,14 @@ struct PanelCounts {
     int review = 0;
 };
 
-inline PanelCounts panel_counts(const std::vector<api::SessionSummary>& sessions,
-                                const VisibilityRules& rules,
-                                const std::set<std::string>& snoozed) {
+inline PanelCounts panel_counts(
+    const std::vector<api::SessionSummary>& sessions,
+    const VisibilityRules& rules, const std::set<std::string>& snoozed,
+    const hanabi::settlement::Inputs& settlement = {}) {
     PanelCounts c;
     for (const auto& s : sessions) {
         if (is_archived(s) || snoozed.count(s.id) > 0) continue;
+        if (settlement_of(s, false, settlement).settled) continue;
         if (!sidebar_visible(s, rules)) continue;
         switch (attention_kind(s)) {
             case AttentionKind::Blocked:

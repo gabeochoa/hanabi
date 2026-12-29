@@ -121,7 +121,12 @@
 #include "../ui/tooltip.h"
 #include "tooltip_system.h"
 #include "../a11y_bridge.h"
+#include "catalog_board_data.h"
 #include "components.h"
+#include "sidebar_buckets.h"
+#include "../menu_catalog.h"
+#include "../menubar.h"
+#include "../ui/settings_catalog.h"
 #include "click_observer_system.h"
 #include "pane_state.h"
 #include "transcript_reconcile.h"
@@ -192,6 +197,101 @@ struct HandleRequireThreadCommand
             "have been checked against a screen that does not have the "
             "thread on it.",
             want, open, msgs));
+    }
+};
+
+// expect_palette_tally <visible>: the empty palette's painted tally,
+// counted from the sources the palette reads rather than spelled out in
+// the script. A script that says "9 of 750" is wrong the day a Settings
+// row or a menu command lands, and it stayed wrong on main once already
+// while every change around it was blamed for the failure. This counts
+// the same admission rules the corpus uses -- enabled menu commands,
+// visible threads, tabs, listed panes and rows, views and Spaces --
+// so a row the corpus drops still fails here, and a row somebody adds
+// doesn't.
+struct HandleExpectPaletteTallyCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    static std::size_t empty_palette_rows(ecs::AppComponent& app) {
+        std::size_t rows = 1;  // New conversation
+        for (const auto command : hanabi::menu_catalog::palette_commands(
+                 [](auto c) { return menubar_command_enabled(static_cast<int>(c)); }))
+            // The empty palette holds New Conversation back as a command,
+            // because its own first row already says it.
+            if (command != hanabi::shortcuts::Command::NewTask) ++rows;
+        std::vector<std::string> openTabs;
+        for (const auto& ref : hanabi::entities_with<ecs::Tab>())
+            openTabs.push_back(ref->get<ecs::Tab>().sessionId);
+        std::sort(openTabs.begin(), openTabs.end());
+        openTabs.erase(std::unique(openTabs.begin(), openTabs.end()),
+                       openTabs.end());
+        const auto is_tab = [&](std::string_view id) {
+            return std::binary_search(openTabs.begin(), openTabs.end(), id);
+        };
+        ecs::model::VisibilityRules rules;
+        rules.showHidden = Settings::get().get_show_hidden_sessions();
+        rules.hidePattern = Settings::get().get_hide_sessions_matching();
+        rules.showAutomation = app.showAutomation;
+        const auto take_session = [&](const auto& session) {
+            if (!session.title.empty() &&
+                ecs::model::sidebar_visible(session, rules))
+                ++rows;
+        };
+        for (const auto& session : app.sessions) take_session(session);
+        app.coldSessions.scan_packed([&](std::string_view packed) {
+            take_session(api::catalog_packed::probe(packed));
+        });
+        // Children join the empty palette only as open tabs; the rest
+        // wait for a query.
+        const auto take_kid = [&](const auto& kid) {
+            if (is_tab(kid.id) && !kid.title.empty() &&
+                !ecs::model::is_hidden_session(kid, rules))
+                ++rows;
+        };
+        for (const auto& kid : app.subagentSessions) take_kid(kid);
+        for (const std::string& id : openTabs)
+            if (const auto kid = app.coldChildren.find(id)) take_kid(*kid);
+        namespace cat = hanabi::settings_catalog;
+        for (const auto& pane : cat::kPanes)
+            if (pane.listed) ++rows;
+        for (const auto& row : cat::kRows)
+            if (cat::pane_info(row.pane).listed) ++rows;
+        for (const auto& shelf : Settings::get().saved_views().shelves())
+            if (shelf.id != "spaces" || !app.spaces.empty()) ++rows;
+        for (const auto& space : app.spaces)
+            if (!space.name.empty()) ++rows;
+        return rows;
+    }
+
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_palette_tally")) return;
+        if (!cmd.has_args(1)) {
+            cmd.fail("expect_palette_tally requires the visible row count");
+            return;
+        }
+        ecs::AppComponent* app = app_component();
+        std::string want;
+        if (app != nullptr && app->paletteQuery.empty()) {
+            const std::size_t total = empty_palette_rows(*app);
+            want = cmd.arg(0) + " of " + std::to_string(total);
+            if (afterhours::testing::VisibleTextRegistry::instance().contains(want)) {
+                cmd.consume();
+                return;
+            }
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        std::string painted = "no tally";
+        for (const std::string& text :
+             afterhours::testing::VisibleTextRegistry::instance().get_texts())
+            if (text.find("term:") != std::string::npos) painted = text;
+        cmd.fail(std::format(
+            "expect_palette_tally: the palette paints '{}', and its sources "
+            "hold '{}' (query='{}')",
+            painted, want, app != nullptr ? app->paletteQuery : std::string()));
     }
 };
 
@@ -7187,6 +7287,39 @@ struct HandleExpectStarredCommand
     }
 };
 
+// expect_settlement <id> <active|manual|idle|linked-change>: the
+// settlement decision for one catalog row, reason included. The rows on
+// screen say where a thread landed; this says why, which is the half a
+// screenshot can't tell an idle settlement from a manual one by.
+struct HandleExpectSettlementCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_settlement")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_settlement requires <session id> <active|manual|idle|linked-change>");
+            return;
+        }
+        const ecs::AppComponent* app = app_component();
+        const api::SessionSummary* s = app ? app->find_summary(cmd.arg(0)) : nullptr;
+        const std::string got =
+            s == nullptr ? "unknown"
+                         : hanabi::settlement::reason_name(
+                               ecs::settlement_of_thread(*app, *s).reason);
+        if (got == cmd.arg(1)) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("expect_settlement: '{}' is {}, expected {}",
+                             cmd.arg(0), got, cmd.arg(1)));
+    }
+};
+
 struct HandleExpectCachedCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity& e,
@@ -7725,6 +7858,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectTabStripeJoinCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLatencyCommand>());
     sm.register_update_system(std::make_unique<HandleRequireThreadCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectPaletteTallyCommand>());
     sm.register_update_system(
         std::make_unique<HandleExpectNotFocusedCommand>());
     sm.register_update_system(std::make_unique<HandleClickLinkCommand>());
@@ -7769,6 +7903,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectTabStateCommand>());
     sm.register_update_system(std::make_unique<HandleTabKeepFlashCommands>());
     sm.register_update_system(std::make_unique<HandleExpectStarredCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectSettlementCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLinkOpenedCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMessageMenuLinkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectHaltCommand>());
