@@ -1,0 +1,38 @@
+# Everything, picked in Settings rather than preset, with the window
+# title switch beside it. The tool call the live bubble names is
+# announced while the turn is still in flight, the settled reply follows
+# named rather than read out, and reasoning stays silent at this level
+# too -- the thinking row is on screen the whole time.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["r11"],"active_tab":"r11","theme":"dark"}
+# env: HANABI_OPEN=r11 HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=0
+require_thread r11
+wait_frames 16
+click_ui sb_settings
+wait_frames 16
+type "screen reader"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_text "Screen reader announcements"
+expect_text "Screen reader window title"
+expect_text "Reasoning is never read"
+click_text "Everything" under=settings_screen_reader_announcements_group
+wait_frames 8
+click_ui settings_screen_reader_window_title
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 20
+assert_ui thinking_row hidden=false
+expect_announcement "A run is working in Daily notes post generator."
+expect_announcement "Running bash."
+expect_window_title "Working — Daily notes post generator — Hanabi"
+mock_release_stream
+wait_frames 120
+expect_announcement "New reply in Daily notes post generator. Ledger check"
+expect_announcement "A run finished in Daily notes post generator."
+expect_no_announcement "Thinking"
+expect_no_announcement "backoff"

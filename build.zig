@@ -42,6 +42,7 @@ const tests = [_]TestSpec{
     .{ .name = "test_tools", .kind = .unit, .arc = true, .srcs = &.{ "tests/unit/test_tools.cpp", "src/api/backend_endpoints.cpp", "src/api/config.cpp", "src/api/mock_client.cpp", "src/api/http_client.cpp", "src/api/journal_client.cpp", "src/api/journal_auth.cpp", "src/ws_socket.mm" }, .frameworks = &.{ "CFNetwork", "Foundation" } },
     .{ .name = "test_textinput", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_textinput.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_notify_events", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_notify_events.cpp" }, .frameworks = &.{  } },
+    .{ .name = "test_screen_reader", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_screen_reader.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_elicitation", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_elicitation.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_widget_key", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_widget_key.cpp" }, .frameworks = &.{  } },
     .{ .name = "test_diff", .kind = .unit, .arc = false, .srcs = &.{ "tests/unit/test_diff.cpp" }, .frameworks = &.{  } },
@@ -299,6 +300,7 @@ const run_by_default = [_][]const u8{
     "test_elicitation",
     "test_ask_card",
     "test_notify_events",
+    "test_screen_reader",
     "test_find_nav",
     "test_subagent_parent_index",
     "test_sidebar_buckets",
@@ -509,7 +511,7 @@ const run_by_default = [_][]const u8{
 // isn't listed here or below is a UI test, which is the safe default for a
 // new one; listing it is a claim the checker then holds it to.
 const core_tests = [_][]const u8{
-    "test_notify_events", "test_diff", "test_trend",
+    "test_notify_events", "test_screen_reader", "test_diff", "test_trend",
     "test_heap_walk", "test_ellipsize", "test_sidebar_query",
     "test_search_index", "test_palette_ranking", "test_update_ready",
     "test_switch_probe", "test_quit_confirmation", "test_text_zoom",

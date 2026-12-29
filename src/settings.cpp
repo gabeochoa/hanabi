@@ -204,6 +204,12 @@ bool Settings::load_save_file_from_disk() {
             diff_colors_ = v;
         diff_hide_whitespace_ =
             j.value("diff_hide_whitespace", diff_hide_whitespace_);
+        if (const std::string v = j.value("screen_reader_announcements",
+                                           screen_reader_announcements_);
+            v == "off" || v == "status" || v == "messages" || v == "everything")
+            screen_reader_announcements_ = v;
+        screen_reader_window_title_ =
+            j.value("screen_reader_window_title", screen_reader_window_title_);
         triage_bindings_.clear();
         if (j.contains("triage_bindings") && j["triage_bindings"].is_object())
             for (const auto& [k, v] : j["triage_bindings"].items())
@@ -791,6 +797,8 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["diff_layout"] = diff_layout_;
     j["diff_colors"] = diff_colors_;
     j["diff_hide_whitespace"] = diff_hide_whitespace_;
+    j["screen_reader_announcements"] = screen_reader_announcements_;
+    j["screen_reader_window_title"] = screen_reader_window_title_;
     j["triage_bindings"] = triage_bindings_;
     j["triage_enabled"] = triage_enabled_;
     j["text_scale"] = text_scale_;
@@ -1430,6 +1438,25 @@ bool Settings::get_diff_hide_whitespace() const { return diff_hide_whitespace_; 
 void Settings::set_diff_hide_whitespace(bool on) {
     if (on == diff_hide_whitespace_) return;
     diff_hide_whitespace_ = on;
+    request_save();
+}
+const std::string& Settings::get_screen_reader_announcements() const {
+    return screen_reader_announcements_;
+}
+void Settings::set_screen_reader_announcements(const std::string& level) {
+    if (level != "off" && level != "status" && level != "messages" &&
+        level != "everything")
+        return;
+    if (level == screen_reader_announcements_) return;
+    screen_reader_announcements_ = level;
+    request_save();
+}
+bool Settings::get_screen_reader_window_title() const {
+    return screen_reader_window_title_;
+}
+void Settings::set_screen_reader_window_title(bool on) {
+    if (on == screen_reader_window_title_) return;
+    screen_reader_window_title_ = on;
     request_save();
 }
 bool Settings::get_changed_file_rows() const { return changed_file_rows_; }

@@ -1,0 +1,20 @@
+# Status and messages. The settled reply is announced by its thread and
+# its opening words -- the heading and the first sentence, with the
+# Markdown stripped -- and the table, the fence and the tool call behind
+# it aren't. Nothing streams in: a reply in flight isn't a reply yet.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["r11"],"active_tab":"r11","theme":"dark","screen_reader_announcements":"messages","screen_reader_window_title":true}
+# env: HANABI_OPEN=r11 HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=0
+require_thread r11
+wait_frames 16
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 20
+expect_no_announcement "New reply"
+mock_release_stream
+wait_frames 120
+expect_announcement "A run is working in Daily notes post generator."
+expect_announcement "New reply in Daily notes post generator. Ledger check The settlement total matches"
+expect_no_announcement "Running bash"
+expect_no_announcement "backoff"
+expect_no_announcement "call sites"

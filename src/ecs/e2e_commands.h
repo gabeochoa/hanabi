@@ -4300,6 +4300,89 @@ struct HandleExpectA11yCommand
     }
 };
 
+// Screen reader announcements and the descriptive window title.
+//   expect_announcement "<words>"      some announcement contains them
+//   expect_no_announcement "<words>"   none does
+//   expect_window_title "<words>"      the window's own title contains them
+//   dump_a11y_tree <path>              this process's tree, read back from
+//                                      the accessibility server (windowed)
+// The first three read the bridge's own record, so they work headless;
+// the dump is the one that asks the platform, which is why it needs a
+// real window and fails plainly without one.
+struct HandleScreenReaderCommands
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed()) return;
+        const bool dump = cmd.is("dump_a11y_tree");
+        if (!dump && !cmd.is("expect_announcement") &&
+            !cmd.is("expect_no_announcement") && !cmd.is("expect_window_title"))
+            return;
+        if (!cmd.has_args(1)) {
+            cmd.fail("screen reader commands require one argument");
+            return;
+        }
+        const std::string want = rejoin_quoted(cmd.args)[0];
+        if (dump) {
+            const int count = native_a11y_ax_dump(want.c_str());
+            if (count <= 0) {
+                cmd.fail(std::format(
+                    "dump_a11y_tree: the accessibility server answered {} "
+                    "for this process; a real window is required",
+                    count));
+                return;
+            }
+            std::printf("[a11y] %d elements read back from the accessibility "
+                        "server into %s\n",
+                        count, want.c_str());
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("expect_window_title")) {
+            char title[1024] = {};
+            native_a11y_window_title(title, sizeof(title));
+            if (std::string(title).find(want) == std::string::npos) {
+                if (cmd.frames_alive < kGiveUpFrame) {
+                    cmd.retry();
+                    return;
+                }
+                cmd.fail(std::format("expect_window_title: '{}' isn't in '{}'",
+                                     want, title));
+                return;
+            }
+            std::printf("[a11y] window title: %s\n", title);
+            cmd.consume();
+            return;
+        }
+        char said[8192] = {};
+        native_a11y_announcements(said, sizeof(said));
+        const bool heard = std::string(said).find(want) != std::string::npos;
+        if (cmd.is("expect_announcement")) {
+            if (!heard) {
+                if (cmd.frames_alive < kGiveUpFrame) {
+                    cmd.retry();
+                    return;
+                }
+                cmd.fail(std::format(
+                    "expect_announcement: '{}' wasn't announced. Heard:\n{}",
+                    want, said[0] != '\0' ? said : "(nothing)"));
+                return;
+            }
+            std::printf("[a11y] announced: %s\n", want.c_str());
+        } else {
+            if (heard) {
+                cmd.fail(std::format(
+                    "expect_no_announcement: '{}' was announced. Heard:\n{}",
+                    want, said));
+                return;
+            }
+            std::printf("[a11y] not announced: %s\n", want.c_str());
+        }
+        cmd.consume();
+    }
+};
+
 struct HandleExpectChildrenInsideCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&,
@@ -7949,6 +8032,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(
         std::make_unique<HandleExpectChildrenInsideCommand>());
     sm.register_update_system(std::make_unique<HandleExpectA11yCommand>());
+    sm.register_update_system(std::make_unique<HandleScreenReaderCommands>());
     sm.register_update_system(std::make_unique<HandleExpectNoA11yCommand>());
     sm.register_update_system(std::make_unique<HandleA11yPressCommand>());
     sm.register_update_system(

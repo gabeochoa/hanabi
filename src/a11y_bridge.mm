@@ -1,8 +1,12 @@
 #import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
 
+#include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <atomic>
+#include <optional>
 
 #include <string>
 #include <string_view>
@@ -82,7 +86,7 @@ static void hanabi_a11y_queue_press(unsigned long long entity) {
 namespace {
 
 NSMutableArray<HanabiA11yElement*>* g_all = nil;
-NSMutableArray<HanabiA11yElement*>* g_roots = nil;
+NSMutableArray* g_roots = nil;
 
 NSAccessibilityRole role_for(const char* role) {
     if (role == nullptr) return NSAccessibilityUnknownRole;
@@ -109,7 +113,7 @@ NSString* action_for(const char* role) {
     return nil;
 }
 
-NSView* content_view() {
+NSWindow* shell_window() {
     if (NSApp == nil) return nil;
     NSWindow* window = [NSApp mainWindow];
     if (window == nil) window = [NSApp keyWindow];
@@ -119,6 +123,11 @@ NSView* content_view() {
                 window = w;
                 break;
             }
+    return window;
+}
+
+NSView* content_view() {
+    NSWindow* window = shell_window();
     if (window == nil) return nil;
     NSView* view = [window contentView];
     if (view == nil) return nil;
@@ -126,6 +135,83 @@ NSView* content_view() {
         ![view respondsToSelector:@selector(accessibilityChildren)])
         return nil;
     return view;
+}
+
+// The Thread activity element, and the announcements it holds. An
+// announcement notification is speech and nothing else -- once VoiceOver
+// has said it, it's gone -- so the same words also land here, where a
+// reader who was mid-sentence when a run finished can go and hear them
+// again. Twelve is a busy afternoon's last few minutes; the transcript
+// is where the whole story lives.
+std::vector<std::string>& announcement_history() {
+    static std::vector<std::string> history;
+    return history;
+}
+inline constexpr std::size_t kAnnouncementsKept = 12;
+NSAccessibilityElement* g_activity = nil;
+
+NSAccessibilityElement* activity_element() {
+    if (g_activity == nil) {
+        g_activity = [[NSAccessibilityElement alloc] init];
+        [g_activity setAccessibilityRole:NSAccessibilityGroupRole];
+        [g_activity setAccessibilityLabel:@"Thread activity"];
+        // Bottom-left, small, and real: VoiceOver skips a zero-size
+        // element, and a large invented frame would put stale news in
+        // front of the controls a reader is actually aiming at.
+        [g_activity setAccessibilityFrameInParentSpace:NSMakeRect(0, 0, 2, 2)];
+    }
+    return g_activity;
+}
+
+void refresh_activity() {
+    NSAccessibilityElement* activity = activity_element();
+    NSMutableArray* rows = [NSMutableArray array];
+    for (const std::string& text : announcement_history()) {
+        NSAccessibilityElement* row = [[[NSAccessibilityElement alloc] init] autorelease];
+        [row setAccessibilityRole:NSAccessibilityStaticTextRole];
+        [row setAccessibilityValue:[NSString stringWithUTF8String:text.c_str()]];
+        [row setAccessibilityParent:activity];
+        [row setAccessibilityFrameInParentSpace:NSMakeRect(0, 0, 2, 2)];
+        [rows addObject:row];
+    }
+    [activity setAccessibilityChildren:rows];
+    if (announcement_history().empty())
+        [activity setAccessibilityValue:nil];
+    else
+        [activity setAccessibilityValue:
+                      [NSString stringWithUTF8String:announcement_history().back().c_str()]];
+}
+
+// The title the app wants, the one the window came with, and where the
+// wanted one was last applied. A descriptive title is a loan: switching
+// it off has to hand back the build's own title exactly, not a guess at it.
+std::optional<std::string>& wanted_title() {
+    static std::optional<std::string> title;
+    return title;
+}
+std::optional<std::string>& own_title() {
+    static std::optional<std::string> title;
+    return title;
+}
+bool& title_borrowed() {
+    static bool borrowed = false;
+    return borrowed;
+}
+void apply_window_title() {
+    NSWindow* window = shell_window();
+    if (window == nil) return;
+    // Nothing to do until a descriptive title is asked for, and nothing
+    // again once it's been handed back. Capturing the window's own title
+    // any earlier would let a publish reset a title the app set itself.
+    if (!wanted_title() && !title_borrowed()) return;
+    if (!own_title()) {
+        const char* utf = [[window title] UTF8String];
+        own_title() = utf != nullptr ? utf : "";
+    }
+    const std::string& want = wanted_title() ? *wanted_title() : *own_title();
+    title_borrowed() = wanted_title().has_value();
+    if (![[window title] isEqualToString:[NSString stringWithUTF8String:want.c_str()]])
+        [window setTitle:[NSString stringWithUTF8String:want.c_str()]];
 }
 
 }  // namespace
@@ -166,6 +252,7 @@ void native_a11y_publish(const NativeA11yNode* nodes, size_t count) {
     @autoreleasepool {
         if (g_all == nil) g_all = [[NSMutableArray alloc] init];
         if (g_roots == nil) g_roots = [[NSMutableArray alloc] init];
+        apply_window_title();
         NSView* view = content_view();
         const CGFloat viewH = view != nil ? view.bounds.size.height : 0.0;
         const unsigned long long generation = ++publish_generation();
@@ -272,6 +359,10 @@ void native_a11y_publish(const NativeA11yNode* nodes, size_t count) {
             if (found != byName.end())
                 [found->second setAccessibilityChildren:list];
         }
+        if (g_activity != nil) {
+            if (view != nil) [g_activity setAccessibilityParent:view];
+            [g_roots addObject:g_activity];
+        }
         if (view != nil) [view setAccessibilityChildren:g_roots];
     }
 }
@@ -353,4 +444,147 @@ int native_a11y_perform_press(const char* name) {
         return [e accessibilityPerformPress] ? 1 : 0;
     }
     return 0;
+}
+
+void native_a11y_announce(const char* text) {
+    if (text == nullptr || *text == '\0') return;
+    @autoreleasepool {
+        auto& history = announcement_history();
+        history.emplace_back(text);
+        while (history.size() > kAnnouncementsKept) history.erase(history.begin());
+        refresh_activity();
+        // The publish that follows will file the element with the rest,
+        // but a frame whose controls didn't move publishes nothing, and
+        // the announcement shouldn't have to wait for a scroll.
+        if (g_roots == nil) g_roots = [[NSMutableArray alloc] init];
+        if (![g_roots containsObject:g_activity]) [g_roots addObject:g_activity];
+        if (NSView* view = content_view(); view != nil) {
+            [g_activity setAccessibilityParent:view];
+            [view setAccessibilityChildren:g_roots];
+        }
+        if (NSApp == nil) return;
+        // Medium priority is the polite ask: VoiceOver finishes what it's
+        // saying first. High would cut across the reader, and nothing a
+        // background thread does is worth that.
+        NSAccessibilityPostNotificationWithUserInfo(
+            NSApp, NSAccessibilityAnnouncementRequestedNotification,
+            @{NSAccessibilityAnnouncementKey : [NSString stringWithUTF8String:text],
+              NSAccessibilityPriorityKey : @(NSAccessibilityPriorityMedium)});
+    }
+}
+
+void native_a11y_announcements(char* out, size_t cap) {
+    if (out == nullptr || cap == 0) return;
+    out[0] = '\0';
+    std::string all;
+    for (const std::string& text : announcement_history()) {
+        if (!all.empty()) all += "\n";
+        all += text;
+    }
+    strncpy(out, all.c_str(), cap - 1);
+    out[cap - 1] = '\0';
+}
+
+void native_a11y_set_window_title(const char* title) {
+    @autoreleasepool {
+        wanted_title() =
+            title != nullptr ? std::optional<std::string>(title) : std::nullopt;
+        apply_window_title();
+    }
+}
+
+void native_a11y_window_title(char* out, size_t cap) {
+    if (out == nullptr || cap == 0) return;
+    out[0] = '\0';
+    @autoreleasepool {
+        std::string title;
+        if (NSWindow* window = shell_window(); window != nil) {
+            const char* utf = [[window title] UTF8String];
+            title = utf != nullptr ? utf : "";
+        } else if (wanted_title()) {
+            title = *wanted_title();
+        } else if (own_title()) {
+            title = *own_title();
+        }
+        strncpy(out, title.c_str(), cap - 1);
+        out[cap - 1] = '\0';
+    }
+}
+
+namespace {
+
+std::string ax_text(AXUIElementRef element, CFStringRef attribute) {
+    CFTypeRef value = nullptr;
+    if (AXUIElementCopyAttributeValue(element, attribute, &value) != kAXErrorSuccess ||
+        value == nullptr)
+        return {};
+    std::string out;
+    if (CFGetTypeID(value) == CFStringGetTypeID()) {
+        const char* utf = [(__bridge NSString*)value UTF8String];
+        out = utf != nullptr ? utf : "";
+    }
+    CFRelease(value);
+    for (char& c : out)
+        if (c == '\n') c = ' ';
+    return out;
+}
+
+void ax_dump_element(FILE* file, AXUIElementRef element, int depth, int& count) {
+    if (depth > 12 || count >= 4000) return;
+    ++count;
+    const std::string role = ax_text(element, kAXRoleAttribute);
+    const std::string title = ax_text(element, kAXTitleAttribute);
+    const std::string label = ax_text(element, kAXDescriptionAttribute);
+    const std::string value = ax_text(element, kAXValueAttribute);
+    std::fprintf(file, "%*s%s", depth * 2, "", role.empty() ? "?" : role.c_str());
+    if (!title.empty()) std::fprintf(file, " title=\"%s\"", title.c_str());
+    if (!label.empty()) std::fprintf(file, " label=\"%s\"", label.c_str());
+    if (!value.empty()) std::fprintf(file, " value=\"%s\"", value.c_str());
+    std::fprintf(file, "\n");
+    CFTypeRef children = nullptr;
+    if (AXUIElementCopyAttributeValue(element, kAXChildrenAttribute, &children) !=
+            kAXErrorSuccess ||
+        children == nullptr)
+        return;
+    const CFIndex n = CFArrayGetCount(static_cast<CFArrayRef>(children));
+    for (CFIndex i = 0; i < n; ++i)
+        ax_dump_element(file,
+                        static_cast<AXUIElementRef>(const_cast<void*>(
+                            CFArrayGetValueAtIndex(static_cast<CFArrayRef>(children), i))),
+                        depth + 1, count);
+    CFRelease(children);
+}
+
+}  // namespace
+
+int native_a11y_ax_dump(const char* path) {
+    if (path == nullptr || *path == '\0') return static_cast<int>(kAXErrorIllegalArgument);
+    @autoreleasepool {
+        AXUIElementRef app = AXUIElementCreateApplication(getpid());
+        if (app == nullptr) return static_cast<int>(kAXErrorFailure);
+        CFTypeRef windows = nullptr;
+        const AXError error =
+            AXUIElementCopyAttributeValue(app, kAXWindowsAttribute, &windows);
+        if (error != kAXErrorSuccess || windows == nullptr) {
+            CFRelease(app);
+            return static_cast<int>(error);
+        }
+        FILE* file = std::fopen(path, "w");
+        if (file == nullptr) {
+            CFRelease(windows);
+            CFRelease(app);
+            return static_cast<int>(kAXErrorFailure);
+        }
+        int count = 0;
+        const CFIndex n = CFArrayGetCount(static_cast<CFArrayRef>(windows));
+        for (CFIndex i = 0; i < n; ++i)
+            ax_dump_element(file,
+                            static_cast<AXUIElementRef>(const_cast<void*>(
+                                CFArrayGetValueAtIndex(static_cast<CFArrayRef>(windows), i))),
+                            0, count);
+        std::fclose(file);
+        CFRelease(windows);
+        CFRelease(app);
+        return count;
+    }
 }
