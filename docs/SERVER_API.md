@@ -1336,8 +1336,9 @@ Section 16.1 explains the two readings.
 ```json
 → {"sub":0,"payload":{"cmd":"models","auth":{…}}}
 ← {"sub":0,"msg":{"type":"models","harnesses":[
-  {"harness":"native","models":[
+  {"harness":"native","offered":true,"automatic":true,"models":[
     {"model_key":"model-a","friendly_name":"Model A","default":true,
+     "fast_available":true,
      "effort":{"default":"high","supported":["low","medium","high","max"]}}]}]}}
 ```
 
@@ -1347,7 +1348,15 @@ skipped, and a missing friendly name falls back to the key. The client caches
 the snapshot and refreshes one older than two hours on the next open. A
 backend that can't answer gets the catalog the client already knows, with the
 fact that the server wasn't asked — never an empty list presented as an
-answer.
+answer. Those descriptors are the whole tuning surface: the client draws
+each model's own efforts and its fast flag, and it won't invent speed tiers,
+context-window choices or thinking budgets from a model name. The synced
+preferences document may also carry `defaultHarness`, `defaultModel` and
+`defaultEffort`; the client reads that account choice as its own launch
+layer and doesn't write it back while the write shape is unconfirmed. A local
+fallback only replaces a pick the current menu doesn't carry. It isn't
+`model_fallback`, which remains the server's word about the model serving a
+thread right now.
 
 Changing a session's tuning is a merge patch per knob:
 
@@ -1359,7 +1368,8 @@ Changing a session's tuning is a merge patch per knob:
 ```
 
 An untouched knob is absent, a knob to unset is `null`, and a value sets it.
-`autocompact_pct` is the third knob. The echo has to carry the session
+`autocompact_pct`, `selection` and `fast` ride the same object when they're
+the knobs that moved. The echo has to carry the session
 layer's complete merged options, not the delta, because the client replaces
 what it holds and checks a postcondition against it: every touched knob must
 read as asked, while untouched knobs aren't constrained. A concurrent change

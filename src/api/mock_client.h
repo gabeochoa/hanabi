@@ -265,6 +265,14 @@ class MockClient : public Client {
         using nlohmann::json;
         if (const char* ac = std::getenv("HANABI_MOCK_AUTOCOMPACT"); ac && *ac)
             m.synced[pins::kAutocompactKey] = std::atoi(ac);
+        // HANABI_MOCK_SYNCED_HARNESS / _MODEL / _EFFORT: the account's
+        // launch choice, in the synced document's own spellings.
+        if (const char* v = std::getenv("HANABI_MOCK_SYNCED_HARNESS"); v && *v)
+            m.synced["defaultHarness"] = v;
+        if (const char* v = std::getenv("HANABI_MOCK_SYNCED_MODEL"); v && *v)
+            m.synced["defaultModel"] = v;
+        if (const char* v = std::getenv("HANABI_MOCK_SYNCED_EFFORT"); v && *v)
+            m.synced["defaultEffort"] = v;
         const char* sound = std::getenv("HANABI_MOCK_SYNCED_SOUND");
         const char* turn = std::getenv("HANABI_MOCK_SYNCED_TURN");
         if ((sound && *sound) || (turn && *turn)) {
@@ -2038,10 +2046,14 @@ class MockClient : public Client {
                     "autocompact_pct " + std::to_string(**patch.autocompact_pct) + " is outside 25..90");
             m.autocompact_pct = patch.autocompact_pct->has_value() ? **patch.autocompact_pct : 0;
         }
+        if (!patch.selection.empty()) m.selection = patch.selection;
+        if (patch.fast) m.fast = *patch.fast;
         SessionOptionsEcho echo;
         echo.model = m.model_pinned ? m.requested : std::string();
         echo.effort = m.requested_effort;
         echo.autocompact_pct = m.autocompact_pct;
+        echo.selection = m.selection;
+        echo.fast = m.fast;
         return Result<SessionOptionsEcho>::success(echo);
     }
 

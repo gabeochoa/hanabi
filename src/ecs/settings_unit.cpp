@@ -961,11 +961,14 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                                [](bool v) { Settings::get().set_auto_settle_idle(v); });
     else if (id == "auto_settle_days") render_auto_settle_days_row(ctx, parent, app);
     else if (id == "default_model") render_default_model_row(ctx, parent, app);
+    else if (id == "effort_display") render_effort_display_row(ctx, parent, app);
     else if (id == "default_effort")
         render_default_effort_row(ctx, parent, app);
     else if (id == "slash_commands")
         render_slash_commands_row(ctx, parent, app);
     else if (id == "templates") render_templates_row(ctx, parent, app);
+    else if (id == "account_model") render_account_model_row(ctx, parent, app);
+    else if (id == "fallback_model") render_fallback_model_row(ctx, parent, app);
     else if (id == "memory_files") render_memory_files_row(ctx, parent, app);
     else if (id == "restore_views") render_restore_views_row(ctx, parent, app);
     else if (id == "memory_usage") render_memory_usage_row(ctx, parent, app);

@@ -1327,6 +1327,8 @@ struct SessionOptionsEcho {
     std::string model;   // "" = no model pin
     std::string effort;  // "" = no effort pin
     int autocompact_pct = 0;  // 0 = no boundary pinned on the session
+    std::string selection;
+    std::optional<bool> fast;
 };
 
 // One message the server is holding. The snapshot carries only an 80

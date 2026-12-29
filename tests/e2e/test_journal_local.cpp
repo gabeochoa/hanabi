@@ -16,6 +16,7 @@
 #include "../../src/api/journal_client.h"
 #include "../../src/api/attachments.h"
 #include "../../src/api/backend_endpoints.h"
+#include "../../src/api/synced_preferences.h"
 #include "../../src/ws_socket.h"
 #include "../../vendor/nlohmann/json.hpp"
 
@@ -1210,6 +1211,8 @@ int main() {
             s.messages[0].author_id != "1001" || !card ||
             s.model.harness != "aurora_code" ||
             s.model.requested != "aurora-spark-1.2" ||
+            s.model.serving != "model-safe" || !s.model.fallback ||
+            s.model.harness_default != "model-safe" ||
             s.summary.title.rfind("machine_run_", 0) != 0 ||
             s.queue.size() != 1 || s.queue[0].author_id != "1001" ||
             s.queue[0].principal != "PERSON_ID:1001") {
@@ -1245,10 +1248,48 @@ int main() {
         const auto nodes = client.list_nodes();
         if (!menu.ok || menu.value.harnesses.size() != 1 ||
             menu.value.harnesses[0].harness != "aurora_code" ||
+            !menu.value.harnesses[0].automatic ||
+            menu.value.harnesses[0].models.size() != 2 ||
             menu.value.harnesses[0].models[0].key != "aurora-spark-1.2" ||
+            !menu.value.harnesses[0].models[0].fast ||
+            menu.value.harnesses[0].models[0].efforts !=
+                std::vector<std::string>({"low", "high", "max"}) ||
+            menu.value.harnesses[0].models[1].efforts !=
+                std::vector<std::string>({"medium"}) ||
             !nodes.ok || nodes.value.size() != 1 ||
             nodes.value[0].host_class != "container") {
             std::fprintf(stderr, "the menus kept the old spellings\n");
+            return 1;
+        }
+        // The account's launch choice over the real web route, then a
+        // real model change. The loopback server records the exact patch
+        // it received and answers with the complete merged options; the
+        // client has to settle on that echo, fast flag included.
+        const auto prefs = client.web_call("GET", "/api/user/preferences", "");
+        const auto read = prefs.ok ? api::synced::parse_read(prefs.value.body)
+                                   : std::nullopt;
+        const auto launch = read ? api::synced::launch_default(read->doc)
+                                 : api::synced::LaunchDefault{};
+        if (!read || launch.harness != std::optional<std::string>("aurora_code") ||
+            launch.model != std::optional<std::string>("aurora-spark-1.2") ||
+            launch.effort != std::optional<std::string>("max")) {
+            std::fprintf(stderr, "the account launch choice did not arrive: %s %s\n",
+                         prefs.error.c_str(),
+                         prefs.ok ? prefs.value.body.c_str() : "");
+            return 1;
+        }
+        auto patch = api::SessionOptionsPatch::set_model("model-safe");
+        patch.effort = std::optional<std::string>("medium");
+        patch.fast = false;
+        const auto tuned = client.patch_session_options("wired-local", patch);
+        const auto recorded = probe_catalog(host, "probe_options");
+        if (!tuned.ok || tuned.value.model != "model-safe" ||
+            tuned.value.effort != "medium" || tuned.value.selection != "manual" ||
+            tuned.value.fast != std::optional<bool>(false) ||
+            recorded.value("patches", nlohmann::json::array()).size() != 1 ||
+            recorded["patches"][0]["patch"]["llm"]["model"] != "model-safe") {
+            std::fprintf(stderr, "the model change did not reach the server: %s %s\n",
+                         tuned.error.c_str(), recorded.dump().c_str());
             return 1;
         }
         const auto moved = client.refile_session("wired-local", "12345");

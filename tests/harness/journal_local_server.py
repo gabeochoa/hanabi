@@ -55,6 +55,7 @@ fleet_title = ["source"]
 fleet_asks = []
 list_asks = []
 live_attaches = [0]
+option_patches = []
 
 
 _scale_rows = None
@@ -431,6 +432,16 @@ def _serve(conn):
             elif family == "graphql":
                 payload = b'{"success":true,"result":{"data":{}}}'
                 kind = "application/json"
+            elif target == "/api/user/preferences":
+                require(method == "GET", method)
+                payload = json.dumps({
+                    "exists": True,
+                    "preferences": {"defaultModel": "filled-in"},
+                    "synced": {"defaultHarness": "acme_code",
+                               "defaultModel": "acme-spark-1.2",
+                               "defaultEffort": "max"},
+                }, separators=(",", ":")).encode()
+                kind = "application/json"
             elif target == "/api/elements/query":
                 # The broker asks in the deployment's id and answers with
                 # its handle spelling.
@@ -770,7 +781,11 @@ def _serve(conn):
                         "title": "acme_run_" + "a" * 32, "running": False,
                         "control_modes": [], "harness": "acme_code",
                         "origin_application": "acme",
-                        "options": {"llm": {"model": "acme-spark-1.2"}},
+                        "options": {"llm": {"model": "acme-spark-1.2",
+                                            "effort": "high"}},
+                        "option_defaults": {"llm": {"model": "model-safe"}},
+                        "model_fallback": {"from": "acme-spark-1.2",
+                                           "to": "model-safe"},
                         "queue": [{"input": 4, "preview": "queued wired follow-up",
                                    "apply": "after_tool_round",
                                    "principal": {"id_type": "UID",
@@ -822,11 +837,39 @@ def _serve(conn):
                 else:
                     msg = {"type": "page", "frames": [], "done": True}
             elif kind == "models":
+                # Only the documented descriptors: efforts weakest first,
+                # the default marker and a fast flag. There are no speed
+                # tiers or context-window choices for a client to draw.
                 msg = {"type": "models", "harnesses": [{
-                    "harness": "acme_code", "offered": True, "models": [{
-                        "model_key": "acme-spark-1.2",
-                        "friendly_name": "Acme Spark", "default": True,
-                        "effort": {"default": "high", "supported": ["high"]}}]}]}
+                    "harness": "acme_code", "offered": True,
+                    "automatic": True, "models": [
+                        {"model_key": "acme-spark-1.2",
+                         "friendly_name": "Acme Spark", "default": True,
+                         "fast_available": True,
+                         "effort": {"default": "high",
+                                    "supported": ["low", "high", "max"]}},
+                        {"model_key": "model-safe",
+                         "friendly_name": "Safe Model", "default": False,
+                         "effort": {"default": "medium",
+                                    "supported": ["medium"]}}]}]}
+            elif kind == "patch_session_options":
+                require(session_of_sub.get(sub) == "wired-local", command)
+                require(command.get("patch") == {"llm": {
+                    "model": "model-safe", "effort": "medium",
+                    "selection": "manual", "fast": False}}, command)
+                with _probe_lock:
+                    option_patches.append(dict(command))
+                send_frame(conn, {"sub": sub, "msg": {
+                    "type": "frame", "frame": "durable", "seq": 21,
+                    "event": {"type": "options_changed", "options": {"llm": {
+                        "model": "model-safe", "effort": "medium",
+                        "selection": "manual", "fast": False}}}}})
+                continue
+            elif kind == "probe_options":
+                with _probe_lock:
+                    msg = {"type": "probe_catalog",
+                           "patches": list(option_patches)}
+                    option_patches.clear()
             elif kind == "nodes":
                 msg = {"type": "nodes", "nodes": [{
                     "node_id": "box-1",

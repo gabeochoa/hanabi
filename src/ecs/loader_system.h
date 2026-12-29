@@ -25,6 +25,7 @@
 #include "../ui/transcript_chrome.h"
 #include "../util/switch_probe.h"
 #include "../ui/slash_extras.h"
+#include "../ui/effort_menu.h"
 #include "load_older_model.h"
 #include "created_at_walk.h"
 #include "../test_hooks.h"

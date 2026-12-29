@@ -58,21 +58,14 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     // serve both: picks here write the standing model/effort and the
     // staged harness, and the create carries them.
     api::Session::ServingModel kickoffTuning;
+    const auto launch = app.resolved_launch();
     if (!session) {
-        kickoffTuning.harness = app.newThreadHarness;
-        if (kickoffTuning.harness.empty()) {
-            for (const auto& h : app.modelMenu.menu.harnesses)
-                if (h.offered && h.harness == "native") kickoffTuning.harness = "native";
-            if (kickoffTuning.harness.empty())
-                for (const auto& h : app.modelMenu.menu.harnesses)
-                    if (h.offered) { kickoffTuning.harness = h.harness; break; }
-        }
-        const std::string model = Settings::get().get_default_model();
-        kickoffTuning.model_pinned = model != "default" && !model.empty();
-        kickoffTuning.requested = kickoffTuning.model_pinned ? model : std::string();
-        kickoffTuning.requested_effort = Settings::get().get_default_effort();
-        kickoffTuning.selection = app.newThreadSelection;
-        kickoffTuning.fast = app.newThreadFast;
+        kickoffTuning.harness = launch.menu_harness;
+        kickoffTuning.model_pinned = !launch.model.empty();
+        kickoffTuning.requested = launch.model;
+        kickoffTuning.requested_effort = launch.effort;
+        kickoffTuning.selection = launch.selection;
+        kickoffTuning.fast = launch.fast;
     }
     const api::Session::ServingModel* tuning =
         session ? &session->model : &kickoffTuning;
@@ -111,6 +104,16 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     std::vector<std::string> effortTokens;
     std::string effortDefaultFromMenu;
     std::string menuNote;
+    std::string fallbackNote;
+    if (session != nullptr && session->model.fallback)
+        fallbackNote = hanabi::models::display_name(session->model.requested) +
+                       " isn't serving; " +
+                       hanabi::models::display_name(session->model.serving) + " is.";
+    else if (session == nullptr && !launch.missing.empty())
+        fallbackNote = hanabi::models::display_name(launch.missing) +
+                       (launch.model.empty()
+                            ? " isn't offered; the server will choose."
+                            : " isn't offered; using your fallback.");
     const bool menuCan = app.client && app.client->supports_model_menu();
     std::vector<std::string> providerModels;
     std::size_t providerModelsTotal = 0;
@@ -172,14 +175,20 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     // (the reference's `models.first{key}.efforts`), else the flat ladder.
     {
         const std::string currentKey = tuning ? tuning->requested : std::string();
-        if (menuRow != nullptr)
+        if (menuRow != nullptr) {
+            // The descriptor is the whole answer, empty list included.
+            // Drawing the flat ladder here would offer levels this
+            // model never said it supports.
+            const std::string key = currentKey.empty() && !session
+                                        ? launch.display_model : currentKey;
             for (const auto& m : menuRow->models)
-                if (m.key == currentKey && !m.efforts.empty()) {
+                if (m.key == key) {
                     effortTokens = m.efforts;
                     effortDefaultFromMenu = m.effort_default;
                 }
-        if (effortTokens.empty())
+        } else {
             for (const auto& l : hanabi::effort::all()) effortTokens.emplace_back(l.id);
+        }
     }
 
     // Measured from the capture, in pt from the panel's top edge: header
@@ -208,7 +217,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     // token itself (never guessed at); an attach that did not carry one
     // -- "Not yet known" (ModelPopover.swift :483). No default to Native.
     const std::string harnessName =
-        !session && app.newThreadHarness.empty()
+        !session && launch.harness.empty()
             ? std::string("Server default")
         : tuning && !tuning->harness.empty()
             ? hanabi::harness::display_name(tuning->harness)
@@ -252,6 +261,7 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         contentH = kHeadH + kRuleH + row_h(false)*static_cast<float>(n) + (def?kRuleH+row_h(false):0.0f);
     }
     const float popH = kPadTop + (restriction.empty()?0:kLineH) + (menuNote.empty()?0:kLineH) +
+                       (fallbackNote.empty()?0:kLineH) +
                        contentH + (hasFootnote?kLineH:0) + kPadBottom;
 
     // The panel's ground is the reference's `paneColors.header`
@@ -373,6 +383,9 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
     if (!menuNote.empty())
         text_line(menuNote, theme::text_faint(), kLineH, theme::type::NANO,
                   "model_popover_menu_note");
+    if (!fallbackNote.empty())
+        text_line(fallbackNote, theme::status_review(), kLineH, theme::type::NANO,
+                  "model_popover_fallback_note");
     // navigation row: mark, title over an optional subtitle, chevron.
     int navKey = 500;
     const auto nav = [&](const std::string& title, const std::string& subtitle,
@@ -534,17 +547,36 @@ void MainPaneSystem::render_model_popover(UIContext<InputAction>& ctx, Entity& p
         }
         const int paneAt = pane_index(app, ownPane);
         hanabi::ui::act_on_press(
-            row, [&app, current, sessionId, paneAt, patch] {
+            row, [&app, current, sessionId, paneAt, patch,
+                  launchModel = launch.display_model] {
                 if (current) return;
                 if (sessionId.empty()) {
-                    if (patch.model.has_value())
-                        Settings::get().set_default_model(
-                            patch.model->has_value() ? **patch.model : "default");
-                    if (patch.effort.has_value())
-                        Settings::get().set_default_effort(
-                            patch.effort->has_value() ? **patch.effort : "");
+                    if (patch.model.has_value() && patch.model->has_value()) {
+                        Settings::get().set_default_model(**patch.model);
+                        // The model brings back the tuning it was last
+                        // given here, rather than inheriting whatever the
+                        // previous model happened to be set to.
+                        const auto layers = Settings::get().get_model_layers();
+                        if (const auto at = layers.remembered.find(**patch.model);
+                            at != layers.remembered.end()) {
+                            Settings::get().set_default_effort(at->second.effort);
+                            app.newThreadFast = at->second.fast;
+                        }
+                    } else if (patch.model.has_value()) {
+                        Settings::get().set_default_model("default");
+                    }
+                    if (patch.effort.has_value()) {
+                        const std::string effort =
+                            patch.effort->has_value() ? **patch.effort : "";
+                        Settings::get().set_default_effort(effort);
+                        if (patch.selection != "automatic")
+                            Settings::get().remember_model_effort(launchModel, effort);
+                    }
                     app.newThreadSelection = patch.selection;
-                    if (patch.fast) app.newThreadFast = *patch.fast;
+                    if (patch.fast) {
+                        app.newThreadFast = *patch.fast;
+                        Settings::get().remember_model_fast(launchModel, *patch.fast);
+                    }
                     app.modelPopoverOpen = false;
                     return;
                 }

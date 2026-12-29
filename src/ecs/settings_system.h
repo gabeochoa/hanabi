@@ -91,6 +91,7 @@
 #include "../ui/minimap_marks.h"
 #include "../core/model_menu.h"
 #include "../ui/effort_menu.h"
+#include "../ui/harness_names.h"
 #include "../ui/slash_commands.h"
 #include "../util/scroll_prefs.h"
 #include "../ui/accessibility.h"
@@ -1618,48 +1619,177 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        });
     }
 
+    // The menu the server sent for the harness a new conversation
+    // resolves to, or the catalog while no menu has answered. Settings
+    // asking is an explicit open, through the same once-per-stale gate
+    // the model panel uses.
+    std::vector<std::pair<std::string, std::string>> model_choices(
+        AppComponent& app, const std::string& current) {
+        if (app.modelMenu.request_if_stale(app.client,
+                                           std::chrono::steady_clock::now())) {
+            std::shared_ptr<api::Client> c = app.client;
+            app.modelMenu.launched(
+                c, std::async(std::launch::async, [c] { return c->model_menu(); }));
+        }
+        std::vector<std::pair<std::string, std::string>> out;
+        const auto launch = app.resolved_launch();
+        if (const auto* row = app.modelMenu.row_for(launch.menu_harness)) {
+            for (const auto& m : row->models) out.emplace_back(m.key, m.name);
+        } else if (!app.modelMenu.loaded) {
+            for (const auto& m : hanabi::models::all())
+                if (m.id != "default")
+                    out.emplace_back(std::string(m.id), std::string(m.name));
+        }
+        // A pick the menu no longer carries stays visible as the pick it
+        // is. Dropping it from the picker would quietly redraw it as
+        // whatever sits first.
+        if (hanabi::model_defaults::named(current) &&
+            std::none_of(out.begin(), out.end(),
+                         [&](const auto& x) { return x.first == current; }))
+            out.emplace_back(current, hanabi::models::display_name(current));
+        return out;
+    }
+
+    std::string model_name(AppComponent& app, const std::string& key) {
+        if (key.empty()) return {};
+        for (const auto& [id, name] : model_choices(app, key))
+            if (id == key) return name;
+        return hanabi::models::display_name(key);
+    }
+
+    void render_account_model_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app) {
+        row_name(ctx, parent, row_element_id(), "Account default",
+                 "settings_account_model");
+        const auto layers = Settings::get().get_model_layers();
+        std::string value = "Nothing chosen on the web";
+        if (!layers.account_model.empty() || !layers.account_harness.empty()) {
+            value = layers.account_model.empty()
+                        ? "Server model"
+                        : model_name(app, layers.account_model);
+            if (!layers.account_effort.empty())
+                value += " \xc2\xb7 " + layers.account_effort;
+            if (!layers.account_harness.empty())
+                value += " \xc2\xb7 " + hanabi::harness::display_name(layers.account_harness);
+        }
+        readout_line(ctx, parent, row_element_id(1), value,
+                     "settings_account_model_value");
+    }
+
+    void render_model_picker(UIContext<InputAction>& ctx, Entity& parent,
+                             AppComponent& app, const std::string& title,
+                             const std::string& dbg, const std::string& current,
+                             const std::string& none, bool fallback) {
+        row_name(ctx, parent, row_element_id(), title, dbg);
+        auto choices = model_choices(app, current);
+        choices.insert(choices.begin(), {"", none});
+        std::vector<std::string> labels;
+        int selected = 0;
+        for (std::size_t i = 0; i < choices.size(); ++i) {
+            labels.push_back(choices[i].second);
+            if (choices[i].first == current) selected = static_cast<int>(i);
+        }
+        radio_list(ctx, parent, row_element_id(1), labels, selected, dbg,
+                   [choices, fallback](int i) {
+                       const std::string& id = choices[static_cast<std::size_t>(i)].first;
+                       if (fallback) {
+                           Settings::get().set_fallback_model(id);
+                           return;
+                       }
+                       Settings::get().set_default_model(id.empty() ? "default" : id);
+                       const auto layers = Settings::get().get_model_layers();
+                       if (const auto at = layers.remembered.find(id);
+                           at != layers.remembered.end())
+                           Settings::get().set_default_effort(at->second.effort);
+                   });
+    }
+
+    void render_fallback_model_row(UIContext<InputAction>& ctx, Entity& parent,
+                                   AppComponent& app) {
+        render_model_picker(ctx, parent, app, "Fallback model",
+                            "settings_fallback_model",
+                            Settings::get().get_model_layers().fallback_model,
+                            "None", true);
+    }
+
     void render_default_model_row(UIContext<InputAction>& ctx, Entity& parent,
                                   AppComponent& app) {
-        (void)app;
-        row_name(ctx, parent, 500, "Default model", "settings_default_model");
-        const auto& models = hanabi::models::all();
-        const std::string current = Settings::get().get_default_model();
-        std::vector<std::string> labels;
-        labels.reserve(models.size());
-        for (const auto& m : models) labels.emplace_back(m.name);
-        int selected = 0;
-        for (std::size_t i = 0; i < models.size(); ++i)
-            if (models[i].id == current) selected = static_cast<int>(i);
-        radio_list(ctx, parent, 501, labels, selected, "settings_default_model",
-                   [](int i) {
-                       Settings::get().set_default_model(
-                           std::string(hanabi::models::all()
-                                           [static_cast<std::size_t>(i)]
-                                               .id));
-                   });
+        const auto layers = Settings::get().get_model_layers();
+        render_model_picker(
+            ctx, parent, app, "Last pick", "settings_default_model",
+            hanabi::model_defaults::named(layers.last_model) ? layers.last_model : "",
+            "No local pick", false);
+        const auto launch = app.resolved_launch();
+        std::string line;
+        if (launch.source == hanabi::model_defaults::Source::Automatic) {
+            line = "New conversations use automatic routing.";
+        } else {
+            const std::string name = launch.display_model.empty()
+                                         ? "the server's model"
+                                         : model_name(app, launch.display_model);
+            line = "New conversations use " + name;
+            if (!launch.effort.empty()) line += " \xc2\xb7 " + launch.effort;
+            line += ", from ";
+            line += launch.source == hanabi::model_defaults::Source::Fallback
+                        ? "your fallback"
+                    : launch.source == hanabi::model_defaults::Source::Account
+                        ? "your account"
+                    : launch.source == hanabi::model_defaults::Source::LastPick
+                        ? "your last pick"
+                        : "the server";
+            if (!launch.missing.empty())
+                line += ", because " + model_name(app, launch.missing) +
+                        " isn't in the server's menu";
+            line += ".";
+        }
+        help_line(ctx, parent, row_element_id(2), line,
+                  "settings_model_resolved");
     }
 
     void render_default_effort_row(UIContext<InputAction>& ctx, Entity& parent,
                                    AppComponent& app) {
-        (void)app;
-        row_name(ctx, parent, 530, "Thinking effort", "settings_default_effort");
-        const auto& levels = hanabi::effort::all();
+        row_name(ctx, parent, row_element_id(), "Thinking effort",
+                 "settings_default_effort");
+        const auto launch = app.resolved_launch();
+        std::vector<std::string> tokens = launch.efforts;
+        if (tokens.empty() && !app.modelMenu.loaded)
+            for (const auto& l : hanabi::effort::all()) tokens.emplace_back(l.id);
+        if (tokens.empty()) {
+            readout_line(ctx, parent, row_element_id(1),
+                         "This model doesn't offer effort levels",
+                         "settings_default_effort_value");
+            return;
+        }
         std::vector<std::string> labels;
-        labels.reserve(levels.size());
-        for (const auto& l : levels) labels.emplace_back(l.name);
-        const std::size_t at =
-            hanabi::effort::index_of(Settings::get().get_default_effort());
-        const int selected = at < levels.size()
-                                 ? static_cast<int>(at)
-                                 : static_cast<int>(hanabi::effort::index_of(
-                                       hanabi::effort::default_id()));
-        real_segmented(ctx, parent, 531, labels, selected,
-                       "settings_default_effort", [](int i) {
-                           Settings::get().set_default_effort(std::string(
-                               hanabi::effort::all()
-                                   [static_cast<std::size_t>(i)]
-                                       .id));
+        int selected = -1;
+        for (std::size_t i = 0; i < tokens.size(); ++i) {
+            labels.push_back(hanabi::effort::display_name(tokens[i]));
+            if (tokens[i] == launch.effort) selected = static_cast<int>(i);
+        }
+        const std::string model = launch.display_model;
+        real_segmented(ctx, parent, row_element_id(1), labels, selected,
+                       "settings_default_effort", [tokens, model](int i) {
+                           const std::string& effort =
+                               tokens[static_cast<std::size_t>(i)];
+                           Settings::get().set_default_effort(effort);
+                           Settings::get().remember_model_effort(model, effort);
                        });
+        help_line(ctx, parent, row_element_id(2),
+                  "Only the levels this model offers. Ctrl+Shift+, and "
+                  "Ctrl+Shift+. step effort without opening the picker.",
+                  "settings_default_effort_help");
+    }
+
+    void render_effort_display_row(UIContext<InputAction>& ctx, Entity& parent,
+                                   AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Effort display",
+                 "settings_effort_display");
+        real_segmented(ctx, parent, row_element_id(1), {"Label", "Bars"},
+                       Settings::get().get_effort_display() == "bars" ? 1 : 0,
+                       "settings_effort_display", [](int i) {
+                           Settings::get().set_effort_display(i == 1 ? "bars" : "label");
+                       }, {"label", "bars"});
     }
 
     void render_slash_commands_row(UIContext<InputAction>& ctx, Entity& parent,

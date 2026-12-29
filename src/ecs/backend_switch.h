@@ -306,6 +306,7 @@ inline void clear_backend_state(AppComponent& app) {
     app.tuningInFlight.reset();
     reset(app.tuningFuture);
     app.clear_tuning_outcome();
+    app.pendingEffortStep.reset();
     app.requestCompaction.reset();
     app.compactionInFlight.reset();
     reset(app.compactionFuture);

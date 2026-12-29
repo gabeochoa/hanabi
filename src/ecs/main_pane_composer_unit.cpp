@@ -613,11 +613,17 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         app.modelMenu.launched(c, std::async(std::launch::async,
                                              [c] { return c->model_menu(); }));
     }
-    if (targetKickoff && Settings::get().get_default_model() == "default") {
-        const std::string harness = app.newThreadHarness.empty() ? "native" : app.newThreadHarness;
-        const std::string resolved = app.modelMenu.resolved_model(harness, "");
-        if (!resolved.empty()) tbModelName = hanabi::models::display_name(resolved);
-    }
+    const auto tbLaunch = app.resolved_launch();
+    const auto menu_name = [&app](const std::string& harness, const std::string& key) {
+        if (const auto* entry = hanabi::model_defaults::entry_for(
+                app.modelMenu.row_for(harness), key))
+            return entry->name;
+        return hanabi::models::display_name(key);
+    };
+    if (targetKickoff && !tbLaunch.display_model.empty())
+        tbModelName = menu_name(tbLaunch.menu_harness, tbLaunch.display_model);
+    else if (tbServingKnown)
+        tbModelName = menu_name(tbServing->harness, tbServing->serving);
     std::string tbModelFull = tbModelName;
     // The effort somebody chose, and nothing when nobody did. An existing
     // thread with no pin used to borrow the server's default here, so the
@@ -629,12 +635,39 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
     const std::string tbEffort =
         tbServing && !tbServing->requested_effort.empty()
             ? tbServing->requested_effort
-            : targetKickoff ? Settings::get().get_default_effort()
+            : targetKickoff ? tbLaunch.effort
                             : std::string();
+    const bool tbEffortBars = Settings::get().get_effort_display() == "bars";
     const bool tbFellBack = tbServingKnown && tbServing->fallback;
-    if (!tbEffort.empty() || tbFellBack)
-        tbModelFull += " (" + tbEffort +
-                       (tbFellBack ? (tbEffort.empty() ? "fell back" : ", fell back") : "") + ")";
+    {
+        const std::string shownEffort = tbEffortBars ? std::string() : tbEffort;
+        if (!shownEffort.empty() || tbFellBack)
+            tbModelFull += " (" + shownEffort +
+                           (tbFellBack ? (shownEffort.empty() ? "fell back" : ", fell back") : "") + ")";
+    }
+    // Bars need the descriptor's own list. An unread menu gets the flat
+    // ladder the panel would show; a known model with no efforts gets none.
+    std::vector<std::string> tbEfforts;
+    std::string tbEffortDefault;
+    if (targetKickoff) {
+        tbEfforts = tbLaunch.efforts;
+        tbEffortDefault = tbLaunch.effort_default;
+    } else if (tbServing && app.modelMenu.loaded) {
+        if (const auto* entry = hanabi::model_defaults::entry_for(
+                app.modelMenu.row_for(tbServing->harness), tbServing->requested)) {
+            tbEfforts = entry->efforts;
+            tbEffortDefault = entry->effort_default;
+        }
+    }
+    if (tbEfforts.empty() && !app.modelMenu.loaded)
+        for (const auto& l : hanabi::effort::all()) tbEfforts.emplace_back(l.id);
+    const int tbEffortTotal = tbEffortBars && !tbEffort.empty()
+                                  ? static_cast<int>(tbEfforts.size()) : 0;
+    int tbEffortFilled = 0;
+    for (int i = 0; i < tbEffortTotal; ++i)
+        if (tbEfforts[static_cast<std::size_t>(i)] == tbEffort) tbEffortFilled = i + 1;
+    const float tbBarsW = tbEffortFilled > 0
+                              ? static_cast<float>(tbEffortTotal) * 5.0f + 8.0f : 0.0f;
     const std::string tbModelShort = model::short_model_name(tbModelName);
     // The pane's own toolbar ink, held to its dock. Secondary text is
     // held to the canvas and tab instead, which is how a light thread
@@ -680,27 +713,22 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         : app.newThreadSensitiveAsk ? "Ask to switch" : "Standard";
     const bool tbShowFolder = capsule && !app.webFolders.folders.empty();
     const bool tbShowMode = capsule && app.sensitiveGate == AppComponent::Gate::Admitted;
-    const std::string launchModelLabel = tbModelName;
+    const std::string launchModelLabel =
+        !tbEffortBars && !tbLaunch.effort.empty()
+            ? tbModelName + " \xc2\xb7 " + tbLaunch.effort
+            : tbModelName;
     int launchEffortFilled = 0;
     int launchEffortTotal = 0;
-    if (capsule) {
-        std::string harness = app.newThreadHarness.empty() ? "native" : app.newThreadHarness;
-        std::string key = Settings::get().get_default_model();
-        if (key == "default") key = app.modelMenu.resolved_model(harness, "");
-        std::vector<std::string> efforts;
-        std::string effort = Settings::get().get_default_effort();
-        if (const auto* row = app.modelMenu.row_for(harness))
-            for (const auto& m : row->models)
-                if (m.key == key) {
-                    efforts = m.efforts;
-                    if (effort.empty()) effort = m.effort_default;
-                }
-        if (efforts.empty())
-            for (const auto& l : hanabi::effort::all()) efforts.emplace_back(l.id);
-        if (effort.empty()) effort = hanabi::effort::default_id();
-        launchEffortTotal = static_cast<int>(efforts.size());
+    if (capsule && tbEffortBars) {
+        // The launch chip can show the model's default as bars without
+        // claiming somebody chose it in words.
+        const std::string effort = !tbLaunch.effort.empty() ? tbLaunch.effort
+                                   : !tbEffortDefault.empty() ? tbEffortDefault
+                                   : std::string(hanabi::effort::default_id());
+        launchEffortTotal = static_cast<int>(tbEfforts.size());
         for (int i = 0; i < launchEffortTotal; ++i)
-            if (efforts[static_cast<std::size_t>(i)] == effort) launchEffortFilled = i + 1;
+            if (tbEfforts[static_cast<std::size_t>(i)] == effort) launchEffortFilled = i + 1;
+        if (launchEffortFilled == 0) launchEffortTotal = 0;
     }
     int64_t tbContextTok = 0;
     int64_t tbContextBudget = 0;
@@ -779,7 +807,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 return launch_chip_w(words ? label : std::string(), effortBars) + 6.0f;
             });
         };
-        if (tbShowModel) launchItem(model::StripChip::Model, launchModelLabel, true, true);
+        if (tbShowModel) launchItem(model::StripChip::Model, launchModelLabel, true, launchEffortTotal > 0);
         if (tbShowFolder) launchItem(model::StripChip::Folder, launchFolderLabel);
         if (tbShowNodes) launchItem(model::StripChip::Nodes, launchNodesLabel);
         if (tbShowMode) launchItem(model::StripChip::Sensitive, launchModeLabel);
@@ -810,7 +838,8 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                           ? tbModelShort
                           : tbModelName;
             return theme::text_px(text, theme::type::STRIP_LABEL) +
-                   afterhours::ui::kTextInset;
+                   afterhours::ui::kTextInset +
+                   (rung < static_cast<int>(model::StripRung::PlainModel) ? tbBarsW : 0.0f);
         });
     if (tbSession && !providerChat)
         // Layers is a glyph at every width, the way both screenshots
@@ -1173,7 +1202,24 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 : ComponentConfig{}
                       .with_label(modelText)
                       .with_size(ComponentSize{
-                          pixels(run_box(modelText, 0.0f)), pixels(24)})
+                          pixels(run_box(modelText, 0.0f) +
+                                 (stripPlan.rung < static_cast<int>(model::StripRung::PlainModel)
+                                      ? tbBarsW : 0.0f)),
+                          pixels(24)})
+                      .with_on_draw_fg([tbEffortFilled, tbEffortTotal, tbBarsW,
+                                        rung = stripPlan.rung](RectangleType rr) {
+                          if (tbBarsW == 0.0f ||
+                              rung >= static_cast<int>(model::StripRung::PlainModel))
+                              return;
+                          theme::Color dim = theme::text_secondary();
+                          dim.a = static_cast<unsigned char>(dim.a * 0.3f);
+                          const float x = rr.x + rr.width - tbBarsW + 4.0f;
+                          for (int i = 0; i < tbEffortTotal; ++i)
+                              afterhours::draw_rectangle_rounded(
+                                  RectangleType{x + static_cast<float>(i) * 5.0f,
+                                                rr.y + rr.height * 0.5f - 4.0f, 3.0f, 8.0f},
+                                  0.3f, 4, i < tbEffortFilled ? theme::accent() : dim);
+                      })
                       .with_transparent_bg()
                       .with_custom_hover_bg(theme::hover_over(
                           theme::color::to_color(theme::roles().dock)))
@@ -1184,6 +1230,8 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                       .with_click_activation(ClickActivationMode::Press)
                       .with_debug_name(cname("composer_model")));
         if (tbSqueezed) hanabi::a11y::set_name(modelChip.ent(), "Model");
+        else if (tbEffortBars && !tbEffort.empty())
+            hanabi::a11y::set_name(modelChip.ent(), tbModelName + ", effort " + tbEffort);
         if (modelChip) {
             app.modelPopoverOpen = !app.modelPopoverOpen;
             app.composerPopoverPane = paneIndex;

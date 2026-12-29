@@ -368,6 +368,24 @@ static void test_effort_round_trips() {
     CHECK(ef::index_of("max") < ef::all().size());
     CHECK(ef::index_of("maximum") == ef::all().size());
     CHECK(ef::display_name("maximum") == "maximum");
+
+    // The launch layers stay apart in the file: the account's read-only
+    // choice can't become this Mac's last pick by surviving a relaunch.
+    s.set_default_model("picked");
+    s.set_account_launch("native", "account", "medium");
+    s.set_fallback_model("safe");
+    s.remember_model_effort("picked", "max");
+    s.remember_model_fast("picked", true);
+    s.set_effort_display("bars");
+    s.load_save_file();
+    const auto layers = s.get_model_layers();
+    CHECK(layers.account_model == "account" && layers.account_effort == "medium");
+    CHECK(layers.fallback_model == "safe" && layers.last_model == "picked");
+    CHECK(layers.remembered.at("picked").effort == "max" &&
+          layers.remembered.at("picked").fast);
+    CHECK(s.get_effort_display() == "bars");
+    s.set_effort_display("something else");
+    CHECK(s.get_effort_display() == "label");
 }
 
 // --- Send key: what each choice MEANS, and the settings round-trip --------

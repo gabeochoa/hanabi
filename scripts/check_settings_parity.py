@@ -153,6 +153,9 @@ CLASS = {
     "memory_backend": ("settings", "memory_backend"),
     "default_model": ("settings", "default_model"),
     "default_effort": ("settings", "default_effort"),
+    "fallback_model": ("settings", "fallback_model"),
+    "effort_display": ("settings", "effort_display"),
+    "model_options": ("settings", "default_effort"),
     "native_diff_companion": ("settings", "native_diffs"),
     "open_items_in": ("settings", "open_items_in"),
     "tasks_in_companion": ("settings", "tasks_in_companion"),
@@ -243,6 +246,7 @@ CLASS = {
     "read_seq": ("per_thread", "read sequence per thread"),
     # --- account: mirrored from the account, not locally settable ---
     "account_autocompact": ("account", "server prefs + /autocompact"),
+    "account_launch": ("account", "the account's launch choice, read-only"),
     # --- internal: bookkeeping, not a user preference ---
     "pins_migrated_to_web": ("internal", "one-time migration marker"),
     "visual_migration": ("internal", "one-time migration marker"),

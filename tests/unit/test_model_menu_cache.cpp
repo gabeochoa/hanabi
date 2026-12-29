@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "../../src/ecs/model_menu_cache.h"
+#include "../../src/ui/model_defaults.h"
 
 static int g_failures = 0;
 #define CHECK(cond)                                                    \
@@ -393,6 +394,72 @@ static void test_a_client_replaced_under_an_open_panel_is_asked_without_a_reopen
     CHECK(quiet->asks == 0);
 }
 
+static void test_launch_layers_only_use_what_the_menu_sent() {
+    std::printf("test_launch_layers_only_use_what_the_menu_sent\n");
+    namespace md = hanabi::model_defaults;
+    auto menu = menu_with("native", {"account", "safe", "picked"}, "account");
+    menu.harnesses[0].models[1].efforts = {"low", "medium"};
+    menu.harnesses[0].models[1].effort_default = "low";
+    menu.harnesses[0].models[2].efforts = {"high", "max"};
+    menu.harnesses[0].models[2].fast = true;
+    md::Layers layers;
+    layers.account_harness = "native";
+    layers.account_model = "account";
+    layers.account_effort = "low";
+    layers.fallback_model = "safe";
+    layers.last_effort = "high";
+
+    // No local pick: the account's model and effort run.
+    auto got = md::resolve(layers, menu, true);
+    CHECK(got.model == "account" && got.effort == "low" &&
+          got.source == md::Source::Account && got.harness == "native");
+    // A local pick wins, with the tuning remembered for that model.
+    layers.last_model = "picked";
+    layers.remembered["picked"] = {"max", true};
+    got = md::resolve(layers, menu, true);
+    CHECK(got.model == "picked" && got.effort == "max" && got.fast &&
+          got.source == md::Source::LastPick);
+    // Fast remembered for a model whose descriptor doesn't offer it dies.
+    layers.last_model = "safe";
+    layers.remembered["safe"] = {"medium", true};
+    got = md::resolve(layers, menu, true);
+    CHECK(got.effort == "medium" && !got.fast);
+    // A retired pick uses the stated fallback and names what went missing.
+    layers.last_model = "retired";
+    got = md::resolve(layers, menu, true);
+    CHECK(got.model == "safe" && got.missing == "retired" &&
+          got.source == md::Source::Fallback && got.effort == "medium");
+    // A retired fallback too: omit the model rather than send either name.
+    layers.fallback_model = "also-retired";
+    got = md::resolve(layers, menu, true);
+    CHECK(got.model.empty() && got.display_model == "account" &&
+          got.source == md::Source::Server);
+    // An unread menu proves nothing, so the intended pick stands.
+    got = md::resolve(layers, {}, false);
+    CHECK(got.model == "retired" && got.source == md::Source::LastPick);
+    // Automatic isn't turned back into a pin by a lower layer.
+    layers.selection = "automatic";
+    got = md::resolve(layers, menu, true);
+    CHECK(got.model.empty() && got.effort.empty() &&
+          got.source == md::Source::Automatic);
+    // A model with no effort descriptor gets no invented ladder.
+    layers.selection.clear();
+    layers.last_model = "account";
+    menu.harnesses[0].models[0].efforts.clear();
+    got = md::resolve(layers, menu, true);
+    CHECK(got.model == "account" && got.efforts.empty() && got.effort.empty());
+
+    // Chords walk the descriptor, start an unpinned thread from its
+    // default, stop at the ends and refuse a pin the menu dropped.
+    const std::vector<std::string> efforts{"low", "medium", "max"};
+    CHECK(md::stepped_effort(efforts, "", "medium", 1) ==
+          std::optional<std::string>("max"));
+    CHECK(md::stepped_effort(efforts, "medium", "medium", -1) ==
+          std::optional<std::string>("low"));
+    CHECK(!md::stepped_effort(efforts, "max", "medium", 1));
+    CHECK(!md::stepped_effort(efforts, "high", "medium", 1));
+}
+
 int main() {
     std::printf("== test_model_menu_cache ==\n");
     std::fflush(stdout);
@@ -405,6 +472,7 @@ int main() {
     test_rapid_switches_are_bounded_and_refresh_resumes_when_a_slot_drains();
     test_a_deferred_refresh_resumes_once_when_a_slot_drains_without_another_click();
     test_a_client_replaced_under_an_open_panel_is_asked_without_a_reopen();
+    test_launch_layers_only_use_what_the_menu_sent();
     if (g_failures) {
         std::printf("test_model_menu_cache: %d failure(s)\n", g_failures);
         return 1;

@@ -77,6 +77,11 @@ enum class Command : int {
     ExportAsMarkdown,
     CopyConversation,
     ChooseModel,
+    // One effort step on the focused composer, through the current
+    // model's own supported list. Control on the Mac too, because
+    // Command-comma already opens Settings.
+    DecreaseEffort,
+    IncreaseEffort,
     PreviousDay,
     NextDay,
     // Edit > Previous Turn / Next Turn: step between the reader's own
@@ -464,6 +469,18 @@ inline constexpr std::array<Definition,
          "Choose Model\xe2\x80\xa6",
          "Edit",
          {afterhours::keys::M, ControlModifier},},
+        {Command::DecreaseEffort,
+         "decrease_effort",
+         "Decrease Effort",
+         "Edit",
+         {afterhours::keys::COMMA,
+          static_cast<std::uint8_t>(ControlModifier | ShiftModifier)},},
+        {Command::IncreaseEffort,
+         "increase_effort",
+         "Increase Effort",
+         "Edit",
+         {afterhours::keys::PERIOD,
+          static_cast<std::uint8_t>(ControlModifier | ShiftModifier)},},
         {Command::PreviousDay,
          "previous_day",
          "Previous Day",
@@ -665,12 +682,17 @@ inline constexpr std::array<Definition,
 // and unique; these are empty on purpose until the user records one.
 inline constexpr bool unassigned_by_default(Command command) {
     return command == Command::ArchiveCurrentConversation ||
-           command == Command::ReportBug || command == Command::SearchThreads ||
-           command == Command::About || command == Command::ToggleCompanion ||
-           command == Command::DockCompanion || command == Command::CatchUp ||
-           command == Command::LiveAgents || command == Command::OpenWelcome ||
-           command == Command::ToggleWebPanel ||
-           command == Command::PreviousTurn || command == Command::NextTurn;
+           command == Command::ReportBug ||
+           command == Command::PreviousTurn ||
+           command == Command::NextTurn ||
+           command == Command::SearchThreads ||
+           command == Command::About ||
+           command == Command::ToggleCompanion ||
+           command == Command::DockCompanion ||
+           command == Command::CatchUp ||
+           command == Command::LiveAgents ||
+           command == Command::OpenWelcome ||
+           command == Command::ToggleWebPanel;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;
@@ -1005,9 +1027,15 @@ inline Validation validate_chord(Shortcut candidate) {
                              (candidate.modifiers & CommandModifier) == 0;
     const bool controlModel = candidate.key == M &&
                               candidate.modifiers == ControlModifier;
+    // The effort pair is admitted by its exact shape. Control with a
+    // punctuation key generally still belongs to typing.
+    const bool controlEffort =
+        (candidate.key == COMMA || candidate.key == PERIOD) &&
+        candidate.modifiers ==
+            static_cast<std::uint8_t>(ControlModifier | ShiftModifier);
     const bool functionKey = candidate.key >= F1 && candidate.key <= F12;
     if ((candidate.modifiers & CommandModifier) == 0 && !controlTab &&
-        !optionArrow && !controlModel && !functionKey)
+        !optionArrow && !controlModel && !controlEffort && !functionKey)
         return {
             false,
             "Include Command so normal typing and navigation stay unchanged."};

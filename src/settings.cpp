@@ -463,6 +463,21 @@ bool Settings::load_save_file_from_disk() {
         memory_backend_ = j.value("memory_backend", memory_backend_);
         default_model_ = j.value("default_model", default_model_);
         default_effort_ = j.value("default_effort", default_effort_);
+        if (j.contains("account_launch") && j["account_launch"].is_object()) {
+            const auto& a = j["account_launch"];
+            account_harness_ = a.value("harness", std::string());
+            account_model_ = a.value("model", std::string());
+            account_effort_ = a.value("effort", std::string());
+        }
+        fallback_model_ = j.value("fallback_model", std::string());
+        effort_display_ = j.value("effort_display", std::string("label")) == "bars"
+                              ? "bars" : "label";
+        model_options_.clear();
+        if (j.contains("model_options") && j["model_options"].is_object())
+            for (const auto& [model, v] : j["model_options"].items())
+                if (!model.empty() && v.is_object() && model_options_.size() < 128)
+                    model_options_[model] = {v.value("effort", std::string()),
+                                             v.value("fast", false)};
         set_send_key(j.value("send_key", send_key_));
         custom_shortcuts_.fill(std::nullopt);
         shortcut_off_.fill(false);
@@ -945,6 +960,18 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["memory_backend"] = memory_backend_;
     j["default_model"] = default_model_;
     j["default_effort"] = default_effort_;
+    if (!account_harness_.empty() || !account_model_.empty() || !account_effort_.empty())
+        j["account_launch"] = {{"harness", account_harness_},
+                               {"model", account_model_},
+                               {"effort", account_effort_}};
+    if (!fallback_model_.empty()) j["fallback_model"] = fallback_model_;
+    j["effort_display"] = effort_display_;
+    if (!model_options_.empty()) {
+        auto obj = nlohmann::json::object();
+        for (const auto& [model, v] : model_options_)
+            obj[model] = {{"effort", v.effort}, {"fast", v.fast}};
+        j["model_options"] = std::move(obj);
+    }
     j["send_key"] = send_key_;
     json shortcuts = json::object();
     for (const auto& item : hanabi::shortcuts::kDefinitions) {
@@ -2785,6 +2812,57 @@ void Settings::set_default_model(const std::string& model) {
     if (model == default_model_) return;
     default_model_ = model;
     settings_dirty_ = true;
+    request_save();
+}
+
+hanabi::model_defaults::Layers Settings::get_model_layers() const {
+    hanabi::model_defaults::Layers out;
+    out.account_harness = account_harness_;
+    out.account_model = account_model_;
+    out.account_effort = account_effort_;
+    out.fallback_model = fallback_model_;
+    out.last_model = default_model_;
+    out.last_effort = default_effort_;
+    out.remembered = model_options_;
+    return out;
+}
+void Settings::set_account_launch(const std::string& harness,
+                                  const std::string& model,
+                                  const std::string& effort) {
+    if (harness == account_harness_ && model == account_model_ &&
+        effort == account_effort_)
+        return;
+    account_harness_ = harness;
+    account_model_ = model;
+    account_effort_ = effort;
+    request_save();
+}
+void Settings::set_fallback_model(const std::string& model) {
+    const std::string next = model == "default" ? std::string() : model;
+    if (next == fallback_model_) return;
+    fallback_model_ = next;
+    request_save();
+}
+void Settings::remember_model_effort(const std::string& model,
+                                     const std::string& effort) {
+    if (!hanabi::model_defaults::named(model)) return;
+    auto& held = model_options_[model];
+    if (held.effort == effort) return;
+    held.effort = effort;
+    request_save();
+}
+void Settings::remember_model_fast(const std::string& model, bool fast) {
+    if (!hanabi::model_defaults::named(model)) return;
+    auto& held = model_options_[model];
+    if (held.fast == fast) return;
+    held.fast = fast;
+    request_save();
+}
+const std::string& Settings::get_effort_display() const { return effort_display_; }
+void Settings::set_effort_display(const std::string& display) {
+    const std::string next = display == "bars" ? "bars" : "label";
+    if (next == effort_display_) return;
+    effort_display_ = next;
     request_save();
 }
 
