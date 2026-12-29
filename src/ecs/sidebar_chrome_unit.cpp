@@ -653,7 +653,9 @@ void SidebarSystem::render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent,
     const float recheckW = 78.0f;
     const float gap = 4.0f;
     const float inner = std::max(60.0f, panelW - 2.0f * kSbInset);
-    const float verbsW = needsRecheck ? recheckW : 4.0f * (iconW + gap);
+    const bool groupsOn = Settings::get().get_thread_groups_enabled();
+    const float verbsW =
+        needsRecheck ? recheckW : (groupsOn ? 5.0f : 4.0f) * (iconW + gap);
     const float labelW = std::max(30.0f, inner - verbsW - cancelW - gap);
     const theme::Color labelInk = t.unknown > 0 && b.phase == bulk::Phase::Idle ? theme::attention_badge()
                                   : t.failed > 0 && b.phase == bulk::Phase::Idle ? theme::status_blocked()
@@ -665,8 +667,11 @@ void SidebarSystem::render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent,
                          theme::type::CHROME_BODY_PT, false,
                          afterhours::colors::FontWeight::Regular,
                          std::max(1.0f, labelW - kAhTextInset));
-    const auto verb = [&](int slot, const char* dbg, const std::string& name, bulk::Action a,
-                          auto&& drawGlyph) {
+    // No action means the group menu: grouping is this Mac's filing
+    // and lands whole, so it has no per-thread write to run, refuse
+    // or reconcile the way the backend verbs do.
+    const auto verb = [&](int slot, const char* dbg, const std::string& name,
+                          std::optional<bulk::Action> a, auto&& drawGlyph) {
         auto btn = button(ctx, mk(wrap.ent(), slot),
             ComponentConfig{}
 
@@ -684,8 +689,11 @@ void SidebarSystem::render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent,
                 .with_debug_name(dbg));
         hanabi::a11y::set_name(btn.ent(), name);
         if (btn && canAct) {
-            if (a.kind == bulk::Action::Kind::Move) {
-                const auto r = btn.ent().template get<afterhours::ui::UIComponent>().rect();
+            const auto r = btn.ent().template get<afterhours::ui::UIComponent>().rect();
+            if (!a) {
+                b.groupMenuOpen = true;
+                app.open_view_menu(kBulkGroupMenuId, r.x, r.y + r.height + 2.0f);
+            } else if (a->kind == bulk::Action::Kind::Move) {
                 b.moveMenuOpen = true;
                 app.open_view_menu(kBulkMoveMenuId, r.x, r.y + r.height + 2.0f);
             } else {
@@ -720,6 +728,12 @@ void SidebarSystem::render_bulk_bar(UIContext<InputAction>& ctx, Entity& parent,
              [](RectangleType r, theme::Color fg) {
                  hanabi::icons::draw_at("folder_grid", r.x + r.width * 0.5f, r.y + r.height * 0.5f, 14.0f, fg);
              });
+        if (groupsOn)
+            verb(4, "bulk_group", "Add to thread group", std::nullopt,
+                 [](RectangleType r, theme::Color fg) {
+                     hanabi::icons::draw_at("layers", r.x + r.width * 0.5f,
+                                            r.y + r.height * 0.5f, 14.0f, fg);
+                 });
         verb(5, "bulk_read", bulk::verb(bulk::Action::mark_read()), bulk::Action::mark_read(),
              [](RectangleType r, theme::Color fg) { hanabi::glyph::envelope(r, fg, true); });
         verb(6, "bulk_unread", bulk::verb(bulk::Action::mark_unread()), bulk::Action::mark_unread(),
@@ -806,6 +820,61 @@ void SidebarSystem::render_bulk_move_menu(UIContext<InputAction>& ctx, Entity& u
         app.bulk.moveMenuOpen = false;
         app.close_row_menu();
     }
+}
+
+void SidebarSystem::render_bulk_group_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+    const auto& held = Settings::get().get_thread_groups();
+    const std::vector<std::string> threads = hanabi::bulk::actionable(
+        app.bulk.selected, app.bulkVisibleOrderShown);
+    std::vector<hanabi::surface::MenuItem> items;
+    int k = 0;
+    for (const auto& g : held.groups) {
+        hanabi::surface::MenuItem leaf{g.name, "bulk_group_" + std::to_string(k++),
+                                       false, false};
+        leaf.action_id = "thread-group:" + g.id;
+        // Ticked only when the whole selection is already there, so a
+        // mixed selection doesn't claim a group it doesn't have.
+        leaf.checked = !threads.empty() &&
+                       std::all_of(threads.begin(), threads.end(),
+                                   [&](const std::string& id) {
+                                       return group_of_thread(app, id) == g.id;
+                                   });
+        items.push_back(std::move(leaf));
+    }
+    if (!held.groups.empty())
+        items.push_back(hanabi::surface::MenuItem::divider("bulk_group_rule"));
+    {
+        hanabi::surface::MenuItem made{"New Group\xe2\x80\xa6", "bulk_group_new",
+                                       false, false};
+        made.action_id = "thread-group:new";
+        items.push_back(std::move(made));
+        hanabi::surface::MenuItem none{"No Group", "bulk_group_none", false, false};
+        none.action_id = "thread-group:none";
+        items.push_back(std::move(none));
+    }
+    const auto picked = run_simple_menu(ctx, uiRoot, app, "bulk-group",
+                                        "bulk_group_menu", "THREAD GROUP",
+                                        items, 8893);
+    if (!picked) return;
+    app.bulk.groupMenuOpen = false;
+    if (picked->empty() || threads.empty()) return;
+    if (*picked == "thread-group:new") {
+        app.bulk.newGroupThreads = threads;
+        app.renameOpen = true;
+        app.renameSessionId = std::string(model::kNewGroupPrompt);
+        app.renameDraft.clear();
+        app.renameError.clear();
+        return;
+    }
+    if (picked->rfind("thread-group:", 0) != 0) return;
+    const std::string gid = picked->substr(13);
+    auto store = Settings::get().get_thread_groups();
+    hanabi::thread_groups::assign(store, threads, gid == "none" ? "" : gid);
+    Settings::get().set_thread_groups(std::move(store));
+    // The selection did what it was gathered for, the way a finished
+    // archive leaves nothing selected behind it.
+    app.bulk.requestEnd = true;
+    app.bulk.endReason = "grouped";
 }
 
 void SidebarSystem::render_search(UIContext<InputAction>& ctx, Entity& parent,

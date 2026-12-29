@@ -69,8 +69,18 @@ expect_no_text "Backfill in progress"
 # The list now reads as hand-arranged, and saying so undoes it.
 right_click_text "profiling the disk" under=sidebar
 wait_frames 4
+# Reset Order ends a menu taller than this window, so it starts below
+# the drawn menu's fold. The wheel brings it up.
+mouse_move 200 400
+scroll_wheel 0 -5
+wait_frames 6
 expect_text "Reset Order"
 click_ui row_menu_reset_order
+wait_frames 8
+# The wheel that scrolled the menu scrolled the list behind it too,
+# so put the list back before reading positions off it.
+mouse_move 140 400
+scroll_wheel 0 5
 wait_frames 8
 mouse_move 650 400
 wait_frames 6

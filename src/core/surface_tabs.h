@@ -367,6 +367,11 @@ inline constexpr std::string_view kRenameViewPrefix = "hanabi:view/rename/";
 // name, with its id.
 inline constexpr std::string_view kNewFolderPrefix = "hanabi:folder/new/";
 inline constexpr std::string_view kRenameFolderPrefix = "hanabi:folder/rename/";
+// ... and a thread group's (core/thread_groups.h): a new group's
+// name, where the threads waiting for it ride on the bulk state
+// because a selection is a list, and a group's new name with its id.
+inline constexpr std::string_view kNewGroupPrompt = "hanabi:thread-group/new";
+inline constexpr std::string_view kRenameGroupPrefix = "hanabi:thread-group/rename/";
 // The list options menu's "Choose date…": the prompt takes a YYYY-MM-DD.
 inline constexpr std::string_view kLastActiveDatePrompt = "hanabi:last_active/date";
 [[nodiscard]] inline std::optional<std::string_view> prompt_arg(std::string_view prompt,

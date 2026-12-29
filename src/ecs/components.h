@@ -1082,6 +1082,11 @@ struct AppComponent : public afterhours::BaseComponent {
         bool requestEnd = false;
         const char* endReason = "";
         bool moveMenuOpen = false;
+        bool groupMenuOpen = false;
+        // The selection a "New Group..." prompt is asking a name for.
+        // It rides here rather than in the prompt's id, because a
+        // selection is a list of ids and an id is one string.
+        std::vector<std::string> newGroupThreads;
         static constexpr int kWidth = 4;
     } bulk;
     std::vector<std::string> bulkVisibleOrder;

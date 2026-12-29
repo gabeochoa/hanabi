@@ -23,6 +23,12 @@
 //     thread leaves Needs you, Blocked and Review, and any new activity
 //     brings it back. core/thread_settlement.h owns the decision; the
 //     carve only asks it once a row and files the answer.
+//   * A thread group lifts its live threads out of whatever grouping
+//     is in force, under Pinned and above Needs you. That's the whole
+//     point of a group: one Space's thread beside another's, without
+//     switching the list to a grouping that hides the Spaces. A pin,
+//     a snooze, Settled and Archived still say the more specific
+//     thing, so none of them gives a row up to a group.
 //   * Hidden threads have three layers (explicit metadata, a title pattern,
 //     automation birth) and one predicate answers for the list, the rail,
 //     the badges and the alerts, so a thread the sidebar hides doesn't
@@ -60,6 +66,7 @@
 #include <vector>
 
 #include "../core/chat_provider_id.h"
+#include "../core/thread_groups.h"
 #include "../api/types.h"
 #include "../search/message_index.h"
 #include "../core/sidebar_query.h"
@@ -106,6 +113,9 @@ inline bool is_origin_section(const std::string& key) { return key.rfind("origin
 inline bool is_node_section(const std::string& key) { return key.rfind("node:", 0) == 0; }
 inline bool is_space_section(const std::string& key) { return key.rfind("space:", 0) == 0; }
 inline bool is_web_folder_section(const std::string& key) { return key.rfind("folder:", 0) == 0; }
+inline bool is_group_section(const std::string& key) {
+    return hanabi::thread_groups::is_group_section(key);
+}
 // A configured provider's chats. The carve files them; the renderer only
 // asks which sections belong in the fixed band instead of the list.
 inline bool is_chat_section(const std::string& key) {
@@ -335,6 +345,10 @@ struct ListOptions {
     // reader made doesn't vanish for being empty.
     std::vector<std::string> spaceKeys;
     std::vector<std::string> folderKeys;
+    // The reader's thread groups, empty while the setting is off --
+    // the carve shouldn't have to know a switch exists to draw an
+    // ordinary list.
+    hanabi::thread_groups::Store threadGroups;
     // The configured chat providers, in the file's order, as section key
     // and display name. Their chats are ordinary catalog rows, and the
     // carve is what keeps them out of Personal: a chat with a model
@@ -356,7 +370,8 @@ struct ListOptions {
                sortOrder == o.sortOrder && needsYouFirst == o.needsYouFirst &&
                snoozed == o.snoozed && settlement == o.settlement &&
                spaceKeys == o.spaceKeys &&
-               folderKeys == o.folderKeys && chatSections == o.chatSections &&
+               folderKeys == o.folderKeys && threadGroups == o.threadGroups &&
+               chatSections == o.chatSections &&
                searchContent == o.searchContent &&
                includeSubagents == o.includeSubagents &&
                includeArchived == o.includeArchived;
@@ -994,6 +1009,56 @@ class SidebarBuckets {
             ListSection& s = add("pinned", "Pinned");
             s.members = pinned;
             finish(s, o);
+        }
+
+        // Thread groups leave the live rows first, in the order the
+        // groups were made. Before Needs you, because a group whose
+        // one waiting thread had been lifted out of it would report a
+        // count for work the reader can't see there; the waiting rows
+        // keep their marks inside the group. Only-ungrouped turns
+        // this off entirely -- that filter asks about Spaces, folders
+        // or nodes, and a group section full of Space threads would
+        // be the filter lying.
+        if (!o.threadGroups.empty() && !o.onlyUngrouped) {
+            std::unordered_map<std::string, const api::SessionSummary*> byId;
+            byId.reserve(rows.size());
+            for (const auto* s : rows) byId.emplace(s->id, s);
+            const auto source_of = [&byId](const std::string& id) {
+                const auto it = byId.find(id);
+                return it == byId.end() ? std::string()
+                                        : api::fork_source_of(*it->second);
+            };
+            std::map<std::string, std::vector<const api::SessionSummary*>>
+                groupedRows;
+            std::vector<const api::SessionSummary*> rest;
+            for (const auto* s : live) {
+                const std::string group =
+                    hanabi::thread_groups::effective_group(o.threadGroups,
+                                                           s->id, source_of);
+                if (group.empty())
+                    rest.push_back(s);
+                else
+                    groupedRows[group].push_back(s);
+            }
+            live = std::move(rest);
+            for (const auto& group : o.threadGroups.groups) {
+                const auto it = groupedRows.find(group.id);
+                const bool held = it != groupedRows.end() && !it->second.empty();
+                // An empty group keeps its section on Home, the way an
+                // empty folder does: the header is where its menu
+                // lives, and a group emptied by pins or Settled isn't
+                // a group the reader deleted.
+                if (!held && !(home && noQuery)) continue;
+                ListSection& s = add(
+                    hanabi::thread_groups::section_key(group.id), group.name);
+                if (held) s.members = std::move(it->second);
+                if (!held)
+                    s.emptyNote =
+                        "Nothing live here. Add threads from a row's "
+                        "right-click menu, or select several and add them "
+                        "together.";
+                finish(s, o);
+            }
         }
 
         // Provider chats leave the live rows here, whatever the grouping

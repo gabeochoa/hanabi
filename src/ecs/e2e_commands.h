@@ -7271,6 +7271,52 @@ struct HandleExpectSettlementCommand
     }
 };
 
+// expect_thread_group <id> <group id|none> [icon=..] [colour=..]: the
+// group one thread is in, forks included, and what that group wears.
+// The list says where the row landed; this says the menu pick behind
+// it stuck, which a screenshot of a tint can't.
+struct HandleExpectThreadGroupCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_thread_group")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_thread_group requires <session id> <group id|none> [icon=..] [colour=..]");
+            return;
+        }
+        const ecs::AppComponent* app = app_component();
+        const std::string got =
+            app == nullptr
+                ? "unknown"
+                : hanabi::thread_groups::effective_group(
+                      Settings::get().get_thread_groups(), cmd.arg(0),
+                      [app](const std::string& at) {
+                          const auto* row = app->find_summary(at);
+                          return row == nullptr
+                                     ? std::string()
+                                     : api::fork_source_of(*row);
+                      });
+        const auto* group = Settings::get().get_thread_groups().find(got);
+        std::string seen = got.empty() ? "none" : got;
+        if (group != nullptr)
+            seen += " icon=" + group->icon + " colour=" + group->colour;
+        bool ok = (cmd.arg(1) == "none" ? got.empty() : got == cmd.arg(1));
+        for (std::size_t i = 2; ok && i < cmd.args.size(); ++i)
+            ok = seen.find(cmd.arg(i)) != std::string::npos;
+        if (ok) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("expect_thread_group: '{}' is {}, expected {}",
+                             cmd.arg(0), seen, cmd.arg(1)));
+    }
+};
+
 struct HandleExpectCachedCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity& e,
@@ -7855,6 +7901,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleTabKeepFlashCommands>());
     sm.register_update_system(std::make_unique<HandleExpectStarredCommand>());
     sm.register_update_system(std::make_unique<HandleExpectSettlementCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectThreadGroupCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLinkOpenedCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMessageMenuLinkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectHaltCommand>());

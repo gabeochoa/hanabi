@@ -23,6 +23,12 @@ expect_latency menu_close 4
 
 right_click 120 400
 wait_frames 10
+# Thread Group took the row Archive used to end on, so Archive sits
+# just below the drawn menu's fold in a 760 window. Scroll it up the
+# way a reader would before pressing it.
+mouse_move 200 400
+scroll_wheel 0 -5
+wait_frames 6
 watch_ink menu_press press row_menu_archive
 mouse_down_ui row_menu_archive
 wait_frames 10

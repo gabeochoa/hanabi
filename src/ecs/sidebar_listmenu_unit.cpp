@@ -454,6 +454,99 @@ void SidebarSystem::render_folder_menu(UIContext<InputAction>& ctx, Entity& uiRo
     }
 }
 
+void SidebarSystem::render_group_menu(UIContext<InputAction>& ctx, Entity& uiRoot, AppComponent& app) {
+    const std::string groupId =
+        app.rowMenuViewId.substr(std::string(kGroupMenuPrefix).size());
+    const auto* held = Settings::get().get_thread_groups().find(groupId);
+    if (held == nullptr) {
+        if (!app.nativeRowMenu.open())
+            hanabi::surface::drawn_menu_restore_focus(ctx, app.rowMenuFocusBefore, -1);
+        app.close_row_menu();
+        return;
+    }
+    const auto group = *held;
+    const std::string key = hanabi::thread_groups::section_key(groupId);
+    const bool collapsed = app.collapsedFolders.count(key) > 0;
+    std::vector<hanabi::surface::MenuItem> items;
+    const auto add = [&](std::string label, const char* dbg, const char* action,
+                         bool destructive = false) {
+        hanabi::surface::MenuItem m{std::move(label), dbg, destructive, false};
+        m.action_id = action;
+        items.push_back(std::move(m));
+    };
+    add("Rename Group\xe2\x80\xa6", "group_menu_rename", "rename");
+    {
+        hanabi::surface::MenuItem m{"Icon", "group_menu_icon", false, false};
+        m.action_id = "icon";
+        for (const auto& icon : hanabi::thread_groups::kIcons) {
+            hanabi::surface::MenuLeaf leaf;
+            leaf.label = icon.label;
+            leaf.debug_name = std::string("group_menu_icon_") + icon.key;
+            leaf.action_id = std::string("icon:") + icon.key;
+            leaf.checked = group.icon == icon.key;
+            m.children.push_back(std::move(leaf));
+        }
+        items.push_back(std::move(m));
+    }
+    {
+        hanabi::surface::MenuItem m{"Colour", "group_menu_colour", false, false};
+        m.action_id = "colour";
+        for (const auto& colour : hanabi::thread_groups::kColours) {
+            hanabi::surface::MenuLeaf leaf;
+            leaf.label = colour.label;
+            leaf.debug_name = std::string("group_menu_colour_") + colour.key;
+            leaf.action_id = std::string("colour:") + colour.key;
+            leaf.checked = group.colour == colour.key;
+            m.children.push_back(std::move(leaf));
+        }
+        items.push_back(std::move(m));
+    }
+    items.push_back(hanabi::surface::MenuItem::divider("group_menu_rule"));
+    // The direction rides the action id, the way Archive's does, so a
+    // pick made under an old snapshot can't fold a group somebody
+    // just opened.
+    add(collapsed ? "Expand Group" : "Collapse Group", "group_menu_collapse",
+        collapsed ? "expand" : "collapse");
+    // The threads aren't deleted and they don't move house: whatever
+    // Space or folder held each one before holds it again.
+    add("Delete Group", "group_menu_delete", "delete", true);
+
+    const auto picked = run_simple_menu(ctx, uiRoot, app, "thread-group:" + groupId,
+                                        "group_menu", "THREAD GROUP", items, 8892);
+    if (!picked || picked->empty()) return;
+    if (*picked == "rename") {
+        app.renameOpen = true;
+        app.renameSessionId = std::string(model::kRenameGroupPrefix) + groupId;
+        app.renameDraft = group.name;
+        app.renameError.clear();
+        return;
+    }
+    if (*picked == "collapse" || *picked == "expand") {
+        if (*picked == "collapse")
+            app.collapsedFolders.insert(key);
+        else
+            app.collapsedFolders.erase(key);
+        app.foldAllFolders = false;
+        Settings::get().set_collapsed_sections(std::vector<std::string>(
+            app.collapsedFolders.begin(), app.collapsedFolders.end()));
+        return;
+    }
+    auto store = Settings::get().get_thread_groups();
+    if (picked->rfind("icon:", 0) == 0)
+        hanabi::thread_groups::set_icon(store, groupId, picked->substr(5));
+    else if (picked->rfind("colour:", 0) == 0)
+        hanabi::thread_groups::set_colour(store, groupId, picked->substr(7));
+    else if (*picked == "delete") {
+        hanabi::thread_groups::remove(store, groupId);
+        app.collapsedFolders.erase(key);
+        Settings::get().set_collapsed_sections(std::vector<std::string>(
+            app.collapsedFolders.begin(), app.collapsedFolders.end()));
+    } else {
+        return;
+    }
+    Settings::get().set_thread_groups(std::move(store));
+}
+
 void SidebarSystem::render_view_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                       AppComponent& app) {
     auto& store = Settings::get().saved_views_mut();

@@ -81,6 +81,8 @@ std::string SidebarSystem::rebuild_list_buckets(AppComponent& app,
     for (const auto& sp : app.spaces) options.spaceKeys.push_back("space:" + sp.id);
     for (const auto& f : app.webFolders.folders)
         options.folderKeys.push_back("folder:" + f.id);
+    if (Settings::get().get_thread_groups_enabled())
+        options.threadGroups = Settings::get().get_thread_groups();
     for (const auto& provider : app.backendSettings.chat_providers)
         options.chatSections.push_back(
             {api::chat_provider::section_key(provider.id), provider.name});

@@ -33,6 +33,10 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         render_folder_menu(ctx, uiRoot, app);
         return;
     }
+    if (app.rowMenuViewId.rfind(kGroupMenuPrefix, 0) == 0) {
+        render_group_menu(ctx, uiRoot, app);
+        return;
+    }
     if (app.rowMenuViewId == kSavedMenuId) {
         render_saved_menu(ctx, uiRoot, app);
         return;
@@ -47,6 +51,10 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     }
     if (app.rowMenuViewId == kBulkMoveMenuId) {
         render_bulk_move_menu(ctx, uiRoot, app);
+        return;
+    }
+    if (app.rowMenuViewId == kBulkGroupMenuId) {
+        render_bulk_group_menu(ctx, uiRoot, app);
         return;
     }
     if (app.rowMenuViewId.rfind(kSpaceMenuPrefix, 0) == 0) {
@@ -88,6 +96,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         Resume,
         MoveSpace,
         MoveFolder,
+        ThreadGroup,
         Companion,
         DeleteChat,
         Divider,  // a group hairline; never activates
@@ -333,6 +342,46 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         }
         items.push_back(std::move(m));
         actions.push_back(Action::MoveFolder);
+    }
+    // Thread Group: this Mac's filing, so it's offered on every
+    // thread the list can draw rather than behind a backend
+    // capability -- a local chat can sit beside a Space's thread,
+    // which a folder could never do. The current group is read
+    // through the fork chain, so a fork that joined its source's
+    // group says so and can be taken back out.
+    if (Settings::get().get_thread_groups_enabled()) {
+        const auto& store = Settings::get().get_thread_groups();
+        const std::string current = group_of_thread(app, target->id);
+        hanabi::surface::MenuItem m{"Thread Group", "row_menu_thread_group",
+                                    false, false};
+        m.action_id = "thread_group";
+        int k = 0;
+        for (const auto& g : store.groups) {
+            hanabi::surface::MenuLeaf leaf;
+            leaf.label = g.name;
+            leaf.debug_name = "row_menu_thread_group_" + std::to_string(k++);
+            leaf.action_id = "thread-group:" + g.id;
+            leaf.checked = g.id == current;
+            leaf.disabled = g.id == current;
+            m.children.push_back(std::move(leaf));
+        }
+        if (!store.groups.empty())
+            m.children.push_back(
+                hanabi::surface::MenuLeaf::divider("row_menu_thread_group_div"));
+        hanabi::surface::MenuLeaf made;
+        made.label = "New Group\xe2\x80\xa6";
+        made.debug_name = "row_menu_thread_group_new";
+        made.action_id = "thread-group:new";
+        m.children.push_back(std::move(made));
+        if (!current.empty()) {
+            hanabi::surface::MenuLeaf out;
+            out.label = "Out of its Group";
+            out.debug_name = "row_menu_thread_group_out";
+            out.action_id = "thread-group:none";
+            m.children.push_back(std::move(out));
+        }
+        items.push_back(std::move(m));
+        actions.push_back(Action::ThreadGroup);
     }
     divider("row_menu_divider_mute");
     const bool archivedNow = model::is_archived(*target);
@@ -589,6 +638,21 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                     op.session = targetId;
                     op.id = fid == "none" ? std::string() : fid;
                     app.webFolderQueue.push_back(op);
+                }
+                break;
+            case Action::ThreadGroup:
+                if (pickedAction == "thread-group:new") {
+                    app.bulk.newGroupThreads = {targetId};
+                    app.renameOpen = true;
+                    app.renameSessionId = std::string(model::kNewGroupPrompt);
+                    app.renameDraft.clear();
+                    app.renameError.clear();
+                } else if (pickedAction.rfind("thread-group:", 0) == 0) {
+                    const std::string gid = pickedAction.substr(13);
+                    auto store = Settings::get().get_thread_groups();
+                    hanabi::thread_groups::assign(
+                        store, {targetId}, gid == "none" ? "" : gid);
+                    Settings::get().set_thread_groups(std::move(store));
                 }
                 break;
             case Action::MoveSpace:
