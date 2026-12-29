@@ -91,6 +91,7 @@ std::unique_ptr<afterhours::SystemBase> make_focus_visible_system();
 std::unique_ptr<afterhours::SystemBase> make_focus_routing_system();
 std::unique_ptr<afterhours::SystemBase> make_char_backlog_system();
 std::unique_ptr<afterhours::SystemBase> make_keyboard_claim_system();
+std::unique_ptr<afterhours::SystemBase> make_workspace_area_system();
 std::unique_ptr<afterhours::SystemBase> make_text_edit_chords_system();
 std::unique_ptr<afterhours::SystemBase> make_attachment_intake_system();
 std::unique_ptr<afterhours::SystemBase> make_scrollbar_occlusion_reset_system();

@@ -49,6 +49,7 @@
 #include <algorithm>
 #include <cctype>
 #include <regex>
+#include <set>
 
 #include <afterhours/src/plugins/files.h>
 
@@ -97,6 +98,7 @@
 #include "../ui/control_state.h"
 #include "../ui/edged_field.h"
 #include "keyboard_focus.h"
+#include "../ui/focus_visible.h"
 #include "view_editor_open.h"
 
 namespace ecs {
@@ -437,6 +439,29 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                         const std::vector<cat::Hit>& hits,
                         const std::vector<const cat::Row*>& paneRows);
 
+    // One keyboard stop in the content column. A grouped choice is one
+    // stop for the row, the way it always was, because Enter steps the
+    // choice and thirty theme chips shouldn't cost thirty Tabs. A row
+    // whose controls do different things -- a template's fields, a
+    // chord's recorder beside its switch, the store's buttons --
+    // contributes the controls themselves instead, which is what makes
+    // them reachable at all: the chord lists and the store had no stop
+    // of any kind before this.
+    struct ContentStop {
+        std::string row;      // catalog row id, empty for pane extras
+        std::string control;  // debug name, empty for a grouped row stop
+        bool text = false;
+    };
+    // The stops for the pane as it last drew. Keyboard input arrives
+    // before the frame draws anything, so it walks last frame's list;
+    // a pane that hasn't drawn yet falls back to its rows.
+    std::vector<ContentStop> content_stops(
+        cat::Pane pane, const std::vector<const cat::Row*>& paneRows) const;
+    void collect_controls(Entity& root, const std::string& row,
+                          std::vector<ContentStop>& out,
+                          std::vector<std::pair<std::string, afterhours::EntityID>>& ids);
+    static bool row_controls_are_stops(std::string_view id, bool& keepRow);
+
     void select_pane_from_nav(AppComponent& app, int index) {
         select_pane(app, cat::pane_at(index));
         app.settingsFocusZone = static_cast<int>(cat::Zone::Nav);
@@ -454,6 +479,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             if (std::string_view(rows[i]->id) == hit.id()) {
                 app.settingsFocusZone = static_cast<int>(cat::Zone::Content);
                 app.settingsFocusIndex = static_cast<int>(i);
+                // The stop that row owns is only known once its pane has
+                // drawn, because a row with loose controls owns several.
+                revealFocusPending_ = true;
             }
     }
 
@@ -806,7 +834,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         // Always here, rules or not: it's the one chord with no menu
         // row, and the only pointer to the rules file in the app.
         help_line(ctx, card, 959,
-                  "Shift F10 opens the menu for the row the keyboard is on. "
+                  "F6 walks the window's areas and lands where you left "
+                  "each one. Shift F10 opens the menu for the row the "
+                  "keyboard is on. "
                   "Rules in settings.json can give a chord a different "
                   "command by focus; docs/KEYBINDINGS.md has the format.",
                   "settings_keybinding_intro");
@@ -976,8 +1006,14 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        const std::string& dbg);
 
     void anchor_control(Entity& control) {
-        control.addComponentIfMissing<afterhours::ui::HasClickListener>(
-            [](Entity&) {});
+        // A row or a readout gets an empty listener so it can hold the
+        // ring. Recording which listeners we invented is what lets the
+        // stop collection tell a real button from a place to stand.
+        if (!control.has<afterhours::ui::HasClickListener>()) {
+            control.addComponent<afterhours::ui::HasClickListener>(
+                [](Entity&) {});
+            syntheticAnchors_.insert(control.id);
+        }
         if (rowFocused_) focusAnchor_ = control.id;
     }
 
@@ -3320,6 +3356,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     afterhours::EntityID restoreId_ = 0;
     int restoreFrames_ = 0;
     std::string pendingActivate_;
+    std::string pendingControlPress_;
+    std::vector<ContentStop> contentStops_;
+    std::string contentStopsPane_;
+    std::set<afterhours::EntityID> syntheticAnchors_;
+    bool revealFocusPending_ = false;
 
     static constexpr int kRevealFrames = 30;
 };

@@ -345,6 +345,21 @@ inline Registry build(const shortcuts::Bindings& bindings,
     }
     out.rules.push_back({{afterhours::keys::F10, shortcuts::ShiftModifier},
                          "show_row_menu", *parse_when("listCursor"), false});
+    // Cmd+F6 walks the areas too, while F6 still does. Laptops that
+    // need Fn for a bare F6 are the reason, and tying the alias to the
+    // default is what stops it outliving a rebinding: a reader who
+    // moves the command elsewhere shouldn't find Cmd+F6 still claimed.
+    for (const auto& [command, modifiers] :
+         {std::pair{shortcuts::Command::FocusNextWorkspaceArea,
+                    shortcuts::CommandModifier},
+          std::pair{shortcuts::Command::FocusPreviousWorkspaceArea,
+                    static_cast<std::uint8_t>(shortcuts::CommandModifier |
+                                              shortcuts::ShiftModifier)}}) {
+        const auto& def = shortcuts::definition(command);
+        if (bindings[shortcuts::index(command)] == def.shortcut)
+            out.rules.push_back({{afterhours::keys::F6, modifiers},
+                                 std::string(def.key), When{}, false});
+    }
     for (const auto& rule : reader) out.rules.push_back(rule);
     return out;
 }

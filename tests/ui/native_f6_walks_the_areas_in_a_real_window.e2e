@@ -1,0 +1,26 @@
+# NATIVE ARM, real input: F6 and Shift+F6 walk the window's areas in
+# a real window, where AppKit owns the main menu and a function key
+# with a menu row can arrive by a different road than headless uses.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2","t6"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_E2E_WINDOWED=1 HANABI_OPEN=t2
+require_thread t2
+wait_frames 16
+focus_ui composer_attach
+wait_frames 8
+expect_focused composer_attach
+native_mode on
+wait_frames 4
+# 97 is F6.
+native_key 97
+wait_frames 12
+expect_focused sb_search_text
+native_key 97
+wait_frames 12
+expect_focused tab_active
+native_key 97 - shift
+wait_frames 12
+expect_focused sb_search_text
+native_key 97 - shift
+wait_frames 12
+expect_focused composer_attach

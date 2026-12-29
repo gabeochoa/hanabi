@@ -508,6 +508,13 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             app.paneFocusPending = to;
             break;
         }
+        case Command::FocusNextWorkspaceArea:
+        case Command::FocusPreviousWorkspaceArea:
+            // Left as a step count for the system that can see the
+            // finished tree; this one runs before anything is drawn.
+            app.workspaceFocus.pendingSteps +=
+                command == Command::FocusNextWorkspaceArea ? 1 : -1;
+            break;
         case Command::SelectPreviousWorkspace:
             if (app.workspaces.valid(app.workspaces.previousIndex))
                 app.requestSelectWorkspaceSlot = app.workspaces.previousIndex + 1;
@@ -616,6 +623,17 @@ inline hanabi::keybindings::Context keybinding_context(
                 (app.pane().openSession->summary.state == api::ThreadState::Running ||
                  app.pane().openSession->summary.state == api::ThreadState::Working));
     out.set("sidebarOpen", layout == nullptr || !layout->sidebarCollapsed);
+    // The area F6 would step from, so a rule can give a chord one
+    // meaning in the sidebar and another in the pane.
+    out.set("sidebarFocus",
+            app.workspaceFocus.current == model::WorkspaceArea::Sidebar);
+    out.set("tabsFocus",
+            app.workspaceFocus.current == model::WorkspaceArea::Tabs);
+    out.set("paneFocus",
+            app.workspaceFocus.current == model::WorkspaceArea::Pane);
+    out.set("panelFocus",
+            app.workspaceFocus.current == model::WorkspaceArea::Panel);
+    out.set("settingsOpen", app.showSettings);
     out.set("isMac", true);
     return out;
 }

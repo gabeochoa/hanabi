@@ -53,6 +53,7 @@
 #include "ask_card.h"
 #include "composer_escape.h"
 #include "focus_routing.h"
+#include "workspace_areas.h"
 #include "pane_layout.h"
 #include "../core/tab_groups.h"
 #include "../core/layout_tree.h"
@@ -1818,6 +1819,15 @@ struct AppComponent : public afterhours::BaseComponent {
     // the focused pane's composer to adopt them.
     std::string typedSeed;
     model::KeyboardClaim keyboardClaim;
+    // The areas F6 walks and where each was left (workspace_areas.h).
+    // Observed from the finished tree every frame, so a click moves the
+    // memory exactly as a keystroke does.
+    model::WorkspaceFocus workspaceFocus;
+    // A button Space asked to press, applied after post-layout. Setting
+    // its listener down during the build doesn't survive: HandleClicks
+    // clears every listener before it decides this frame's presses, so
+    // the press has to land where Enter's lands.
+    long long pendingButtonPress = -1;
     // Two-step Escape's arm, held across frames. The rule itself is pure and
     // lives in ecs/composer_escape.h.
     model::ComposerEscapeState composerEscape;

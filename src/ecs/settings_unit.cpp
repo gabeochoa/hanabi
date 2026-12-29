@@ -97,12 +97,20 @@ void SettingsSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     const bool searching = !cat::normalize_query(app->settingsQuery).empty();
 
     cat::Stops stops;
-    stops.content = static_cast<int>(paneRows.size());
+    stops.content = static_cast<int>(content_stops(pane, paneRows).size());
     stops.searching = searching;
     stops.results = static_cast<int>(hits.size());
-    // The sheet owns the keyboard while it's up: Tab and the arrows
-    // behind its scrim would move a focus nobody can see.
-    if (!app->connectService.open) apply_keyboard(ctx, *app, stops, hits, paneRows);
+    // Settings answers the keyboard only while the keyboard is in it.
+    // In a tab that isn't a given any more: F6 can leave for the sidebar
+    // or the other pane's composer, and Tab there used to walk a focus
+    // in Settings nobody could see while the caret stayed where it was.
+    // A sheet still owns everything behind its scrim.
+    const bool keyboardHere =
+        app->settingsHostW <= 0.0f ||
+        app->workspaceFocus.current == model::WorkspaceArea::None ||
+        app->workspaceFocus.current == model::WorkspaceArea::Pane;
+    if (!app->connectService.open && keyboardHere)
+        apply_keyboard(ctx, *app, stops, hits, paneRows);
 
     const cat::Focus focus = read_focus(*app, stops);
 
@@ -294,13 +302,39 @@ void SettingsSystem::apply_keyboard(UIContext<InputAction>& ctx, AppComponent& a
                     const cat::Stops& stops,
                     const std::vector<cat::Hit>& hits,
                     const std::vector<const cat::Row*>& paneRows) {
+    // A chord pressed at a recorder belongs to the recorder, Tab and
+    // the arrows included.
+    if (app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
+        app.globalRecording >= 0)
+        return;
     cat::Focus f = read_focus(app, stops);
+    const std::vector<ContentStop> content =
+        content_stops(current_pane(app), paneRows);
+    const ContentStop* here =
+        f.zone == cat::Zone::Content && f.index < static_cast<int>(content.size())
+            ? &content[static_cast<size_t>(f.index)]
+            : nullptr;
+    // Every move below really does move this ring, arrows included, so
+    // it comes out the way Tab brings it out (ui/focus_visible.h).
+    const auto land = [&](const cat::Focus& next) {
+        hanabi::ui::focus_visible::armed() = true;
+        write_focus(app, next);
+        if (next.zone == cat::Zone::Search) searchFocusFrames_ = 2;
+        if (next.zone == cat::Zone::Nav && !stops.searching &&
+            next.index != f.index)
+            select_pane_from_nav(app, next.index);
+    };
 
     const bool shift = ctx.is_held_down(InputAction::WidgetMod);
     if (ctx.pressed(InputAction::WidgetNext)) {
-        f = shift ? cat::focus_prev(f, stops) : cat::focus_next(f, stops);
-        write_focus(app, f);
-        if (f.zone == cat::Zone::Search) searchFocusFrames_ = 2;
+        // Tab through the pane list doesn't select as it goes; the
+        // arrows do. That split is older than this function and the
+        // tests hold it, so land() only selects for a move inside Nav.
+        const cat::Focus next =
+            shift ? cat::focus_prev(f, stops) : cat::focus_next(f, stops);
+        hanabi::ui::focus_visible::armed() = true;
+        write_focus(app, next);
+        if (next.zone == cat::Zone::Search) searchFocusFrames_ = 2;
         return;
     }
 
@@ -309,10 +343,25 @@ void SettingsSystem::apply_keyboard(UIContext<InputAction>& ctx, AppComponent& a
         if (hanabi::keys::pressed(hanabi::keys::kDown)) delta = +1;
         if (hanabi::keys::pressed(hanabi::keys::kUp)) delta = -1;
         if (delta != 0) {
-            f = cat::focus_step_in_zone(f, stops, delta);
-            write_focus(app, f);
-            if (f.zone == cat::Zone::Nav && !stops.searching)
-                select_pane_from_nav(app, f.index);
+            land(cat::focus_step_in_zone(f, stops, delta));
+            return;
+        }
+        // Home and End belong to a caret when there is one.
+        const bool caret = here != nullptr && here->text;
+        if (!caret && hanabi::keys::pressed(hanabi::keys::kHome)) {
+            land(cat::focus_jump_in_zone(f, stops, -1, true));
+            return;
+        }
+        if (!caret && hanabi::keys::pressed(hanabi::keys::kEnd)) {
+            land(cat::focus_jump_in_zone(f, stops, +1, true));
+            return;
+        }
+        if (hanabi::keys::pressed(hanabi::keys::kPageDown)) {
+            land(cat::focus_jump_in_zone(f, stops, +1, false));
+            return;
+        }
+        if (hanabi::keys::pressed(hanabi::keys::kPageUp)) {
+            land(cat::focus_jump_in_zone(f, stops, -1, false));
             return;
         }
     }
@@ -320,6 +369,7 @@ void SettingsSystem::apply_keyboard(UIContext<InputAction>& ctx, AppComponent& a
     if (f.zone == cat::Zone::Search &&
         hanabi::keys::pressed(hanabi::keys::kDown) &&
         stops.nav_stops() > 0) {
+        hanabi::ui::focus_visible::armed() = true;
         write_focus(app, cat::Focus{cat::Zone::Nav, 0});
         return;
     }
@@ -338,9 +388,82 @@ void SettingsSystem::apply_keyboard(UIContext<InputAction>& ctx, AppComponent& a
         }
         return;
     }
-    if (f.zone == cat::Zone::Content &&
-        f.index < static_cast<int>(paneRows.size())) {
-        pendingActivate_ = paneRows[static_cast<size_t>(f.index)]->id;
+    if (here == nullptr || here->text) return;
+    if (here->control.empty()) {
+        pendingActivate_ = here->row;
+        return;
+    }
+    // A loose control is a real button. Enter already presses a focused
+    // button in post-layout, so only Space needs saying here, and it
+    // says it the same way: the listener goes down and the button reads
+    // it on the next frame.
+    if (space && !enter) pendingControlPress_ = here->control;
+}
+
+std::vector<SettingsSystem::ContentStop> SettingsSystem::content_stops(
+    cat::Pane pane, const std::vector<const cat::Row*>& paneRows) const {
+    if (contentStopsPane_ == cat::pane_info(pane).slug && !contentStops_.empty())
+        return contentStops_;
+    std::vector<ContentStop> out;
+    for (const cat::Row* row : paneRows) out.push_back({row->id, "", false});
+    return out;
+}
+
+bool SettingsSystem::row_controls_are_stops(std::string_view id, bool& keepRow) {
+    // Rows whose controls do different things from each other. A grouped
+    // choice -- segments, swatches, a picker, a stepper -- isn't here,
+    // because its controls all answer one question and Enter steps it.
+    keepRow = id == "background" || id == "memory_usage" ||
+              id == "notifications_permission" || id == "screen_recording" ||
+              id == "accessibility_permission" || id == "labs_web";
+    if (keepRow) return true;
+    return id == "open_at_login" || id == "export" || id == "import_prefs" ||
+           id == "memory_files" || id == "templates" ||
+           id == "restore_views" || id == "services" || id == "version" ||
+           id == "quiet_preset" || id == "minimap_marks";
+}
+
+void SettingsSystem::collect_controls(
+    Entity& root, const std::string& row, std::vector<ContentStop>& out,
+    std::vector<std::pair<std::string, afterhours::EntityID>>& ids) {
+    const std::string name =
+        root.has<afterhours::ui::UIComponentDebug>()
+            ? root.get<afterhours::ui::UIComponentDebug>().name()
+            : std::string();
+    // The background row keeps its grouped stop for the presets; the
+    // colour discs and the photo's buttons are the distinct controls
+    // riding under it, so only those join the walk.
+    const bool backgroundExtra =
+        row != "background" ||
+        name.rfind("settings_background_colour_", 0) == 0 ||
+        name == "settings_background_photo_choose" ||
+        name == "settings_background_photo_clear";
+    if (!name.empty() && backgroundExtra &&
+        (root.has<afterhours::text_input::HasTextInputState>() ||
+         root.has<afterhours::text_input::HasTextAreaState>())) {
+        if (!afterhours::ui::is_disabled(root)) {
+            out.push_back({row, name, true});
+            ids.push_back({name, focusable_field(root)});
+        }
+        return;  // a field's innards aren't stops of their own
+    }
+    if (!name.empty() && backgroundExtra &&
+        root.has<afterhours::ui::HasClickListener>() &&
+        syntheticAnchors_.count(root.id) == 0) {
+        if (!afterhours::ui::is_disabled(root)) {
+            out.push_back({row, name, false});
+            ids.push_back({name, root.id});
+        }
+        return;  // nor are a button's keycaps
+    }
+    if (!root.has<afterhours::ui::UIComponent>()) return;
+    // Children can change under the walk only if something draws, and
+    // nothing here does; the copy keeps that from being a promise.
+    const std::vector<afterhours::EntityID> children =
+        root.get<afterhours::ui::UIComponent>().children;
+    for (const afterhours::EntityID child : children) {
+        auto opt = afterhours::ui::UICollectionHolder::getEntityForID(child);
+        if (opt.valid()) collect_controls(**opt, row, out, ids);
     }
 }
 
@@ -572,9 +695,35 @@ void SettingsSystem::render_pane_column(UIContext<InputAction>& ctx, Entity& par
             .with_roundness(0.0f)
             .with_debug_name("settings_pane_title"));
 
-    if (pane == cat::Pane::Notifications)
+    // The stops this pane contributes, built as it draws and walked by
+    // the next frame's keyboard (ContentStop in the header). A snapshot
+    // of a parent's children before and after a renderer is how a row's
+    // loose controls are found without any renderer registering itself.
+    std::vector<ContentStop> built;
+    std::vector<std::pair<std::string, afterhours::EntityID>> builtIds;
+    const auto children_of = [](Entity& e) {
+        return e.has<afterhours::ui::UIComponent>()
+                   ? e.get<afterhours::ui::UIComponent>().children
+                   : std::vector<afterhours::EntityID>{};
+    };
+    const auto collect_new = [&](Entity& parent,
+                                 const std::vector<afterhours::EntityID>& before,
+                                 const std::string& row,
+                                 std::vector<ContentStop>& out) {
+        for (const afterhours::EntityID child : children_of(parent)) {
+            if (std::find(before.begin(), before.end(), child) != before.end())
+                continue;
+            auto opt = afterhours::ui::UICollectionHolder::getEntityForID(child);
+            if (opt.valid()) collect_controls(**opt, row, out, builtIds);
+        }
+    };
+    if (pane == cat::Pane::Notifications) {
+        const auto before = children_of(p);
         render_notification_blocking(ctx, p, inner);
+        collect_new(p, before, "", built);
+    }
     render_origin_legend(ctx, p, pane, inner);
+    const std::vector<ContentStop> walking = content_stops(pane, rows);
 
     // One card per section, title outside and above it.
     constexpr float kCardPad = FormMetrics::cardPad;
@@ -619,14 +768,64 @@ void SettingsSystem::render_pane_column(UIContext<InputAction>& ctx, Entity& par
             cardRowAt_ = 0;
             formRuled_ = false;
         }
-        const bool isFocused = !searching &&
-                               focus.zone == cat::Zone::Content &&
-                               focus.index == static_cast<int>(i);
+        const ContentStop* stop =
+            !searching && focus.zone == cat::Zone::Content &&
+                    focus.index < static_cast<int>(walking.size())
+                ? &walking[static_cast<size_t>(focus.index)]
+                : nullptr;
+        const bool isFocused = stop != nullptr && stop->row == row.id &&
+                               stop->control.empty();
         const bool activate = pendingActivate_ == row.id;
+        const auto before = children_of(*cardEnt);
         render_row(ctx, *cardEnt, app, row, isFocused, activate);
+        bool keepRow = false;
+        if (row_controls_are_stops(row.id, keepRow)) {
+            std::vector<ContentStop> loose;
+            collect_new(*cardEnt, before, row.id, loose);
+            if (keepRow || loose.empty())
+                built.push_back({row.id, "", false});
+            for (ContentStop& control : loose) built.push_back(std::move(control));
+        } else {
+            built.push_back({row.id, "", false});
+        }
     }
     pendingActivate_.clear();
-    render_pane_extras(ctx, p, app, pane);
+    {
+        const auto before = children_of(p);
+        render_pane_extras(ctx, p, app, pane);
+        collect_new(p, before, "", built);
+    }
+    contentStops_ = built;
+    contentStopsPane_ = cat::pane_info(pane).slug;
+    if (revealFocusPending_) {
+        revealFocusPending_ = false;
+        for (size_t i = 0; i < built.size(); ++i)
+            if (built[i].row == app.settingsRevealRow) {
+                app.settingsFocusZone = static_cast<int>(cat::Zone::Content);
+                app.settingsFocusIndex = static_cast<int>(i);
+                break;
+            }
+    }
+    // The loose control the keyboard is on takes the anchor a grouped
+    // row would have set for itself, and a Space the keyboard left
+    // pending presses it now that it exists.
+    if (!searching &&
+        app.settingsFocusZone == static_cast<int>(cat::Zone::Content) &&
+        app.settingsFocusIndex < static_cast<int>(built.size())) {
+        const ContentStop& stop =
+            built[static_cast<size_t>(app.settingsFocusIndex)];
+        if (!stop.control.empty())
+            for (const auto& [name, id] : builtIds)
+                if (name == stop.control) focusAnchor_ = id;
+    }
+    if (!pendingControlPress_.empty()) {
+        for (const auto& [name, id] : builtIds) {
+            if (name != pendingControlPress_) continue;
+            app.pendingButtonPress = static_cast<long long>(id);
+            break;
+        }
+        pendingControlPress_.clear();
+    }
     render_gap_note(ctx, p, app, pane, inner);
     active_col_w_ = 0.0f;
     if (app.settingsRevealFrames > 0)

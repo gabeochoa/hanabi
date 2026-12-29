@@ -4,14 +4,13 @@ click_ui sb_settings
 wait_frames 10
 expect_focused settings_search
 
-# Backwards through Keyboard. The chord lists aren't focus stops, so its
-# catalog rows are the send key and the new line it leaves -- New line
-# first, going backwards. Its readout is what says which key sends: the
-# segmented control itself carries no selected state a test can read.
+# The head of Keyboard, where Home lands: the send key and the new line
+# it leaves come before the chord lists. The readout is what says which
+# key sends, because the segmented control itself carries no selected
+# state a test can read.
 shift_tab
 wait_frames 6
-expect_focused settings_new_line_value
-shift_tab
+key HOME
 wait_frames 6
 expect_focused settings_send_key_row
 assert_ui settings_new_line_value text="Shift+Return or Option+Return"

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../../src/ecs/focus_routing.h"
+#include "../../src/ecs/workspace_areas.h"
 
 static int g_failures = 0;
 #define CHECK(value)                                             \
@@ -527,6 +528,66 @@ static void test_a_yielded_caret_returns_to_the_pane_that_yielded_it() {
     }
 }
 
+using ecs::model::WorkspaceArea;
+
+static void test_the_tree_says_which_area_a_control_is_in() {
+    using ecs::model::workspace_area_of;
+    CHECK(workspace_area_of({"sb_search_text", "sb_search", "sidebar"}) ==
+          WorkspaceArea::Sidebar);
+    CHECK(workspace_area_of({"tab_active"}) == WorkspaceArea::Tabs);
+    CHECK(workspace_area_of({"session_chip_t2"}) == WorkspaceArea::Tabs);
+    CHECK(workspace_area_of({"pane_header_search", "main_pane"}) ==
+          WorkspaceArea::Pane);
+    // The composer bar sits inside the pane, so the innermost claim wins.
+    CHECK(workspace_area_of({"composer_attach", "composer_bar", "main_pane"}) ==
+          WorkspaceArea::Composer);
+    CHECK(workspace_area_of({"settings_chord_switch_open_settings",
+                             "settings_panel"}) == WorkspaceArea::Pane);
+    CHECK(workspace_area_of({"companion_tab_1", "companion_panel"}) ==
+          WorkspaceArea::Panel);
+    // A sheet or a menu is nobody's area, whatever it was opened from.
+    CHECK(workspace_area_of({"tab_menu_close", "tab_menu"}) ==
+          WorkspaceArea::None);
+    CHECK(workspace_area_of({"palette_input"}) == WorkspaceArea::None);
+}
+
+static void test_f6_wraps_and_skips_what_is_not_on_screen() {
+    using ecs::model::workspace_area_step;
+    const std::array<bool, 5> chat{true, true, true, true, false};
+    CHECK(workspace_area_step(WorkspaceArea::Sidebar, 1, chat) ==
+          WorkspaceArea::Tabs);
+    CHECK(workspace_area_step(WorkspaceArea::Composer, 1, chat) ==
+          WorkspaceArea::Sidebar);
+    CHECK(workspace_area_step(WorkspaceArea::Sidebar, -1, chat) ==
+          WorkspaceArea::Composer);
+    const std::array<bool, 5> panel{true, true, true, true, true};
+    CHECK(workspace_area_step(WorkspaceArea::Composer, 1, panel) ==
+          WorkspaceArea::Panel);
+    // From nowhere, forward starts first and backward starts last.
+    CHECK(workspace_area_step(WorkspaceArea::None, 1, chat) ==
+          WorkspaceArea::Sidebar);
+    CHECK(workspace_area_step(WorkspaceArea::None, -1, chat) ==
+          WorkspaceArea::Composer);
+    const std::array<bool, 5> empty{};
+    CHECK(workspace_area_step(WorkspaceArea::Pane, 1, empty) ==
+          WorkspaceArea::None);
+}
+
+static void test_each_area_remembers_where_it_was_left() {
+    ecs::model::WorkspaceFocus focus;
+    focus.observe(WorkspaceArea::Sidebar, 41, "chat_row");
+    focus.observe(WorkspaceArea::Composer, 42, "composer_attach");
+    // A sheet over the top doesn't cost the place underneath it.
+    focus.observe(WorkspaceArea::None, 43, "palette_input");
+    CHECK(focus.current == WorkspaceArea::Composer);
+    CHECK(focus.of(WorkspaceArea::Sidebar).entity == 41);
+    CHECK(focus.of(WorkspaceArea::Composer).name == "composer_attach");
+    // Moving inside an area moves only that area's memory.
+    focus.observe(WorkspaceArea::Sidebar, 44, "sb_search_text");
+    CHECK(focus.of(WorkspaceArea::Sidebar).entity == 44);
+    CHECK(focus.of(WorkspaceArea::Composer).entity == 42);
+}
+
 int main() {
     test_a_yielded_caret_returns_to_the_pane_that_yielded_it();
     test_a_transcript_takes_both();
@@ -554,6 +615,9 @@ int main() {
     test_a_field_and_the_composer_trade_the_keyboard_by_order();
     test_a_live_field_never_loses_to_an_older_claim();
     test_a_surface_and_a_field_are_ranked_separately();
+    test_the_tree_says_which_area_a_control_is_in();
+    test_f6_wraps_and_skips_what_is_not_on_screen();
+    test_each_area_remembers_where_it_was_left();
     if (g_failures == 0) {
         std::printf("OK\n");
         return 0;

@@ -1,0 +1,88 @@
+# The chord lists, the template fields and the store take the keyboard.
+#
+# Settings already walked its catalog rows, and a grouped choice was --
+# and stays -- one stop that Enter steps. What had no stop of any kind
+# was everything drawn as a block rather than a row: a chord's recorder
+# and its switch, a template's fields, the store's buttons. This walks
+# the Keyboard pane from its foot to its head, flips a switch with
+# Space, records nothing it didn't mean to, then types a template in
+# Commands without a mouse touching the form.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"shortcuts"}
+
+click_ui sb_settings
+wait_frames 10
+expect_focused settings_search
+
+# Backwards from the search field is the form's foot now, not its
+# second row: the chord lists are in the walk.
+shift_tab
+wait_frames 8
+expect_focused settings_open_shortcuts
+
+# Home and End cover a pane this long, and the page keys step it.
+key HOME
+wait_frames 8
+expect_focused settings_send_key_row
+key END
+wait_frames 8
+expect_focused settings_open_shortcuts
+key HOME
+wait_frames 8
+
+# Two grouped rows, then the loose controls start: each global chord's
+# recorder and then its switch.
+key TAB
+wait_frames 6
+expect_focused settings_new_line_value
+key TAB
+wait_frames 6
+expect_focused settings_global_record_global_new_task
+key TAB
+wait_frames 6
+expect_focused settings_global_switch_global_new_task
+expect_text "Start a task from anywhere, on"
+key SPACE
+wait_frames 10
+expect_text "Start a task from anywhere, off"
+key SPACE
+wait_frames 10
+expect_text "Start a task from anywhere, on"
+
+# A recorder arms on Enter and Escape puts it down again, all by key.
+shift_tab
+wait_frames 6
+expect_focused settings_global_record_global_new_task
+key ENTER
+wait_frames 10
+expect_text "Press shortcut..."
+key ESCAPE
+wait_frames 10
+expect_no_text "Press shortcut..."
+
+# Commands: the template fields are stops, and they keep their caret keys.
+click_ui settings_nav_commands
+wait_frames 10
+click_ui settings_search
+wait_frames 8
+shift_tab
+wait_frames 8
+expect_focused settings_template_save
+shift_tab
+wait_frames 8
+expect_focused settings_template_text
+type "Summarize the thread"
+wait_frames 6
+shift_tab
+wait_frames 8
+expect_focused settings_template_name
+type "recap"
+wait_frames 6
+key TAB
+wait_frames 6
+key TAB
+wait_frames 6
+expect_focused settings_template_save
+key ENTER
+wait_frames 12
+expect_text "/recap"

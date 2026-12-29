@@ -81,8 +81,12 @@ inline bool& armed() {
 // Left to move the caret one character in the composer put a second outline
 // around the field on top of the focused border the composer draws itself —
 // two rings on one control, out of register, for a keystroke that moved a
-// caret. Tab is the only keystroke in this app whose whole purpose is to move
-// focus, which makes it the only unambiguous "I am navigating by keyboard".
+// caret. Tab is the keystroke whose whole purpose is to move focus, which
+// makes it the unambiguous "I am navigating by keyboard" this function can
+// see on its own. The two moves it can't see -- F6 between the window's
+// areas, and the arrows inside Settings, where an arrow really does move
+// this ring -- arm it themselves at the moment they move focus, rather
+// than this function guessing from a key that usually means a caret.
 inline void observe(bool navKeyPressed, bool pointerPressed) {
     if (navKeyPressed) armed() = true;
     if (pointerPressed) armed() = false;

@@ -443,6 +443,33 @@ static void test_last_matching_rule_wins_and_defaults_carry_over() {
             CHECK(bare.resolve(def.shortcut, plain)->id == def.key);
 }
 
+static void test_cmd_f6_walks_areas_only_while_f6_does() {
+    namespace kb = hanabi::keybindings;
+    using namespace hanabi::shortcuts;
+    kb::Context plain;
+    const auto bare = kb::build(defaults(), {});
+    CHECK(bare.resolve({afterhours::keys::F6, 0}, plain)->id ==
+          "workspace_focus_next");
+    CHECK(bare.resolve({afterhours::keys::F6, ShiftModifier}, plain)->id ==
+          "workspace_focus_previous");
+    CHECK(bare.resolve({afterhours::keys::F6, CommandModifier}, plain)->id ==
+          "workspace_focus_next");
+    CHECK(bare.resolve({afterhours::keys::F6,
+                        static_cast<std::uint8_t>(CommandModifier |
+                                                  ShiftModifier)},
+                       plain)
+              ->id == "workspace_focus_previous");
+    // Rebinding the command takes the alias with it.
+    Bindings moved = defaults();
+    moved[index(Command::FocusNextWorkspaceArea)] = {
+        afterhours::keys::F7, 0};
+    const auto registry = kb::build(moved, {});
+    CHECK(registry.resolve({afterhours::keys::F6, CommandModifier}, plain) ==
+          nullptr);
+    CHECK(registry.resolve({afterhours::keys::F7, 0}, plain)->id ==
+          "workspace_focus_next");
+}
+
 static void test_bad_rules_drop_on_their_own() {
     namespace kb = hanabi::keybindings;
     const auto loaded = kb::load_reader_rules({
@@ -512,6 +539,7 @@ int main() {
     test_day_jumps_stop_at_the_ends();
     test_when_clauses_parse_and_unknown_keys_are_false();
     test_last_matching_rule_wins_and_defaults_carry_over();
+    test_cmd_f6_walks_areas_only_while_f6_does();
     test_bad_rules_drop_on_their_own();
     test_native_chords_read_the_menu_spelling_backwards();
     test_quit_modes_come_from_the_old_switch();
