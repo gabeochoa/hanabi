@@ -3857,6 +3857,7 @@ struct Tab : public afterhours::BaseComponent {
     std::string closeAccessibleLabel;
     bool accessiblePinned = false;
     bool accessibleActive = false;
+    bool accessibleSelected = false;
     int group = 0;
 };
 
@@ -3939,6 +3940,21 @@ struct TabStripComponent : public afterhours::BaseComponent {
     RunState& run_state(size_t index) {
         if (runStates.size() <= index) runStates.resize(index + 1);
         return runStates[index];
+    }
+
+    // ---- Tabs selected together in one outer strip -----------------------
+    // Shift-click takes the range from the anchor, Cmd-click toggles one.
+    // The selection belongs to one strip because "between these tabs" has no
+    // meaning across a split, and it's runtime state only: a relaunch that
+    // restored tabs nobody remembered selecting would be a trap. The anchor
+    // is the last tab a plain or Cmd click pointed at; a Shift-click keeps
+    // it, the way the sidebar's thread selection does.
+    std::vector<std::string> selectedTabIds;
+    std::string selectionAnchorId;
+    void clear_tab_selection() { selectedTabIds.clear(); }
+    bool tab_selected(const std::string& id) const {
+        return std::find(selectedTabIds.begin(), selectedTabIds.end(), id) !=
+               selectedTabIds.end();
     }
 
     // ---- Right-click context menu state (set/read only by TabBarSystem) ---

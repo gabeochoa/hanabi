@@ -444,13 +444,15 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
 
     // Renders the tab context menu and handles its item clicks + click-away
     // dismissal. Kept as a member so for_each_with stays readable.
-    // The tab's context menu, in the reference's order: the three Close items
-    // first (Close Tab, Close Other Tabs, Close Tabs to the Right), a group
+    // The tab's context menu, in the reference's order: the Close items
+    // first (Close Tab, Close Other Tabs, Close Tabs to the Right, Close All
+    // Tabs), a group
     // boundary, then the block every session menu shares (Rename, Copy Title,
     // Copy Weblink, Copy Session ID, Open in Web, Pin/Unpin), then hanabi's
     // one split action. No caption row -- the reference's menu has none --
-    // and no "Close all tabs": the reference has no such item. Still OPEN
-    // against the reference, and deliberately not faked here: "Move Tab to
+    // Close All Tabs is this client's own addition: it closes the strip's
+    // unkept tabs and banks each one, so reopening walks them back. Still
+    // OPEN against the reference, and deliberately not faked here: "Move Tab to
     // New Window" (no second window), the four split directions (one split
     // here), "Copy Deeplink" (one link scheme), and the shared block's
     // (survives close-others and close-to-right); the reference's Pin on this

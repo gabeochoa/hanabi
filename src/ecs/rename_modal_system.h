@@ -11,6 +11,7 @@
 
 #include <string>
 
+#include "../core/layout_ops.h"
 #include "../core/sidebar_query.h"
 #include "../keys.h"
 #include "../ui/overlay_lifecycle.h"
@@ -88,6 +89,8 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
                                 ? "Rename this folder"
                             : app->renameSessionId == model::kLastActiveDatePrompt
                                 ? "Last active on"
+                            : model::prompt_arg(app->renameSessionId, model::kRenameTabPrefix)
+                                ? "Rename this tab"
                                 : "Rename session")
                 .with_size(ComponentSize{percent(1.0f),
                                          pixels(hanabi::surface::kTitleH)})
@@ -273,6 +276,23 @@ struct RenameModalSystem : afterhours::System<UIContext<InputAction>> {
                 return;
             }
             app.searchQuery = hanabi::sidebar_query::with_last_active(app.searchQuery, day);
+            close(app);
+            return;
+        }
+        if (const auto tab = model::prompt_arg(app.renameSessionId, model::kRenameTabPrefix)) {
+            // Local to the layout document, so it lands at once and a
+            // refusal keeps the words in the field. A Multiplex names its
+            // node; every other panel tab carries the name on its item.
+            const auto name = model::clean_tab_name(app.renameDraft);
+            const bool done =
+                name && (model::is_group_tab(*tab)
+                             ? model::layout_rename_group(app.layoutDocument, *tab, *name)
+                             : model::layout_rename_tab(app.layoutDocument, *tab, *name));
+            if (!done) {
+                app.renameError = "That name cannot be used.";
+                ++app.renameRefusals;
+                return;
+            }
             close(app);
             return;
         }
