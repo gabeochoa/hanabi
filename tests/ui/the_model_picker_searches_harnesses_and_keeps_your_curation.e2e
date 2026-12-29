@@ -1,0 +1,69 @@
+# A compose picker searches every harness the server offers, and the
+# reader's stars and hidden models survive the visit. The models are
+# invented fixture descriptors: two harnesses, a key they share, and a
+# name that crosses them. A digit chord picks the row its hint is on and
+# stages that row's harness too, which the created thread then proves.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_OVERLAY=composer HANABI_MOCK_MODELS=native:bramble-fast=Bramble_Fast,native:bramble-deep=Bramble_Deep,native:shared-1=Shared_One,pi:cinder-quick=Cinder_Quick,pi:bramble-spark=Bramble_Spark,pi:shared-1=Shared_One
+wait_frames 20
+click_ui composer_model
+wait_frames 12
+assert_ui model_picker_search hidden=false
+type "bramble"
+wait_frames 10
+# Both harnesses answered one query, each under its own heading.
+expect_text "journal"
+expect_text "Pi"
+assert_ui model_row_bramble-deep hidden=false
+assert_ui model_row_pi_bramble-spark hidden=false
+assert_ui model_row_pi_bramble-spark_jump hidden=false
+expect_no_ui model_row_shared-1
+# Star one and hide another without the panel closing on either press.
+click_ui model_row_bramble-deep_favourite
+wait_frames 8
+assert_ui model_popover hidden=false
+click_ui model_row_bramble-fast_hide
+wait_frames 8
+expect_text "Hidden"
+assert_ui model_row_bramble-fast hidden=false
+expect_no_ui model_row_bramble-fast_jump
+# The provider chord narrows to one harness, then the next, then all.
+key CMD+SHIFT+DOWN
+wait_frames 8
+expect_no_ui model_row_pi_bramble-spark
+assert_ui model_row_bramble-deep hidden=false
+key CMD+SHIFT+DOWN
+wait_frames 8
+assert_ui model_row_pi_bramble-spark hidden=false
+expect_no_ui model_row_bramble-deep
+key CMD+SHIFT+DOWN
+wait_frames 8
+assert_ui model_row_bramble-deep hidden=false
+# Cmd+2 is the Pi row: the favourite leads, the hidden model has no digit.
+key CMD+2
+wait_frames 12
+expect_no_ui model_popover
+expect_text "bramble-spark"
+# Reopening shows the curation, not a fresh menu. The favourite is pinned
+# under its own harness name, and the hidden model has a way back.
+click_ui composer_model
+wait_frames 12
+expect_text "Favourites"
+expect_text "Bramble Deep  ·  journal"
+expect_text "Hidden (1)"
+click_ui model_picker_hidden
+wait_frames 8
+assert_ui model_row_native_bramble-fast hidden=false
+click_ui model_row_native_bramble-fast_hide
+wait_frames 8
+expect_text "Nothing is hidden."
+key ESCAPE
+wait_frames 8
+# The create carries the harness and model the digit actually picked.
+click_ui composer_reply_input
+type "start on the model the digit picked"
+wait_frames 6
+click_ui composer_send
+wait_frames 90
+expect_text "start on the model the digit picked"
+expect_text "bramble-spark"

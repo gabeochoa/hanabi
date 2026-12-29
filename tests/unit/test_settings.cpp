@@ -370,6 +370,30 @@ static void test_effort_round_trips() {
     CHECK(ef::display_name("maximum") == "maximum");
 }
 
+static void test_model_curation_round_trips_per_provider() {
+    std::printf("test_model_curation_round_trips_per_provider\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    namespace mp = hanabi::model_picker;
+    s.clear_model_preferences();
+    s.toggle_model_favourite("harness:native", "bramble-deep");
+    s.toggle_model_hidden("harness:native", "bramble-fast");
+    s.toggle_model_favourite("harness:pi", "bramble-fast");
+    // Local-only: the server has no field for this Mac's curation.
+    s.clear_settings_dirty();
+    s.toggle_model_hidden("provider:desk", "cinder-quick");
+    CHECK(!s.is_settings_dirty());
+    s.load_save_file();
+    CHECK(mp::is_favourite(s.model_preferences(), "harness:native", "bramble-deep"));
+    CHECK(mp::is_hidden(s.model_preferences(), "harness:native", "bramble-fast"));
+    // The same key under another provider kept its own answer.
+    CHECK(mp::is_favourite(s.model_preferences(), "harness:pi", "bramble-fast"));
+    CHECK(!mp::is_hidden(s.model_preferences(), "harness:pi", "bramble-fast"));
+    s.clear_model_preferences();
+    s.load_save_file();
+    CHECK(s.model_preferences().empty());
+}
+
 // --- Send key: what each choice MEANS, and the settings round-trip --------
 // The meaning half is here rather than in a scripted UI test because the
 // injector cannot synthesise a Cmd chord at all (afterhours_gaps.md #49), so
@@ -1751,6 +1775,7 @@ int main() {
     test_an_unchanged_settings_file_cannot_undo_the_app();
     test_line_spacing_round_trips();
     test_effort_round_trips();
+    test_model_curation_round_trips_per_provider();
     test_send_key_round_trips();
     test_shortcuts_round_trip_and_reset();
     test_a_switched_off_chord_survives_a_reload();

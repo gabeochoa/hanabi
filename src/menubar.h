@@ -52,6 +52,10 @@ bool menubar_command_enabled(int command);
 // monitor before the main menu could answer it. The command system
 // resolves it through the registry, defaults included.
 bool menubar_take_rule_chord(int* key, unsigned char* modifiers);
+// Whether the model picker is up, told every frame. Only then does the
+// chord monitor take Cmd+1..9 and Cmd+Shift+Up/Down away from the menu;
+// closed, the digits keep selecting workspaces exactly as before.
+void menubar_set_model_picker_open(bool open);
 // 1 while a Cmd+Q hold is under way, 2 after the first of a double
 // press, 0 otherwise. Taken once, so the hint shows once per attempt.
 int menubar_take_quit_hint(void);

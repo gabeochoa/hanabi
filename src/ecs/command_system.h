@@ -607,6 +607,7 @@ inline hanabi::keybindings::Context keybinding_context(
                              !app.viewerImagePath.empty());
     out.set("viewerOpen", !app.viewerImagePath.empty());
     out.set("paletteOpen", app.paletteOpen);
+    out.set("modelPickerOpen", app.modelPopoverOpen);
     out.set("listCursor", !app.listCursorId.empty());
     out.set("chatOpen", !conversation_on_screen(app).empty());
     out.set("draftThread", model::is_new_panel(app.pane().selectedId));
@@ -657,6 +658,20 @@ inline bool dispatch_extra(std::string_view id, AppComponent& app) {
         app.rowMenuY = app.listCursorRectY + app.listCursorRectH;
         return true;
     }
+    if (id == "model_picker_previous_provider" ||
+        id == "model_picker_next_provider") {
+        if (!app.modelPopoverOpen) return false;
+        app.modelPickerProviderStep =
+            id == "model_picker_next_provider" ? 1 : -1;
+        return true;
+    }
+    if (id.rfind("model_picker_jump_", 0) == 0 && id.size() == 19) {
+        if (!app.modelPopoverOpen) return false;
+        const int n = id.back() - '0';
+        if (n < 1 || n > 9) return false;
+        app.modelPickerJump = n;
+        return true;
+    }
     if (id == "star_current_conversation") {
         const std::string here = conversation_on_screen(app);
         if (here.empty()) return false;
@@ -694,6 +709,7 @@ struct System : afterhours::System<> {
         if (app == nullptr) return;
 
         menubar_set_shortcut_recording(app->shortcutRecording);
+        menubar_set_model_picker_open(app->modelPopoverOpen);
         const auto revision = Settings::get().shortcut_revision();
         if (revision != shortcutRevision_) {
             shortcutRevision_ = revision;

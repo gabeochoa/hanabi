@@ -10,6 +10,7 @@
 #include "global_hotkeys.h"
 #include "keybindings.h"
 #include "quit_confirmation.h"
+#include "ui/model_picker.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
 
@@ -1062,6 +1063,16 @@ struct Settings {
     const std::string& get_default_effort() const;
     void set_default_effort(const std::string& effort);  // auto-persists
 
+    // The reader's model curation, per provider (ui/model_picker.h).
+    // Local-only, like the effort token: the server serves the menu and
+    // has no field for which of its models this Mac wants to see first.
+    const hanabi::model_picker::Preferences& model_preferences() const;
+    void toggle_model_favourite(const std::string& provider,
+                                const std::string& model);
+    void toggle_model_hidden(const std::string& provider,
+                             const std::string& model);
+    void clear_model_preferences();
+
     // Which keystroke in the composer sends: hanabi::kSendKeyReturn (plain
     // Return, the default every chat app trains people to expect) or
     // hanabi::kSendKeyCmdReturn (Cmd+Return, for people who want Return free).
@@ -1330,6 +1341,7 @@ struct Settings {
     std::string memory_backend_ = "traditional";
     std::string default_model_ = "default";
     std::string default_effort_ = "high";
+    hanabi::model_picker::Preferences model_preferences_;
     std::string send_key_ = "return";
     std::array<std::optional<hanabi::shortcuts::Shortcut>,
                hanabi::shortcuts::kDefinitions.size()>

@@ -430,6 +430,17 @@ static void test_last_matching_rule_wins_and_defaults_carry_over() {
     kb::Context cursor;
     cursor.set("listCursor", true);
     CHECK(registry.resolve(menu, cursor)->id == "show_row_menu");
+    // The digits belong to workspaces until the picker opens, and go
+    // back to them when it closes; the provider chords exist only there.
+    const Shortcut cmd2{afterhours::keys::TWO, CommandModifier};
+    CHECK(registry.resolve(cmd2, plain)->id == "select_workspace_2");
+    kb::Context picker;
+    picker.set("modelPickerOpen", true);
+    CHECK(registry.resolve(cmd2, picker)->id == "model_picker_jump_2");
+    const Shortcut next{afterhours::keys::DOWN,
+                        static_cast<std::uint8_t>(CommandModifier | ShiftModifier)};
+    CHECK(registry.resolve(next, plain) == nullptr);
+    CHECK(registry.resolve(next, picker)->id == "model_picker_next_provider");
     // chord_for never advertises a chord a later rule took away.
     CHECK(!registry.chord_for("close_panel", both));
     CHECK(registry.chord_for("close_find", both) == std::optional(cmdW));

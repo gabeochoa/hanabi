@@ -1941,24 +1941,40 @@ class MockClient : public Client {
         if (!supports_model_menu())
             return Result<ModelMenu>::failure("this backend serves no model menu");
         ModelMenu menu;
-        ModelMenuHarness row;
-        row.harness = "native";
-        row.automatic = true;
-        for (const auto& key : served_model_keys()) {
+        // A fixture entry may name its harness and display name --
+        // `pi:cinder-quick=Cinder_Quick` -- because a picker that searches
+        // across harnesses can't be proved against one row of models
+        // copied everywhere. A bare key stays native, as it always was.
+        for (const auto& spelled : served_models()) {
+            ModelMenuHarness* row = nullptr;
+            for (auto& h : menu.harnesses)
+                if (h.harness == spelled.harness) row = &h;
+            if (row == nullptr) {
+                menu.harnesses.push_back({});
+                row = &menu.harnesses.back();
+                row->harness = spelled.harness;
+                row->automatic = spelled.harness == "native";
+            }
             ModelMenuEntry e;
-            e.key = key;
-            e.name = hanabi::models::display_name(key);
-            e.is_default = key == kMockHarnessDefault;
+            e.key = spelled.key;
+            e.name = spelled.name;
+            e.is_default = spelled.key == kMockHarnessDefault;
             e.effort_default = "high";
             e.efforts = {"low", "medium", "high", "xhigh", "max"};
-            row.models.push_back(std::move(e));
+            row->models.push_back(std::move(e));
         }
-        menu.harnesses.push_back(std::move(row));
+        for (auto& h : menu.harnesses) {
+            bool any = false;
+            for (const auto& m : h.models) any = any || m.is_default;
+            if (!any && !h.models.empty()) h.models.front().is_default = true;
+        }
         if (const char* v = std::getenv("HANABI_MOCK_HARNESSES"); v && *v) {
             std::string cur;
             for (const char* c = v;; ++c) {
                 if (*c == ',' || *c == '\0') {
-                    if (!cur.empty() && cur != "native") {
+                    bool held = false;
+                    for (const auto& h : menu.harnesses) held = held || h.harness == cur;
+                    if (!cur.empty() && !held) {
                         ModelMenuHarness extra;
                         extra.harness = cur;
                         extra.models = menu.harnesses.front().models;
@@ -1972,14 +1988,38 @@ class MockClient : public Client {
         return Result<ModelMenu>::success(std::move(menu));
     }
     static constexpr const char* kMockHarnessDefault = "claude-opus-5";
-    static std::vector<std::string> served_model_keys() {
-        std::vector<std::string> out;
+    struct ServedModel {
+        std::string harness = "native";
+        std::string key;
+        std::string name;
+    };
+    static std::vector<ServedModel> served_models() {
+        std::vector<ServedModel> out;
         if (const char* v = std::getenv("HANABI_MOCK_MODELS"); v && *v) {
             std::string cur;
+            const auto take = [&] {
+                if (cur.empty()) return;
+                ServedModel m;
+                std::string rest = cur;
+                if (const auto at = rest.find(':'); at != std::string::npos) {
+                    m.harness = rest.substr(0, at);
+                    rest = rest.substr(at + 1);
+                }
+                if (const auto at = rest.find('='); at != std::string::npos) {
+                    m.key = rest.substr(0, at);
+                    m.name = rest.substr(at + 1);
+                    for (char& ch : m.name)
+                        if (ch == '_') ch = ' ';
+                } else {
+                    m.key = rest;
+                    m.name = hanabi::models::display_name(m.key);
+                }
+                if (!m.harness.empty() && !m.key.empty()) out.push_back(m);
+                cur.clear();
+            };
             for (const char* c = v;; ++c) {
                 if (*c == ',' || *c == '\0') {
-                    if (!cur.empty()) out.push_back(cur);
-                    cur.clear();
+                    take();
                     if (*c == '\0') break;
                 } else {
                     cur.push_back(*c);
@@ -1988,7 +2028,13 @@ class MockClient : public Client {
             return out;
         }
         for (const auto& m : hanabi::models::all())
-            if (m.id != "default") out.emplace_back(m.id);
+            if (m.id != "default")
+                out.push_back({"native", std::string(m.id), std::string(m.name)});
+        return out;
+    }
+    static std::vector<std::string> served_model_keys() {
+        std::vector<std::string> out;
+        for (const auto& m : served_models()) out.push_back(m.key);
         return out;
     }
     Result<SessionOptionsEcho> patch_session_options(

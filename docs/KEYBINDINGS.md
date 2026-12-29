@@ -28,17 +28,23 @@ here stays quiet rather than misfiring.
 
 `when` combines context keys with `!`, `&&`, `||` and parentheses.
 The keys are `composerFocus`, `editableFocus`, `findOpen`,
-`findFocus`, `panelOpen`, `viewerOpen`, `paletteOpen`, `listCursor`,
+`findFocus`, `panelOpen`, `viewerOpen`, `paletteOpen`,
+`modelPickerOpen`, `listCursor`,
 `chatOpen`, `draftThread`, `composerEmpty`, `turnRunning`,
 `sidebarOpen` and `isMac`.
 
 ## Commands
 
 Every menu command answers to the id settings already uses for it
-(`close_tab`, `open_palette`, and so on). Five commands have no menu
-row: `close_panel`, `close_find`, `focus_composer`, `show_row_menu`
-(Shift+F10 by default, while a list cursor exists) and
-`star_current_conversation`.
+(`close_tab`, `open_palette`, and so on). The commands with no menu row
+are `close_panel`, `close_find`, `focus_composer`, `show_row_menu`
+(Shift+F10 by default, while a list cursor exists),
+`star_current_conversation`, and the model picker's:
+`model_picker_previous_provider` and `model_picker_next_provider`
+(Cmd+Shift+Up/Down) plus `model_picker_jump_1` through
+`model_picker_jump_9` (Cmd+1 to Cmd+9). The picker chords only hold
+while the picker is open, so the digits go back to selecting
+workspaces when it closes.
 
 ## What rules can't do
 

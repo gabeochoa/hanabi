@@ -170,19 +170,53 @@ struct CommandInfo {
 // putting the caret back in the composer, and opening the row menu
 // from the keyboard are all things the app already does for a mouse or
 // an Escape press; before this registry there was no command to bind
-// them to, because the bindable set was the menu. Only the row menu
-// ships with a chord, and only while a list cursor exists to open it
-// for -- the rest are there to be bound, not to claim keys.
+// them to, because the bindable set was the menu. The row menu and the
+// model picker's provider and digit chords ship bound, each behind the
+// clause that says its surface is up; the rest are there to be bound,
+// not to claim keys.
 inline const std::vector<CommandInfo>& extra_commands() {
-    static const std::vector<CommandInfo> all{
-        {"close_panel", "Close Panel", "Keyboard", std::nullopt},
-        {"close_find", "Close Find Bar", "Keyboard", std::nullopt},
-        {"focus_composer", "Focus Composer", "Keyboard", std::nullopt},
-        {"show_row_menu", "Menu for the Focused Row", "Keyboard", std::nullopt},
-        {"star_current_conversation", "Star or Unstar Current Conversation", "Keyboard",
-         std::nullopt},
-    };
+    static const std::vector<CommandInfo> all = [] {
+        std::vector<CommandInfo> out{
+            {"close_panel", "Close Panel", "Keyboard", std::nullopt},
+            {"close_find", "Close Find Bar", "Keyboard", std::nullopt},
+            {"focus_composer", "Focus Composer", "Keyboard", std::nullopt},
+            {"show_row_menu", "Menu for the Focused Row", "Keyboard", std::nullopt},
+            {"star_current_conversation", "Star or Unstar Current Conversation",
+             "Keyboard", std::nullopt},
+            {"model_picker_previous_provider", "Previous Provider in the Model Picker",
+             "Keyboard", std::nullopt},
+            {"model_picker_next_provider", "Next Provider in the Model Picker",
+             "Keyboard", std::nullopt},
+        };
+        for (int n = 1; n <= 9; ++n)
+            out.push_back({"model_picker_jump_" + std::to_string(n),
+                           "Pick Model " + std::to_string(n) + " in the Model Picker",
+                           "Keyboard", std::nullopt});
+        return out;
+    }();
     return all;
+}
+
+// The picker chords as shipped, in one place: the registry layers them
+// over the menu, and the native monitor asks the same list which Cmd
+// chords to take away from the menu while the picker is open. Cmd+1..9
+// select workspaces everywhere else, which is exactly why these rules
+// carry a clause instead of claiming the digits outright.
+inline std::vector<std::pair<shortcuts::Shortcut, std::string>>
+model_picker_chords() {
+    using namespace shortcuts;
+    std::vector<std::pair<Shortcut, std::string>> out{
+        {{afterhours::keys::UP,
+          static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},
+         "model_picker_previous_provider"},
+        {{afterhours::keys::DOWN,
+          static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},
+         "model_picker_next_provider"},
+    };
+    for (int n = 1; n <= 9; ++n)
+        out.push_back({{afterhours::keys::ZERO + n, CommandModifier},
+                       "model_picker_jump_" + std::to_string(n)});
+    return out;
 }
 
 inline const std::vector<CommandInfo>& all_commands() {
@@ -345,6 +379,8 @@ inline Registry build(const shortcuts::Bindings& bindings,
     }
     out.rules.push_back({{afterhours::keys::F10, shortcuts::ShiftModifier},
                          "show_row_menu", *parse_when("listCursor"), false});
+    for (const auto& [chord, command] : model_picker_chords())
+        out.rules.push_back({chord, command, *parse_when("modelPickerOpen"), false});
     for (const auto& rule : reader) out.rules.push_back(rule);
     return out;
 }

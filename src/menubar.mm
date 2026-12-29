@@ -43,6 +43,7 @@ static std::atomic<unsigned char> g_recorded_modifiers{0};
 static std::atomic<int> g_rule_key{0};
 static std::atomic<unsigned char> g_rule_modifiers{0};
 static std::atomic<int> g_quit_hint{0};
+static std::atomic<bool> g_model_picker_open{false};
 
 // ---- the status item + its menu rows we mutate on count change -------------
 static NSStatusItem* g_status_item = nil;
@@ -481,6 +482,17 @@ static void install_chord_monitor(void) {
         bool claimed = false;
         for (const auto& rule : Settings::get().keybinding_rules())
             claimed = claimed || rule.chord == *chord;
+        // The picker's own chords, only while it's up: Cmd+1..9 belong
+        // to the workspace menu the rest of the time, and taking them
+        // here unconditionally would break that menu to serve a panel
+        // nobody had opened. The registry still resolves the chord, so
+        // a reader's rule over one of these keys wins as usual.
+        if (!claimed && g_model_picker_open.load())
+            for (const auto& [picker, command] :
+                 hanabi::keybindings::model_picker_chords()) {
+                (void)command;
+                claimed = claimed || picker == *chord;
+            }
         if (!claimed) return event;
         g_rule_modifiers.store(chord->modifiers);
         g_rule_key.store(chord->key);
@@ -899,6 +911,10 @@ void menubar_simulate_command(int command) {
 
 bool menubar_recorded_shortcut_pending(void) {
     return g_recorded_key.load() != 0;
+}
+
+void menubar_set_model_picker_open(bool open) {
+    g_model_picker_open.store(open);
 }
 
 bool menubar_take_rule_chord(int* key, unsigned char* modifiers) {
