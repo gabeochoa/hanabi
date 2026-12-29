@@ -4,7 +4,7 @@
 # ("google-chrome-window.png"), ready to send. The chord is off until switched
 # on in Settings > Shortcuts.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_animation":false}
 # env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png
 
 require_thread t2

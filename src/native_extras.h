@@ -86,13 +86,42 @@ void native_hotkey_test_begin(void);
 void native_hotkey_test_set_active(bool active);
 unsigned native_hotkey_test_registered_mask(void);
 
-// ---- 1b. Screenshot to composer (Issues iss-xxxx; ui/screen_capture.h) -------
-// Ctrl+Shift+4, held ONLY while switched on -- and, unlike the chords above,
-// held while Hanabi is in the background too: photographing the window in
-// front of you is the point. Off by default. The press records the app that
-// was frontmost AT THAT INSTANT (before anything activates) and sets a
-// one-shot the frame loop drains.
-void native_capture_hotkey_set(bool enabled);
+// ---- 1b. Screenshot to composer (capture_shortcut.h; ui/screen_capture.h) ----
+// Both Shift keys by default, any modifier pair or chord if the reader
+// recorded one, held ONLY while switched on -- and, unlike the chords
+// above, held while Hanabi is in the background too: photographing the
+// window in front of you is the point. Off by default. The press records
+// the app that was frontmost AT THAT INSTANT (before anything activates)
+// and sets a one-shot the frame loop drains.
+//
+// A chord is a Carbon hotkey. A pair can't be one -- Carbon has no left
+// and right -- so it's a flagsChanged monitor, local for this app and
+// global for the rest. macOS only delivers another app's key events to a
+// process trusted for Accessibility, which is why the helper asks for
+// that grant when a pair is bound and not when a chord is. The monitor
+// observes and never swallows: both Shifts still shift in the app the
+// reader is in.
+//
+// False means a chord was refused (another app owns it) and the caller
+// should put its previous binding back. A pair is never refused here;
+// without the grant it simply hears nothing outside this app, and
+// Settings says so rather than this returning a success it can't know.
+bool native_capture_hotkey_set(bool enabled, unsigned char pair, int key,
+                               unsigned char modifiers);
+// The flash over the photographed window: `frame` is what
+// native_capture_window reported (x, y, w, h in screen points, top-left
+// origin). A borderless panel that takes no clicks and no focus, fading
+// on its own. False when there is no frame to flash or no app to draw in.
+// HANABI_CAPTURE_FEEDBACK_LOG names a file the flash and the sound append
+// to instead, the way HANABI_CHIME_LOG works for the chime.
+bool native_capture_flash(const int* frame);
+// "click" or "whoosh", synthesised like the tones are: this app ships no
+// audio files, and a screenshot sound is a few hundred milliseconds.
+void native_capture_sound(const char* name);
+// Every modifier side down right now, in AppKit's flags. The window's own
+// input collapses left into right (afterhours_gaps.md #681), so the
+// recorder can't see a pair through it.
+unsigned long long native_modifier_flags(void);
 struct NativeCaptureRequest {
     int pid = -1;
     char app[128] = {};

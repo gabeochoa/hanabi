@@ -290,6 +290,36 @@ struct Registry {
                                  : find_command(commands, winner->command);
     }
 
+    // Every command this chord can mean, in rule order, with the clause
+    // that has to hold for each one. A global shortcut asks this before
+    // it claims a chord, because a chord held system-wide swallows the
+    // keystroke before any context gets a say -- a conditional rule is
+    // still a conflict, it just isn't one everywhere, and the sentence
+    // that names it should say which. Identical rules collapse; the
+    // same command under two clauses doesn't, because neither clause
+    // alone describes when the chord reaches it.
+    struct Conflict {
+        const CommandInfo* command = nullptr;
+        std::string when;  // empty = unconditional
+    };
+    [[nodiscard]] std::vector<Conflict> conflicts(
+        shortcuts::Shortcut chord) const {
+        std::vector<Conflict> out;
+        for (const auto& rule : rules) {
+            if (shortcuts::canonical(rule.chord) !=
+                shortcuts::canonical(chord))
+                continue;
+            const CommandInfo* command = find_command(commands, rule.command);
+            if (command == nullptr) continue;
+            bool seen = false;
+            for (const auto& have : out)
+                seen = seen || (have.command->id == command->id &&
+                                have.when == rule.when.source);
+            if (!seen) out.push_back({command, rule.when.source});
+        }
+        return out;
+    }
+
     // Whether any rule the reader wrote names this chord, whatever the
     // context turns out to be. The native chord monitor asks this
     // before it takes a Cmd chord away from the menu, so a chord with

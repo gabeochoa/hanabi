@@ -18,6 +18,7 @@
 #include "ui/screen_capture.h"
 #include "ui/font_plan.h"
 #include "global_hotkeys.h"   // RegisterEventHotKey, kVK_ANSI_N, event handler
+#include "capture_shortcut.h"  // the pair a Carbon hotkey can't be
 #import <CoreText/CoreText.h>
 #import <CoreSpotlight/CoreSpotlight.h>          // CSSearchableIndex/Item (bundled Spotlight)
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>  // UTTypeText
@@ -151,6 +152,10 @@ static_assert(hanabi::globals::kVkK == kVK_ANSI_K, "K keycode drifted");
 static_assert(hanabi::globals::kVkA == kVK_ANSI_A, "A keycode drifted");
 static_assert(hanabi::globals::kVkZ == kVK_ANSI_Z, "Z keycode drifted");
 static_assert(hanabi::globals::kVkSpace == kVK_Space, "Space keycode drifted");
+static_assert(hanabi::globals::kVk4 == kVK_ANSI_4, "4 keycode drifted");
+static_assert(hanabi::globals::kVk0 == kVK_ANSI_0, "0 keycode drifted");
+static_assert(hanabi::globals::kVkF1 == kVK_F1, "F1 keycode drifted");
+static_assert(hanabi::globals::kVkF12 == kVK_F12, "F12 keycode drifted");
 static_assert(hanabi::globals::kCarbonCmd == cmdKey, "cmdKey drifted");
 static_assert(hanabi::globals::kCarbonShift == shiftKey, "shiftKey drifted");
 static_assert(hanabi::globals::kCarbonOption == optionKey, "optionKey drifted");
@@ -258,22 +263,162 @@ static void hotkey_unregister(void) {
 // ---- Screenshot to composer -------------------------------------------------
 static void capture_install_handler(void);
 
-void native_capture_hotkey_set(bool enabled) {
+// The pair's monitors, while a pair is bound. Two of them because a
+// global monitor never hears this app and a local one never hears any
+// other; both feed one tracker, so a pair held across a focus change
+// is still one press.
+static id g_capture_pair_local = nil;
+static id g_capture_pair_global = nil;
+static hanabi::capture_shortcut::Binding g_capture_binding;
+static hanabi::capture_shortcut::PairTracker g_capture_pair;
+
+static void capture_note_frontmost(void) {
+    // The frontmost app NOW: the shot is staged by bringing Hanabi
+    // forward, and a target read after that is Hanabi.
+    NSRunningApplication* front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+    capture_note_press(front ? (int)front.processIdentifier : -1,
+                       front.localizedName ? front.localizedName.UTF8String : "");
+}
+
+static void capture_pair_feed(NSEvent* event) {
+    if (g_capture_pair.feed(g_capture_binding,
+                            (unsigned long long)event.modifierFlags))
+        capture_note_frontmost();
+}
+
+static void capture_release_shortcut(void) {
     if (g_capture_ref != nullptr) {
         if (!g_hotkey_test_seam) UnregisterEventHotKey(g_capture_ref);
         g_capture_ref = nullptr;
     }
-    if (!enabled || g_hotkey_test_seam) return;
+    if (g_capture_pair_local != nil) {
+        [NSEvent removeMonitor:g_capture_pair_local];
+        g_capture_pair_local = nil;
+    }
+    if (g_capture_pair_global != nil) {
+        [NSEvent removeMonitor:g_capture_pair_global];
+        g_capture_pair_global = nil;
+    }
+    g_capture_pair.reset();
+    g_capture_binding = hanabi::capture_shortcut::Binding{};
+}
+
+bool native_capture_hotkey_set(bool enabled, unsigned char pair, int key,
+                               unsigned char modifiers) {
+    // From zero every time, the way the globals reapply: a pair left
+    // listening under a new chord would photograph on a shortcut
+    // Settings no longer shows.
+    capture_release_shortcut();
+    if (!enabled || g_hotkey_test_seam) return true;
+    if (pair != 0) {
+        if (!hanabi::capture_shortcut::known_pair(pair)) return false;
+        g_capture_binding = hanabi::capture_shortcut::Binding{pair, {}};
+        @autoreleasepool {
+            g_capture_pair_local =
+                [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged
+                                                      handler:^NSEvent*(NSEvent* event) {
+                                                          capture_pair_feed(event);
+                                                          return event;  // observed, never swallowed
+                                                      }];
+            g_capture_pair_global =
+                [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskFlagsChanged
+                                                       handler:^(NSEvent* event) {
+                                                           capture_pair_feed(event);
+                                                       }];
+            [g_capture_pair_local retain];
+            [g_capture_pair_global retain];
+        }
+        return g_capture_pair_local != nil && g_capture_pair_global != nil;
+    }
+    const auto carbon = hanabi::globals::carbon_key(key);
+    if (!carbon.has_value()) return false;
     capture_install_handler();
     EventHotKeyID hkId;
     hkId.signature = kHotkeySig;
     hkId.id = kCaptureHotkeyId;
-    const OSStatus st = RegisterEventHotKey(kVK_ANSI_4, controlKey | shiftKey, hkId,
-                                            GetApplicationEventTarget(), 0, &g_capture_ref);
+    const OSStatus st =
+        RegisterEventHotKey((UInt32)*carbon,
+                            hanabi::globals::carbon_modifiers(modifiers), hkId,
+                            GetApplicationEventTarget(), 0, &g_capture_ref);
     if (st != noErr) {
         NSLog(@"native_extras: the screenshot chord was refused (%d) -- another app may own it", (int)st);
         g_capture_ref = nullptr;
+        return false;
     }
+    return true;
+}
+
+// ---- The flash ---------------------------------------------------------------
+// ScreenCaptureKit reports a frame from the top-left of the main
+// display; AppKit places windows from the bottom-left. The conversion
+// uses the main screen's height and nothing else, which is what makes a
+// window on a second display land where it was rather than mirrored.
+static NSPanel* g_capture_flash = nil;
+
+static bool capture_feedback_logged(const char* line) {
+    // A scripted capture doesn't click or flash on the Mac running the
+    // suite; the decision is what a script asserts.
+    if (std::getenv("HANABI_TEST_CAPTURE") != nullptr) return true;
+    const char* log = std::getenv("HANABI_CAPTURE_FEEDBACK_LOG");
+    if (log == nullptr || *log == 0) return false;
+    if (FILE* f = std::fopen(log, "a")) {
+        std::fprintf(f, "%s\n", line);
+        std::fclose(f);
+    }
+    return true;
+}
+
+bool native_capture_flash(const int* frame) {
+    if (frame == nullptr || frame[2] <= 0 || frame[3] <= 0) return false;
+    char line[96] = {};
+    std::snprintf(line, sizeof(line), "flash %d %d %d %d", frame[0], frame[1],
+                  frame[2], frame[3]);
+    if (capture_feedback_logged(line)) return true;
+    if (NSApp == nil) return false;
+    @autoreleasepool {
+        NSScreen* main = [NSScreen mainScreen];
+        if (main == nil) return false;
+        const CGFloat flipped = main.frame.size.height - frame[1] - frame[3];
+        if (g_capture_flash != nil) {
+            [g_capture_flash close];
+            [g_capture_flash release];
+            g_capture_flash = nil;
+        }
+        g_capture_flash = [[NSPanel alloc]
+            initWithContentRect:NSMakeRect(frame[0], flipped, frame[2], frame[3])
+                      styleMask:NSWindowStyleMaskBorderless |
+                                NSWindowStyleMaskNonactivatingPanel
+                        backing:NSBackingStoreBuffered
+                          defer:NO];
+        NSPanel* panel = g_capture_flash;
+        panel.releasedWhenClosed = NO;
+        panel.backgroundColor = [NSColor whiteColor];
+        panel.opaque = NO;
+        panel.alphaValue = 0.72;
+        panel.ignoresMouseEvents = YES;
+        panel.hasShadow = NO;
+        panel.level = NSStatusWindowLevel;
+        panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+                                   NSWindowCollectionBehaviorTransient;
+        [panel orderFrontRegardless];
+        // Down in a fifth of a second, then gone. A flash that lingered
+        // would be in the reader's way in the app they were working in.
+        [NSAnimationContext runAnimationGroup:^(NSAnimationContext* context) {
+            context.duration = 0.20;
+            panel.animator.alphaValue = 0.0;
+        } completionHandler:^{
+            if (g_capture_flash == panel) {
+                [panel close];
+                [panel release];
+                g_capture_flash = nil;
+            }
+        }];
+        return true;
+    }
+}
+
+unsigned long long native_modifier_flags(void) {
+    return (unsigned long long)[NSEvent modifierFlags];
 }
 
 bool native_capture_take_triggered(NativeCaptureRequest* out) {
@@ -324,7 +469,14 @@ int native_capture_window(int pid, const char* out, char* err, int errcap, int* 
             NSImage* img = [[[NSImage alloc] initWithContentsOfFile:src] autorelease];
             CGImageRef cg = img ? [img CGImageForProposedRect:nullptr context:nil hints:nil] : nullptr;
             if (cg == nullptr) return capture_fail(Failure::CaptureFailed, err, errcap, @"no fixture image");
-            return capture_write(cg, out, err, errcap);
+            const int written = capture_write(cg, out, err, errcap);
+            // The fixture window sat somewhere, the way a real one did:
+            // without a frame the flash has no rectangle and a script
+            // couldn't tell "no flash was wanted" from "nowhere to put it".
+            if (written == 0 && frame != nullptr) {
+                frame[0] = 120; frame[1] = 90; frame[2] = 760; frame[3] = 480;
+            }
+            return written;
         }
         // Ask rather than refuse on a preflight: the first press is what puts
         // the app in Privacy & Security > Screen Recording (macOS shows no
@@ -1010,6 +1162,8 @@ void native_notifications_start(void) {
 static AVAudioEngine* g_tone_engine = nil;
 static AVAudioPlayerNode* g_tone_node = nil;
 
+static void play_samples(AVAudioPCMBuffer* buffer, AVAudioFormat* format);
+
 void native_play_tone(const char* name, const double* hz, const double* seconds, int count) {
     if (const char* log = std::getenv("HANABI_CHIME_LOG");
         log != nullptr && *log != 0) {
@@ -1041,6 +1195,10 @@ void native_play_tone(const char* name, const double* hz, const double* seconds,
         }
     }
     while (at < frames) out[at++] = 0.0f;
+    play_samples(buffer, format);
+}
+
+static void play_samples(AVAudioPCMBuffer* buffer, AVAudioFormat* format) {
     if (g_tone_engine == nil) {
         g_tone_engine = [[AVAudioEngine alloc] init];
         g_tone_node = [[AVAudioPlayerNode alloc] init];
@@ -1089,6 +1247,44 @@ void native_play_tone(const char* name, const double* hz, const double* seconds,
         [g_tone_node play];
 #endif
     }
+}
+
+
+// The capture's own sound. A click is a short decaying burst, the way a
+// shutter reads; a whoosh is filtered noise swelling and falling over
+// the flight into the draft. Both are synthesised here for the same
+// reason the tones are, and the noise is a fixed generator rather than
+// rand(), so the sound is the same sound every time.
+void native_capture_sound(const char* name) {
+    const bool whoosh = name != nullptr && std::strcmp(name, "whoosh") == 0;
+    if (capture_feedback_logged(whoosh ? "sound whoosh" : "sound click")) return;
+    const double rate = 44100.0;
+    const double seconds = whoosh ? 0.42 : 0.07;
+    const AVAudioFrameCount frames = (AVAudioFrameCount)(seconds * rate);
+    AVAudioFormat* format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channels:1];
+    AVAudioPCMBuffer* buffer = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:frames];
+    if (buffer == nil) return;
+    buffer.frameLength = frames;
+    float* out = buffer.floatChannelData[0];
+    std::uint32_t noise = 0x2545F491u;
+    double smoothed = 0.0;
+    for (AVAudioFrameCount i = 0; i < frames; ++i) {
+        noise = noise * 1664525u + 1013904223u;
+        const double white = ((double)(noise >> 8) / 8388608.0) - 1.0;
+        const double t = (double)i / (double)frames;
+        if (whoosh) {
+            // The filter opens as the picture arrives, which is what
+            // makes noise sound like movement instead of static.
+            const double open = 0.04 + 0.30 * t;
+            smoothed += open * (white - smoothed);
+            const double env = std::sin(M_PI * t);
+            out[i] = (float)(0.55 * env * env * smoothed);
+        } else {
+            smoothed += 0.65 * (white - smoothed);
+            out[i] = (float)(0.42 * std::exp(-14.0 * t) * smoothed);
+        }
+    }
+    play_samples(buffer, format);
 }
 
 void native_play_chime(void) {

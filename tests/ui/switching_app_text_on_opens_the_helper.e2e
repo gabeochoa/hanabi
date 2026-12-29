@@ -15,6 +15,10 @@ wait_frames 8
 click_ui settings_nav_shortcuts
 wait_frames 10
 expect_text "Include app text, off"
+# The capture rows grew past one screen; bring app text into reach.
+mouse_move 700 500
+scroll_wheel 0 -35
+wait_frames 12
 click_ui settings_capture_text_switch
 wait_frames 8
 expect_text "Set up screenshot capture"

@@ -1646,6 +1646,20 @@ void MainPaneSystem::render_attachments(UIContext<InputAction>& ctx, Entity& par
         // Clicking a staged picture opens the markup sheet over it (the
         // reference's click-the-card-to-mark-up; Issues iss-xxxx).
         if (thumb && image) app.open_markup(target, i, att.path);
+        // A capture on its way in aims at this thumbnail. Last frame's
+        // layout is the rectangle; a chip that hasn't been laid out yet
+        // simply isn't a target this frame.
+        if (app.captureFly && app.captureFly->path == path &&
+            thumb.ent().has<afterhours::ui::UIComponent>()) {
+            const auto r = thumb.ent().get<afterhours::ui::UIComponent>().rect();
+            if (r.width > 0.0f && r.height > 0.0f) {
+                app.captureFly->target[0] = r.x;
+                app.captureFly->target[1] = r.y;
+                app.captureFly->target[2] = r.width;
+                app.captureFly->target[3] = r.height;
+                app.captureFly->haveTarget = true;
+            }
+        }
 
         div(ctx, mk(chip.ent(), 2),
             ComponentConfig{}

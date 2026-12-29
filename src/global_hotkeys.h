@@ -70,6 +70,31 @@ inline constexpr int kVkK = 40;
 inline constexpr int kVkN = 45;
 inline constexpr int kVkM = 46;
 inline constexpr int kVkSpace = 49;
+// The digit and function rows, for the capture shortcut: Ctrl+Shift+4
+// has to stay recordable once it stops being the only choice, and a
+// function key is the other place people park a global chord.
+inline constexpr int kVk0 = 29;
+inline constexpr int kVk1 = 18;
+inline constexpr int kVk2 = 19;
+inline constexpr int kVk3 = 20;
+inline constexpr int kVk4 = 21;
+inline constexpr int kVk5 = 23;
+inline constexpr int kVk6 = 22;
+inline constexpr int kVk7 = 26;
+inline constexpr int kVk8 = 28;
+inline constexpr int kVk9 = 25;
+inline constexpr int kVkF1 = 122;
+inline constexpr int kVkF2 = 120;
+inline constexpr int kVkF3 = 99;
+inline constexpr int kVkF4 = 118;
+inline constexpr int kVkF5 = 96;
+inline constexpr int kVkF6 = 97;
+inline constexpr int kVkF7 = 98;
+inline constexpr int kVkF8 = 100;
+inline constexpr int kVkF9 = 101;
+inline constexpr int kVkF10 = 109;
+inline constexpr int kVkF11 = 103;
+inline constexpr int kVkF12 = 111;
 
 inline std::optional<int> carbon_key(int key) {
     using namespace afterhours::keys;
@@ -101,6 +126,28 @@ inline std::optional<int> carbon_key(int key) {
         case Y: return kVkY;
         case Z: return kVkZ;
         case SPACE: return kVkSpace;
+        case ZERO: return kVk0;
+        case ONE: return kVk1;
+        case TWO: return kVk2;
+        case THREE: return kVk3;
+        case FOUR: return kVk4;
+        case FIVE: return kVk5;
+        case SIX: return kVk6;
+        case SEVEN: return kVk7;
+        case EIGHT: return kVk8;
+        case NINE: return kVk9;
+        case F1: return kVkF1;
+        case F2: return kVkF2;
+        case F3: return kVkF3;
+        case F4: return kVkF4;
+        case F5: return kVkF5;
+        case F6: return kVkF6;
+        case F7: return kVkF7;
+        case F8: return kVkF8;
+        case F9: return kVkF9;
+        case F10: return kVkF10;
+        case F11: return kVkF11;
+        case F12: return kVkF12;
         default: return std::nullopt;
     }
 }
@@ -134,8 +181,8 @@ inline Validation validate(Slot slot, shortcuts::Shortcut candidate,
         return {false, "That is not a shortcut this app can register."};
     if (!carbon_key(candidate.key))
         return {false,
-                "That key cannot be a global shortcut. Try a letter or the "
-                "space bar."};
+                "That key cannot be a global shortcut. Try a letter, a "
+                "number, a function key or the space bar."};
     if ((candidate.modifiers & kRequiredAny) == 0)
         return {false, "A global shortcut needs Command, Control or Option."};
     if (candidate == other)

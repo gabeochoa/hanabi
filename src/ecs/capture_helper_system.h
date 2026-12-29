@@ -6,7 +6,7 @@
 // left the reader alone in a list of apps with no word on which switch or
 // why. This sheet stands in for that: one step per permission the current
 // settings actually need -- Screen Recording always, Accessibility only
-// when app text is on -- each naming its exact pane, opening that pane on
+// for app text or a modifier pair -- each naming its exact pane, opening that pane on
 // its button, and reading the grant live so the step turns to Allowed while
 // the reader is still looking at it.
 
@@ -14,6 +14,7 @@
 #include <string>
 
 #include "../native_extras.h"
+#include "../ui/inline_image.h"
 #include "../ui/overlay_lifecycle.h"
 #include "../ui/screen_capture.h"
 #include "../ui/secondary_surface.h"
@@ -34,16 +35,77 @@ struct CaptureHelperSystem : afterhours::System<UIContext<InputAction>> {
                             : "Unknown";
     }
 
-    void for_each_with(Entity&, UIContext<InputAction>& ctx, float) override {
+
+    // The picture flying into the draft. Drawn here because this system
+    // already owns capture's sheets and runs after the composer, which
+    // is what lets it aim at a thumbnail rectangle the composer just
+    // laid out. Frame time rather than the wall clock: a scripted run
+    // has to be able to finish an animation, and a window that wasn't
+    // presented for a second shouldn't skip one either.
+    void render_capture_fly(UIContext<InputAction>& ctx, AppComponent& app,
+                            float dt) {
+        namespace sc = hanabi::screen_capture;
+        if (!app.captureFly) return;
+        auto& fly = *app.captureFly;
+        if (!fly.haveTarget) return;  // the composer hasn't drawn the chip yet
+        if (!fly.held) fly.elapsed += dt > 0.0f ? dt : 0.0;
+        const float progress = sc::fly_progress(fly.elapsed);
+        if (progress >= 1.0f) {
+            app.captureFly.reset();
+            return;
+        }
+        if (!hanabi::inline_image::available(fly.path)) {
+            app.captureFly.reset();
+            return;
+        }
+        float imageW = 0.0f, imageH = 0.0f;
+        hanabi::inline_image::natural_size(fly.path, imageW, imageH);
+        const sc::FlyRect rect = sc::fly_rect(
+            sc::fly_start(hanabi::viewport::width(), hanabi::viewport::height(),
+                          imageW, imageH),
+            {fly.target[0], fly.target[1], fly.target[2], fly.target[3]}, progress);
+        const std::string path = fly.path;
+        Entity& uiRoot = ui_imm::getUIRootEntity();
+        div(ctx, mk(uiRoot, 8590),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(rect.width), pixels(rect.height)})
+                .with_absolute_position()
+                .with_translate(rect.x, rect.y)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_render_layer(19)
+                .with_on_draw_fg([path, rect](RectangleType) {
+                    // A soft edge while it's large, none once it's a
+                    // thumbnail: the shadow sells the lift, and a shadow
+                    // on a 22pt chip just looks like dirt.
+                    const float radius = std::min(12.0f, rect.height * 0.18f);
+                    if (rect.width > 80.0f)
+                        afterhours::draw_rectangle_rounded(
+                            RectangleType{rect.x + 2.0f, rect.y + 8.0f, rect.width,
+                                          rect.height},
+                            radius / std::max(1.0f, rect.height * 0.5f), 12,
+                            theme::Color{0, 0, 0, 72});
+                    hanabi::inline_image::draw_rounded(path, rect.x, rect.y,
+                                                       rect.width, rect.height,
+                                                       radius);
+                })
+                .with_debug_name("capture_fly"));
+    }
+
+    void for_each_with(Entity&, UIContext<InputAction>& ctx, float dt) override {
         namespace sc = hanabi::screen_capture;
         auto* app = find_singleton<AppComponent>();
-        if (app == nullptr || !app->captureHelperOpen) return;
+        if (app == nullptr) return;
+        render_capture_fly(ctx, *app, dt);
+        if (!app->captureHelperOpen) return;
         if (app->escape == EscapeIntent::CloseCaptureHelper) {
             app->captureHelperOpen = false;
             return;
         }
         const bool textOn = Settings::get().get_capture_app_text();
-        const auto needed = sc::capture_permissions_needed(textOn);
+        const bool pair = Settings::get().get_capture_shortcut().is_pair() &&
+                          Settings::get().get_capture_hotkey_enabled();
+        const auto needed = sc::capture_permissions_needed(textOn, pair);
         const float panelH = 150.0f + kStepH * static_cast<float>(needed.size()) +
                              12.0f * static_cast<float>(needed.size());
         Entity& uiRoot = ui_imm::getUIRootEntity();
@@ -74,9 +136,10 @@ struct CaptureHelperSystem : afterhours::System<UIContext<InputAction>> {
                 .with_debug_name("capture_helper_title"));
         div(ctx, mk(panel.ent(), 2),
             ComponentConfig{}
-                .with_label(textOn ? "The picture and the app text each need one switch."
-                                   : "The picture needs one switch. App text is off, so "
-                                     "Accessibility isn't asked for.")
+                .with_label(needed.size() > 1
+                                ? "Capture needs these switches with the current settings."
+                                : "The picture needs one switch. Nothing here needs "
+                                  "Accessibility.")
                 .with_size(ComponentSize{pixels(w), pixels(22)})
                 .with_transparent_bg()
                 .with_custom_text_color(theme::text_secondary())
@@ -140,7 +203,7 @@ struct CaptureHelperSystem : afterhours::System<UIContext<InputAction>> {
                     .with_debug_name("capture_helper_status_" + key));
             div(ctx, mk(card.ent(), 2),
                 ComponentConfig{}
-                    .with_label(sc::capture_permission_why(permission))
+                    .with_label(sc::capture_permission_why(permission, textOn, pair))
                     .with_size(ComponentSize{pixels(inner), pixels(20)})
                     .with_transparent_bg()
                     .with_custom_text_color(theme::text_secondary())

@@ -92,6 +92,7 @@
 #include "../util/capture_clock.h"
 #include "../native_snooze_prompt.h"
 #include "../native_extras.h"
+#include "../ui/screen_capture.h"
 #include "snooze_store_expect.h"
 #include "tab_keep_flash.h"
 #include "companion_open.h"
@@ -5503,6 +5504,12 @@ struct HandleHoldModifierCommand
         else if (cmd.arg(0) == "ctrl") key = afterhours::keys::LEFT_CONTROL;
         else if (cmd.arg(0) == "shift") key = afterhours::keys::LEFT_SHIFT;
         else if (cmd.arg(0) == "alt") key = afterhours::keys::LEFT_ALT;
+        // The right sides, for the capture recorder: a pair is two
+        // keys, and holding Shift twice over is still one of them.
+        else if (cmd.arg(0) == "cmd-right") key = afterhours::keys::RIGHT_SUPER;
+        else if (cmd.arg(0) == "ctrl-right") key = afterhours::keys::RIGHT_CONTROL;
+        else if (cmd.arg(0) == "shift-right") key = afterhours::keys::RIGHT_SHIFT;
+        else if (cmd.arg(0) == "alt-right") key = afterhours::keys::RIGHT_ALT;
         if (key < 0) {
             cmd.fail("unknown modifier: " + cmd.arg(0));
             return;
@@ -5771,6 +5778,48 @@ struct HandlePressCaptureHotkeyCommand : afterhours::System<afterhours::testing:
             if (auto* a = ecs::find_singleton<ecs::AppComponent>())
                 a->requestCapture = ecs::AppComponent::CapturePress{press.pid, press.app};
         cmd.consume();
+    }
+};
+
+// expect_capture_feedback <words...>: what the last capture's feedback
+// actually did ("sound whoosh, flash, animation", "-" for nothing). The
+// sound and the flash happen outside this window, so this is the state a
+// script can hold the switches to.
+// capture_fly_seek <0..1> / expect_capture_fly <flying|done>: put the
+// flight at a point and read it back, so a shot of an animation doesn't
+// depend on how fast this Mac presented frames.
+struct HandleCaptureFeedbackCommands : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity& e, afterhours::testing::PendingE2ECommand& cmd, float) override {
+        if (cmd.is_consumed()) return;
+        auto* app = ecs::find_singleton<ecs::AppComponent>();
+        if (app == nullptr) return;
+        if (cmd.is("expect_capture_feedback")) {
+            std::string want;
+            for (const auto& a : cmd.args)
+                if (a.rfind("within=", 0) != 0) want += (want.empty() ? "" : " ") + a;
+            if (want == "-") want.clear();
+            if (app->captureFeedbackDone == want) cmd.consume();
+            else if (within::budget_open(e.id, cmd)) cmd.retry();
+            else within::fail_terminal(cmd, "expect_capture_feedback: the capture did '" +
+                          app->captureFeedbackDone + "', wanted '" + want + "'");
+            return;
+        }
+        if (cmd.is("capture_fly_seek")) {
+            if (!cmd.has_args(1) || !app->captureFly) {
+                cmd.fail("capture_fly_seek: no capture is flying");
+                return;
+            }
+            app->captureFly->elapsed =
+                hanabi::screen_capture::kFlySeconds * std::atof(cmd.arg(0).c_str());
+            app->captureFly->held = true;
+            cmd.consume();
+            return;
+        }
+        if (!cmd.is("expect_capture_fly")) return;
+        const bool flying = app->captureFly.has_value();
+        if (cmd.has_args(1) && flying == (cmd.arg(0) == "flying")) cmd.consume();
+        else cmd.fail(std::string("expect_capture_fly: the capture is ") +
+                      (flying ? "flying" : "done"));
     }
 };
 
@@ -7886,6 +7935,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectOverlayWriteCommand>());
     sm.register_update_system(std::make_unique<HandleOverlayNegativeCommands>());
     sm.register_update_system(std::make_unique<HandlePressCaptureHotkeyCommand>());
+    sm.register_update_system(std::make_unique<HandleCaptureFeedbackCommands>());
     sm.register_update_system(std::make_unique<HandleFileDropCommands>());
     sm.register_update_system(std::make_unique<HandleExpectCreateTitleCommand>());
     sm.register_update_system(std::make_unique<HandleExpectDraftContainsCommand>());

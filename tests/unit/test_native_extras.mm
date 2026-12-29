@@ -12,6 +12,7 @@
 
 #import <AppKit/AppKit.h>
 #include "../../src/native_extras.h"
+#include "../../src/capture_shortcut.h"
 #include "../../src/global_hotkeys.h"
 
 static int failures = 0;
@@ -235,8 +236,88 @@ static void test_app_text_walks_a_real_window() {
     [w close];
 }
 
+// Both Shifts through the real local monitor: a flagsChanged event with
+// the device bits AppKit sends, one capture however long it's held, and
+// nothing once the shortcut comes down. The global half is the same
+// tracker behind a monitor macOS won't feed without a grant, so this
+// process can't prove that half and doesn't claim to.
+static void test_both_shifts_fire_through_the_real_monitor() {
+    [NSApplication sharedApplication];
+    const auto send_flags = [](unsigned long long flags) {
+        NSEvent* e = [NSEvent keyEventWithType:NSEventTypeFlagsChanged
+                                      location:NSMakePoint(0, 0)
+                                 modifierFlags:(NSEventModifierFlags)flags
+                                     timestamp:0
+                                  windowNumber:0
+                                       context:nil
+                                    characters:@""
+                   charactersIgnoringModifiers:@""
+                                     isARepeat:NO
+                                       keyCode:56];
+        [NSApp sendEvent:e];
+    };
+    namespace cs = hanabi::capture_shortcut;
+    NativeCaptureRequest press;
+    (void)native_capture_take_triggered(&press);
+    CHECK(native_capture_hotkey_set(true, hanabi::shortcuts::ShiftModifier, 0, 0));
+    send_flags(cs::kLeftShift | (1ULL << 17));
+    CHECK(!native_capture_take_triggered(&press));
+    send_flags(cs::kLeftShift | cs::kRightShift | (1ULL << 17));
+    CHECK(native_capture_take_triggered(&press));
+    CHECK(press.pid > 0);
+    // Held, then Command tapped over it: still the one press.
+    send_flags(cs::kLeftShift | cs::kRightShift | cs::kLeftCommand);
+    send_flags(cs::kLeftShift | cs::kRightShift | (1ULL << 17));
+    CHECK(!native_capture_take_triggered(&press));
+    send_flags(cs::kRightShift);
+    send_flags(cs::kLeftShift | cs::kRightShift | (1ULL << 17));
+    CHECK(native_capture_take_triggered(&press));
+    CHECK(native_capture_hotkey_set(false, 0, 0, 0));
+    send_flags(0);
+    send_flags(cs::kLeftShift | cs::kRightShift | (1ULL << 17));
+    CHECK(!native_capture_take_triggered(&press));
+    // A chord macOS can't register is refused rather than stored.
+    CHECK(!native_capture_hotkey_set(true, 0, afterhours::keys::TAB,
+                                     hanabi::shortcuts::ControlModifier));
+}
+
+// The flash is a real panel over the photographed rectangle, taking no
+// clicks. No frame, no flash.
+static void test_the_flash_lands_on_the_captured_window() {
+    [NSApplication sharedApplication];
+    const int none[4] = {0, 0, 0, 0};
+    CHECK(!native_capture_flash(none));
+    CHECK(!native_capture_flash(nullptr));
+    const int frame[4] = {40, 60, 240, 140};
+    CHECK(native_capture_flash(frame));
+    NSPanel* found = nil;
+    for (NSWindow* w in [NSApp windows])
+        if ([w isKindOfClass:[NSPanel class]] && w.ignoresMouseEvents &&
+            w.frame.size.width == 240 && w.frame.size.height == 140)
+            found = (NSPanel*)w;
+    CHECK(found != nil);
+    if (found != nil) {
+        CHECK(found.frame.origin.x == 40);
+        CHECK(!found.canBecomeKeyWindow || (found.styleMask & NSWindowStyleMaskNonactivatingPanel));
+        [found close];
+    }
+    // The sounds write their decision where a test can read it, instead
+    // of clicking on whatever Mac runs the suite.
+    setenv("HANABI_CAPTURE_FEEDBACK_LOG", "/tmp/hanabi_test_capture_feedback.log", 1);
+    std::filesystem::remove("/tmp/hanabi_test_capture_feedback.log");
+    native_capture_sound("whoosh");
+    native_capture_sound("click");
+    unsetenv("HANABI_CAPTURE_FEEDBACK_LOG");
+    std::ifstream in("/tmp/hanabi_test_capture_feedback.log");
+    std::ostringstream body;
+    body << in.rdbuf();
+    CHECK(body.str() == "sound whoosh\nsound click\n");
+}
+
 int main() {
     test_app_text_walks_a_real_window();
+    test_both_shifts_fire_through_the_real_monitor();
+    test_the_flash_lands_on_the_captured_window();
     test_an_audio_clip_probes_its_duration();
     test_markup_is_burned_into_the_pixels();
     test_redact_and_crop_are_burned_in();

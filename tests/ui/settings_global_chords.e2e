@@ -18,7 +18,7 @@ wait_frames 10
 expect_text "Start a task from anywhere, on"
 
 mouse_move 700 400
-scroll_wheel 0 -55
+scroll_wheel 0 -95
 wait_frames 12
 click_ui settings_chord_switch_open_palette
 wait_frames 10

@@ -8,7 +8,9 @@
 #include "message_index_limits.h"
 #include "transcript_cache_limits.h"
 #include "global_hotkeys.h"
+#include "capture_shortcut.h"
 #include "keybindings.h"
+#include "ui/screen_capture.h"
 #include "quit_confirmation.h"
 #include "ui/session_sound.h"
 #include "util/notification_prefs.h"
@@ -867,10 +869,17 @@ struct Settings {
     int get_account_autocompact() const;
     void set_account_autocompact(int pct);
 
-    // Screenshot to composer (Ctrl+Shift+4; Issues iss-xxxx). Off by default:
-    // the one chord held while the app is in the background.
+    // Screenshot to composer. Off by default: the one shortcut held
+    // while the app is in the background. What takes it is
+    // capture_shortcut.h's to describe -- both Shifts unless the file
+    // already had capture on, in which case Ctrl+Shift+4 stays.
     bool get_capture_hotkey_enabled() const;
     void set_capture_hotkey_enabled(bool on);
+    hanabi::capture_shortcut::Binding get_capture_shortcut() const;
+    void set_capture_shortcut(hanabi::capture_shortcut::Binding binding);
+    // The three receipts (ui/screen_capture.h), each its own switch.
+    hanabi::screen_capture::Feedback get_capture_feedback() const;
+    void set_capture_feedback(hanabi::screen_capture::Feedback feedback);
     // "Include app text": the capture also stages the window's accessibility
     // text as a text file (ui/screen_capture.h). Off by default, separately:
     // it needs the Accessibility grant the pixels don't, and field contents
@@ -1285,6 +1294,9 @@ struct Settings {
     int visual_migration_ = 1;
     int account_autocompact_ = 0;
     bool capture_hotkey_enabled_ = false;
+    hanabi::capture_shortcut::Binding capture_shortcut_ =
+        hanabi::capture_shortcut::both_shifts();
+    hanabi::screen_capture::Feedback capture_feedback_{};
     bool capture_app_text_ = false;
     bool native_diffs_ = false;
     bool native_diffs_chosen_ = false;

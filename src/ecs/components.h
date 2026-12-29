@@ -1508,7 +1508,25 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string detail;
         int textCode = -1;  // -1 text wasn't asked for; else native_capture_app_text's
         std::string text;   // the app-text file's contents, on success
+        int frame[4] = {};  // where the window was, for the flash
     };
+    // The picture on its way into the draft (ui/screen_capture.h). The
+    // thumbnail's rectangle isn't known on the frame the chip first
+    // draws, so the clock starts when the target does rather than the
+    // animation spending its first frames aimed at nothing.
+    struct CaptureFly {
+        std::string path;
+        double elapsed = 0.0;  // frame time since the chip was found
+        float target[4] = {};
+        bool haveTarget = false;
+        bool held = false;  // a script seeked to a frame and wants it still
+    };
+    std::optional<CaptureFly> captureFly;
+    // What the last capture's feedback actually did, in words a script
+    // can assert ("sound click, flash, animation"). The sound and the
+    // flash happen outside this window, so without this the only proof
+    // either switch works would be somebody listening.
+    std::string captureFeedbackDone;
     std::future<CaptureOutcome> captureFuture;
     std::string capturePath, captureTextPath, captureApp;
     bool captureRefusedOnce = false;
@@ -1573,6 +1591,8 @@ struct AppComponent : public afterhours::BaseComponent {
     bool shortcutResetArmed = false;
     int globalRecording = -1;
     std::string globalMessage;
+    bool captureRecording = false;
+    std::string captureMessage;
     std::string shortcutMessage;
     std::string shortcutsFilter;
     int triageRecording = -1;
@@ -4026,7 +4046,7 @@ inline hanabi::ask::KeyOwnership key_ownership(const AppComponent& app,
     hanabi::ask::KeyOwnership own;
     own.modalSheet = overlay_up(app);
     own.recordingShortcut = app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
-                           app.globalRecording >= 0;
+                           (app.globalRecording >= 0 || app.captureRecording);
     own.transientUi = app.rowMenuOpen || app.messageMenuOpen ||
                       tabMenuOpen ||
                       app.any_find_open() || composer_strip_surface_up(app);
@@ -4038,7 +4058,7 @@ inline unsigned keyboard_surfaces_up(const AppComponent& app,
     unsigned surfaces = 0;
     if (overlay_up(app)) surfaces |= model::kSurfaceModalSheet;
     if (app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
-        app.globalRecording >= 0)
+        (app.globalRecording >= 0 || app.captureRecording))
         surfaces |= model::kSurfaceRecordingShortcut;
     if (app.rowMenuOpen) surfaces |= model::kSurfaceRowMenu;
     if (tabMenuOpen) surfaces |= model::kSurfaceTabMenu;

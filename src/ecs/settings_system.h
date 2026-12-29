@@ -700,9 +700,9 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_global_rows(UIContext<InputAction>& ctx, Entity& outer,
                             AppComponent& app);
 
-    // Screenshot to composer (Issues iss-xxxx): the fixed chord and its switch.
-    // Its own row rather than a third recorder: it is the one chord held while
-    // the app is in the background, so it is off until asked for, and says so.
+    // Screenshot to composer: the recorder, its switch, and what a
+    // capture says for itself. The one shortcut held while the app is
+    // in the background, so it is off until asked for, and says so.
     void render_capture_hotkey_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app, int& id);
 
     void capture_global(AppComponent& app) {
@@ -758,6 +758,72 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             "Another app already owns that chord, so it stays as it was.";
     }
 
+
+    // Another recorder took the keyboard, or Escape did: the shortcut
+    // that came down for recording goes back up.
+    static void disarm_capture_recording(AppComponent& app) {
+        if (!app.captureRecording) return;
+        app.captureRecording = false;
+        (void)apply_capture_shortcut_from_settings();
+    }
+
+    // The capture recorder. A key makes it a chord and a pair of
+    // modifiers with no key makes it a pair, in that order, because
+    // both Shifts plus a letter is somebody pressing a chord sloppily
+    // rather than asking for a pair. The live shortcut comes down while
+    // this is armed -- recording the shortcut you already have would
+    // otherwise photograph Settings -- and a conflict leaves it armed
+    // with the command named, the way every other recorder here works.
+    void capture_capture_recording(AppComponent& app) {
+        if (!app.captureRecording) return;
+        std::optional<hanabi::capture_shortcut::Binding> candidate;
+        int key = 0;
+        unsigned char modifiers = 0;
+        if (menubar_take_recorded_shortcut(&key, &modifiers))
+            candidate = hanabi::capture_shortcut::Binding{
+                0, hanabi::shortcuts::Shortcut{key, modifiers}};
+        else if (const auto chord = hanabi::keys::capture_shortcut())
+            candidate = hanabi::capture_shortcut::Binding{0, *chord};
+        else
+            // AppKit's own flags beside the window's input: the window
+            // collapses left into right, and a script's injected keys
+            // never reach AppKit. Either source alone would make a pair
+            // recordable in only one of the two places.
+            candidate = hanabi::capture_shortcut::binding_from_flags(
+                native_modifier_flags() | hanabi::keys::modifier_side_flags());
+        if (!candidate) return;
+        const auto check = hanabi::capture_shortcut::validate(
+            *candidate,
+            hanabi::keybindings::build(Settings::get().get_shortcuts(),
+                                       Settings::get().keybinding_rules()),
+            Settings::get().get_global_requests());
+        if (!check.ok) {
+            app.captureMessage = check.explanation;
+            return;
+        }
+        const auto previous = Settings::get().get_capture_shortcut();
+        Settings::get().set_capture_shortcut(*candidate);
+        app.captureRecording = false;
+        if (!apply_capture_shortcut_from_settings()) {
+            Settings::get().set_capture_shortcut(previous);
+            app.captureRecording = true;
+            // Still recording, so the old shortcut stays down too.
+            (void)native_capture_hotkey_set(false, 0, 0, 0);
+            app.captureMessage = "Another app already owns that chord. Kept " +
+                                 hanabi::capture_shortcut::words(previous) + ".";
+            return;
+        }
+        app.captureMessage.clear();
+        menubar_set_shortcut_recording(-1);
+        // A pair outside this app needs a grant a chord doesn't. Say so
+        // now, while capture is what the reader is thinking about,
+        // rather than leaving them pressing both Shifts in another app
+        // at a shortcut that hears nothing.
+        if (candidate->is_pair() && Settings::get().get_capture_hotkey_enabled() &&
+            native_permission_accessibility() != 1)
+            app.captureHelperOpen = true;
+    }
+
     // The recorder, shared by the pane and nothing else. It lived only in
     // the cheat sheet before, which meant every recorder on this pane armed
     // itself and then listened to nobody.
@@ -767,6 +833,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             app.triageRecording = -1;
             app.triageRecordingFirst.clear();
             app.globalRecording = -1;
+            disarm_capture_recording(app);
             menubar_set_shortcut_recording(-1);
             return;
         }
@@ -3088,9 +3155,11 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                                          : "Unknown";
         readout_line(ctx, parent, base + 1, words,
                      "settings_perm_" + key + "_value", false);
-        if (kind == 2 && !Settings::get().get_capture_app_text())
+        if (kind == 2 && !Settings::get().get_capture_app_text() &&
+            !(Settings::get().get_capture_hotkey_enabled() &&
+              Settings::get().get_capture_shortcut().is_pair()))
             help_line(ctx, parent, base + 2,
-                      "Only used when app text is on for screenshots.",
+                      "Only used for app text, or a modifier-pair capture shortcut.",
                       "settings_perm_accessibility_help");
         if (state != 1 && state != 4 &&
             action_button(ctx, parent, base + 3, "Open System Settings",

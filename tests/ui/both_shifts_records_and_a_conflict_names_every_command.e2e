@@ -1,0 +1,44 @@
+# The capture recorder hears a modifier pair, and a chord that already
+# means something gets every command it can mean named back -- the menu
+# command and the reader's conditional rule, because a global chord
+# swallows the press before focus arbitrates. This file already had
+# capture on, so it starts on Ctrl Shift 4: a chord somebody's hands
+# know doesn't move because a better default arrived.
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"keyboard","capture_hotkey":true,"keybindings":[{"key":"cmd+w","command":"close_panel","when":"panelOpen"}]}
+# env: HANABI_TEST_OVERLAY=settings HANABI_TEST_PERMISSIONS=allowed
+wait_frames 16
+expect_text "Ctrl Shift 4 captures the front window, in any app."
+
+click_ui settings_capture_record
+wait_frames 6
+expect_text "Press shortcut..."
+key CMD+W
+wait_frames 8
+expect_text "Close Tab, and Close Panel when panelOpen"
+# Still armed, and the tab behind Settings is still open.
+expect_text "Press shortcut..."
+
+# Both Shifts, held together the way a person holds them.
+hold_modifier shift
+wait_frames 4
+hold_modifier shift-right
+wait_frames 8
+release_modifier shift-right
+release_modifier shift
+wait_frames 8
+expect_no_text "Press shortcut..."
+assert_ui settings_capture_keys_cap0 text="⇧"
+assert_ui settings_capture_keys_cap1 text="⇧"
+expect_text "Both Shift keys together captures the front window, in any app."
+
+# A chord still records, and Escape keeps the current one.
+click_ui settings_capture_record
+wait_frames 6
+key CTRL+SHIFT+9
+wait_frames 8
+expect_text "Ctrl Shift 9 captures the front window, in any app."
+click_ui settings_capture_record
+wait_frames 6
+key ESCAPE
+wait_frames 8
+expect_text "Ctrl Shift 9 captures the front window, in any app."

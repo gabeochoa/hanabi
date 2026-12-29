@@ -1,8 +1,10 @@
-# Settings > Shortcuts: the screenshot chord (Ctrl Shift 4) is OFF until
-# switched on -- it is the one chord held while the app is in the background,
-# so it is asked for, not assumed -- and the switch says what it does.
+# Settings > Shortcuts: the screenshot shortcut is OFF until switched
+# on -- it is the one shortcut held while the app is in the background,
+# so it is asked for, not assumed. Someone who has never switched it on
+# gets both Shift keys, which no app binds to anything.
 #
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_PERMISSIONS=allowed
 
 wait_frames 10
 click_ui sb_settings
@@ -14,8 +16,9 @@ wait_frames 8
 click_ui settings_nav_shortcuts
 wait_frames 10
 expect_text "Screenshot to composer, off"
-expect_text "Captures the front window."
+expect_text "Both Shift keys together captures the front window, in any app."
 click_ui settings_capture_switch
 wait_frames 4
 expect_text "Screenshot to composer, on"
-expect_text "Ctrl Shift 4"
+assert_ui settings_capture_keys_cap0 text="⇧"
+assert_ui settings_capture_keys_cap1 text="⇧"

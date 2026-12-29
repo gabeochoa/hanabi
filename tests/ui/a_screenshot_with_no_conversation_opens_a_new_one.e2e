@@ -1,7 +1,7 @@
 # With no conversation on screen, the shot opens a new conversation and waits
 # in its composer -- where a reader with nothing open would have pasted it.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","capture_animation":false}
 # env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png
 
 wait_frames 20

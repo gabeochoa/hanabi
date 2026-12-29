@@ -1,0 +1,16 @@
+# macOS only hands another app's key events to a process it trusts, so
+# switching a modifier pair on without Accessibility opens the helper
+# with that reason named, and the row keeps saying where the pair works
+# until the grant lands.
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark","settings_pane":"keyboard"}
+# env: HANABI_TEST_OVERLAY=settings HANABI_TEST_PERMISSIONS=denied
+wait_frames 16
+expect_text "Both Shift keys together captures the front window, in any app."
+click_ui settings_capture_switch
+wait_frames 10
+expect_text "Set up screenshot capture"
+expect_text "2. Accessibility"
+expect_text "Lets Hanabi hear the modifier pair while another app is in front."
+click_ui capture_helper_done
+wait_frames 8
+expect_text "Without Accessibility the pair only works inside Hanabi"

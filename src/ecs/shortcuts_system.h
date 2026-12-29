@@ -139,7 +139,7 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
             for (const Row& r : kept) row(ctx, cols.ent(), id++, r, contentW);
         };
 
-        // Every global this build registers, at the chord it actually holds.
+        // Every global this build registers, at the shortcut it actually holds.
         std::vector<Row> globals;
         for (const auto& g : hanabi::globals::kDefinitions)
             if (Settings::get().get_global_enabled(g.slot))
@@ -149,7 +149,8 @@ struct ShortcutsSystem : afterhours::System<UIContext<InputAction>> {
                                    std::string("shortcuts_global_") + std::string(g.key)});
         if (Settings::get().get_capture_hotkey_enabled())
             globals.push_back({"Screenshot to composer",
-                               std::string(hanabi::screen_capture::kChordLabel),
+                               hanabi::capture_shortcut::display(
+                                   Settings::get().get_capture_shortcut()),
                                "shortcuts_global_capture"});
         section_rows("Global (work anywhere)", globals);
 

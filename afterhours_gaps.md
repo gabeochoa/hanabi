@@ -15699,3 +15699,19 @@ CLASS: TEXT / WRONG
 **Cost of the workaround.** The app reads Sokol's private pools and replaces its uniform rings, so a pin that moves a field breaks this file at compile time. That's the right way for it to break, and it's still a consumer maintaining a piece of the backend. The live resize also needs the third drawable back for its length -- with two throughout, the resize gate painted 182 of 362 applied sizes and lagged the window by 5 points -- so the app raises and lowers the count around a drag, which is a policy the backend could state once.
 
 CLASS: GRAPHICS / PERF
+
+<a id="gap-681"></a>
+
+### #681 — the window's input collapses modifier sides, so right Shift never arrives
+
+**Class:** PLATFORM / WRONG (cc889090. Sokol's `flagsChanged:` in `vendor/sokol/sokol_app.h` diffs the named modifier flags and reports `SAPP_KEYCODE_LEFT_SHIFT` and its siblings whichever side moved, so the device-dependent bits AppKit sent in the same event are dropped before the app sees anything. The library's own key codes keep both sides, and its test injector can hold `RIGHT_SHIFT`, which means a script can prove a path the real window can't reach.)
+
+**What happens.** Hanabi's capture shortcut can be both Shift keys together, and its recorder can't see that press through the window's input at all: the second Shift changes no named flag, so no event arrives, and the sides that are reported always claim to be left. The same hole covers any feature that tells the sides apart — a chord recorder showing which Command you pressed, a game binding right Option separately. The injector makes it worse rather than better, because a green script says the pair records while a person at the keyboard gets silence.
+
+**What was wanted.** `flagsChanged:` should diff the device-dependent bits and report each side under its own key code, which is a contained change in the vendored Sokol copy plus the same mapping in the library's platform input. Failing that, the library could expose the current modifier flags, so a consumer that needs sides doesn't reach for AppKit itself.
+
+**Hanabi reference.** `src/native_extras.mm` watches `flagsChanged` directly for the global shortcut and `native_modifier_flags` answers the recorder; `src/capture_shortcut.h` holds the bits and the tracker. #681 is this lane's number because open pull requests already claim 675 twice and 680 once.
+
+**Cost of the workaround.** The recorder reads two sources and unions them — AppKit for a person, the window's input for a script — and every future consumer that cares about sides writes the same union.
+
+CLASS: PLATFORM / WRONG

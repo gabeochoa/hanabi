@@ -51,3 +51,19 @@ A bad rule drops on its own. Hanabi says so in a toast and lists
 every dropped rule in Settings → Keyboard, beside the rules that did
 load, and it writes your file back exactly as you spelled it so the
 entry is still there to fix.
+
+## The capture shortcut
+
+Screenshot to composer has its own recorder in Settings → Keyboard,
+under Global. It takes both Shift keys together by default, any other
+modifier pair, or an ordinary chord.
+
+A chord gets checked against this registry rather than the menus
+alone. A global chord swallows the press before focus gets a say, so
+`cmd+w` for capture would take away Close Tab and every conditional
+rule you've written for it — the recorder names all of them and stays
+armed. A pair can't collide with anything, since no rule names one.
+
+macOS only hands another app's key events to a process it trusts for
+Accessibility, so a pair needs that grant outside Hanabi and a chord
+doesn't. Settings says which case you're in.

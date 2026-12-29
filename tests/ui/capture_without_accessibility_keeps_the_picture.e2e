@@ -2,7 +2,7 @@
 # helper shows both switches with their exact panes -- the picture's grant
 # doesn't get punished for the text's.
 #
-# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true,"capture_app_text":true}
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true,"capture_app_text":true,"capture_animation":false}
 # env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png HANABI_TEST_CAPTURE_TEXT=denied HANABI_TEST_PERMISSIONS=denied
 
 require_thread t2

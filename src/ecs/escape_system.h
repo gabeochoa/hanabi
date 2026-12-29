@@ -71,7 +71,7 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
                               ? EscapeIntent::CloseConnectService
                               : EscapeIntent::None;
         else if (app->shortcutRecording >= 0 || app->triageRecording >= 0 ||
-                 app->globalRecording >= 0)
+                 (app->globalRecording >= 0 || app->captureRecording))
             app->escape = EscapeIntent::CancelShortcutRecording;
         else if (app->showShortcuts)
             app->escape = EscapeIntent::CloseShortcuts;
