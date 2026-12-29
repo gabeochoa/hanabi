@@ -346,7 +346,7 @@ inline std::string endpoint_name(const AppComponent& app, const std::string& id)
 // backend underneath them are the same move, so they share it rather
 // than each keeping a list of what has to be cleared.
 inline bool switch_to(TabStripComponent& strip, AppComponent& app,
-                      const std::string& id) {
+                      const std::string& id, bool remember = true) {
     const api::BackendEndpoint* endpoint = app.backendSettings.find(id);
     if (id != api::kMockEndpointId && endpoint == nullptr) return false;
 
@@ -379,7 +379,10 @@ inline bool switch_to(TabStripComponent& strip, AppComponent& app,
     // configured one because it has no endpoint record of its own.
     app.webBaseUrl = endpoint != nullptr ? endpoint->web_base_url
                                          : app.backendBaseConfig.web_base_url;
-    Settings::get().set_backend_endpoint(id);
+    // A recovery retry lands where a launch would have, and borrowed
+    // sample data isn't a choice at all. Neither may rewrite the
+    // endpoint the reader remembered; only their own switch does.
+    if (remember) Settings::get().set_backend_endpoint(id);
     // The namespace just moved under every cache, and the settings file
     // is the record of where the reader now stands. A pending burst
     // shouldn't leave the old endpoint on disk for a crash to restore,
@@ -449,7 +452,8 @@ inline bool switch_to(TabStripComponent& strip, AppComponent& app,
 // moved to another host, or never answered at launch takes the full
 // switch above instead, with all of its clearing.
 inline bool drive_butterfly_reload(TabStripComponent& strip,
-                                   AppComponent& app) {
+                                   AppComponent& app,
+                                   const std::string& wanted_override = {}) {
     if (!app.butterflyReloadRequested) return false;
     app.butterflyReloadRequested = false;
     std::string error;
@@ -495,6 +499,28 @@ inline bool drive_butterfly_reload(TabStripComponent& strip,
     app.backendSettings = std::move(*fresh);
     app.connectService.notice = app.backendSettings.chat_providers_error;
     if (!same_primary) {
+        if (!wanted_override.empty()) {
+            // This launch named an endpoint outright. Discovery may
+            // have grown it since the failure, and if it hasn't, the
+            // refusal is still the answer rather than a quieter
+            // endpoint nobody asked for.
+            if (wanted_override == api::kEnvironmentEndpointId &&
+                app.backendSettings.find(wanted_override) == nullptr) {
+                if (auto env = api::environment_endpoint(app.backendBaseConfig))
+                    app.backendSettings.endpoints.push_back(std::move(*env));
+            }
+            const api::EndpointSelection choice = api::select_backend_endpoint(
+                app.backendSettings, Settings::get().get_backend_endpoint(),
+                wanted_override);
+            if (!choice.error.empty()) {
+                app.backendError = choice.error;
+                app.listError = choice.error;
+                app.listState = LoadState::Error;
+                app.connectService.notice = choice.error;
+                return false;
+            }
+            return switch_to(strip, app, choice.id, /*remember=*/false);
+        }
         // Where they were standing when it's still there, even under a
         // new host; otherwise what a launch would have chosen.
         const std::string wanted =
@@ -535,11 +561,102 @@ inline bool drive_butterfly_reload(TabStripComponent& strip,
     return true;
 }
 
+// Try a refused startup again, at the door that refused it.
+//
+// This is the part the old Try again never did. An unavailable client
+// answers every list with the error it was built from, so asking the
+// loader again could only ever produce the same sentence, however
+// long ago the reader fixed the file or started the service. A named
+// Butterfly gets a fresh discovery fetch through the reload above,
+// with all of its clearing when the primary comes back. A local file
+// is read again and put through the same parser and selection a
+// launch uses, the launch's own endpoint override included. The look
+// and the layout stay launch-time facts: they already survive a
+// refused endpoint, and reapplying them here would move a window the
+// reader is standing in.
+inline bool drive_startup_retry(TabStripComponent& strip, AppComponent& app) {
+    auto& recovery = app.startupRecovery;
+    if (!recovery.retry_requested) return false;
+    recovery.retry_requested = false;
+    if (app.backendError.empty()) {
+        app.requestListRefresh = true;
+        return false;
+    }
+    const auto still_refused = [&app, &recovery](const std::string& error) {
+        if (!error.empty()) app.backendError = error;
+        app.listError = app.backendError;
+        app.listState = LoadState::Error;
+        recovery.note_failure();
+        return false;
+    };
+    if (recovery.butterfly_named) {
+        app.butterflyReloadRequested = true;
+        app.connectService.notice.clear();
+        if (drive_butterfly_reload(strip, app, recovery.endpoint_override))
+            return true;
+        return app.backendError.empty()
+                   ? false
+                   : still_refused(app.connectService.notice);
+    }
+    api::BackendSettings fresh = api::load_backend_settings();
+    if (!fresh.error.empty()) {
+        app.backendSettings = std::move(fresh);
+        return still_refused(app.backendSettings.error);
+    }
+    // A file with no endpoint in it doesn't replace a backend, here as
+    // at launch, and a file that's gone doesn't either. The
+    // environment's endpoint, or sample data where the environment
+    // describes none, is what a fresh launch would have found.
+    if (fresh.endpoints.empty()) {
+        if (auto env = api::environment_endpoint(app.backendBaseConfig))
+            fresh.endpoints.push_back(std::move(*env));
+        fresh.default_endpoint =
+            api::make_client(app.backendBaseConfig)->backend_label() == "mock"
+                ? api::kMockEndpointId
+                : api::kEnvironmentEndpointId;
+    }
+    if (recovery.endpoint_override == api::kEnvironmentEndpointId &&
+        fresh.find(recovery.endpoint_override) == nullptr) {
+        if (auto env = api::environment_endpoint(app.backendBaseConfig))
+            fresh.endpoints.push_back(std::move(*env));
+    }
+    app.backendSettings = std::move(fresh);
+    const api::EndpointSelection choice = api::select_backend_endpoint(
+        app.backendSettings, Settings::get().get_backend_endpoint(),
+        recovery.endpoint_override);
+    if (!choice.error.empty()) return still_refused(choice.error);
+    return switch_to(strip, app, choice.id, /*remember=*/false);
+}
+
+// The bundled defaults, borrowed. Offline sample data through the
+// ordinary switch, so no catalog or socket from the failed backend
+// can land in it, but the choice isn't remembered and persist_app_state
+// leaves the saved layout alone while it stands. The next launch asks
+// the reader's own backend again with their tabs where they were.
+inline bool drive_startup_defaults(TabStripComponent& strip,
+                                   AppComponent& app) {
+    auto& recovery = app.startupRecovery;
+    if (!recovery.defaults_requested) return false;
+    recovery.defaults_requested = false;
+    if (!api::startup_recovery::offers_defaults(app.backendEndpointId,
+                                                app.backend_label))
+        return false;
+    if (!switch_to(strip, app, api::kMockEndpointId, /*remember=*/false))
+        return false;
+    recovery.borrowed_defaults = true;
+    app.raise_toast("Bundled defaults for this launch. Your tabs and "
+                    "endpoint stay saved.",
+                    std::string(), AppComponent::ToastUndo::None);
+    return true;
+}
+
 // Consume what the reader asked for, reload first: a switch named in
 // the same frame should land on the services Butterfly just described,
 // not the ones it replaced. True when the client changed.
 inline bool drive(TabStripComponent& strip, AppComponent& app) {
-    const bool reloaded = drive_butterfly_reload(strip, app);
+    const bool recovered = drive_startup_retry(strip, app) ||
+                           drive_startup_defaults(strip, app);
+    const bool reloaded = drive_butterfly_reload(strip, app) || recovered;
     if (!app.requestBackendSwitch) return reloaded;
     const std::string id = *app.requestBackendSwitch;
     app.requestBackendSwitch.reset();

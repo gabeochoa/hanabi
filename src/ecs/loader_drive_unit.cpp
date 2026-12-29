@@ -524,6 +524,7 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
         app.replace_sessions(std::move(update.roots));
         app.replace_subagent_sessions(std::move(update.children));
         app.liveListSeen = true;
+        app.startupRecovery.failed_tries = 0;
         return;
     }
     std::vector<api::SessionSummary> alerted;
@@ -649,6 +650,7 @@ void LoaderSystem::apply_catalog_update(AppComponent& app, api::CatalogUpdate up
     if (!update.children.empty() || !update.removed.empty())
         ++app.subagentCatalogRevision;
     app.liveListSeen = true;
+    app.startupRecovery.failed_tries = 0;
     if (!alerted.empty()) queue_alert_warms(app, std::move(alerted));
 }
 

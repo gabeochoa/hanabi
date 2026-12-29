@@ -1,0 +1,46 @@
+# A refused endpoint file leaves a recovery card where the rows would
+# have been, not sample data and not a blank pane. The card names the
+# build and the log folder, counts a retry that is still refused, and
+# only then borrows the bundled defaults when the reader asks.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/broken.settings.json HANABI_BACKEND=journal
+
+wait_frames 40
+expect_text "Hanabi couldn’t start its backend"
+expect_text "must be a bare host"
+expect_text "Version"
+expect_text "Logs"
+expect_text "~/.local/state/hanabi"
+expect_text "One try didn't get through"
+expect_no_text "profiling the disk"
+assert_ui startup_recovery hidden=false
+assert_ui startup_recovery_defaults hidden=false
+
+# Copy details carries the card's facts, not just the error.
+reset_clipboard_probe
+click_ui startup_recovery_copy
+wait_frames 8
+expect_clipboard_contains "Logs:"
+expect_clipboard_contains "must be a bare host"
+
+# The file is still broken, so a real retry through the parser counts
+# a second try instead of repeating the unavailable client's sentence
+# as though nothing had been asked.
+click_ui list_failure_retry
+wait_frames 20
+expect_text "2 tries didn't get through"
+expect_text "Hanabi couldn’t start its backend"
+
+# Connection is one press away, and coming back keeps the card.
+click_ui startup_recovery_connection
+wait_frames 16
+expect_text "Connection"
+expect_text "must be a bare host"
+click_ui tab_close
+wait_frames 16
+
+click_ui startup_recovery_defaults
+wait_frames 60
+expect_text "profiling the disk"
+expect_no_text "Hanabi couldn’t start its backend"

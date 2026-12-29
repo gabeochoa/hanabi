@@ -22,7 +22,14 @@ window. A launch whose Butterfly won't start says so and goes direct, the way
 it went before Butterfly existed. A Butterfly you named yourself in
 `HANABI_BUTTERFLY_URL` gets stricter treatment: if it doesn't answer, Hanabi
 shows an unavailable backend and says why, and it never quietly substitutes
-sample data for the services you asked for.
+sample data for the services you asked for. That sentence stands on a
+recovery card where the conversations would have been, with the build, the
+log folder and the tries that didn't get through. **Try again** fetches
+discovery again, so starting Butterfly and pressing it is enough; a refused
+local settings file gets the same card, and its retry reads the file again.
+The bundled defaults sit below a rule on the card, and borrowing them
+remembers nothing, so the next launch asks your own backend again with your
+tabs where they were.
 
 Settings > Connection lists what Butterfly is serving. **Connect Service…**
 opens a sheet with four templates, a test that asks the service whether it's

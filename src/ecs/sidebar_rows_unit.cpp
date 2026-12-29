@@ -166,7 +166,9 @@ void SidebarSystem::render_catalog_failure(UIContext<InputAction>& ctx, Entity& 
             .with_debug_name("sb_catalog_failure"));
     div(ctx, mk(card.ent(), 1),
         ComponentConfig{}
-            .with_label("Couldn't load your conversations")
+            .with_label(app.backendError.empty()
+                                ? "Couldn't load your conversations"
+                                : "The backend didn't start")
             .with_size(ComponentSize{pixels(panelW - 16.0f - 70.0f), pixels(36)})
             .with_transparent_bg()
             .with_custom_text_color(theme::text_primary())
@@ -189,7 +191,10 @@ void SidebarSystem::render_catalog_failure(UIContext<InputAction>& ctx, Entity& 
             .with_click_activation(ClickActivationMode::Press)
             .with_corner_radius(6.0f)
             .with_debug_name("sb_catalog_retry"));
-    if (retry) app.requestListRefresh = true;
+    // The same retry Home offers: a refused configuration goes back
+    // through the backend switch, a list that timed out goes back to
+    // the loader. Two buttons must not mean two different things.
+    if (retry && !app.listPending) app.request_startup_retry();
 }
 
 void SidebarSystem::render_resize_handle(UIContext<InputAction>& ctx, Entity& uiRoot,

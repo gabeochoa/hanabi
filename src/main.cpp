@@ -399,6 +399,11 @@ static void setup_app_state() {
     // Settings, never sample data dressed as the backend it named.
     app.backendBaseConfig = cfg;
     app.backendSettings = backend_settings_once();
+    app.startupRecovery.log_directory = api::startup_recovery::log_directory_for(
+        std::getenv("HOME") != nullptr ? std::getenv("HOME") : "");
+    app.startupRecovery.butterfly_named =
+        std::getenv("HANABI_BUTTERFLY_URL") != nullptr &&
+        *std::getenv("HANABI_BUTTERFLY_URL") != '\0';
     // A file that only names a layout, a look, a web panel or a chat provider doesn't
     // describe a backend, so it doesn't replace one. A file that tried to
     // and got it wrong still does, error and all. A Butterfly document
@@ -459,6 +464,7 @@ static void setup_app_state() {
                       overrideValue)
                 : api::EndpointSelection{{}, app.backendSettings.error};
         app.backendError = choice.error;
+        app.startupRecovery.endpoint_override = overrideValue;
         app.backendEndpointId = choice.id;
         const api::BackendEndpoint* endpoint =
             app.backendSettings.find(choice.id);
@@ -2359,9 +2365,16 @@ static void persist_app_state(bool onlyIfChanged = false) {
     using namespace afterhours;
     if (auto* appPtr = hanabi::first_component<ecs::AppComponent>()) {
         auto& app = *appPtr;
-        if (!app.pane().selectedId.empty())
+        // Borrowed sample data isn't where the reader lives. The
+        // switch to it pruned this process's conversation tabs, so
+        // writing the last session, the workspaces or the layout now
+        // would make a bad morning permanent; the window's own size
+        // and the settings below still save, because those are theirs
+        // either way.
+        const bool borrowed = app.startupRecovery.borrowed_defaults;
+        if (!borrowed && !app.pane().selectedId.empty())
             Settings::get().set_last_session(app.pane().selectedId);
-        {
+        if (!borrowed) {
             nlohmann::json wj;
             wj["active"] = app.workspaces.activeIndex;
             wj["workspaces"] = nlohmann::json::array();
@@ -2399,41 +2412,43 @@ static void persist_app_state(bool onlyIfChanged = false) {
                 window->info.frame->height = winH;
             }
         }
-        // Tabs again means the next empty document needs its own
-        // provenance, however this one came to be empty before them.
-        if (ecs::model::layout_has_tabs(
-                ecs::model::layout_document_for_save(app.layoutDocument)))
-            app.layoutEmptyIsReaders = false;
-        if (onlyIfChanged) {
-            // Everything this call would write, workspaces included:
-            // a signature that left one out would keep that change off
-            // disk until a layout change happened to carry it.
-            signature =
-                ecs::model::layout_document_json(
-                    ecs::model::layout_document_for_save(app.layoutDocument))
-                    .dump();
-            signature += "|" + std::to_string(winW) + "x" + std::to_string(winH) +
-                         "|" + app.pane().selectedId + "|" +
-                         Settings::get().get_workspaces_json() +
-                         (app.layoutEmptyIsReaders ? "|reader-emptied" : "");
-            if (signature == lastPersisted) return;
-        }
-        const ecs::model::LayoutSave saved =
-            ecs::model::save_layout_document_outcome(
-                ecs::model::layout_document_path(Settings::get().get_settings_path()),
-                app.layoutDocument, app.layoutEmptyIsReaders);
-        if (saved != ecs::model::LayoutSave::Failed) {
-            // Only a settled state counts as persisted. Stamping the
-            // signature first would make a failed write look done and
-            // lose the layout until something else changed; stamping a
-            // kept one is right, because nothing about retrying it in
-            // three seconds would make the empty document worth saving.
-            lastPersisted = std::move(signature);
-        }
-        if (saved == ecs::model::LayoutSave::Saved) {
-            Settings::get().set_open_tabs({}, "", {});
-            Settings::get().set_tab_layout("");
-            Settings::get().set_split(false, app.splitRatio, "", "", 0);
+        if (!borrowed) {
+            // Tabs again means the next empty document needs its own
+            // provenance, however this one came to be empty before them.
+            if (ecs::model::layout_has_tabs(
+                    ecs::model::layout_document_for_save(app.layoutDocument)))
+                app.layoutEmptyIsReaders = false;
+            if (onlyIfChanged) {
+                // Everything this call would write, workspaces included:
+                // a signature that left one out would keep that change off
+                // disk until a layout change happened to carry it.
+                signature =
+                    ecs::model::layout_document_json(
+                        ecs::model::layout_document_for_save(app.layoutDocument))
+                        .dump();
+                signature += "|" + std::to_string(winW) + "x" + std::to_string(winH) +
+                             "|" + app.pane().selectedId + "|" +
+                             Settings::get().get_workspaces_json() +
+                             (app.layoutEmptyIsReaders ? "|reader-emptied" : "");
+                if (signature == lastPersisted) return;
+            }
+            const ecs::model::LayoutSave saved =
+                ecs::model::save_layout_document_outcome(
+                    ecs::model::layout_document_path(Settings::get().get_settings_path()),
+                    app.layoutDocument, app.layoutEmptyIsReaders);
+            if (saved != ecs::model::LayoutSave::Failed) {
+                // Only a settled state counts as persisted. Stamping the
+                // signature first would make a failed write look done and
+                // lose the layout until something else changed; stamping a
+                // kept one is right, because nothing about retrying it in
+                // three seconds would make the empty document worth saving.
+                lastPersisted = std::move(signature);
+            }
+            if (saved == ecs::model::LayoutSave::Saved) {
+                Settings::get().set_open_tabs({}, "", {});
+                Settings::get().set_tab_layout("");
+                Settings::get().set_split(false, app.splitRatio, "", "", 0);
+            }
         }
     }
     if (Settings::get().get_theme() != "system")
