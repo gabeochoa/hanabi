@@ -2012,7 +2012,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         submitted.chord = hanabi::send_chords::Chord::OtherWay;
         app.composerSubmit = std::move(submitted);
     }
-    ComponentConfig composerCfg = ComponentConfig{}
+    ComponentConfig composerCfg = hanabi::ui::built_config(ComponentConfig{}
             .with_line_height(pixels(composer_line_h()))
             .with_max_lines(composer_max_rows())
             // Enter stays ARMED while a create runs, deliberately. The
@@ -2034,7 +2034,7 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             .with_custom_text_color(theme::color::to_color(theme::roles().input))
             .with_alignment(TextAlignment::Left)
             .with_corner_radius(7.0f)
-            .with_debug_name(cname("composer_reply_input"));
+            .with_debug_name(cname("composer_reply_input")));
     with_prompt_font(composerCfg);
     auto inputRes = afterhours::ui::imm::text_area(ctx, composerEp, replyDraft, composerCfg);
     // The caret the widget placed sits below its line, by the field's
