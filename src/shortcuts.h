@@ -72,6 +72,12 @@ enum class Command : int {
     About,
     ExportAsMarkdown,
     CopyConversation,
+    // Edit > Copy Thread Reference / Cite Selection in Composer.
+    // Unassigned: the chord a reader would expect for the first already
+    // copies the whole conversation, and the second only means anything
+    // while text is selected. Either takes a key in Settings.
+    CopyThreadReference,
+    CiteSelection,
     ChooseModel,
     PreviousDay,
     NextDay,
@@ -121,12 +127,6 @@ enum class Command : int {
     // aren't, so the sidebar sections do the picking. It keeps the
     // "toggle_web_panel" id it shipped with.
     ToggleWebPanel,
-    // Edit > Copy Thread Reference / Cite Selection in Composer.
-    // Unassigned: the chord a reader would expect for the first already
-    // copies the whole conversation, and the second only means anything
-    // while text is selected. Either takes a key in Settings.
-    CopyThreadReference,
-    CiteSelection,
     Count,
 };
 
@@ -449,6 +449,16 @@ inline constexpr std::array<Definition,
          "Copy Conversation",
          "File",
          {afterhours::keys::C, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
+        {Command::CopyThreadReference,
+         "copy_thread_reference",
+         "Copy Thread Reference",
+         "Edit",
+         {},},
+        {Command::CiteSelection,
+         "cite_selection",
+         "Cite Selection in Composer",
+         "Edit",
+         {},},
         {Command::ChooseModel,
          "choose_model",
          "Choose Model\xe2\x80\xa6",
@@ -638,16 +648,6 @@ inline constexpr std::array<Definition,
          "toggle_web_panel",
          "Open Web Panel",
          "View",
-         {},},
-        {Command::CopyThreadReference,
-         "copy_thread_reference",
-         "Copy Thread Reference",
-         "Edit",
-         {},},
-        {Command::CiteSelection,
-         "cite_selection",
-         "Cite Selection in Composer",
-         "Edit",
          {},},
     }};
 

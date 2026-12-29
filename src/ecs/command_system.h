@@ -647,12 +647,12 @@ struct System : afterhours::System<> {
             using C = hanabi::shortcuts::Command;
             enable(C::ExportAsMarkdown, conversation);
             enable(C::CopyConversation, conversation);
-            enable(C::ChooseModel, app->view == SmartView::Chat);
             enable(C::CopyThreadReference, conversation);
             enable(C::CiteSelection,
                    app->view == SmartView::Chat &&
                        (!app->chatSelection.empty() ||
                         !hanabi::text_select::selected_text().empty()));
+            enable(C::ChooseModel, app->view == SmartView::Chat);
             enable(C::PreviousDay, conversation);
             enable(C::NextDay, conversation);
             enable(C::ToggleCompanion, conversation);
