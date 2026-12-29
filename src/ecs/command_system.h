@@ -706,8 +706,14 @@ struct System : afterhours::System<> {
             // here would read as the chord simply not working.
             if (!warned_ && !Settings::get().keybinding_warnings().empty()) {
                 warned_ = true;
-                app->raise_toast(Settings::get().keybinding_warnings().front(), "",
-                                 AppComponent::ToastUndo::None);
+                const auto& warnings = Settings::get().keybinding_warnings();
+                std::string detail = warnings.front();
+                if (warnings.size() > 1)
+                    detail += " (and " + std::to_string(warnings.size() - 1) +
+                              " more in Settings)";
+                app->eventToasts.raise(hanabi::toast_stack::app_notice(
+                    "app:keybindings", "A shortcut didn't apply", detail,
+                    hanabi::toast_stack::Action::OpenSettings, "keyboard"));
             }
         }
         if (const int hint = menubar_take_quit_hint(); hint != 0)

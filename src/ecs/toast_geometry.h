@@ -69,6 +69,35 @@ inline ToastGeometry toast_geometry(const AppComponent& app,
     return out;
 }
 
+// The event stack as one block, because cards dodging native views one
+// at a time would scatter across the window and stop reading as a stack.
+// It wants the room just above the receipt bar -- or the bar's own room
+// when no receipt stands -- and the bar itself counts as an obstacle, so
+// a stack that has to move never lands on the Undo.
+inline constexpr float kEventToastH = 72.0f;
+inline constexpr float kEventToastGap = 8.0f;
+
+inline hanabi::surface::ToastPlacement event_toast_geometry(
+    const AppComponent& app, const LayoutComponent* layout,
+    const std::vector<hanabi::surface::Rect>& native,
+    const hanabi::surface::Rect* receipt) {
+    const float sw = hanabi::viewport::width();
+    const float sh = hanabi::viewport::height();
+    const auto count = static_cast<float>(app.eventToasts.visible.size());
+    if (count == 0.0f) return {};
+    const float width = std::max(0.0f, std::min(480.0f, sw - 48.0f));
+    const float height = count * kEventToastH + (count - 1.0f) * kEventToastGap;
+    const float bottom = receipt != nullptr
+                             ? receipt->y - kEventToastGap
+                             : (layout == nullptr ? sh - 44.0f : layout->composer.y - 12.0f);
+    const float y = std::clamp(bottom - height, 12.0f,
+                               std::max(12.0f, sh - height - 12.0f));
+    std::vector<hanabi::surface::Rect> obstacles = native;
+    if (receipt != nullptr) obstacles.push_back(*receipt);
+    return hanabi::surface::place_toast(sw, sh, {(sw - width) * 0.5f, y, width, height},
+                                        obstacles);
+}
+
 inline std::vector<hanabi::surface::Rect> native_view_rects(const AppComponent& app) {
     std::vector<hanabi::surface::Rect> out;
     for (const AppComponent::NativeViewRect& rect : app.nativeViewRects)

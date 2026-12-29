@@ -150,7 +150,8 @@ inline FrameSignals collect_app_frame_signals(ecs::AppComponent& app) {
         .subagent_pending = app.subagentListPending,
         .subagent_ready = frame_future_ready(app.subagentListFuture),
         .mute_toggle = !app.requestToggleMute.empty(),
-        .toast_active = !app.toastMessage.empty(),
+        .toast_active = !app.toastMessage.empty() || !app.eventToasts.empty() ||
+                        !app.toastOpenQueue.empty(),
     });
     s.state_request = s.state_request || lifecycle.state_request;
     s.pending_future = s.pending_future || lifecycle.pending_future;

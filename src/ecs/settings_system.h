@@ -2581,10 +2581,10 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const int state = native_permission_notifications();
         if (state == 1 || state == 3) return;
         const char* words =
-            state == 2   ? "Notifications are off in macOS. The chime still works."
+            state == 2   ? "Notifications are off in macOS. In-app cards and the chime still work."
             : state == 3 ? "macOS hasn't been asked about notifications yet. The "
                            "first banner this app tries to post is what asks."
-            : state == 4 ? "This build can't receive notifications. The chime still works."
+            : state == 4 ? "This build can't receive notifications. In-app cards and the chime still work."
                          : "Couldn't check notification permission.";
         auto card = div(ctx, mk(parent, 4),
             ComponentConfig{}

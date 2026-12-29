@@ -106,6 +106,17 @@ inline Sequence notes(Tone t) {
 
 inline constexpr Tone kDefaultChime = Tone::TwoTone;
 
+// The sound a run waiting on the reader makes. Every completion tone
+// rises, whichever one the reader picked for a thread, so the request
+// falls instead: which kind of thing happened should be knowable from
+// another room, and one sound for both teaches a reader to ignore both.
+// It isn't a Tone and never appears in a menu -- a thread's own tone
+// says how its finish sounds, not how loudly it may ask for help.
+inline Sequence input_needed_notes() {
+    return {{Note{659.25, 0.12}, Note{440.0, 0.18}}, 2};
+}
+inline constexpr std::string_view kInputNeededName = "input-needed";
+
 struct Voice {
     std::optional<Tone> chime;
     bool banner_sound = false;

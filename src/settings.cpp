@@ -271,6 +271,8 @@ bool Settings::load_save_file_from_disk() {
         notify_blocked_ = j.value("notify_blocked", notify_blocked_);
         notify_waiting_ = j.value("notify_waiting", notify_waiting_);
         notify_updates_ = j.value("notify_updates", notify_updates_);
+        in_app_notifications_ =
+            j.value("in_app_notifications", in_app_notifications_);
         spoken_alerts_ = j.value("spoken_alerts", spoken_alerts_);
         spoken_blocked_ = j.value("spoken_blocked", spoken_blocked_);
         spoken_waiting_ = j.value("spoken_waiting", spoken_waiting_);
@@ -820,6 +822,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["notify_blocked"] = notify_blocked_;
     j["notify_waiting"] = notify_waiting_;
     j["notify_updates"] = notify_updates_;
+    j["in_app_notifications"] = in_app_notifications_;
     j["spoken_alerts"] = spoken_alerts_;
     j["spoken_blocked"] = spoken_blocked_;
     j["spoken_waiting"] = spoken_waiting_;
@@ -1681,6 +1684,12 @@ void Settings::set_notify_updates(bool on) {
     if (on == notify_updates_) return;
     notify_updates_ = on;
     forget_quiet_snapshot();
+    request_save();
+}
+bool Settings::get_in_app_notifications() const { return in_app_notifications_; }
+void Settings::set_in_app_notifications(bool on) {
+    if (on == in_app_notifications_) return;
+    in_app_notifications_ = on;
     request_save();
 }
 bool Settings::get_notify_subagents() const { return notify_subagents_; }

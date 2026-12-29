@@ -474,6 +474,12 @@ struct Settings {
     void set_notify_waiting(bool on);
     bool get_notify_updates() const;
     void set_notify_updates(bool on);
+    // Toasts inside the window for thread and update events
+    // (util/toast_stack.h). Off by default, and beside the system
+    // banners rather than under them: in-app only is a real choice, and
+    // the kind switches below are what both voices obey.
+    bool get_in_app_notifications() const;
+    void set_in_app_notifications(bool on);
     // The Quiet preset (util/notification_prefs.h). The switches themselves
     // stay the fields above, because account sync and every other reader
     // already speak them; Settings only carries the snapshot Undo needs.
@@ -1189,6 +1195,7 @@ struct Settings {
     bool notify_waiting_ = false;
     bool notify_updates_ = false;
     bool kinds_on_by_default_ = false;  // a settings file existed at load
+    bool in_app_notifications_ = false;
     std::optional<hanabi::notification_prefs::Prefs> before_quiet_;
     bool spoken_alerts_ = false;
     bool spoken_blocked_ = true;
