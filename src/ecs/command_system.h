@@ -436,6 +436,12 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
         case Command::NextDay:
             app.requestDayStep = 1;
             break;
+        case Command::PreviousTurn:
+            app.requestTurnStep = -1;
+            break;
+        case Command::NextTurn:
+            app.requestTurnStep = 1;
+            break;
         case Command::PreviousConversation: step_conversation(app, -1, false); break;
         case Command::NextConversation: step_conversation(app, 1, false); break;
         case Command::PreviousUnread: step_conversation(app, -1, true); break;
@@ -725,6 +731,8 @@ struct System : afterhours::System<> {
             enable(C::ChooseModel, app->view == SmartView::Chat);
             enable(C::PreviousDay, conversation);
             enable(C::NextDay, conversation);
+            enable(C::PreviousTurn, conversation);
+            enable(C::NextTurn, conversation);
             enable(C::ToggleCompanion, conversation);
             enable(C::ToggleWebPanel, !app->backendSettings.web_panels.empty());
             const std::string id = conversation_on_screen(*app);

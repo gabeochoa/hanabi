@@ -1,0 +1,21 @@
+# Previous Turn and Next Turn step between the reader's own prompts, each
+# turn taller than the window so a landing can't pass by accident. The
+# commands ship unassigned, so the fixture records chords the way a reader
+# would in Settings.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","background":"off","shortcuts":{"previous_turn":"cmd+shift+u","next_turn":"cmd+shift+i"}}
+# env: HANABI_DISPLAY_DEMO=1 HANABI_OPEN=rturns
+require_thread rturns
+wait_frames 20
+# A thread opens at its bottom, so previous returns to the prompt governing
+# the last reply first.
+key CMD+SHIFT+U
+wait_frames 16
+expect_text "Fifth prompt"
+key CMD+SHIFT+U
+wait_frames 16
+expect_text "Fourth prompt"
+expect_no_text "Fifth prompt"
+key CMD+SHIFT+I
+wait_frames 16
+expect_text "Fifth prompt"
+expect_no_text "Fourth prompt"

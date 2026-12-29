@@ -985,6 +985,21 @@ struct Settings {
     bool get_compress_runs() const;
     void set_compress_runs(bool on);
 
+    // How much of a transcript this device draws (ui/transcript_display.h).
+    // All of these stay on this Mac: how quiet a transcript should be is a
+    // fact about the screen it's read on, and there's no project model to
+    // hang a narrower streaming choice on yet.
+    const std::string& get_tool_calls_in_chat() const;
+    void set_tool_calls_in_chat(const std::string& mode);
+    const std::string& get_response_streaming() const;
+    void set_response_streaming(const std::string& mode);
+    bool get_fold_background_updates() const;
+    void set_fold_background_updates(bool on);
+    bool get_render_math() const;
+    void set_render_math(bool on);
+    bool get_open_at_last_message() const;
+    void set_open_at_last_message(bool on);
+
     // Memory backend: "traditional" (default) or "hindsight".
     const std::string& get_memory_backend() const;
     void set_memory_backend(
@@ -1249,6 +1264,11 @@ struct Settings {
     bool show_reasoning_ = true;
     bool fold_long_messages_ = false;  // the reference shows a long reply whole
     bool compress_runs_ = true;
+    std::string tool_calls_in_chat_ = "show_all";
+    std::string response_streaming_ = "live";
+    bool fold_background_updates_ = false;
+    bool render_math_ = true;  // what Hanabi has always drawn
+    bool open_at_last_message_ = false;
     int quiet_start_minutes_ = 0;
     int quiet_end_minutes_ = 0;
     std::string memory_backend_ = "traditional";

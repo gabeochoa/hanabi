@@ -75,6 +75,12 @@ enum class Command : int {
     ChooseModel,
     PreviousDay,
     NextDay,
+    // Edit > Previous Turn / Next Turn: step between the reader's own
+    // prompts in a long thread. Unassigned, the way the commands this
+    // answers ship elsewhere -- day jumping already holds the obvious
+    // chords, and a reader who steps turns can record their own.
+    PreviousTurn,
+    NextTurn,
     PreviousConversation,
     NextConversation,
     PreviousUnread,
@@ -458,6 +464,16 @@ inline constexpr std::array<Definition,
          "Next Day",
          "Edit",
          {afterhours::keys::DOWN, static_cast<std::uint8_t>(CommandModifier | OptionModifier)},},
+        {Command::PreviousTurn,
+         "previous_turn",
+         "Previous Turn",
+         "Edit",
+         {},},
+        {Command::NextTurn,
+         "next_turn",
+         "Next Turn",
+         "Edit",
+         {},},
         {Command::PreviousConversation,
          "previous_conversation",
          "Previous Conversation",
@@ -643,7 +659,8 @@ inline constexpr bool unassigned_by_default(Command command) {
            command == Command::About || command == Command::ToggleCompanion ||
            command == Command::DockCompanion || command == Command::CatchUp ||
            command == Command::LiveAgents || command == Command::OpenWelcome ||
-           command == Command::ToggleWebPanel;
+           command == Command::ToggleWebPanel ||
+           command == Command::PreviousTurn || command == Command::NextTurn;
 }
 
 using Bindings = std::array<Shortcut, kDefinitions.size()>;
