@@ -777,6 +777,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     if (id == "send_key") render_send_key_row(ctx, parent, app);
     else if (id == "new_line") render_new_line_row(ctx, parent, app);
     else if (id == "open_at_login") render_open_at_login_row(ctx, parent, app);
+    else if (id == "command_line") render_command_line_row(ctx, parent, app);
     else if (id == "restore_tabs") render_restore_tabs_row(ctx, parent, app);
     else if (id == "confirm_quit") render_confirm_quit_row(ctx, parent, app);
     else if (id == "native_diffs") render_native_diffs_row(ctx, parent, app);

@@ -1,0 +1,20 @@
+# Settings installs the bundled command into this script's own home --
+# ~/.local/bin, with the shell profile taught about it -- and the row
+# reads the disk back rather than remembering a press. Removing it takes
+# the shim out and leaves the profile line for whatever else uses it.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: SHELL=/bin/zsh
+expect_command_shim missing
+click_ui sb_settings
+wait_frames 8
+expect_text "Command line"
+expect_text "Hanabi command"
+expect_text "Not installed"
+click_ui settings_command_line_button
+wait_frames 8
+expect_command_shim installed
+expect_text "Remove"
+click_ui settings_command_line_button
+wait_frames 8
+expect_command_shim missing
+expect_text "Not installed"

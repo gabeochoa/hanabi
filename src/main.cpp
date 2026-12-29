@@ -35,6 +35,7 @@
 #include "preload.h"
 #include "rl.h"
 #include "settings.h"
+#include "command_line.h"
 #include "test_hooks.h"
 #include "util/capture_clock.h"
 #include "util/no_sigpipe.h"
@@ -2017,6 +2018,24 @@ static void app_frame_body() {
                 metal_activate_app();
             }
         }
+        // `hanabi app <path>` reaches this window through its private
+        // socket (command_line.h). Listening starts here rather than in
+        // app_init, so headless renders never claim the socket, and one
+        // request a frame is plenty for a person typing in a terminal.
+        hanabi::command::control_install();
+        if (const auto path = hanabi::command::take_open_path()) {
+            nativeWake = true;
+            auto q = afterhours::EntityQuery({.force_merge = true})
+                         .whereHasComponent<ecs::AppComponent>()
+                         .gen();
+            if (!q.empty()) {
+                auto& a = q[0].get().get<ecs::AppComponent>();
+                a.requestNewThreadDraft =
+                    hanabi::command::draft_for_path(*path);
+                a.requestNewThread = true;
+                metal_activate_app();
+            }
+        }
         // A reply typed into a banner sends through the ordinary send path,
         // one a frame, and never brings the app forward. It waits in the
         // native queue while another send request stands, rather than
@@ -2460,6 +2479,7 @@ static void app_cleanup() {
     // The windowed loop's profile (HANABI_PROF=1), dumped here because a
     // quit through sokol never returns from run().
     hanabi::prof::dump();
+    hanabi::command::control_shutdown();
     persist_app_state();
     // Queued transcript writes reach the disk before the process goes
     // (bounded: a stalled disk must not hang the quit).
@@ -4819,6 +4839,19 @@ int main(int argc, char* argv[]) {
     if (argc > 1 && std::string(argv[1]) == "--hanabi-drag-source")
         return hanabi_native_drag_source_main(argc, argv);
 #endif
+    // The bundled command line, before anything reads a config or sizes a
+    // window: `doctor --dry-run` has to be able to promise it changed
+    // nothing, and the app's own startup creates folders.
+    {
+        std::vector<std::string> args;
+        for (int i = 1; i < argc; ++i) args.emplace_back(argv[i]);
+        const std::string defaults =
+            !args.empty() && args[0] == "doctor"
+                ? Settings().serialize_settings()
+                : std::string();
+        if (const auto code = hanabi::command::run_command(args, defaults))
+            return *code;
+    }
     argh::parser cmdl;
     // --screenshot takes a path value. It MUST be pre-registered as a param;
     // otherwise argh parses the space-separated form ("--screenshot <path>")

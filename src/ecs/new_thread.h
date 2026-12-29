@@ -99,19 +99,28 @@ struct NewThreadSystem : afterhours::System<UIContext<InputAction>> {
             app->requestOpenTabPane = app->focusedPane;
             app->requestOpenTabKeep = true;
             // The landing composer's draft and files belong to the tab
-            // that replaces it, not to a kickoff slot nobody can see.
+            // that replaces it, not to a kickoff slot nobody can see. A
+            // thread the command line opened is the exception: it starts
+            // with the path it was given, and an unsent kickoff draft
+            // stays in its slot for the next new thread rather than being
+            // written over by a terminal command.
             {
-                auto& from = model::pane_states().touch(
-                    model::pane_key(app->focusedPane, "__kickoff__"));
                 auto& to = model::pane_states().touch(
                     model::pane_key(app->focusedPane, app->requestOpenTab));
-                to.replyDraft = std::move(from.replyDraft);
-                to.attachments = std::move(from.attachments);
-                to.attachmentNotice = std::move(from.attachmentNotice);
+                if (!app->requestNewThreadDraft.empty()) {
+                    to.replyDraft = std::move(app->requestNewThreadDraft);
+                    app->requestNewThreadDraft.clear();
+                } else {
+                    auto& from = model::pane_states().touch(
+                        model::pane_key(app->focusedPane, "__kickoff__"));
+                    to.replyDraft = std::move(from.replyDraft);
+                    to.attachments = std::move(from.attachments);
+                    to.attachmentNotice = std::move(from.attachmentNotice);
+                    from.replyDraft.clear();
+                    from.attachments.clear();
+                    from.attachmentNotice.clear();
+                }
                 to.replyDraftLoaded = true;
-                from.replyDraft.clear();
-                from.attachments.clear();
-                from.attachmentNotice.clear();
             }
             app->view = SmartView::Chat;
             app->listCursorId.clear();

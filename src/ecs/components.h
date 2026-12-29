@@ -1799,6 +1799,12 @@ struct AppComponent : public afterhours::BaseComponent {
     // sets requestNewThread and nothing else; new_thread.h is the only thing
     // that services it.
     bool requestNewThread = false;
+    // The draft the command line asked a new thread to start with, naming
+    // the path it opened. Its own slot rather than welcomeSeed, because a
+    // seed the composer consumes would land in whichever kickoff draft was
+    // already on screen and write over it; new_thread.h puts this in the
+    // new tab and leaves that draft where it was.
+    std::string requestNewThreadDraft;
     bool requestCloseNewThread = false;
     // A COUNTER, not a flag. Asking twice has to focus twice -- a second Cmd+N
     // on an open new-thread surface puts the caret back in the field -- and a
