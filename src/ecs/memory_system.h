@@ -1,5 +1,7 @@
 #pragma once
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <branding.h>
 #include "attachment_intake_system.h"
 #include "../native_extras.h"
@@ -231,29 +233,55 @@ inline void service_screen_capture(AppComponent& app) {
         const auto dir = std::filesystem::temp_directory_path(ec) / "hanabi-capture";
         std::filesystem::create_directories(dir, ec);
         static int serial = 0;
-        app.capturePath = (dir / (std::to_string(++serial) + "-" + sc::file_name(press.app))).string();
+        const std::string stem = std::to_string(++serial) + "-";
+        app.capturePath = (dir / (stem + sc::file_name(press.app))).string();
+        app.captureTextPath = (dir / (stem + sc::app_text_file_name(press.app))).string();
         app.captureApp = press.app;
-        const std::string out = app.capturePath;
+        const std::string out = app.capturePath, textOut = app.captureTextPath;
+        const std::string appName = press.app;
         const int pid = press.pid;
-        app.captureFuture = std::async(std::launch::async, [pid, out] {
+        const bool wantText = Settings::get().get_capture_app_text();
+        app.captureFuture = std::async(std::launch::async, [pid, out, textOut, appName, wantText] {
+            AppComponent::CaptureOutcome done;
             char err[256] = {};
-            const int code = native_capture_window(pid, out.c_str(), err, sizeof(err));
-            return std::make_pair(code, std::string(err));
+            int frame[4] = {};
+            done.code = native_capture_window(pid, out.c_str(), err, sizeof(err), frame);
+            done.detail = err;
+            // The text in the same trip, before anything brings Hanabi
+            // forward: the walk finds the window by the frame the pixels
+            // came from, while that window is still where it was.
+            if (done.code == 0 && wantText) {
+                char textErr[256] = {};
+                done.textCode = native_capture_app_text(pid, appName.c_str(), frame,
+                                                        textOut.c_str(), textErr, sizeof(textErr));
+                if (done.textCode == 0) {
+                    std::ifstream in(textOut, std::ios::binary);
+                    std::ostringstream body;
+                    body << in.rdbuf();
+                    done.text = body.str();
+                    if (done.text.empty()) done.textCode = 3;
+                }
+            }
+            return done;
         });
     }
     if (!app.captureFuture.valid() || app.captureFuture.wait_for(0s) != std::future_status::ready) return;
-    const auto [code, detail] = app.captureFuture.get();
+    const auto done = app.captureFuture.get();
     const std::string name = product_branding::kAppName;
-    if (code != 0) {
-        const auto f = static_cast<sc::Failure>(code - 1);
+    if (done.code != 0) {
+        const auto f = static_cast<sc::Failure>(done.code - 1);
         const bool activate = sc::activates_for_refusal(app.captureRefusedOnce);
         app.captureRefusedOnce = true;
-        std::fprintf(stderr, "[shot] no attachment (code %d)\n", code);
-        if (activate) {
+        std::fprintf(stderr, "[shot] no attachment (code %d)\n", done.code);
+        if (activate && sc::fixable_by_granting(f)) {
+            // The helper, not a bare trip to System Settings: it says which
+            // switch, opens that exact pane, and shows the grant land.
             capture_activate();
-            if (sc::fixable_by_granting(f)) native_open_screen_recording_settings();
+            app.captureHelperOpen = true;
+            return;
         }
-        app.raise_toast(sc::message(f, name, detail), std::string(), AppComponent::ToastUndo::None);
+        if (activate) capture_activate();
+        app.raise_toast(sc::message(f, name, done.detail), std::string(), AppComponent::ToastUndo::None);
         return;
     }
     const bool threadOnScreen = app.view == SmartView::Chat && !app.pane().selectedId.empty() &&
@@ -271,12 +299,36 @@ inline void service_screen_capture(AppComponent& app) {
     }
     capture_activate();
     // Named for what it shows ("<app>-window.png"), staged into the composer
-    // the reader is looking at -- or the new conversation's.
+    // the reader is looking at -- or the new conversation's. The app text
+    // follows as its own file, so either can be removed on its own and both
+    // send through the attachment path that already exists.
     std::error_code ec;
-    const auto named = std::filesystem::path(app.capturePath).parent_path() /
-                       sc::file_name(app.captureApp);
+    const auto dir = std::filesystem::path(app.capturePath).parent_path();
+    const auto named = dir / sc::file_name(app.captureApp);
     std::filesystem::rename(app.capturePath, named, ec);
     AttachmentIntakeSystem::add(app, (ec ? app.capturePath : named.string()).c_str());
+    if (done.textCode == 0) {
+        ec.clear();
+        const auto namedText = dir / sc::app_text_file_name(app.captureApp);
+        std::filesystem::rename(app.captureTextPath, namedText, ec);
+        AttachmentIntakeSystem::add_capture_text(
+            app, (ec ? app.captureTextPath : namedText.string()).c_str(), done.text);
+    } else if (done.textCode == 1) {
+        // The pixels landed; only the text needs a grant. The helper once a
+        // launch, a sentence after that -- a sheet over every capture would
+        // punish the reader for a switch they may be happy without.
+        if (!app.captureTextRefusedOnce) {
+            app.captureTextRefusedOnce = true;
+            app.captureHelperOpen = true;
+        } else {
+            app.raise_toast("The screenshot is staged without app text: " + name +
+                                " isn't allowed Accessibility yet.",
+                            std::string(), AppComponent::ToastUndo::None);
+        }
+    } else if (done.textCode > 1) {
+        app.raise_toast("The screenshot is staged without app text: that window didn't expose any.",
+                        std::string(), AppComponent::ToastUndo::None);
+    }
 }
 
 struct MemorySystem : afterhours::System<AppComponent> {

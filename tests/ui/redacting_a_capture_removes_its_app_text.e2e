@@ -1,0 +1,28 @@
+# A redaction decides what doesn't go, and the app text would undo it word
+# for word -- so Done on a redacted capture removes the text file too. The
+# fixture pair is the same one a_capture_carries_the_windows_own_text uses.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true,"capture_app_text":true}
+# env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png HANABI_TEST_CAPTURE_TEXT=tests/fixtures/attachments/field-notes-window.txt
+
+require_thread t2
+wait_frames 6
+press_capture_hotkey Field Notes
+expect_text_drawn "field-notes-window.txt" within=600
+click_ui attach_thumb_0
+wait_frames 10
+expect_text "Mark up field-notes-window.png"
+click_ui markup_tool_redact
+wait_frames 2
+mouse_move 525 358
+mouse_down 525 358
+wait_frames 2
+mouse_move 570 400
+wait_frames 2
+mouse_up 570 400
+wait_frames 4
+click_ui markup_done
+wait_frames 10
+expect_text "field-notes-window-marked.png"
+expect_no_text "field-notes-window.txt"
+expect_no_text "App: Field Notes"

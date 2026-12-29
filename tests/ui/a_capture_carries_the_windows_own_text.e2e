@@ -1,0 +1,25 @@
+# With "Include app text" on, the shortcut stages the text file beside the
+# picture and the composer shows a card of what will go: the app, the
+# window, and its controls, from the text file's own lines. The fixture text
+# is the real extractor's output on an invented window (the walk itself is
+# held by test_native_extras, against a window that test owns); the picture
+# is the existing capture fixture. Either file can be removed on its own.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark","capture_hotkey":true,"capture_app_text":true}
+# env: HANABI_TEST_CAPTURE=tests/fixtures/attachments/sample.png HANABI_TEST_CAPTURE_TEXT=tests/fixtures/attachments/field-notes-window.txt
+
+require_thread t2
+wait_frames 6
+press_capture_hotkey Field Notes
+expect_text_drawn "field-notes-window.txt" within=600
+expect_text "field-notes-window.png"
+expect_text "App: Field Notes"
+expect_text "Window: Spring planting list"
+expect_text "Text field \"First bed\": Tomatoes, basil, and sweet peas"
+expect_text "Checkbox \"Watered this morning\" (checked)"
+# Removing the text leaves the picture, and the card goes with its file.
+click_ui attach_remove_1
+wait_frames 8
+expect_no_text "field-notes-window.txt"
+expect_no_text "App: Field Notes"
+expect_text "field-notes-window.png"

@@ -6,6 +6,9 @@
 #include <set>
 #include <string>
 #include <vector>
+#include <fstream>
+#include <sstream>
+#include <unistd.h>
 
 #import <AppKit/AppKit.h>
 #include "../../src/native_extras.h"
@@ -172,7 +175,68 @@ static void test_an_audio_clip_probes_its_duration() {
     CHECK(!st.playing && st.path[0] == '\0');
 }
 
+// The real accessibility walk, against a real window this process owns --
+// the one tree macOS lets an ungranted process read, and the same code path
+// a granted capture runs on another app. The window is invented down to its
+// secure field, whose value must not appear in the file.
+static void test_app_text_walks_a_real_window() {
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    [NSApp finishLaunching];
+    NSWindow* w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 480, 260)
+                                              styleMask:NSWindowStyleMaskTitled
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+    w.title = @"Spring planting list";
+    NSTextField* label = [NSTextField labelWithString:@"Three beds and a greenhouse."];
+    label.frame = NSMakeRect(24, 200, 320, 22);
+    [w.contentView addSubview:label];
+    NSTextField* field = [NSTextField textFieldWithString:@"Tomatoes and basil"];
+    field.frame = NSMakeRect(24, 160, 300, 28);
+    field.accessibilityLabel = @"First bed";
+    [w.contentView addSubview:field];
+    NSButton* check = [NSButton checkboxWithTitle:@"Watered this morning" target:nil action:nil];
+    check.frame = NSMakeRect(24, 120, 240, 24);
+    check.state = NSControlStateValueOn;
+    [w.contentView addSubview:check];
+    NSButton* save = [NSButton buttonWithTitle:@"Save list" target:nil action:nil];
+    save.frame = NSMakeRect(24, 70, 120, 32);
+    [w.contentView addSubview:save];
+    NSSecureTextField* secret = [[NSSecureTextField alloc] initWithFrame:NSMakeRect(24, 24, 200, 24)];
+    secret.stringValue = @"not-a-real-secret";
+    secret.accessibilityLabel = @"Garden code";
+    [w.contentView addSubview:secret];
+    [w orderFront:nil];
+
+    const char* out = "/tmp/hanabi_test_app_text.txt";
+    std::filesystem::remove(out);
+    char err[256] = {};
+    const int frame[4] = {0, 0, 0, 0};
+    CHECK(native_capture_app_text((int)getpid(), "Field Notes", frame, out, err, sizeof(err)) == 0);
+    std::ifstream in(out, std::ios::binary);
+    std::ostringstream body;
+    body << in.rdbuf();
+    const std::string text = body.str();
+    if (text.find("Save list") == std::string::npos)
+        std::printf("app text was:\n%s\n", text.c_str());
+    CHECK(text.find("App: Field Notes") != std::string::npos);
+    CHECK(text.find("Window: Spring planting list") != std::string::npos);
+    CHECK(text.find("Three beds and a greenhouse.") != std::string::npos);
+    CHECK(text.find("Tomatoes and basil") != std::string::npos);
+    CHECK(text.find("Watered this morning") != std::string::npos);
+    CHECK(text.find("Button \"Save list\"") != std::string::npos);
+    CHECK(text.find("not-a-real-secret") == std::string::npos);
+    CHECK(text.find("Secure text field") != std::string::npos);
+    CHECK(text.find("\xef\x9e\x9a") == std::string::npos);  // no bullets, no length
+    // A frame the window isn't at is not this window, however close the
+    // pixels were to something else.
+    const int elsewhere[4] = {4000, 4000, 480, 260};
+    CHECK(native_capture_app_text((int)getpid(), "Field Notes", elsewhere, out, err, sizeof(err)) == 2);
+    [w close];
+}
+
 int main() {
+    test_app_text_walks_a_real_window();
     test_an_audio_clip_probes_its_duration();
     test_markup_is_burned_into_the_pixels();
     test_redact_and_crop_are_burned_in();

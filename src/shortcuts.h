@@ -60,6 +60,10 @@ enum class Command : int {
     // File > Archive Current Conversation (the reference's 0.8.3). Unassigned by
     // default, like the reference: the user picks its key in Settings.
     ArchiveCurrentConversation,
+    // File > Settle Thread. It earns a chord where archiving didn't,
+    // because settling is the reversible filing: new activity undoes
+    // it on its own, so a key pressed by mistake costs nothing.
+    SettleThread,
     // Help > Report a Bug (the reference's 0.8.9 bug report). Unassigned.
     ReportBug,
     FocusPreviousPane,
@@ -81,6 +85,12 @@ enum class Command : int {
     ChooseModel,
     PreviousDay,
     NextDay,
+    // Edit > Previous Turn / Next Turn: step between the reader's own
+    // prompts in a long thread. Unassigned, the way the commands this
+    // answers ship elsewhere -- day jumping already holds the obvious
+    // chords, and a reader who steps turns can record their own.
+    PreviousTurn,
+    NextTurn,
     PreviousConversation,
     NextConversation,
     PreviousUnread,
@@ -388,6 +398,12 @@ inline constexpr std::array<Definition,
          "Archive Current Conversation",
          "File",
          {},},
+        {Command::SettleThread,
+         "thread.settle",
+         "Settle Thread",
+         "File",
+         {afterhours::keys::S,
+          static_cast<std::uint8_t>(CommandModifier | ShiftModifier)},},
         {Command::ReportBug,
          "report_bug",
          "Report a Bug\xe2\x80\xa6",
@@ -474,6 +490,16 @@ inline constexpr std::array<Definition,
          "Next Day",
          "Edit",
          {afterhours::keys::DOWN, static_cast<std::uint8_t>(CommandModifier | OptionModifier)},},
+        {Command::PreviousTurn,
+         "previous_turn",
+         "Previous Turn",
+         "Edit",
+         {},},
+        {Command::NextTurn,
+         "next_turn",
+         "Next Turn",
+         "Edit",
+         {},},
         {Command::PreviousConversation,
          "previous_conversation",
          "Previous Conversation",
@@ -656,6 +682,8 @@ inline constexpr std::array<Definition,
 inline constexpr bool unassigned_by_default(Command command) {
     return command == Command::ArchiveCurrentConversation ||
            command == Command::ReportBug ||
+           command == Command::PreviousTurn ||
+           command == Command::NextTurn ||
            command == Command::SearchThreads ||
            command == Command::About ||
            command == Command::ToggleCompanion ||
@@ -977,8 +1005,11 @@ inline constexpr Shortcut canonical(Shortcut s) {
     return s;
 }
 
-inline Validation validate(Command command, Shortcut candidate,
-                           const Bindings& bindings) {
+// Whether a chord may be bound at all, apart from who else holds it.
+// Contextual rules (keybindings.h) layer on a chord another command
+// already answers on purpose, so they ask this half and not the
+// collision half below; the recorder asks both.
+inline Validation validate_chord(Shortcut candidate) {
     using namespace afterhours::keys;
     if (candidate.empty())
         return {false, "Press a letter, number, or supported key."};
@@ -1056,6 +1087,13 @@ inline Validation validate(Command command, Shortcut candidate,
         exact(Z, static_cast<std::uint8_t>(CommandModifier | ShiftModifier)))
         return {false, "That chord is reserved for standard text editing."};
 
+    return {true, ""};
+}
+
+inline Validation validate(Command command, Shortcut candidate,
+                           const Bindings& bindings) {
+    if (const Validation chord = validate_chord(candidate); !chord.ok)
+        return chord;
     for (const auto& item : kDefinitions) {
         if (item.command == command) continue;
         if (!bindings[index(item.command)].empty() &&

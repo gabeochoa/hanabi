@@ -283,6 +283,11 @@ struct Attachment {
     std::string media_type;
     std::string file_id;
     std::uint64_t size_bytes = 0;
+    // A capture's app-text file carries its own contents here, so the
+    // composer can show what will go without reading the file every frame.
+    // Empty for every ordinary attachment; the file at `path` is still the
+    // thing that sends, and this is only its preview.
+    std::string capture_text{};
 
     [[nodiscard]] bool is_image() const {
         return media_type.rfind("image/", 0) == 0;

@@ -83,7 +83,8 @@ inline const std::vector<Menu>& menus() {
                        {cmd(Command::NewTask), cmd(Command::NewTab), sep(),
                         cmd(Command::CloseTab), cmd(Command::CloseKeptTab), sep(),
                         cmd(Command::ExportAsMarkdown), cmd(Command::CopyConversation),
-                        sep(), cmd(Command::ArchiveCurrentConversation)}});
+                        sep(), cmd(Command::SettleThread),
+                        cmd(Command::ArchiveCurrentConversation)}});
         out.push_back({"Edit",
                        {sys("Undo", "undo:", {key::Z, CommandModifier}),
                         sys("Redo", "redo:",
@@ -101,6 +102,8 @@ inline const std::vector<Menu>& menus() {
                         sep(),
                         cmd(Command::PreviousDay),
                         cmd(Command::NextDay),
+                        cmd(Command::PreviousTurn),
+                        cmd(Command::NextTurn),
                         sep(),
                         cmd(Command::CopyThreadReference),
                         cmd(Command::CiteSelection),
@@ -227,11 +230,14 @@ inline std::string_view purpose_of(Command c) {
         case C::CopyThreadReference:
         case C::CiteSelection:
         case C::ArchiveCurrentConversation:
+        case C::SettleThread:
         case C::FindInThread:
         case C::FindNext:
         case C::FindPrevious:
         case C::PreviousDay:
         case C::NextDay:
+        case C::PreviousTurn:
+        case C::NextTurn:
         case C::ChooseModel:
         case C::PreviousConversation:
         case C::NextConversation:
