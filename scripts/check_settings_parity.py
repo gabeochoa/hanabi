@@ -107,6 +107,8 @@ CLASS = {
     "diff_layout": ("settings", "diff_layout"),
     "diff_colors": ("settings", "diff_colors"),
     "diff_hide_whitespace": ("settings", "diff_hide_whitespace"),
+    "screen_reader_announcements": ("settings", "screen_reader_announcements"),
+    "screen_reader_window_title": ("settings", "screen_reader_window_title"),
     "send_key": ("settings", "send_key"),
     "session_sort_order": ("settings", "sort_order"),
     "session_grouping": ("settings", "group_by"),

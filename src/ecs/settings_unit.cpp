@@ -853,6 +853,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
                                [](bool v) { Settings::get().set_show_hidden_sessions(v); });
     else if (id == "background") render_background_row(ctx, parent, app);
     else if (id == "background_dim") render_background_dim_row(ctx, parent, app);
+    else if (id == "screen_reader_announcements")
+        render_screen_reader_announcements_row(ctx, parent, app);
+    else if (id == "screen_reader_window_title")
+        render_screen_reader_window_title_row(ctx, parent, app);
     else if (id == "reasoning") render_reasoning_row(ctx, parent, app);
     else if (id == "tool_calls_in_chat") render_tool_calls_row(ctx, parent, app);
     else if (id == "response_streaming") render_response_streaming_row(ctx, parent, app);
@@ -1124,6 +1128,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "escape_stops") help = "Off, Esc clears the composer.";
     else if (id == "native_diffs") help = "Off, diffs open in your browser.";
     else if (id == "jump_latest") help = "Only if you left at the bottom.";
+    else if (id == "screen_reader_announcements")
+        help = "Reasoning is never read, and a reply is named rather than read out.";
+    else if (id == "screen_reader_window_title")
+        help = "The focused thread's status first, then its name.";
     else if (id == "tool_calls_in_chat")
         help = "Approvals, questions and errors always show.";
     else if (id == "fold_background_updates")

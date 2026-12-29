@@ -338,6 +338,74 @@ static void check_a_moving_frame_keeps_its_element() {
     CHECK(describe("Archive thread").empty());
 }
 
+// An announcement is speech and then it's gone, so the same words land
+// in a Thread activity element a reader can go back to. The title is a
+// loan: putting the descriptive one away hands back the window's own.
+static void check_announcements_and_the_window_title() {
+    NSWindow* window = [[NSApp windows] firstObject];
+    [window setTitle:@"Hanabi  \u00b7  build test"];
+    NSView* view = [window contentView];
+    native_a11y_publish(nullptr, 0);
+
+    native_a11y_announce("A run is working in Ledger check.");
+    native_a11y_announce("New reply in Ledger check. The total matches.");
+    char said[4096] = {};
+    native_a11y_announcements(said, sizeof(said));
+    CHECK(std::string(said) ==
+          "A run is working in Ledger check.\n"
+          "New reply in Ledger check. The total matches.");
+
+    id activity = nil;
+    for (id child in [view accessibilityChildren])
+        if ([[child accessibilityLabel] isEqualToString:@"Thread activity"])
+            activity = child;
+    CHECK(activity != nil);
+    if (activity != nil) {
+        CHECK([[activity accessibilityRole] isEqualToString:NSAccessibilityGroupRole]);
+        CHECK([[activity accessibilityChildren] count] == 2);
+        id last = [[activity accessibilityChildren] lastObject];
+        CHECK([[last accessibilityRole]
+            isEqualToString:NSAccessibilityStaticTextRole]);
+        CHECK([[last accessibilityValue]
+            isEqualToString:@"New reply in Ledger check. The total matches."]);
+        CHECK([activity accessibilityFrameInParentSpace].size.width > 0);
+    }
+    // A publish that moves the controls doesn't drop the activity.
+    NativeA11yNode node = {};
+    node.name = "Archive";
+    node.role = "button";
+    node.parent = "";
+    node.entity = 6060;
+    node.width = 80; node.height = 24; node.enabled = 1;
+    native_a11y_publish(&node, 1);
+    bool kept = false;
+    for (id child in [view accessibilityChildren])
+        if ([[child accessibilityLabel] isEqualToString:@"Thread activity"])
+            kept = true;
+    CHECK(kept);
+    CHECK(native_a11y_published_count() == 1);  // controls, not the activity
+
+    // The history is bounded, and the newest words are the ones kept.
+    for (int i = 0; i < 20; ++i) {
+        const std::string text = "Announcement " + std::to_string(i) + ".";
+        native_a11y_announce(text.c_str());
+    }
+    native_a11y_announcements(said, sizeof(said));
+    CHECK(std::string(said).find("Announcement 19.") != std::string::npos);
+    CHECK(std::string(said).find("Announcement 0.") == std::string::npos);
+    CHECK(std::string(said).find("Ledger check") == std::string::npos);
+
+    native_a11y_set_window_title("Working \u2014 Ledger check \u2014 Hanabi");
+    char title[512] = {};
+    native_a11y_window_title(title, sizeof(title));
+    CHECK(std::string(title) == "Working \u2014 Ledger check \u2014 Hanabi");
+    CHECK([[window title]
+        isEqualToString:@"Working \u2014 Ledger check \u2014 Hanabi"]);
+    native_a11y_set_window_title(nullptr);
+    native_a11y_window_title(title, sizeof(title));
+    CHECK(std::string(title) == "Hanabi  \u00b7  build test");
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -346,6 +414,7 @@ int main() {
         check_bridge_publishes_semantics();
         check_press_action_dispatch();
         check_a_moving_frame_keeps_its_element();
+        check_announcements_and_the_window_title();
     }
     if (failures != 0) {
         std::printf("a11y bridge: %d FAILURES\n", failures);

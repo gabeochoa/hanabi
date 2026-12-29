@@ -359,6 +359,19 @@ struct Settings {
     void set_diff_colors(const std::string& colors);
     bool get_diff_hide_whitespace() const;
     void set_diff_hide_whitespace(bool on);
+    // What a screen reader hears as threads work (util/screen_reader.h):
+    // "off", "status", "messages" or "everything". Status is the
+    // default, because an announcement nobody is listening for costs
+    // nothing, and a reader who needs one shouldn't have to find a
+    // switch before the app will say a run finished.
+    const std::string& get_screen_reader_announcements() const;
+    void set_screen_reader_announcements(const std::string& level);
+    // A window title that leads with the focused thread's status. Off
+    // by default: the title is hidden on screen, so turning it on is
+    // for window lists and screen readers, and nobody else should find
+    // their windows renamed.
+    bool get_screen_reader_window_title() const;
+    void set_screen_reader_window_title(bool on);
     bool get_changed_file_rows() const;
     void set_changed_file_rows(bool on);
     bool get_send_chords() const;
@@ -1162,6 +1175,8 @@ struct Settings {
     std::string diff_layout_ = "stacked";
     std::string diff_colors_ = "red_green";
     bool diff_hide_whitespace_ = true;
+    std::string screen_reader_announcements_ = "status";
+    bool screen_reader_window_title_ = false;
     std::map<std::string, std::string> triage_bindings_;
     std::map<std::string, bool> triage_enabled_;
     double text_scale_ = 1.0;

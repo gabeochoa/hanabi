@@ -976,6 +976,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(ecs::make_pointer_state_system());
     sm.register_update_system(
         ecs::make_scrollbar_occlusion_system());
+    sm.register_update_system(ecs::make_screen_reader_system());
     sm.register_update_system(
         ecs::make_publish_accessibility_system());
     sm.register_update_system(

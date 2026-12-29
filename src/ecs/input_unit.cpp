@@ -23,6 +23,7 @@
 #include "tooltip_system.h"
 #include "widget_retire_system.h"
 #include "publish_accessibility_system.h"
+#include "screen_reader_system.h"
 
 namespace ecs {
 
@@ -88,6 +89,10 @@ std::unique_ptr<afterhours::SystemBase> make_tooltip_system() {
 
 std::unique_ptr<afterhours::SystemBase> make_widget_retire_system() {
     return std::make_unique<WidgetRetireSystem>();
+}
+
+std::unique_ptr<afterhours::SystemBase> make_screen_reader_system() {
+    return std::make_unique<ScreenReaderSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_publish_accessibility_system() {

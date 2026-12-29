@@ -1,0 +1,25 @@
+# Status, the default level. A held mock stream is a run that's live
+# before any catalog row says so, so the reader hears it start, the
+# window title leads with Working while it runs, and the finish arrives
+# once the catalog catches up. The reply and the tool call behind it
+# stay unannounced at this level -- that's what the other two are for.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["r11"],"active_tab":"r11","theme":"dark","screen_reader_announcements":"status","screen_reader_window_title":true}
+# env: HANABI_OPEN=r11 HANABI_MOCK_STREAM_HOLD_AFTER_CHUNKS=0
+require_thread r11
+wait_frames 16
+expect_window_title "Idle — Daily notes post generator — Hanabi"
+click_ui composer_reply_input
+type "show the rich stream"
+key ENTER
+wait_frames 20
+expect_text "Running bash"
+expect_announcement "A run is working in Daily notes post generator."
+expect_window_title "Working — Daily notes post generator — Hanabi"
+expect_no_announcement "Running bash"
+mock_release_stream
+wait_frames 120
+expect_text "Nothing else needs you"
+expect_announcement "A run finished in Daily notes post generator."
+expect_no_announcement "New reply"
+expect_no_announcement "Running bash"
+expect_window_title "Idle — Daily notes post generator — Hanabi"

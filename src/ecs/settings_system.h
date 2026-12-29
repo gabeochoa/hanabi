@@ -2063,6 +2063,40 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                     [](bool v) { Settings::get().set_show_date_dividers(v); });
     }
 
+    // The three levels, each holding the one before it: thread status,
+    // then settled replies and updates in open threads, then the tool
+    // calls and other work behind them (util/screen_reader.h).
+    void render_screen_reader_announcements_row(UIContext<InputAction>& ctx,
+                                                Entity& parent, AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Screen reader announcements",
+                 "settings_screen_reader_announcements_label");
+        static constexpr const char* kIds[] = {"off", "status", "messages",
+                                               "everything"};
+        const std::string& cur = Settings::get().get_screen_reader_announcements();
+        int selected = 1;
+        for (int i = 0; i < 4; ++i)
+            if (cur == kIds[i]) selected = i;
+        real_segmented(ctx, parent, row_element_id(1),
+                       {"Off", "Status", "Status and messages", "Everything"},
+                       selected, "settings_screen_reader_announcements",
+                       [](int idx) {
+                           Settings::get().set_screen_reader_announcements(kIds[idx]);
+                       },
+                       {"off", "status", "messages", "everything"});
+    }
+
+    void render_screen_reader_window_title_row(UIContext<InputAction>& ctx,
+                                               Entity& parent, AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Screen reader window title",
+                 "settings_screen_reader_window_title_label");
+        real_switch(ctx, parent, row_element_id(1),
+                    Settings::get().get_screen_reader_window_title(),
+                    "settings_screen_reader_window_title",
+                    [](bool v) { Settings::get().set_screen_reader_window_title(v); });
+    }
+
     // Reasoning blocks. Hidden drops the "Thought for a moment" rows from the
     // transcript entirely; the answer they sit above is untouched.
     void render_reasoning_row(UIContext<InputAction>& ctx, Entity& parent,
