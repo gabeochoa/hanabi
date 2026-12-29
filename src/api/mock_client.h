@@ -5873,6 +5873,100 @@ class MockClient : public Client {
             };
             v.push_back(std::move(s));
         }
+
+        if (const char* cd = std::getenv("HANABI_CHANGES_DEMO"); cd && *cd == '2') {
+            // A forty-file irrigation change: product code, docs, eight
+            // test files, and four files edited on another machine. One
+            // file carries long loaded context between two changes, so
+            // growing it in place has something real to show, and one word
+            // -- "drought" -- runs through a handful of files, a hidden
+            // context line included.
+            Session s;
+            s.summary = calm("rchanges", "the irrigation overhaul", hrs_ago(1), "active",
+                             ThreadState::Unknown, "changes panel fixture");
+            s.messages = {
+                {"ch1", Role::User, "teach the orchard to plan around a drought", hrs_ago(2), ""},
+                {"ch2", Role::Assistant,
+                 "The planner reads the reservoir first now, and every surface that "
+                 "showed a watering date says why it moved. Forty files changed.",
+                 hrs_ago(1), ""},
+            };
+            const char* paths[] = {"src/orchard/irrigate.ts", "src/orchard/prune.ts", "src/orchard/graft.ts", "src/orchard/canopy.ts", "src/orchard/soil.ts", "src/orchard/harvest.ts", "src/ledger/accounts.ts", "src/ledger/invoices.ts", "src/ledger/payouts.ts", "src/ledger/receipts.ts", "src/ledger/taxes.ts", "src/scheduling/calendar.ts", "src/scheduling/crews.ts", "src/scheduling/routes.ts", "src/scheduling/seasons.ts", "src/ui/panel.ts", "src/ui/sidebar.ts", "src/ui/toolbar.ts", "src/ui/dialogs.ts", "src/ui/charts.ts", "src/api/client.ts", "src/api/auth.ts", "src/api/cache.ts", "src/api/retry.ts", "docs/upgrade-plan.md", "docs/irrigation.md", "docs/changelog.md", "tests/orchard/irrigate.test.ts", "tests/orchard/prune.test.ts", "tests/orchard/soil.test.ts", "tests/ledger/invoices.test.ts", "tests/ledger/payouts.test.ts", "tests/ui/panel.test.ts", "tests/ui/charts.test.ts", "src/orchard/canopy_test.ts", "config/defaults.ts", "config/features.ts", "scripts/seed.ts", "scripts/report.ts", "README.md"};
+            int n = 0;
+            for (const char* raw : paths) {
+                const std::string path = raw;
+                const std::string name = path.substr(path.rfind('/') + 1);
+                const std::string stem = name.substr(0, name.find('.'));
+                std::string oldText, newText;
+                const bool drought = path.find("soil") != std::string::npos ||
+                                     path == "docs/irrigation.md" ||
+                                     path == "src/scheduling/seasons.ts";
+                if (path == "src/orchard/irrigate.ts") {
+                    std::string middle;
+                    const char* kept[] = {
+                        "  const rows = orchard.rows.filter((row) => row.planted);",
+                        "  const emitters = rows.flatMap((row) => row.emitters);",
+                        "  const pressure = pump.pressureAt(emitters.length);",
+                        "  if (pressure < emitterFloor) return planInStages(orchard, day);",
+                        "  const windows = day.windows.filter((w) => w.wind < 18);",
+                        "  const ordered = windows.sort((a, b) => a.startsAt - b.startsAt);",
+                        "  // A drought plan still waters the youngest rows first.",
+                        "  const young = rows.filter((row) => row.ageYears < 3);",
+                        "  const rest = rows.filter((row) => row.ageYears >= 3);",
+                        "  let cursor = ordered[0]?.startsAt ?? day.sunrise;",
+                        "  const slots = [];",
+                        "  for (const row of [...young, ...rest]) {",
+                        "    const minutes = minutesFor(row, pressure);",
+                        "    slots.push({ row: row.id, at: cursor, minutes });",
+                        "    cursor = addMinutes(cursor, minutes + changeover);",
+                        "  }",
+                        "  const total = slots.reduce((sum, s) => sum + s.minutes, 0);",
+                        "  if (total > day.minutes) logOverrun(orchard.id, total - day.minutes);",
+                    };
+                    for (const char* l : kept) middle += std::string(l) + "\n";
+                    oldText = "export function planIrrigation(orchard, day) {\n"
+                              "  const budget = orchard.dailyBudget;\n" + middle +
+                              "  return { slots, budget };\n}\n";
+                    newText = "export function planIrrigation(orchard, day, reservoir) {\n"
+                              "  const budget = Math.min(orchard.dailyBudget, reservoir.share);\n" + middle +
+                              "  return { slots, budget, reason: reservoir.reason };\n}\n";
+                } else if (path.ends_with(".md")) {
+                    oldText = "# " + stem + "\n\nWatering runs on a fixed daily budget.\n";
+                    newText = "# " + stem + "\n\nWatering reads the reservoir first" +
+                              (drought ? ", so a drought moves the plan instead of breaking it.\n"
+                                       : " and says why a date moved.\n");
+                } else {
+                    oldText = "export function " + stem + "(input) {\n"
+                              "  const budget = input.dailyBudget;\n"
+                              "  return { budget, fixed: true };\n}\n";
+                    newText = "export function " + stem + "(input, reservoir) {\n"
+                              "  const budget = Math.min(input.dailyBudget, reservoir.share);\n" +
+                              (drought ? "  // In a drought the share, not the budget, decides.\n" : "") +
+                              "  return { budget, reason: reservoir.reason };\n}\n";
+                }
+                Message t;
+                t.id = "chf" + std::to_string(++n);
+                t.role = Role::Tool;
+                t.kind = EventKind::ToolCall;
+                t.tool_status = "completed";
+                t.created_at = mins_ago(40 - n);
+                t.text = path;
+                t.tool_node = (path.rfind("config/", 0) == 0 || path.rfind("scripts/", 0) == 0)
+                                  ? "build-box"
+                                  : "laptop";
+                if (path == "docs/irrigation.md" || path == "src/ui/charts.ts") {
+                    t.subtitle = "write";
+                    t.tool_input = nlohmann::json{{"path", path}, {"content", newText}}.dump();
+                } else {
+                    t.subtitle = "edit";
+                    t.tool_input = nlohmann::json{{"file_path", path},
+                                                  {"old_string", oldText},
+                                                  {"new_string", newText}}.dump();
+                }
+                s.messages.push_back(std::move(t));
+            }
+            v.push_back(std::move(s));
+        }
         if (const char* mi = std::getenv("HANABI_MD_IMAGE_DEMO"); mi && *mi == '1') {
             std::error_code ec;
             const std::string png =

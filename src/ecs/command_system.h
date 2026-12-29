@@ -469,6 +469,10 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             if (!conversation_on_screen(app).empty())
                 app.companionRosterOpen = !app.companionRosterOpen;
             break;
+        case Command::ToggleChanges:
+            if (!conversation_on_screen(app).empty())
+                app.changesPopoverOpen = !app.changesPopoverOpen;
+            break;
         case Command::DockCompanion: {
             const std::string id = conversation_on_screen(app);
             if (auto* record = id.empty() ? nullptr : companion_open::record(app, id);
@@ -756,6 +760,7 @@ struct System : afterhours::System<> {
             enable(C::PreviousTurn, conversation);
             enable(C::NextTurn, conversation);
             enable(C::ToggleCompanion, conversation);
+            enable(C::ToggleChanges, conversation);
             enable(C::ToggleWebPanel, !app->backendSettings.web_panels.empty());
             const std::string id = conversation_on_screen(*app);
             const auto* record = id.empty() ? nullptr : companion_open::record(*app, id);

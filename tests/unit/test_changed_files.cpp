@@ -35,19 +35,6 @@ int main() {
     CHECK(cf::group_of("README") == cf::Group::Docs);
     CHECK(cf::group_of("notes.txt") == cf::Group::Docs);
     CHECK(cf::group_of("src/Testimony.h") == cf::Group::Code);
-    CHECK(cf::common_prefix({"src/a/x.rs", "src/a/y.rs"}) == "src/a/");
-    CHECK(cf::common_prefix({"src/a/x.rs", "src/b/y.rs"}) == "src/");
-    CHECK(cf::common_prefix({"a.rs", "b.rs"}).empty());
-    CHECK(cf::common_prefix({"only.rs"}).empty());
-    std::vector<F> files{{"src/w/test_x.rs", {{false}}}, {"src/w/dir/z.rs", {{true}}},
-                         {"src/w/a.rs", {{false}}}, {"src/w/README.md", {{true}}}};
-    const auto rows = cf::rows(files);
-    CHECK(rows.size() == 4);
-    CHECK(rows[0].group == cf::Group::Docs && rows[0].shown == "README.md" && rows[0].mark == cf::Mark::Written);
-    CHECK(rows[1].group == cf::Group::Code && rows[1].shown == "a.rs");
-    CHECK(rows[2].group == cf::Group::Code && rows[2].shown == "dir/z.rs");
-    CHECK(rows[3].group == cf::Group::Tests && rows[3].shown == "test_x.rs");
-    CHECK(rows[2].index == 1);
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

@@ -2050,11 +2050,31 @@ struct AppComponent : public afterhours::BaseComponent {
     // The composer strip's effort picker. One flag: the popover is a list of
     // levels and a click, with nothing in flight behind it.
     bool planPopoverOpen = false;
-    // The files-changed panel (api/session_changes.h): open, which file it is
-    // showing ("" = the list), and whether that file shows whole or as diffs.
+    // The files-changed panel (api/session_changes.h, ui/diff_nav.h): a tree
+    // beside the files themselves. The review state below belongs to one
+    // showing of one session, and the panel rebuilds it from the reader's
+    // settings when it opens somewhere else. Viewed ticks are the
+    // exception: they persist in Settings, on this machine.
     bool changesPopoverOpen = false;
-    std::string changesFileKey;
-    bool changesShowWhole = false;
+    std::string changesSession;
+    std::string changesSeed;
+    std::set<std::string> changesExpandedFiles;
+    std::set<std::string> changesKnownFiles;
+    std::set<std::string> changesCollapsedDirs;
+    std::set<std::string> changesWholeFiles;
+    std::set<std::string> changesExpandedGaps;
+    bool changesHideTests = false;
+    std::string changesNodeFilter;
+    std::string changesFind;
+    int changesFindIndex = 0;
+    std::string changesFindFor;
+    std::string changesJumpFile;
+    int changesJumpLine = -1;
+    bool changesJumpTree = false;
+    bool changesLoadOlder = false;
+    // Proactive opening: how many files each session had when the panel
+    // last decided, so closing it stays closed until the change grows.
+    std::map<std::string, int> changesSeenCounts;
     // A press INSIDE the panel (a file, Back, Whole file) is a step within
     // it, not a dismissal: imm::popover dismisses on the frame after any press
     // because the press leaves focus at ROOT (afterhours_gaps #599), so the

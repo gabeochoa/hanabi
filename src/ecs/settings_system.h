@@ -1936,6 +1936,30 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        });
     }
 
+    void render_diff_file_state_row(UIContext<InputAction>& ctx, Entity& parent,
+                                    AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Files in a change start",
+                 "settings_diff_file_state_label");
+        real_segmented(ctx, parent, row_element_id(1), {"Expanded", "Collapsed"},
+                       Settings::get().get_diff_file_state() == "collapsed" ? 1 : 0,
+                       "settings_diff_file_state", [](int i) {
+                           Settings::get().set_diff_file_state(i == 1 ? "collapsed"
+                                                                      : "expanded");
+                       });
+    }
+
+    void render_open_changes_proactively_row(UIContext<InputAction>& ctx, Entity& parent,
+                                             AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Open changes by themselves",
+                 "settings_open_changes_proactively_label");
+        real_switch(ctx, parent, row_element_id(1),
+                    Settings::get().get_open_changes_proactively(),
+                    "settings_open_changes_proactively",
+                    [](bool v) { Settings::get().set_open_changes_proactively(v); });
+    }
+
     void render_changed_file_rows_row(UIContext<InputAction>& ctx, Entity& parent,
                                       AppComponent& app) {
         (void)app;

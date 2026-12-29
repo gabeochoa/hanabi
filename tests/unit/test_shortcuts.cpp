@@ -268,6 +268,7 @@ static void test_archive_current_conversation_ships_without_a_key() {
         if (unassigned_by_default(item.command)) ++unassigned;
     CHECK(unassigned == 12);
     CHECK(unassigned_by_default(Command::PreviousTurn));
+    CHECK(!unassigned_by_default(Command::ToggleChanges));
     CHECK(unassigned_by_default(Command::NextTurn));
     CHECK(unassigned_by_default(Command::ReportBug));
 }

@@ -1,10 +1,12 @@
 #include <cstdio>
 #include <string>
 
+#include "../../src/ui/diff_nav.h"
 #include "../../src/ui/diff_view.h"
 
 namespace ud = hanabi::unified_diff;
 namespace dv = hanabi::diff_view;
+namespace dn = hanabi::diff_nav;
 
 static int failures = 0;
 #define CHECK(cond)                                                    \
@@ -164,6 +166,76 @@ int main() {
     const auto same = dv::filter(ud::parse(
         "--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-  a = 1;\n+    a=1;\n").lines, true);
     CHECK(same.hidden == 1 && same.additions == 0 && same.deletions == 0);
+
+    // ---- getting around a large change (diff_nav.h) ----
+    const std::vector<std::pair<std::size_t, std::string>> many = {
+        {7, "src/orchard/irrigate.ts"}, {3, "src/orchard/prune.ts"},
+        {9, "src/ledger.ts"},           {1, "README.md"},
+        {5, "tests/orchard/irrigate.test.ts"}};
+    const auto rows2 = dn::tree(many, {});
+    CHECK(rows2.size() == 8);
+    CHECK(rows2[0].directory && rows2[0].label == "src" && rows2[0].files == 3);
+    CHECK(rows2[1].directory && rows2[1].label == "orchard" && rows2[1].depth == 1);
+    CHECK(!rows2[2].directory && rows2[2].label == "irrigate.ts" && rows2[2].file == 7);
+    CHECK(rows2[4].label == "ledger.ts" && rows2[4].depth == 1);
+    CHECK(rows2[5].directory && rows2[5].label == "tests/orchard" &&
+          rows2[5].dir == "tests/orchard");
+    CHECK(rows2[7].label == "README.md" && rows2[7].depth == 0);
+    const auto foldedTree = dn::tree(many, {"src"});
+    CHECK(foldedTree.size() == 4);
+    CHECK(foldedTree[0].label == "src" && foldedTree[0].files == 3);
+    CHECK(dn::tree({}, {}).empty());
+    CHECK(dn::is_test("tests/orchard/irrigate.test.ts"));
+    CHECK(dn::is_test("src/orchard/prune_test.ts"));
+    CHECK(!dn::is_test("src/orchard/testing.ts"));
+    CHECK(!dn::is_test("src/orchard/irrigate.ts"));
+
+    std::vector<ud::Line> hunk;
+    hunk.push_back({ud::Kind::Removed, "old head"});
+    hunk.push_back({ud::Kind::Added, "new head"});
+    for (int i = 0; i < 20; ++i)
+        hunk.push_back({ud::Kind::Context, "context " + std::to_string(i)});
+    hunk.push_back({ud::Kind::Added, "new tail"});
+    const auto folded = dn::fold_context(hunk, {});
+    CHECK(folded.size() == 2 + 3 + 1 + 3 + 1);
+    CHECK(folded[5].gap && folded[5].hidden == 14 && !folded[5].expanded);
+    CHECK(folded[4].line.text == "context 2" && folded[6].line.text == "context 17");
+    CHECK(dn::gap_holding(hunk, 10) == folded[5].gap_id);
+    CHECK(dn::gap_holding(hunk, 1) == -1);
+    const auto grown = dn::fold_context(hunk, {folded[5].gap_id});
+    CHECK(grown.size() == hunk.size() + 1);
+    CHECK(grown[5].gap && grown[5].expanded);
+    CHECK(grown[6].line.text == "context 3" && grown[19].line.text == "context 16");
+    std::vector<ud::Line> head;
+    for (int i = 0; i < 10; ++i)
+        head.push_back({ud::Kind::Context, "line " + std::to_string(i)});
+    head.push_back({ud::Kind::Added, "new"});
+    const auto headFolded = dn::fold_context(head, {});
+    CHECK(headFolded[0].gap && headFolded[0].hidden == 7);
+    CHECK(headFolded[1].line.text == "line 7");
+    std::vector<ud::Line> nearly = head;
+    nearly.erase(nearly.begin(), nearly.begin() + 5);
+    CHECK(dn::fold_context(nearly, {}).size() == nearly.size());
+    std::vector<ud::Line> whole(40, {ud::Kind::Context, "x"});
+    CHECK(dn::fold_context(whole, {}).size() == 40);
+
+    const std::vector<std::vector<ud::Line>> bodies = {
+        {{ud::Kind::Added, "const Share = days / 30; // share"},
+         {ud::Kind::Context, "return delta;"}},
+        {{ud::Kind::Context, "the share ledger"}}};
+    const auto hits = dn::find({{7, "src/orchard/irrigate.ts"}, {9, "src/share.ts"}},
+                               bodies, "SHARE");
+    CHECK(hits.size() == 3);
+    CHECK(hits[0].file == 7 && hits[0].line == 0);
+    CHECK(hits[1].file == 9 && hits[1].line == dn::Match::kPath);
+    CHECK(hits[2].file == 9 && hits[2].line == 0);
+    CHECK(dn::find({{7, "a"}}, bodies, "").empty());
+    CHECK(dn::find({{7, "a"}}, bodies, "nothing here").empty());
+
+    CHECK(dn::fingerprint({"a", "b"}) == dn::fingerprint({"a", "b"}));
+    CHECK(dn::fingerprint({"a", "b"}) != dn::fingerprint({"a", "b", "c"}));
+    CHECK(dn::fingerprint({"ab"}) != dn::fingerprint({"a", "b"}));
+
 
     if (failures == 0) {
         std::printf("OK\n");

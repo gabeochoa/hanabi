@@ -1,0 +1,65 @@
+# Reviewing a forty-file change: the files start collapsed because this
+# reader asked for that, a viewed tick survives closing the panel, hiding
+# the eight test files leaves the product change, and one find bar steps
+# across every loaded file -- opening the folded context a match sits in
+# rather than jumping to a line that isn't on screen. The fixture's edits
+# are invented.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_CHANGES_DEMO=2 HANABI_OPEN=rchanges
+require_thread rchanges
+wait_frames 12
+click_ui sb_settings
+wait_frames 16
+type "files in a change"
+wait_frames 8
+click_ui settings_result_0
+wait_frames 10
+expect_text "Files in a change start"
+expect_text "Open changes by themselves"
+click_text "Collapsed" under=settings_diff_file_state_group
+wait_frames 8
+click_ui tab_close
+wait_frames 12
+click_ui composer_changes
+wait_frames 16
+expect_text "earlier history isn't loaded"
+click_ui changes_load_older
+wait_frames 20
+expect_text "40 files changed"
+expect_no_text "const budget = Math.min"
+assert_ui changes_dir_config hidden=false
+click_ui changes_dir_config
+wait_frames 10
+expect_no_ui changes_path_4
+click_ui changes_dir_config
+wait_frames 10
+assert_ui changes_path_4 hidden=false
+click_ui changes_viewed_4
+wait_frames 10
+expect_text "1 of 40 viewed"
+click_ui changes_hide_tests
+wait_frames 10
+expect_text "Tests hidden (8)"
+expect_text "showing 32"
+click_ui changes_find
+wait_frames 8
+type "drought"
+wait_frames 10
+expect_text "1 of 4"
+click_ui changes_find_next
+wait_frames 14
+expect_text "2 of 4"
+assert_ui changes_line_current hidden=false
+expect_text "A drought plan still waters the youngest rows first."
+expect_text "Hide 12 more lines"
+click_text "Hide 12 more lines"
+wait_frames 12
+expect_text "Show 12 more lines"
+key ESCAPE
+wait_frames 10
+expect_no_ui changes_popover
+click_ui composer_changes
+wait_frames 14
+expect_text "1 of 40 viewed"
+expect_text "Hide tests (8)"
+key ESCAPE
