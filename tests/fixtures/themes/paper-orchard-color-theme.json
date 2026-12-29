@@ -1,0 +1,19 @@
+{
+  "name": "Paper Orchard",
+  "type": "light",
+  "colors": {
+    "editor.background": "#FBF7EE",
+    "editor.foreground": "#2B2438",
+    "sideBar.background": "#F1E9DA",
+    "editorWidget.background": "#FFFDF7",
+    "editor.selectionBackground": "#D9C8FF",
+    "focusBorder": "#6D4AC8",
+    "descriptionForeground": "#6E627F",
+    "editorError.foreground": "#B4233A",
+    "editorWarning.foreground": "#8A5A00",
+    "gitDecoration.addedResourceForeground": "#177245"
+  },
+  "tokenColors": [
+    { "scope": "keyword", "settings": { "foreground": "#7A3E00" } }
+  ]
+}

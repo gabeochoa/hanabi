@@ -460,7 +460,8 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
                              layout->workspace.width, layout->workspace.height};
         if (const model::ShellLeaf* leaf =
                 shellFrame_.leaf_for_pane(app->fileDropHoverPane);
-            chat && leaf != nullptr && !leaf->group_selected)
+            !app->fileDropHoverTheme && chat && leaf != nullptr &&
+            !leaf->group_selected)
             target = RectangleType{static_cast<float>(leaf->rect.x),
                                    static_cast<float>(leaf->rect.y),
                                    static_cast<float>(leaf->rect.width),
@@ -483,6 +484,21 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
                         shell::draw_focus_ring(target, theme::radius::kWindowFrame);
                 })
                 .with_debug_name("file_drop_hover"));
+        if (app->fileDropHoverTheme)
+            div(ctx, mk(uiRoot, 2792),
+                ComponentConfig{}
+                    .with_label("Drop to import this theme")
+                    .with_size(ComponentSize{pixels(target.width), pixels(28)})
+                    .with_absolute_position()
+                    .with_translate(target.x, target.y + target.height * 0.5f - 14.0f)
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_primary())
+                    .with_font_size(theme::type::HEADING)
+                    .with_font_weight(afterhours::colors::FontWeight::SemiBold)
+                    .with_alignment(TextAlignment::Center)
+                    .with_roundness(0.0f)
+                    .with_render_layer(9)
+                    .with_debug_name("theme_drop_hover_label"));
     }
     render_message_menu(ctx, uiRoot, *app);
 }

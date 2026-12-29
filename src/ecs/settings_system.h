@@ -66,7 +66,7 @@
 #include "../native_extras.h"
 #include "../ui/font_system.h"
 #include "global_hotkey_apply.h"
-#include "theme_rotation_system.h"  // theme_rotation::restart (interval clock)
+#include "theme_choice.h"  // apply_theme_choice, and the rotation clock
 #include "scroll_keep.h"
 #include "sidebar_buckets.h"
 #include "ui_imports.h"
@@ -1316,6 +1316,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     static void reapply_imported(AppComponent& app) {
         auto& s = Settings::get();
+        theme::set_imported_themes(s.get_imported_themes());
         apply_accent(s.get_accent_choice());
         apply_highlight(s.get_highlight_choice());
         apply_theme(app, s.get_theme());
@@ -2310,21 +2311,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     }
 
     static void apply_theme(AppComponent& app, const std::string& value) {
-        app.themeChoice = value;
-        // "System" now tracks the real macOS appearance (macos_is_dark_mode,
-        // AppleInterfaceStyle) instead of always falling back to Dark — gap #16
-        // resolved. Light/Dark are explicit; System resolves live.
-        const theme::Look look = theme::look_for_choice(value, hanabi::os_is_dark_mode());
-        auto& s = Settings::get();
-        // Persist the CHOICE (light/dark/system) so System stays System across
-        // relaunch and re-resolves against the OS each launch.
-        // The setter asks for the coalesced save. Writing here too put
-        // the whole file back inside the click that picked the theme.
-        s.set_theme(value);
-        theme::set_look(look);
-        // Picking a theme by hand buys a WHOLE interval of it, rather than
-        // however many seconds were left on the rotation clock.
-        theme_rotation::restart();
+        apply_theme_choice(app, value);
     }
 
     // ── Custom colours (the theme editor) ───────────────────────────────────
@@ -2675,6 +2662,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     // the point of naming a palette is that it can be recognised.
     void render_palette_row(UIContext<InputAction>& ctx, Entity& parent,
                             AppComponent& app);
+    void render_theme_import_row(UIContext<InputAction>& ctx, Entity& parent,
+                                 AppComponent& app);
 
     void render_background_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app);
 
@@ -2690,6 +2679,12 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     static std::string current_palette(const AppComponent& app) {
         if (app.themeChoice == "system") return "System";
+        if (const std::string_view id =
+                hanabi::imported_themes::id_in_choice(app.themeChoice);
+            !id.empty())
+            if (const auto* t = hanabi::imported_themes::find(
+                    Settings::get().get_imported_themes(), id))
+                return t->name;
         const auto* p = hanabi::theme_presets::find(app.themeChoice);
         return p != nullptr ? p->label
                             : theme::mode() == theme::Mode::Light ? "Day" : "Night";

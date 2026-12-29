@@ -4743,10 +4743,26 @@ struct HandleSettingsFileCommand
         if (cmd.is_consumed()) return;
         const bool exp = cmd.is("export_settings");
         const bool theme = cmd.is("expect_theme");
-        if (!exp && !theme && !cmd.is("import_settings")) return;
+        const bool canvas = cmd.is("expect_theme_canvas");
+        if (!exp && !theme && !canvas && !cmd.is("import_settings")) return;
         if (!cmd.has_args(1)) {
             cmd.fail(std::string(exp ? "export_settings" : theme ? "expect_theme" : "import_settings") +
                      " requires one argument");
+            return;
+        }
+        if (canvas) {
+            // The resolved canvas, not the stored choice: a choice a
+            // relaunch couldn't resolve would still read back perfectly
+            // while the window wore Night.
+            const theme::Color c = theme::chrome_tokens().window_bg;
+            char hex[8];
+            std::snprintf(hex, sizeof(hex), "#%02X%02X%02X", c.r, c.g, c.b);
+            std::string want = cmd.arg(0);
+            for (char& ch : want) ch = static_cast<char>(std::toupper(ch));
+            if (want != hex)
+                cmd.fail(std::format("expect_theme_canvas: canvas is {}, wanted {}",
+                                     hex, want));
+            cmd.consume();
             return;
         }
         if (theme) {
@@ -5713,6 +5729,7 @@ struct HandleExpectMockCreateBornSensitiveCommand
 // before the first frame the way HANABI_DROP_TEST does. AppKit's own delivery
 // isn't this command's claim; tests/unit/test_file_drop_bridge.mm holds that.
 // drop_hover_at <x> <y> / drop_hover_clear: the drag hovering, and leaving.
+// theme_drop_hover_at is the same hover carrying a theme file alone.
 // drop_oversize_at <x> <y>: one text file a byte over the cap, written to a
 // temp directory because a multi-megabyte fixture doesn't belong in the repo.
 struct HandleFileDropCommands : afterhours::System<afterhours::testing::PendingE2ECommand> {
@@ -5726,13 +5743,19 @@ struct HandleFileDropCommands : afterhours::System<afterhours::testing::PendingE
         const bool drop = cmd.is("drop_files_at");
         const bool hover = cmd.is("drop_hover_at");
         const bool oversize = cmd.is("drop_oversize_at");
-        if (!drop && !hover && !oversize) return;
+        const bool themeHover = cmd.is("theme_drop_hover_at");
+        if (!drop && !hover && !oversize && !themeHover) return;
         if (!cmd.has_args(drop ? 3 : 2)) {
             cmd.fail("drop_files_at/drop_hover_at/drop_oversize_at require <x> <y> [path...]");
             return;
         }
         const float x = std::strtof(cmd.arg(0).c_str(), nullptr);
         const float y = std::strtof(cmd.arg(1).c_str(), nullptr);
+        if (themeHover) {
+            native_simulate_theme_drop_hover(x, y);
+            cmd.consume();
+            return;
+        }
         if (hover) {
             native_simulate_file_drop_hover(x, y, true);
             cmd.consume();

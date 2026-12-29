@@ -325,6 +325,7 @@ static void setup_app_state() {
         // The custom colour choices go on FIRST: set_mode re-layers them over
         // the palette it loads, so the first frame is already the user's
         // accent rather than the stock blue for a frame.
+        theme::set_imported_themes(Settings::get().get_imported_themes());
         theme::set_accent_choice(Settings::get().get_accent_choice());
         theme::set_highlight_choice(Settings::get().get_highlight_choice());
         const theme::Look look =

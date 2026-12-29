@@ -694,6 +694,7 @@ struct AppComponent : public afterhours::BaseComponent {
     // AppKit's hover each frame; the main pane draws the highlight).
     int fileDropHoverPane = -1;
     bool fileDropHoverSupported = true;
+    bool fileDropHoverTheme = false;
 
     // One-shot: open this thread in a new pane beside the focused one (an open
     // thread is just shown). Empty = nothing asked.
@@ -1785,6 +1786,10 @@ struct AppComponent : public afterhours::BaseComponent {
     // the selection band can be captured without a live drag. Empty normally.
     std::string selectDemo;
     std::string themeChoice = "dark";
+    // The last theme import or export's answer, for the Appearance row.
+    // A drop can land while Settings is closed, so the toast says it
+    // happened and this keeps the reason where the reader will look.
+    std::string themeImportNote;
     // NEW THREAD -- one surface, one path.
     //
     // There used to be two composers: this flag opened a modal sheet with its

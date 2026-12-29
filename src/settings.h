@@ -3,6 +3,7 @@
 #include <afterhours/src/singleton.h>
 
 #include "appearance_overrides.h"
+#include "core/imported_themes.h"
 #include "core/thread_settlement.h"
 #include "shortcuts.h"
 #include "message_index_limits.h"
@@ -244,9 +245,33 @@ struct Settings {
                    const std::string& right,
                    int focusedPane = 0);  // auto-persists
 
-    // Theme mode: "dark" (default) or "light".
+    // The app theme: a filed preset key, "system", or "imported:<id>"
+    // for a theme the reader brought with them.
     const std::string& get_theme() const;
     void set_theme(const std::string& mode);
+
+    // Imported themes (core/imported_themes.h), with the mapping report
+    // each one arrived with. Client-local like the theme itself, and they
+    // ride in a settings export, because a choice that names one means
+    // nothing on a Mac that hasn't got it.
+    const std::vector<hanabi::imported_themes::Theme>& get_imported_themes()
+        const;
+    struct ThemeImport {
+        std::string id;     // empty when nothing was imported
+        std::string name;
+        std::string error;  // a sentence fragment, for "Not imported: ..."
+        bool replaced = false;
+    };
+    // Read a VS Code or Hanabi theme file and keep it. A theme whose name
+    // matches one already here replaces it, since that's what reimporting
+    // a file you just edited means.
+    ThemeImport import_theme_file(const std::string& path);
+    bool remove_imported_theme(const std::string& id);
+    // One theme as a file another Hanabi can import: a filed preset by
+    // key, or an imported theme by its choice. Answers the path written,
+    // or an empty string when it couldn't be.
+    std::string export_theme_file(const std::string& dir,
+                                  const std::string& choice) const;
 
     // Appearance from the local .settings.json (appearance_overrides.h),
     // folded into this store rather than layered over it at draw time.
@@ -1120,6 +1145,7 @@ struct Settings {
     std::string workspaces_json_;
     std::string active_tab_;
     std::string theme_ = "dark";
+    std::vector<hanabi::imported_themes::Theme> imported_themes_;
     bool split_open_ = false;
     float split_ratio_ = 0.5f;
     int split_focused_pane_ = 0;

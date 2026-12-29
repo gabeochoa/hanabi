@@ -1,0 +1,46 @@
+{
+  // An invented editor theme, sparse the way real ones often are.
+  // It names no warning and no danger, so the import report has gaps
+  // to own, and its focus border is transparent on purpose.
+  "name": "Orchard Dusk",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#17141F",
+    "editor.foreground": "#EDE7F6",
+    "sideBar.background": "#201A2E",
+    "sideBar.foreground": "#CFC4E4",
+    "activityBar.background": "#1B1626",
+    "editorWidget.background": "#282038",
+    "editor.selectionBackground": "#6D4AC866",
+    "focusBorder": "#00000000",
+    "button.background": "#8B6FE8",
+    "textLink.foreground": "#B79CFF",
+    "descriptionForeground": "#A99BC0",
+    "terminal.ansiGreen": "#79DFA1",
+    "terminal.ansiBlue": "#7EB6FF",
+    "terminal.ansiMagenta": "#E29BE0",
+    "minimap.background": "#17141F",
+    "editorBracketHighlight.foreground1": "#FFD479",
+    "editorBracketHighlight.foreground2": "#79DFA1",
+    "diffEditor.insertedTextBackground": "#79DFA122",
+    "debugIcon.breakpointForeground": "#FF7A90",
+    "charts.blue": "#7EB6FF",
+  },
+  "tokenColors": [
+    { "scope": ["comment", "punctuation.definition.comment"],
+      "settings": { "foreground": "#8E81A8", "fontStyle": "italic" } },
+    { "scope": "keyword.control",
+      "settings": { "foreground": "#C4A2FF" } },
+    { "scope": "keyword",
+      "settings": { "foreground": "#FF9E64" } },
+    { "scope": "string",
+      "settings": { "foreground": "#A8E6A1" } },
+    { "scope": "entity.name.function",
+      "settings": { "foreground": "#7EB6FF" } },
+    { "scope": "constant.numeric",
+      "settings": { "foreground": "#FFD479" } }
+  ],
+  "semanticTokenColors": {
+    "variable.readonly": "#B79CFF"
+  }
+}

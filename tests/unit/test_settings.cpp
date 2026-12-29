@@ -1728,6 +1728,59 @@ static void test_message_index_size_round_trips() {
     load(R"({})");
 }
 
+// An imported theme round-trips with its report, a reimport replaces it,
+// and an export imports back. The choice names the theme rather than the
+// side it landed on, so a relaunch wears the theme itself.
+static void test_imported_themes_round_trip_with_their_report() {
+    std::printf("test_imported_themes_round_trip_with_their_report\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    { std::ofstream out(s.get_settings_path()); out << "{}"; }
+    CHECK(s.load_save_file());
+    const std::string fixture =
+        settings_sandbox().originalCwd +
+        "/tests/fixtures/themes/orchard-dusk-color-theme.json";
+    const auto done = s.import_theme_file(fixture);
+    CHECK(done.id == "orchard-dusk" && !done.replaced && done.error.empty());
+    s.set_theme(hanabi::imported_themes::choice_for(done.id));
+    CHECK(s.load_save_file());
+    CHECK(s.get_theme() == "imported:orchard-dusk");
+    CHECK(s.get_imported_themes().size() == 1);
+    if (s.get_imported_themes().size() == 1) {
+        const auto& t = s.get_imported_themes().front();
+        CHECK(hanabi::imported_themes::hex_of(t.slots[0].rgb) == "#17141F");
+        CHECK(t.mapped() == 9);
+        CHECK(t.not_carried.size() == 4);
+    }
+    const auto again = s.import_theme_file(fixture);
+    CHECK(again.replaced && s.get_imported_themes().size() == 1);
+    CHECK(s.import_theme_file(fixture + ".gone").id.empty());
+
+    const std::string dir = settings_sandbox().dir + "/out";
+    const std::string written = s.export_theme_file(dir, s.get_theme());
+    CHECK(written.ends_with("orchard-dusk.hanabi-theme.json"));
+    CHECK(s.remove_imported_theme("orchard-dusk"));
+    CHECK(s.get_imported_themes().empty());
+    CHECK(s.import_theme_file(written).id == "orchard-dusk");
+    // A filed preset exports too, and says its roles didn't travel.
+    const std::string preset = s.export_theme_file(dir, "dracula");
+    CHECK(preset.ends_with("dracula.hanabi-theme.json"));
+    CHECK(s.import_theme_file(preset).id == "dracula");
+    if (const auto* t = hanabi::imported_themes::find(s.get_imported_themes(),
+                                                      "dracula"))
+        CHECK(!t->not_carried.empty() &&
+              t->not_carried.front().find("filed surface roles") !=
+                  std::string::npos);
+    // A hand-edited half theme doesn't load half of itself.
+    s.write_save_file();
+    { std::ofstream out(s.get_settings_path());
+      out << R"({"imported_themes":[{"id":"half","name":"Half","slots":{"background":"#000000"}}]})"; }
+    CHECK(s.load_save_file());
+    CHECK(s.get_imported_themes().empty());
+    { std::ofstream out(s.get_settings_path()); out << "{}"; }
+    CHECK(s.load_save_file());
+}
+
 int main() {
     std::printf("=== test_settings ===\n");
     test_only_a_fresh_install_has_not_seen_the_welcome();
@@ -1776,6 +1829,7 @@ int main() {
     test_pane_zoom_switches_and_path_round_trip();
     test_a_burst_of_settings_changes_writes_the_file_once();
     test_message_index_size_round_trips();
+    test_imported_themes_round_trip_with_their_report();
     // Last: it writes five thousand entries and reloads the file, so anything
     // after it would be asserting against a settings file this test authored.
     test_last_read_is_bounded();

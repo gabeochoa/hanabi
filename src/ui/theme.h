@@ -32,6 +32,7 @@
 #include "color_math.h"
 #include "design_tokens.h"
 #include "font_system.h"
+#include "../core/imported_themes.h"
 #include "../core/theme_presets.h"
 #include <afterhours/src/drawing_helpers.h>
 
@@ -86,7 +87,10 @@ struct ThemeRoles {
 };
 
 struct ThemeDefinition {
-    const char* name = "";
+    // A string rather than a pointer into a table: an imported theme's
+    // name is minted at run time, and a pointer into a vector that later
+    // grows is how a palette would quietly become somebody else's.
+    std::string name;
     DeclaredColors colors;
     std::optional<ThemeRoles> roles;
     // Catalogued fills, where a theme names its own rather than taking the
@@ -346,7 +350,7 @@ inline ResolvedColors resolve(const ThemeDefinition& definition) {
 // went wrong. Where a call site knows its own ground it should composite
 // there instead (hairline_on(), row_hover_on() and friends).
 struct Tokens {
-    const char* name = "";
+    std::string name;
     ResolvedColors resolved;
 
     // Window chrome
@@ -513,6 +517,33 @@ inline ThemeDefinition definition_of(const hanabi::theme_presets::Preset& p) {
         optional_hex(p.accent_fill), optional_hex(p.danger_fill),
         optional_hex(p.on_accent)};
 }
+inline ThemeDefinition definition_of(const hanabi::imported_themes::Theme& t) {
+    const auto slot = [&](std::size_t i) {
+        return Rgb{t.slots[i].rgb[0], t.slots[i].rgb[1], t.slots[i].rgb[2]};
+    };
+    // No filed roles and no catalogued fills, so roles_for derives the
+    // rail, dock, field and every ink from the eleven. That derivation is
+    // also what holds an imported theme readable: an editor theme's text
+    // can sit well under 4.5:1 on its own canvas, and every ink here is
+    // corrected for the ground it actually draws on.
+    return ThemeDefinition{
+        hanabi::imported_themes::choice_for(t.id),
+        {slot(0), slot(1), slot(2), slot(3), slot(4), slot(5), slot(6),
+         slot(7), slot(8), slot(9), slot(10)},
+        std::nullopt, std::nullopt, std::nullopt, std::nullopt};
+}
+
+// The reader's imported themes, beside the filed ones. Function-local
+// state, the way definitions() below keeps its table, so no translation
+// unit can reach it before it's built.
+inline std::vector<ThemeDefinition>& imported_definitions() {
+    static std::vector<ThemeDefinition> all;
+    return all;
+}
+inline std::vector<Tokens>& tokens_cache() {
+    static std::vector<Tokens> cache;
+    return cache;
+}
 inline const std::vector<ThemeDefinition>& definitions() {
     static const std::vector<ThemeDefinition> all = [] {
         std::vector<ThemeDefinition> out;
@@ -525,18 +556,32 @@ inline const std::vector<ThemeDefinition>& definitions() {
 }  // namespace detail
 
 inline const ThemeDefinition& definition_for(std::string_view preset) {
+    for (const ThemeDefinition& d : detail::imported_definitions())
+        if (preset == d.name) return d;
     for (const ThemeDefinition& d : detail::definitions())
         if (preset == d.name) return d;
     return detail::definitions().front();
 }
+inline bool knows_theme(std::string_view preset) {
+    for (const ThemeDefinition& d : detail::imported_definitions())
+        if (preset == d.name) return true;
+    return hanabi::theme_presets::find(preset) != nullptr;
+}
+
+// Replace the imported set wholesale, the way the settings store holds it.
+// Wholesale rather than one at a time because the resolved palettes have to
+// go with it: a theme reimported after an edit keeps its name, and a cache
+// keyed by that name would serve the colours it had before the edit.
+inline void set_imported_themes(
+    const std::vector<hanabi::imported_themes::Theme>& themes);
 inline bool preset_is_dark(std::string_view preset) {
     return color::is_dark(definition_for(preset).colors.background);
 }
 inline const Tokens& tokens_for(std::string_view preset) {
     // Resolving runs binary searches, and a pane can ask every frame.
-    // The preset name inside each entry is the whole key, so nothing
-    // here can go stale.
-    static std::vector<Tokens> cache;
+    // The name inside each entry is the whole key, and set_imported_themes
+    // clears this whenever a name could mean new colours.
+    std::vector<Tokens>& cache = detail::tokens_cache();
     const ThemeDefinition& d = definition_for(preset);
     for (const Tokens& t : cache)
         if (t.name == d.name) return t;
@@ -687,6 +732,33 @@ inline void set_hue(Color& dst, Color hue) {
     dst = Color{hue.r, hue.g, hue.b, dst.a};
 }
 
+namespace detail {
+struct CustomEntry {
+    std::string preset;
+    std::string accent;
+    std::string find;
+    Tokens tokens;
+};
+inline std::vector<CustomEntry>& custom_cache() {
+    static std::vector<CustomEntry> cache;
+    return cache;
+}
+}  // namespace detail
+
+inline void set_imported_themes(
+    const std::vector<hanabi::imported_themes::Theme>& themes) {
+    detail::imported_definitions().clear();
+    for (const auto& theme : themes)
+        detail::imported_definitions().push_back(detail::definition_of(theme));
+    detail::tokens_cache().clear();
+    detail::custom_cache().clear();
+    // A remembered last-dark or last-light that no longer exists would
+    // send the rotation clock to the fallback anyway; saying so here
+    // keeps the memory honest about which theme it holds.
+    if (!knows_theme(g_last_dark)) g_last_dark = "dark";
+    if (!knows_theme(g_last_light)) g_last_light = "light";
+}
+
 // Re-layer the custom colours over the freshly-loaded palette. Called by
 // set_mode, so a theme switch never drops someone's accent.
 //
@@ -699,7 +771,8 @@ inline void set_hue(Color& dst, Color hue) {
 //
 // Resolving runs a few binary searches, and a pane scope can ask for it every
 // frame, so the answers are kept. The key is the whole input — mode, palette
-// and both choice keys — so an entry can't go stale, and a hit allocates
+// and both choice keys — and set_imported_themes clears it whenever a
+// palette name could mean new colours. A hit allocates
 // nothing.
 inline void apply_custom() {
     g_pane_draw_palette.reset();  // the tokens are about to move
@@ -707,15 +780,9 @@ inline void apply_custom() {
     if (accent == nullptr) {
         t = tokens_for(g_preset);
     } else {
-        struct Entry {
-            std::string preset;
-            std::string accent;
-            std::string find;
-            Tokens tokens;
-        };
-        static std::vector<Entry> cache;
-        const Entry* hit = nullptr;
-        for (const Entry& e : cache)
+        std::vector<detail::CustomEntry>& cache = detail::custom_cache();
+        const detail::CustomEntry* hit = nullptr;
+        for (const detail::CustomEntry& e : cache)
             if (e.preset == g_preset &&
                 e.accent == g_accent_choice && e.find == g_highlight_choice)
                 hit = &e;
@@ -741,7 +808,7 @@ inline void apply_custom() {
         // here, so this is a bound and not a policy anyone will feel.
         if (cache.size() >= 32) cache.clear();
         cache.push_back(
-            Entry{g_preset, g_accent_choice, g_highlight_choice, t});
+            detail::CustomEntry{g_preset, g_accent_choice, g_highlight_choice, t});
         if (!g_in_pane) g_chrome = t;
         return;
     }
@@ -788,7 +855,7 @@ class PaneScope {
           savedAccent_(g_accent_choice), savedTokens_(t),
           savedInPane_(g_in_pane), savedDiffers_(g_pane_palette_differs),
           savedDrawPalette_(g_pane_draw_palette),
-          wantedPalette_(!palette.empty() && hanabi::theme_presets::find(palette)
+          wantedPalette_(!palette.empty() && knows_theme(palette)
                              ? palette
                              : m == g_mode ? g_preset
                                            : std::string(m == Mode::Dark ? "dark" : "light")),

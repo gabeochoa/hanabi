@@ -79,7 +79,7 @@ inline FieldPalette palette_of(const theme::Tokens& tokens) {
     const auto& declared = tokens.resolved.declared;
     return {ro.canvas, ro.stripe, ro.tab_ink, ro.stamp,
             declared.highlight, declared.warning, declared.success, ro.user,
-            tokens.resolved.dark, tokens.name != nullptr ? tokens.name : ""};
+            tokens.resolved.dark, tokens.name};
 }
 inline FieldPalette active_palette() { return palette_of(theme::active_tokens()); }
 inline FieldPalette chrome_palette() { return palette_of(theme::chrome_tokens()); }

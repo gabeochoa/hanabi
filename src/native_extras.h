@@ -325,6 +325,9 @@ struct NativeDropHover {
     float y = 0.0f;
     bool supported = false;
     int count = 0;
+    // Every file in the drag is a theme by name, so letting go repaints
+    // the window rather than staging anything in a composer.
+    bool theme = false;
 };
 void native_file_drop_hover(NativeDropHover* out);
 // True once after the hover or the queue changes, so an idle frame loop wakes
@@ -338,6 +341,7 @@ bool native_file_drop_activity(void);
 void native_simulate_file_drop(const char* path);
 void native_simulate_file_drop_at(const char* path, float x, float y);
 void native_simulate_file_drop_hover(float x, float y, bool active);
+void native_simulate_theme_drop_hover(float x, float y);
 int native_pick_attachments(void);
 // ---- 6. Native file picker (NSOpenPanel) -----------------------------------
 //

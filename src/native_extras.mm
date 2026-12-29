@@ -44,6 +44,7 @@
 #include <utility>
 
 #include "api/attachments.h"
+#include "core/imported_themes.h"
 #include "ui/image_markup.h"
 #include "native_e2e_guard.h"
 #include "native_extras.h"
@@ -1999,6 +2000,13 @@ static std::string hanabi_image_file_from_pasteboard(NSPasteboard* board) {
     hover.supported = image || [urls count] == 0;
     for (NSURL* u in urls)
         if (hanabi_is_attachment_path([u path])) hover.supported = true;
+    hover.theme = [urls count] > 0;
+    for (NSURL* u in urls) {
+        const char* path = [[u path] fileSystemRepresentation];
+        if (path == nullptr || !hanabi::imported_themes::theme_filename(path))
+            hover.theme = false;
+    }
+    if (hover.theme) hover.supported = true;
     set_drop_hover(hover);
     return NSDragOperationCopy;
 }
@@ -2174,6 +2182,17 @@ void native_simulate_file_drop_hover(float x, float y, bool active) {
     hover.y = y;
     hover.supported = true;
     hover.count = active ? 1 : 0;
+    set_drop_hover(hover);
+}
+
+void native_simulate_theme_drop_hover(float x, float y) {
+    NativeDropHover hover;
+    hover.active = true;
+    hover.x = x;
+    hover.y = y;
+    hover.supported = true;
+    hover.count = 1;
+    hover.theme = true;
     set_drop_hover(hover);
 }
 
