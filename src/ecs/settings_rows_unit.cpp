@@ -8,6 +8,12 @@
 
 #include "settings_system.h"
 
+#include <filesystem>
+#include <fstream>
+#include <map>
+
+#include "../core/bundled_licenses.h"
+
 namespace ecs {
 
 void SettingsSystem::row_name_with(UIContext<InputAction>& ctx, Entity& parent, int id,
@@ -1129,6 +1135,114 @@ void SettingsSystem::render_restore_views_row(UIContext<InputAction>& ctx, Entit
         if (Settings::get().saved_views_mut().restore_defaults() > 0)
             Settings::get().save_views();
     }
+}
+
+
+// ── About, and the licenses behind it ───────────────────────────────────
+//
+// About used to hold a version and an admission. The entries below send
+// the reader somewhere real in every case: the welcome tour is the tab
+// Help already opens, privacy says what this app does rather than
+// linking a policy page that doesn't exist, and the licenses pane reads
+// its notices out of the copy of the app that's running.
+
+void SettingsSystem::render_welcome_tour_row(UIContext<InputAction>& ctx,
+                                             Entity& parent, AppComponent& app) {
+    row_name(ctx, parent, 896, "Welcome tour", "settings_welcome_tour_label");
+    if (action_button(ctx, parent, 897, "Show welcome", "settings_welcome_tour")) {
+        app.requestOpenTab = model::surface_tab_id(model::Surface::Welcome);
+        app.requestOpenTabKeep = true;
+    }
+    help_line(ctx, parent, 898,
+              "The five first-launch cards, in a tab of their own.",
+              "settings_welcome_tour_help");
+}
+
+void SettingsSystem::render_privacy_row(UIContext<InputAction>& ctx,
+                                        Entity& parent, AppComponent& app) {
+    row_name(ctx, parent, 900, "Privacy", "settings_privacy_label");
+    readout_line(ctx, parent, 901, "No usage telemetry",
+                 "settings_privacy_value", false);
+    help_line(ctx, parent, 902,
+              "Conversations go to the backend you configured, and account "
+              "sync sends only the choices you moved here. There's no policy "
+              "page to link, because there's no service of Hanabi's collecting "
+              "anything; Permissions says what macOS has allowed.",
+              "settings_privacy_help");
+    if (action_button(ctx, parent, 903, "Permissions", "settings_privacy_permissions"))
+        select_pane(app, cat::Pane::Permissions);
+}
+
+void SettingsSystem::render_licenses_entry_row(UIContext<InputAction>& ctx,
+                                               Entity& parent, AppComponent& app) {
+    row_name(ctx, parent, 905, "Open-source licenses",
+             "settings_licenses_label");
+    readout_line(ctx, parent, 906,
+                 std::to_string(hanabi::licenses::carried_count(
+                     hanabi::licenses::tls_compiled())) +
+                     " components in this build",
+                 "settings_licenses_value", false);
+    help_line(ctx, parent, 907,
+              "The libraries compiled in, the fonts and icons bundled beside "
+              "them, and each notice in full. Libraries the repository vendors "
+              "for its own tests aren't listed, because they aren't in the app.",
+              "settings_licenses_help");
+    if (action_button(ctx, parent, 908, "View licenses", "settings_licenses_open"))
+        select_pane(app, cat::Pane::Licenses);
+}
+
+void SettingsSystem::render_license_row(UIContext<InputAction>& ctx,
+                                        Entity& parent, AppComponent& app,
+                                        std::string_view component) {
+    (void)app;
+    const hanabi::licenses::Component* found = hanabi::licenses::find(component);
+    if (found == nullptr) return;
+    const hanabi::licenses::Component& c = *found;
+    const int base = 20000 + rowCatalogAt_ * 10;
+    const std::string dbg = std::string("settings_license_") + c.id;
+    row_name(ctx, parent, base, c.name, dbg + "_label");
+    readout_line(ctx, parent, base + 1, c.license, dbg + "_license", false);
+
+    // The row answers for this copy of the app. A build without TLS
+    // carries no OpenSSL, and a bundle that lost a font shouldn't credit
+    // itself with shipping it.
+    std::string detail = c.role;
+    if (std::string_view(c.copyright).size() > 0)
+        detail = std::string(c.copyright) + ". " + detail;
+    if (c.carried == hanabi::licenses::Carried::TlsOnly &&
+        !hanabi::licenses::tls_compiled())
+        detail += " Not in this build: it was made without TLS.";
+    if (std::string_view(c.resource).size() > 0) {
+        static std::map<std::string, bool> present;
+        const auto [at, fresh] = present.try_emplace(c.resource, false);
+        if (fresh)
+            at->second = std::filesystem::exists(
+                afterhours::files::get_resource_path("", c.resource));
+        if (!at->second) detail += " This copy of the app hasn't got the file.";
+    }
+    help_line(ctx, parent, base + 2, detail, dbg + "_help");
+    if (std::string_view(c.notice).empty()) return;
+
+    const bool open = openNotice_ == c.id;
+    if (action_button(ctx, parent, base + 3, open ? "Hide notice" : "Notice",
+                      dbg + "_notice_button"))
+        openNotice_ = open ? std::string() : std::string(c.id);
+    if (openNotice_ != c.id) return;
+
+    // Read once per component and kept: the Apache text is eleven
+    // kilobytes, and the pane redraws every frame it's open.
+    static std::map<std::string, std::string> notices;
+    const auto kept = notices.find(c.id);
+    if (kept == notices.end()) {
+        std::ifstream in(afterhours::files::get_resource_path("licenses", c.notice));
+        std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+        if (text.empty())
+            text = std::string("This copy of the app hasn't got licenses/") +
+                   c.notice + ". The row above still says which license applies.";
+        notices.emplace(c.id, std::move(text));
+    }
+    readout_line(ctx, parent, base + 4, notices.at(c.id), dbg + "_notice", false);
 }
 
 }  // namespace ecs

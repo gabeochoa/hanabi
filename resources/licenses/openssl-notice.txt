@@ -1,0 +1,5 @@
+OpenSSL
+
+Apache License 2.0. Hanabi links OpenSSL only in a build made with TLS; a build without it says so beside this entry and carries no OpenSSL code.
+
+Packaging copies the exact LICENSE.txt from the OpenSSL installation the build linked into Contents/Resources/licenses/OpenSSL.txt, next to this file, together with the libssl and libcrypto dynamic libraries in Contents/Frameworks. That copied file is the authoritative text for the copy you have, because it came with the libraries themselves.

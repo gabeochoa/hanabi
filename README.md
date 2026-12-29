@@ -119,4 +119,8 @@ injection the mock understands.
 
 ## License
 
-MIT. Third-party libraries under `vendor/` keep their own licenses.
+MIT. Everything a build carries keeps its own license, and Settings >
+Open-source licenses lists it with each notice in full -- the libraries
+compiled in and the fonts and icons bundled beside them, not the test
+libraries the repository vendors and the app never compiles. The notices
+themselves live in `resources/licenses/`, so they travel inside the app.

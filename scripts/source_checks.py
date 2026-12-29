@@ -32,6 +32,7 @@ CHECKS = [
     "scripts/attachment_route_gate.py", "scripts/check_build_graph.py", "scripts/check_layers.py",
     "scripts/check_e2e_sources.py", "scripts/check_build_switches.py",
     "scripts/check_header_state.py", "scripts/check_text_raster.py",
+    "scripts/check_bundled_licenses.py",
 ]
 
 
@@ -73,6 +74,7 @@ def main(argv):
         ["python3", "scripts/check_header_state.py", "--selftest"],
         ["python3", "scripts/check_text_raster.py", "--selftest"],
         ["python3", "scripts/check_layers.py", "--selftest"],
+        ["python3", "scripts/check_bundled_licenses.py", "--selftest"],
         # The icon ink table must match the committed atlas
         # (afterhours_gaps.md #114).
         ["python3", "scripts/gen_icon_ink.py", "--check"],

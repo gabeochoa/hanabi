@@ -88,6 +88,12 @@ key DOWN
 wait_frames 4
 expect_text "Hanabi 0.2.0"
 
+# The licenses pane sits with About, before Sync.
+key DOWN
+wait_frames 4
+expect_text "In the app"
+expect_text "Sokol"
+
 key DOWN
 wait_frames 4
 expect_text "Move to another Mac"
