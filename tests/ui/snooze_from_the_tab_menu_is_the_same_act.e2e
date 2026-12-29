@@ -13,7 +13,7 @@ expect_text "Snooze"
 click_ui tab_menu_snooze
 wait_frames 6
 expect_text "Tomorrow Morning — tomorrow, 8:00 AM"
-click_ui tab_menu_snooze_tomorrow_8am
+click_ui tab_menu_snooze_tomorrow_morning
 wait_frames 12
 assert_ui tab_t9 hidden=false
 expect_open t2

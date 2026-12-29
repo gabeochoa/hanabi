@@ -260,8 +260,17 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
         Settings::get().get_thread_colours()
             ? hanabi::session_theme::parse(Settings::get().get_session_theme(s.id))
             : hanabi::session_theme::Choice{};
+    // A thread trouble woke before its snooze ran out says so, while the
+    // trouble still holds. The glyph already says what the trouble is;
+    // this is the part nothing else on the row can tell the reader.
+    const bool wokeEarly = snooze_standing(app, s.id, &s).woke_early();
+    const float wokeW =
+        wokeEarly ? std::ceil(theme::text_px("Woke early", theme::type::SM)) +
+                        kAhTextInset + 6.0f
+                  : 0.0f;
     float trailing = model::row_marks_trailing_width(
-        marks, ageW, !threadTheme.accent.empty(), unread > 0);
+                         marks, ageW, !threadTheme.accent.empty(), unread > 0) +
+                     wokeW;
     // Title wins at narrow widths: trailing marks drop before the
     // title falls under a readable floor.
     const float contentW = panelW - 8.0f - 4.0f - 8.0f;
@@ -329,6 +338,21 @@ afterhours::EntityID SidebarSystem::render_chat_row(UIContext<InputAction>& ctx,
             unread > 0 ? afterhours::colors::FontWeight::Bold
                        : afterhours::colors::FontWeight::Regular);
         div(ctx, titleEp, cfg);
+    }
+    if (marksFit && wokeEarly) {
+        auto woke = div(ctx, mk(row.ent(), 96),
+            ComponentConfig{}
+                .with_label("Woke early")
+                .with_size(ComponentSize{pixels(wokeW), pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_ignore_pointer_events()
+                .with_debug_name("row_woke_early_" + s.id));
+        hanabi::a11y::set_name(
+            woke.ent(), "Woke early: this thread needed you before its snooze ran out");
     }
     bool bellClicked = false;
     if (marksFit && !threadTheme.accent.empty()) {

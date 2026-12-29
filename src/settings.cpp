@@ -363,6 +363,21 @@ bool Settings::load_save_file_from_disk() {
         }
         only_ungrouped_ = j.value("only_ungrouped", false);
         icon_set_ = j.value("icon_set", std::string("normal")) == "faces" ? "faces" : "normal";
+        snooze_presets_ = hanabi::snooze_choices::defaults();
+        if (j.contains("snooze_presets") && j["snooze_presets"].is_array()) {
+            snooze_presets_.clear();
+            for (const auto& e : j["snooze_presets"]) {
+                if (!e.is_object()) continue;
+                const std::string name = e.value("name", std::string());
+                const std::string when = e.value("when", std::string());
+                // The pane's rules, so a hand-edited file cannot put a
+                // ninth preset or an unreadable rule in the menu.
+                if (hanabi::snooze_choices::refusal(name, when, snooze_presets_)
+                        .empty())
+                    snooze_presets_ =
+                        hanabi::snooze_choices::saved(snooze_presets_, name, when);
+            }
+        }
         templates_.clear();
         if (j.contains("composer_templates") && j["composer_templates"].is_array())
             for (const auto& e : j["composer_templates"]) {
@@ -640,6 +655,28 @@ bool Settings::load_save_file_from_disk() {
                 if (!r.empty()) thread_settlement_[k] = r;
             }
         }
+        snooze_indefinite_.clear();
+        if (j.contains("snooze_indefinite") &&
+            j["snooze_indefinite"].is_object()) {
+            for (const auto& [k, v] : j["snooze_indefinite"].items())
+                if (!k.empty() && v.is_number_integer() &&
+                    v.get<std::int64_t>() > 0)
+                    snooze_indefinite_[k] = v.get<std::int64_t>();
+        }
+        snooze_wakes_.clear();
+        if (j.contains("snooze_wakes") && j["snooze_wakes"].is_object()) {
+            for (const auto& [k, v] : j["snooze_wakes"].items()) {
+                if (!v.is_object() || k.empty()) continue;
+                hanabi::snooze_wake::ObservedWake r;
+                r.snoozed_at = v.value("snoozed_at", std::int64_t{0});
+                r.trouble = hanabi::snooze_wake::trouble_of_name(
+                    v.value("trouble", std::string()));
+                r.woke_at_ms = v.value("woke_at_ms", std::int64_t{0});
+                if (r.snoozed_at > 0 && r.woke_at_ms > 0 &&
+                    r.trouble != hanabi::snooze_wake::Trouble::None)
+                    snooze_wakes_[k] = r;
+            }
+        }
         muted_ids_.clear();
         muted_set_.clear();
         if (j.contains("muted") && j["muted"].is_array()) {
@@ -864,6 +901,19 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
             if (!one.empty()) records[id] = std::move(one);
         }
         j["thread_settlement"] = std::move(records);
+    }
+    {
+        auto arr = nlohmann::json::array();
+        for (const auto& p : snooze_presets_)
+            arr.push_back({{"name", p.name}, {"when", p.when}});
+        j["snooze_presets"] = std::move(arr);
+        j["snooze_indefinite"] = snooze_indefinite_;
+        nlohmann::json wakes = nlohmann::json::object();
+        for (const auto& [id, r] : snooze_wakes_)
+            wakes[id] = {{"snoozed_at", r.snoozed_at},
+                         {"trouble", hanabi::snooze_wake::trouble_name(r.trouble)},
+                         {"woke_at_ms", r.woke_at_ms}};
+        j["snooze_wakes"] = std::move(wakes);
     }
     j["notification_sound"] = notification_sound_;
     j["show_timestamps"] = show_timestamps_;
@@ -2028,6 +2078,69 @@ const hanabi::settlement::Inputs& Settings::settlement_inputs(
         settlement_cache_revision_ = settlement_revision_;
     }
     return settlement_cache_;
+}
+
+const std::vector<hanabi::snooze_choices::Preset>&
+Settings::get_snooze_presets() const {
+    return snooze_presets_;
+}
+std::string Settings::save_snooze_preset(std::string_view name,
+                                         std::string_view when,
+                                         std::string_view replacing) {
+    const std::string why =
+        hanabi::snooze_choices::refusal(name, when, snooze_presets_, replacing);
+    if (!why.empty()) return why;
+    snooze_presets_ =
+        hanabi::snooze_choices::saved(snooze_presets_, name, when, replacing);
+    request_save();
+    return {};
+}
+void Settings::remove_snooze_preset(std::string_view name) {
+    const auto before = snooze_presets_.size();
+    std::erase_if(snooze_presets_,
+                  [&](const auto& p) { return p.name == name; });
+    if (snooze_presets_.size() != before) request_save();
+}
+void Settings::restore_snooze_presets() {
+    snooze_presets_ = hanabi::snooze_choices::defaults();
+    request_save();
+}
+const std::map<std::string, std::int64_t>&
+Settings::get_snooze_indefinite() const {
+    return snooze_indefinite_;
+}
+void Settings::set_snooze_indefinite(const std::string& id,
+                                     std::optional<std::int64_t> snoozed_at) {
+    if (id.empty()) return;
+    if (snoozed_at && *snoozed_at > 0) {
+        if (const auto it = snooze_indefinite_.find(id);
+            it != snooze_indefinite_.end() && it->second == *snoozed_at)
+            return;
+        snooze_indefinite_[id] = *snoozed_at;
+    } else if (snooze_indefinite_.erase(id) == 0) {
+        return;
+    }
+    request_save();
+}
+std::optional<hanabi::snooze_wake::ObservedWake> Settings::snooze_wake_record(
+    const std::string& id) const {
+    const auto it = snooze_wakes_.find(id);
+    return it == snooze_wakes_.end()
+               ? std::nullopt
+               : std::optional<hanabi::snooze_wake::ObservedWake>{it->second};
+}
+void Settings::record_snooze_wake(const std::string& id,
+                                  hanabi::snooze_wake::ObservedWake record) {
+    if (id.empty() || record.trouble == hanabi::snooze_wake::Trouble::None)
+        return;
+    if (const auto it = snooze_wakes_.find(id);
+        it != snooze_wakes_.end() && it->second == record)
+        return;
+    snooze_wakes_[id] = record;
+    request_save();
+}
+void Settings::clear_snooze_wake(const std::string& id) {
+    if (snooze_wakes_.erase(id) != 0) request_save();
 }
 
 const std::vector<std::string>& Settings::get_row_order(

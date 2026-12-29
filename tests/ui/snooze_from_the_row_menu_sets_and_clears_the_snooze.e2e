@@ -16,7 +16,7 @@ expect_text "In 1 Hour — 1:00 PM"
 expect_text "In 3 Hours — 3:00 PM"
 expect_text "This Evening — 5:00 PM"
 expect_text "Tomorrow Morning — tomorrow, 8:00 AM"
-click_ui row_menu_snooze_one_hour
+click_ui row_menu_snooze_in_1_hour
 wait_frames 12
 click_text "Snoozed" under=sidebar
 wait_frames 8
@@ -24,7 +24,7 @@ expect_text "SKU backfill — my name for it"
 right_click_ui chat_row_id_t6
 wait_frames 8
 expect_text "Snoozed until 1:00 PM"
-expect_no_ui row_menu_snooze_one_hour
+expect_no_ui row_menu_snooze_in_1_hour
 click_ui row_menu_snooze
 wait_frames 12
 click_text "Home" under=sidebar

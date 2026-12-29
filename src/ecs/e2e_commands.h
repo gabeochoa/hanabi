@@ -5974,6 +5974,13 @@ struct HandleMockWebArchiveCommand
             cmd.consume();
             return;
         }
+        if (cmd.is("mock_session_trouble")) {
+            if (!cmd.has_args(2))
+                return cmd.fail("mock_session_trouble <id> <asking|waiting|blocked|failed|clear>");
+            api::MockClient::mock_server_trouble(cmd.arg(0), cmd.arg(1));
+            cmd.consume();
+            return;
+        }
         if (!cmd.is("mock_web_archive")) return;
         if (!cmd.has_args(2)) {
             cmd.fail("mock_web_archive requires <id> <on|off>");
@@ -7271,6 +7278,48 @@ struct HandleExpectSettlementCommand
     }
 };
 
+// expect_snooze <id> <none|timed|indefinite|due|message|settled|
+// asking|waiting|blocked|failed>: how a snooze holds a thread, or what
+// ended it. The lists say where the thread landed; this says why, which
+// is the half a row back in Needs you cannot tell a trouble wake from a
+// message by.
+struct HandleExpectSnoozeCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_snooze")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_snooze requires <session id> <standing>");
+            return;
+        }
+        const ecs::AppComponent* app = app_component();
+        std::string got = "unknown";
+        if (app != nullptr) {
+            const auto standing = ecs::snooze_standing(*app, cmd.arg(0));
+            using hanabi::snooze_wake::State;
+            if (!standing.present) got = "none";
+            else if (standing.parked())
+                got = standing.until ? "timed" : "indefinite";
+            else if (standing.verdict.state == State::Due) got = "due";
+            else if (standing.verdict.state == State::Message) got = "message";
+            else if (standing.verdict.state == State::Settled) got = "settled";
+            else
+                got = hanabi::snooze_wake::trouble_name(standing.verdict.trouble);
+        }
+        if (got == cmd.arg(1)) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("expect_snooze: '{}' is {}, expected {}",
+                             cmd.arg(0), got, cmd.arg(1)));
+    }
+};
+
 struct HandleExpectCachedCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity& e,
@@ -7855,6 +7904,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleTabKeepFlashCommands>());
     sm.register_update_system(std::make_unique<HandleExpectStarredCommand>());
     sm.register_update_system(std::make_unique<HandleExpectSettlementCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectSnoozeCommand>());
     sm.register_update_system(std::make_unique<HandleExpectLinkOpenedCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMessageMenuLinkCommand>());
     sm.register_update_system(std::make_unique<HandleExpectHaltCommand>());

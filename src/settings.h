@@ -27,6 +27,8 @@
 
 #include "ui/saved_views_codec.h"
 #include "ui/composer_templates.h"
+#include "ecs/snooze_wake.h"
+#include "ui/snooze_choices.h"
 
 // Minimal persisted settings: window geometry, theme mode, and the open-tab
 // set (session ids + which one is active) so a launch restores exactly where
@@ -679,6 +681,32 @@ struct Settings {
     // switch for them would be a control over nothing.
     const hanabi::settlement::Inputs& settlement_inputs(std::int64_t now) const;
 
+    // The snooze presets the reader defined (ui/snooze_choices.h), on this
+    // device. A file that never named them gets the ones Hanabi shipped
+    // with; a file that named an empty list meant it.
+    const std::vector<hanabi::snooze_choices::Preset>&
+    get_snooze_presets() const;
+    std::string save_snooze_preset(std::string_view name,
+                                   std::string_view when,
+                                   std::string_view replacing = {});
+    void remove_snooze_preset(std::string_view name);
+    void restore_snooze_presets();
+    // Snoozes with no wake time, by thread, with the stamp they were made
+    // at. This Mac only, and the menus say so: on the server row a missing
+    // wake time already means "clear", so sending one would unsnooze the
+    // thread rather than park it.
+    const std::map<std::string, std::int64_t>& get_snooze_indefinite() const;
+    void set_snooze_indefinite(const std::string& id,
+                               std::optional<std::int64_t> snoozed_at);
+    // Trouble transitions this Mac watched wake a snoozed thread
+    // (ecs/snooze_wake.h). Kept so a restart does not park the thread
+    // again, and dropped when the reader snoozes or unsnoozes it.
+    std::optional<hanabi::snooze_wake::ObservedWake> snooze_wake_record(
+        const std::string& id) const;
+    void record_snooze_wake(const std::string& id,
+                            hanabi::snooze_wake::ObservedWake record);
+    void clear_snooze_wake(const std::string& id);
+
     // Manual sidebar row order, per folder key: the ids the user has arranged,
     // in the order they left them (see ecs::model::apply_row_order for what a
     // manual order means). Machine-local like mute — it says how THIS list
@@ -1221,6 +1249,10 @@ struct Settings {
     std::uint64_t settlement_revision_ = 0;
     mutable hanabi::settlement::Inputs settlement_cache_;
     mutable std::uint64_t settlement_cache_revision_ = ~std::uint64_t{0};
+    std::vector<hanabi::snooze_choices::Preset> snooze_presets_ =
+        hanabi::snooze_choices::defaults();
+    std::map<std::string, std::int64_t> snooze_indefinite_;
+    std::map<std::string, hanabi::snooze_wake::ObservedWake> snooze_wakes_;
     // Membership indexes over the two vectors above. The vectors stay the
     // source of truth because they carry ORDER and are what round-trips
     // through JSON; these only answer is_starred / is_muted, which

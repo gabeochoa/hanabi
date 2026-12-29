@@ -1,0 +1,23 @@
+# A client that cannot address the web app (the mock's inbox knob off = a
+# journal server with no configured web companion) still offers Snooze,
+# because the snooze with no wake time is this Mac's own. The timed rows
+# refuse the mouse and nothing is posted.
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_MOCK_INBOX_GET=off HANABI_WIN_W=1100 HANABI_WIN_H=1200
+require_thread t2
+wait_frames 12
+right_click_ui chat_row_id_t6
+wait_frames 8
+click_ui row_menu_snooze
+wait_frames 6
+expect_text "Indefinitely — this Mac only"
+click_ui row_menu_snooze_in_1_hour
+wait_frames 8
+expect_snooze t6 none
+click_ui row_menu_snooze_indefinite
+wait_frames 12
+expect_snooze t6 indefinite
+right_click_ui tab_active
+wait_frames 8
+expect_text "Snooze"
+key ESCAPE

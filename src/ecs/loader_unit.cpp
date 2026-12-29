@@ -206,6 +206,10 @@ void LoaderSystem::drive_snooze_custom(AppComponent& app) {
     g.now_unix_sec = capture_clock::inbox_now();
     const auto settled = hanabi::snooze_custom::settle(pending, r, g);
     if (settled.verdict == hanabi::snooze_custom::Verdict::Set) {
+        // A timed snooze replaces this Mac's own, the way a menu pick does.
+        Settings::get().set_snooze_indefinite(settled.session_id, std::nullopt);
+        Settings::get().clear_snooze_wake(settled.session_id);
+        app.snoozeSeen.erase(settled.session_id);
         hanabi::inbox_sync::SnoozeRequest set;
         set.session_id = settled.session_id;
         set.until = settled.until_unix_sec;

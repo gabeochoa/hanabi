@@ -1590,6 +1590,7 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
     std::uint64_t railRevision_ = 0;
     bool railShowAuto_ = false;
     hanabi::settlement::Inputs railSettlement_;
+    std::set<std::string> railSnoozed_;
     rail::Scroll railScroll_;
     RectangleType railViewRect_{};
     rail::Hover railHover_;

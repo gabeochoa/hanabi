@@ -581,12 +581,17 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         const bool mutedNow = summary != nullptr && summary->muted;
         add(mutedNow ? "Unmute" : "Mute", "tab_menu_mute", Mute, false, false,
             mutedNow ? "unmute" : "mute");
-        if (owner && owner->supports_inbox_state()) {
-            const auto snoozed = app.snooze_of(keepId);
+        {
+            // The same standing the row menu reads, wake rules included:
+            // a tab used to go on calling a thread snoozed after the row
+            // beside it had woken it.
             items.push_back(hanabi::snooze_menu::to_menu_item<hanabi::surface::MenuItem, hanabi::surface::MenuLeaf>(hanabi::snooze_menu::item(
-                snoozed ? std::optional<std::int64_t>(snoozed->snoozed_until) : std::nullopt,
+                snooze_standing(app, keepId, summary).held(),
+                Settings::get().get_snooze_presets(),
                 capture_clock::inbox_now(), "tab_menu_snooze",
-                !app.snooze_available() || app.snooze_busy(keepId),
+                !(owner && owner->supports_inbox_state()) ||
+                    !app.snooze_available(),
+                app.snooze_busy(keepId),
                 hanabi::native_snooze_prompt::available())));
             actions.push_back(Snooze);
         }
@@ -715,14 +720,7 @@ void TabBarSystem::render_tab_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 app.requestToggleMute = keepId;
                 break;
             case Snooze:
-                if (pickedAction == hanabi::snooze_menu::kCustomId) {
-                    app.requestSnoozeCustom = keepId;
-                } else if (const auto pick = hanabi::snooze_menu::parse(pickedAction)) {
-                    hanabi::inbox_sync::SnoozeRequest req;
-                    req.session_id = keepId;
-                    req.until = pick->until;
-                    app.inbox.request = req;
-                }
+                apply_snooze_action(app, keepId, pickedAction);
                 break;
             case Archive:
                 app.requestToggleArchive = keepId;

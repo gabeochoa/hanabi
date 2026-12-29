@@ -1,0 +1,44 @@
+# Trouble ends a snooze early. This thread is snoozed on the server until
+# one o'clock and its clocks sit before the snooze, so neither the due rule
+# nor a message can earn this pass: only the catalog row moving to asking
+# can. Opening it shows what it was asking about, and clearing the trouble
+# doesn't park it again.
+#
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":[],"active_tab":"","theme":"dark","session_grouping":"status"}
+# env: HANABI_ASK_DEMO=approval HANABI_MOCK_SNOOZES=t2:1781528400:1781524740 HANABI_MOCK_ROW_CLOCKS=t2:1781524700000 HANABI_WIN_W=1100 HANABI_WIN_H=1200
+wait_frames 20
+expect_snooze t2 timed
+click_text "Snoozed" under=sidebar
+wait_frames 8
+expect_text "needs a decision before it can go on"
+click_text "Home" under=sidebar
+wait_frames 8
+expect_no_ui chat_row_id_t2
+
+# The next catalog row carries a pending approval, and nothing else about
+# it moves.
+mock_session_trouble t2 asking
+refresh_list
+wait_frames 20
+expect_snooze t2 asking
+expect_text "needs a decision before it can go on"
+assert_ui row_woke_early_t2 hidden=false
+expect_text "Woke early"
+
+# The ask itself is there when the thread opens.
+click_ui chat_row_id_t2
+wait_frames 20
+expect_text "The agent needs approval"
+
+# The wake is kept, and answering the approval doesn't put the thread
+# back to sleep.
+reload_settings
+wait_frames 8
+expect_snooze t2 asking
+click_ui ask_decline
+wait_frames 20
+mock_session_trouble t2 clear
+refresh_list
+wait_frames 20
+expect_snooze t2 asking
+expect_no_ui row_woke_early_t2

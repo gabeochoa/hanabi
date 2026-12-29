@@ -516,6 +516,210 @@ void SettingsSystem::render_memory_files_row(UIContext<InputAction>& ctx, Entity
     }
 }
 
+// Snooze options (ui/snooze_choices.h): the reader's presets, each with
+// Edit and Delete, then a name and a time and Save. The time is typed in
+// the words the custom snooze prompt already takes, and a refused Save
+// says why under the fields and keeps what was typed. Everything sits in
+// one container, because a catalog row owns eight element ids and an
+// editor needs more than that.
+void SettingsSystem::render_snooze_presets_row(UIContext<InputAction>& ctx,
+                                               Entity& parent,
+                                               AppComponent& app) {
+    row_name(ctx, parent, row_element_id(), "Snooze options",
+             "settings_snooze_label");
+    auto box = div(ctx, mk(parent, row_element_id(1)),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(content_w()), children()})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("settings_snooze_editor"));
+    Entity& host = box.ent();
+    anchor_control(host);
+    const auto& presets = Settings::get().get_snooze_presets();
+    if (presets.empty())
+        div(ctx, mk(host, 1),
+            ComponentConfig{}
+                .with_label("No presets. Add one below.")
+                .with_size(ComponentSize{pixels(content_w()), pixels(22)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_faint())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_snooze_empty"));
+    std::string removeName;
+    for (std::size_t i = 0; i < presets.size(); ++i) {
+        const auto& preset = presets[i];
+        const std::string name = hanabi::snooze_choices::slug(preset.name);
+        auto row = div(ctx, mk(host, 10 + static_cast<int>(i)),
+            ComponentConfig{}
+                .with_size(ComponentSize{
+                    pixels(content_w()),
+                    pixels(hanabi::control::kComfortableHitTarget)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("settings_snooze_row_" + name));
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_label(preset.name + "  \xc2\xb7  " + preset.when)
+                .with_size(ComponentSize{
+                    pixels(std::max(50.0f, content_w() - 170.0f)), pixels(22)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name("settings_snooze_" + name));
+        auto edit = button(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_label("Edit")
+                .with_size(ComponentSize{pixels(64), pixels(24)})
+                .with_margin(Margin{.right = pixels(6)})
+                .with_custom_background(theme::over_opacity(
+                    theme::text_primary(), card_color(), 0.08))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::DESIGN_BUTTON)
+                .with_font_weight(afterhours::colors::FontWeight::Medium)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("settings_snooze_edit_" + name));
+        if (edit) {
+            app.snoozeNameDraft = preset.name;
+            app.snoozeWhenDraft = preset.when;
+            app.snoozeNotice.clear();
+            editingSnooze_ = preset.name;
+        }
+        auto remove = button(ctx, mk(row.ent(), 3),
+            ComponentConfig{}
+                .with_label("Delete")
+                .with_size(ComponentSize{pixels(76), pixels(24)})
+                .with_transparent_bg()
+                .with_border(theme::border_raised(), pixels(1.0f))
+                .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::SM)
+                .with_corner_radius(6.0f)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_debug_name("settings_snooze_remove_" + name));
+        if (remove) removeName = preset.name;
+    }
+    if (!removeName.empty()) {
+        Settings::get().remove_snooze_preset(removeName);
+        if (editingSnooze_ == removeName) editingSnooze_.clear();
+    }
+    const auto caption = [&](int id, const char* words, const char* dbg) {
+        div(ctx, mk(host, id),
+            ComponentConfig{}
+                .with_label(words)
+                .with_size(ComponentSize{pixels(content_w()), pixels(18)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::SM)
+                .with_alignment(TextAlignment::Left)
+                .with_roundness(0.0f)
+                .with_debug_name(dbg));
+    };
+    auto fieldChrome = [&] {
+        auto c = hanabi::surface::field(content_w(), 11, 28.0f);
+        c.with_border(theme::border_raised(), pixels(1.0f));
+        return c;
+    };
+    caption(30, "Name", "settings_snooze_name_caption");
+    auto nameField = hanabi::ui::edged_text_input(
+        ctx, mk(host, 31), app.snoozeNameDraft, fieldChrome(),
+        "settings_snooze_name", theme::type::MD);
+    hanabi::a11y::set_name(nameField.ent(), "Snooze preset name");
+    caption(32, "When", "settings_snooze_when_caption");
+    auto whenField = hanabi::ui::edged_text_input(
+        ctx, mk(host, 33), app.snoozeWhenDraft, fieldChrome(),
+        "settings_snooze_when", theme::type::MD);
+    hanabi::a11y::set_name(whenField.ent(), "Snooze preset time");
+    auto buttons = div(ctx, mk(host, 34),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(content_w()), pixels(32)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("settings_snooze_buttons"));
+    auto save = button(ctx, mk(buttons.ent(), 1),
+        ComponentConfig{}
+            .with_label(editingSnooze_.empty() ? "Save preset"
+                                               : "Save changes")
+            .with_size(ComponentSize{pixels(130), pixels(24)})
+            .with_margin(Margin{.right = pixels(8)})
+            .with_custom_background(theme::accent())
+            .with_custom_text_color(theme::Color{255, 255, 255, 255})
+            .with_font_size(theme::type::SM)
+            .with_corner_radius(6.0f)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_debug_name("settings_snooze_save"));
+    if (save) {
+        app.snoozeNotice = Settings::get().save_snooze_preset(
+            app.snoozeNameDraft, app.snoozeWhenDraft, editingSnooze_);
+        if (app.snoozeNotice.empty()) {
+            editingSnooze_.clear();
+            app.snoozeNameDraft.clear();
+            app.snoozeWhenDraft.clear();
+        }
+    }
+    auto restore = button(ctx, mk(buttons.ent(), 2),
+        ComponentConfig{}
+            .with_label("Restore defaults")
+            .with_size(ComponentSize{pixels(150), pixels(24)})
+            .with_transparent_bg()
+            .with_border(theme::border_raised(), pixels(1.0f))
+            .with_custom_hover_bg(theme::hover_over(theme::panel_bg_2()))
+            .with_custom_text_color(theme::text_primary())
+            .with_font_size(theme::type::SM)
+            .with_corner_radius(6.0f)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_debug_name("settings_snooze_restore"));
+    if (restore) {
+        Settings::get().restore_snooze_presets();
+        editingSnooze_.clear();
+        app.snoozeNameDraft.clear();
+        app.snoozeWhenDraft.clear();
+        app.snoozeNotice.clear();
+    }
+    div(ctx, mk(host, 35),
+        ComponentConfig{}
+            .with_label(app.snoozeNotice.empty()
+                            ? std::string("Up to eight. Try in 2h, today 5pm "
+                                          "or monday 9am.")
+                            : app.snoozeNotice)
+            .with_size(ComponentSize{pixels(content_w()), pixels(18)})
+            .with_transparent_bg()
+            .with_custom_text_color(app.snoozeNotice.empty()
+                                        ? theme::text_faint()
+                                        : theme::destructive())
+            .with_font_size(theme::type::SM)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f)
+            .with_debug_name("settings_snooze_note"));
+    div(ctx, mk(host, 36),
+        ComponentConfig{}
+            .with_label("Indefinite snoozes stay on this Mac. Trouble wakes "
+                        "a thread early.")
+            .with_size(ComponentSize{pixels(content_w()), pixels(18)})
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_faint())
+            .with_font_size(theme::type::SM)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f)
+            .with_debug_name("settings_snooze_local_note"));
+}
+
 void SettingsSystem::render_templates_row(UIContext<InputAction>& ctx, Entity& parent,
                           AppComponent& app) {
     row_name(ctx, parent, 610, "Templates", "settings_templates_label");

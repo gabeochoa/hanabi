@@ -9,7 +9,7 @@ right_click_ui chat_row_id_t6
 wait_frames 8
 click_ui row_menu_snooze
 wait_frames 6
-click_ui row_menu_snooze_one_hour
+click_ui row_menu_snooze_in_1_hour
 wait_frames 20
 expect_text_drawn "Snooze refused: too many snoozes" within=60
 right_click_ui chat_row_id_t6
@@ -18,7 +18,7 @@ expect_text "Snooze"
 expect_no_text "Snoozed until"
 click_ui row_menu_snooze
 wait_frames 6
-click_ui row_menu_snooze_one_hour
+click_ui row_menu_snooze_in_1_hour
 wait_frames 20
 click_text "Snoozed" under=sidebar
 wait_frames 8

@@ -12,10 +12,11 @@ wait_frames 8
 click_ui settings_chip_plan
 wait_frames 6
 reload_settings
-click_ui settings_nav_sidebar
+click_ui settings_search
+wait_frames 4
+type "pin on pinned"
 wait_frames 8
-hover_ui settings_pane_scroll
-scroll_wheel 0 -8
+click_ui settings_result_0
 wait_frames 8
 click_ui settings_mark_pin
 wait_frames 6

@@ -160,6 +160,20 @@ class MockClient : public Client {
         std::lock_guard<std::mutex> lk(overlay_mu());
         server_state()[id] = st;
     }
+    // Trouble as the server would next list it (mock_session_trouble, an
+    // e2e hook: a question parked, a run blocked or failed). Only the
+    // row's state moves. Its clocks stay where they were, because a
+    // question parking mid-run does not always move them, and a fixture
+    // that advanced them would let the message rule earn the pass.
+    static std::map<std::string, std::string>& server_trouble() {
+        static std::map<std::string, std::string> m;
+        return m;
+    }
+    static void mock_server_trouble(const std::string& id,
+                                    const std::string& trouble) {
+        std::lock_guard<std::mutex> lk(overlay_mu());
+        server_trouble()[id] = trouble;
+    }
     static std::map<std::string, bool>& server_archive() {
         static std::map<std::string, bool> m;
         return m;
@@ -577,6 +591,24 @@ class MockClient : public Client {
                     s.server_archived_at_ms = a->second ? 1781600000000 : 0;
             for (auto& s : out)
                 if (const auto w = server_state().find(s.id); w != server_state().end()) s.state = w->second;
+            for (auto& s : out) {
+                const auto t = server_trouble().find(s.id);
+                if (t == server_trouble().end()) continue;
+                if (t->second == "asking") {
+                    s.asking = true;
+                } else if (t->second == "clear") {
+                    s.asking = false;
+                    s.tag = ThreadTag::None;
+                    s.state = ThreadState::Working;
+                } else {
+                    s.asking = false;
+                    s.state = ThreadState::Attention;
+                    s.tag = t->second == "failed"    ? ThreadTag::Failed
+                            : t->second == "blocked" ? ThreadTag::Blocked
+                                                     : ThreadTag::Waiting;
+                }
+                s.status = t->second;
+            }
         }
         // Newest first, but pinned (starred) rise to the top within order.
         std::sort(out.begin(), out.end(),
