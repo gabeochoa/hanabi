@@ -7,6 +7,7 @@
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
 #include "settings_system.h"
+#include "../ui/machine_theme.h"
 
 namespace ecs {
 
@@ -780,6 +781,253 @@ void SettingsSystem::render_palette_row(UIContext<InputAction>& ctx, Entity& par
     }
     if (const int stepped = activated_index(cur, n); stepped >= 0)
         apply_theme(app, entries[static_cast<size_t>(stepped)].key);
+}
+
+// A theme per machine, assigned on this Mac.
+//
+// The rows are the machines this client actually knows: the ones
+// announcing themselves, the ones threads are attached to, and the ones
+// already themed. A box that's asleep today keeps its row, because its
+// assignment would otherwise be a choice nobody could reach to undo.
+// Opening the roster here matters too -- without it a fresh launch
+// would offer only the machines the catalog happened to mention, and
+// the reader would have to open a composer chip before Settings told
+// the truth.
+void SettingsSystem::render_machine_themes_row(UIContext<InputAction>& ctx,
+                                               Entity& parent,
+                                               AppComponent& app) {
+    namespace mt = hanabi::machine_theme;
+    row_name(ctx, parent, row_element_id(), "Machine themes",
+             "settings_machine_themes");
+    if (!app.nodeRosterLoaded && !app.nodeRosterFuture.valid() && app.client) {
+        std::shared_ptr<api::Client> c = app.client;
+        app.nodeRosterFuture = std::async(
+            std::launch::async, [c] { return c->list_nodes(); });
+    }
+    if (!machineNamesSeen_ || machineCatalogAt_ != app.sessionCatalogRevision ||
+        machineRosterAt_ != app.nodeRosterRevision) {
+        machineNamesSeen_ = true;
+        machineCatalogAt_ = app.sessionCatalogRevision;
+        machineRosterAt_ = app.nodeRosterRevision;
+        machineNames_.clear();
+        const auto add = [&](const std::string& m) {
+            if (m.empty()) return;
+            for (const std::string& have : machineNames_)
+                if (have == m) return;
+            machineNames_.push_back(m);
+        };
+        for (const auto& node : app.nodeRoster) add(node.id);
+        for (const auto& row : app.sessions)
+            for (const std::string& m : row.attached_nodes) add(m);
+        for (const Pane& pane : app.panes)
+            if (pane.openSession)
+                for (const std::string& m : pane.openSession->attached_nodes)
+                    add(m);
+    }
+    const std::vector<std::string> machines =
+        mt::known(machineNames_, Settings::get().get_machine_themes());
+    auto host = div(ctx, mk(parent, row_element_id(1)),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(content_w()), children()})
+            .with_flex_direction(FlexDirection::Column)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("settings_machine_themes_list"));
+    if (machines.empty()) {
+        help_line(ctx, host.ent(), 1,
+                  app.nodeRosterFuture.valid()
+                      ? "Looking for your machines\xe2\x80\xa6"
+                      : "No machine is announcing itself, and no thread is attached to one.",
+                  "settings_machine_themes_empty");
+        return;
+    }
+    const auto paint = [](std::uint32_t v) {
+        return theme::Color{static_cast<unsigned char>(v >> 16),
+                            static_cast<unsigned char>(v >> 8),
+                            static_cast<unsigned char>(v), 255};
+    };
+    for (std::size_t i = 0; i < machines.size(); ++i) {
+        const std::string& machine = machines[i];
+        const std::string stored = Settings::get().get_machine_theme(machine);
+        const std::string dbg = "settings_machine_" + machine;
+        const bool open = openPicker_ == dbg;
+        auto row = div(ctx, mk(host.ent(), 10 + static_cast<int>(i) * 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()),
+                                         pixels(hanabi::control::kComfortableHitTarget)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_row"));
+        // The palette's canvas and stripe, so an assigned box is
+        // recognisable before its theme's name is read.
+        theme::Color ground = card_color();
+        theme::Color stripe = theme::border();
+        if (const auto* preset = hanabi::theme_presets::find(
+                mt::palette_key(hanabi::session_theme::parse(stored)))) {
+            ground = paint(preset->roles[0]);
+            stripe = paint(preset->roles[6]);
+        }
+        div(ctx, mk(row.ent(), 1),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(28), pixels(19)})
+                .with_margin(Margin{.right = pixels(10)})
+                .with_custom_background(ground)
+                .with_border(theme::border(), pixels(1.0f))
+                .with_corner_radius(6.0f)
+                .with_on_draw_fg([stripe, themed = !stored.empty()](
+                                     RectangleType rc) {
+                    if (!themed) return;
+                    afterhours::draw_circle_v(
+                        {rc.x + rc.width * 0.5f, rc.y + rc.height * 0.5f},
+                        4.0f, stripe);
+                })
+                .with_debug_name(dbg + "_swatch"));
+        constexpr float kPickerW = 168.0f;
+        div(ctx, mk(row.ent(), 2),
+            ComponentConfig{}
+                .with_label(machine)
+                .with_size(ComponentSize{
+                    pixels(std::max(60.0f, content_w() - 38.0f - kPickerW)),
+                    pixels(22)})
+                .with_transparent_bg()
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::MD)
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_name"));
+        auto btn = button(ctx, mk(row.ent(), 3),
+            ComponentConfig{}
+                .with_label(mt::label_for(stored))
+                .with_size(ComponentSize{pixels(kPickerW), pixels(26)})
+                .with_custom_background(theme::over_opacity(
+                    theme::text_primary(), card_color(), 0.08))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::MD)
+                .with_alignment(TextAlignment::Center)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_on_draw_fg([](RectangleType rc) {
+                    const float u = hanabi::viewport::px(1.0f);
+                    const float cx = rc.x + rc.width - 14.0f * u;
+                    const float cy = rc.y + rc.height * 0.5f;
+                    const theme::Color c = theme::text_secondary();
+                    afterhours::draw_line_ex(afterhours::vec2{cx - 4*u, cy - 2*u},
+                                             afterhours::vec2{cx, cy + 2*u}, 1.4f*u, c);
+                    afterhours::draw_line_ex(afterhours::vec2{cx, cy + 2*u},
+                                             afterhours::vec2{cx + 4*u, cy - 2*u}, 1.4f*u, c);
+                })
+                .with_corner_radius(6.0f)
+                .with_debug_name(dbg + "_picker"));
+        hanabi::a11y::set_name(btn.ent(),
+                               machine + ", " + mt::label_for(stored));
+        if (i == 0) anchor_control(btn.ent());
+        if (btn) openPicker_ = open ? std::string() : dbg;
+        if (!open || btn) continue;
+        // The same chips the app theme offers, each in its own colours,
+        // with the app theme itself first -- that's what clearing an
+        // assignment means, and naming it so keeps a reader from
+        // hunting for a separate Remove.
+        struct Entry { std::string key, label; theme::Color ground, ink; };
+        std::vector<Entry> entries{{"", "App theme", theme::panel_bg_2(),
+                                    theme::text_primary()}};
+        for (const auto& preset : hanabi::theme_presets::kPresets)
+            entries.push_back({preset.key, preset.label,
+                               paint(preset.roles[0]), paint(preset.roles[3])});
+        constexpr float kGap = 6.0f;
+        const int perRow =
+            std::clamp(static_cast<int>(content_w() / 118.0f), 2, 4);
+        const float segW = (content_w() - kGap * static_cast<float>(perRow - 1)) /
+                           static_cast<float>(perRow);
+        const std::string current =
+            mt::palette_key(hanabi::session_theme::parse(stored));
+        auto grid = div(ctx, mk(host.ent(), 11 + static_cast<int>(i) * 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()), children()})
+                .with_margin(Margin{.top = pixels(4), .bottom = pixels(8)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_themes"));
+        for (int rowIdx = 0;
+             rowIdx * perRow < static_cast<int>(entries.size()); ++rowIdx) {
+            auto line = div(ctx, mk(grid.ent(), rowIdx + 1),
+                ComponentConfig{}
+                    .with_size(ComponentSize{pixels(content_w()), pixels(kThemeRowH)})
+                    .with_margin(Margin{.top = pixels(rowIdx == 0 ? 0.0f : kGap)})
+                    .with_flex_direction(FlexDirection::Row)
+                    .with_flex_wrap(FlexWrap::NoWrap)
+                    .with_align_items(AlignItems::Center)
+                    .with_transparent_bg()
+                    .with_roundness(0.0f)
+                    .with_debug_name(dbg + "_themes_" + std::to_string(rowIdx)));
+            for (int j = 0; j < perRow; ++j) {
+                const int at = rowIdx * perRow + j;
+                if (at >= static_cast<int>(entries.size())) break;
+                const Entry& e = entries[static_cast<std::size_t>(at)];
+                const bool sel = e.key == current;
+                auto chip = button(ctx, mk(line.ent(), j + 1),
+                    ComponentConfig{}
+                        .with_label(e.label)
+                        .with_size(ComponentSize{pixels(segW), pixels(kSegBtnH)})
+                        .with_margin(Margin{.right = pixels(j == perRow - 1 ? 0.0f : kGap)})
+                        .with_custom_background(e.ground)
+                        .with_custom_hover_bg(theme::hover_over(e.ground))
+                        .with_custom_text_color(e.ink)
+                        .with_font_size(theme::type::SM)
+                        .with_alignment(TextAlignment::Center)
+                        .with_text_overflow(TextOverflow::Ellipsis)
+                        .with_justify_content(JustifyContent::Center)
+                        .with_align_items(AlignItems::Center)
+                        .with_cursor(afterhours::ui::CursorType::Pointer)
+                        .with_click_activation(ClickActivationMode::Press)
+                        .with_border(sel ? theme::button_primary() : theme::border(),
+                                     pixels(sel ? 2.0f : 1.0f))
+                        .with_corner_radius(6.0f)
+                        .with_debug_name(dbg + "_theme_" +
+                                         (e.key.empty() ? std::string("app") : e.key)));
+                if (chip) {
+                    Settings::get().set_machine_theme(
+                        machine,
+                        e.key.empty()
+                            ? std::string()
+                            : hanabi::session_theme::serialize(
+                                  hanabi::session_theme::apply_pick(
+                                      hanabi::session_theme::Choice{}, e.key)));
+                    openPicker_.clear();
+                }
+            }
+        }
+    }
+    help_line(ctx, parent, row_element_id(2),
+              "Threads on a themed machine open in its theme. A theme you gave a thread itself still wins, and the assignment stays on this Mac.",
+              "settings_machine_themes_help");
+}
+
+void SettingsSystem::render_machine_mark_row(UIContext<InputAction>& ctx,
+                                             Entity& parent, AppComponent& app) {
+    (void)app;
+    namespace mt = hanabi::machine_theme;
+    row_name(ctx, parent, row_element_id(), "Machine in the pane header",
+             "settings_machine_mark_label");
+    const mt::Mark mark = mt::mark_from_key(Settings::get().get_machine_mark());
+    real_segmented(ctx, parent, row_element_id(1), {"Pill", "Swatch", "Off"},
+                   mark == mt::Mark::Swatch ? 1 : mark == mt::Mark::Off ? 2 : 0,
+                   "settings_machine_mark",
+                   [](int i) {
+                       Settings::get().set_machine_mark(
+                           i == 1 ? "swatch" : i == 2 ? "off" : "pill");
+                   },
+                   {"pill", "swatch", "off"});
 }
 
 void SettingsSystem::render_background_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app) {

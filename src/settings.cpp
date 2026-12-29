@@ -4,6 +4,7 @@
 #include "ui/settings_transfer.h"
 #include "ui/font_plan.h"
 #include "ui/transcript_display.h"
+#include "ui/machine_theme.h"
 #include "text_zoom.h"
 #include "line_spacing.h"
 #include "util/acknowledged.h"
@@ -596,6 +597,21 @@ bool Settings::load_save_file_from_disk() {
             for (const auto& [k, v] : j["session_theme"].items())
                 if (v.is_string() && !v.get<std::string>().empty()) session_theme_[k] = v.get<std::string>();
         }
+        machine_theme_.clear();
+        if (j.contains("machine_theme") && j["machine_theme"].is_object()) {
+            for (const auto& [k, v] : j["machine_theme"].items()) {
+                if (k.empty() || !v.is_string()) continue;
+                // An assignment naming a palette this build doesn't file
+                // is dropped here, where the reader can still reassign
+                // the box, rather than carried as a row nothing paints.
+                std::string choice =
+                    hanabi::machine_theme::sanitized(v.get<std::string>());
+                if (!choice.empty()) machine_theme_[k] = std::move(choice);
+            }
+        }
+        machine_mark_ = hanabi::machine_theme::mark_key(
+            hanabi::machine_theme::mark_from_key(
+                j.value("machine_mark", machine_mark_)));
         thread_colours_ = j.value("thread_colours", thread_colours_);
         sound_override_.clear();
         if (j.contains("sound_override") && j["sound_override"].is_object()) {
@@ -929,6 +945,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["deliveries_open_by_default"] = deliveries_open_by_default_;
     if (transcript_width_chosen_) j["transcript_width_choice"] = transcript_width_;
     j["theme_rotate_secs"] = theme_rotate_secs_;
+    j["machine_mark"] = machine_mark_;
     j["show_finished_subagents"] = show_finished_subagents_;
     j["subagent_sidebar_open"] = subagent_sidebar_open_;
     j["show_date_dividers"] = show_date_dividers_;
@@ -1010,7 +1027,8 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
             bytes.reserve(bytes.size() +
                           (archived_.size() + last_read_.size() +
                            read_seq_.size() + row_order_.size() +
-                           session_theme_.size() + sound_override_.size() +
+                           session_theme_.size() + machine_theme_.size() +
+                           sound_override_.size() +
                            starred_turns_.size() + tool_fold_.size()) *
                                   48 +
                               256);
@@ -1055,6 +1073,10 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
             json_map(bytes, "read_seq", read_seq_, number);
             json_map(bytes, "row_order", row_order_, words);
             json_map(bytes, "session_theme", session_theme_,
+                     [](std::string& text, const std::string& v) {
+                         json_string(text, v);
+                     });
+            json_map(bytes, "machine_theme", machine_theme_,
                      [](std::string& text, const std::string& v) {
                          json_string(text, v);
                      });
@@ -2268,6 +2290,35 @@ void Settings::set_session_theme(const std::string& id, const std::string& choic
         if (it != session_theme_.end() && it->second == choice) return;
         session_theme_[id] = choice;
     }
+    request_save();
+}
+const std::map<std::string, std::string>& Settings::get_machine_themes() const {
+    return machine_theme_;
+}
+const std::string& Settings::get_machine_theme(const std::string& machine) const {
+    static const std::string kNone;
+    auto it = machine_theme_.find(machine);
+    return it == machine_theme_.end() ? kNone : it->second;
+}
+void Settings::set_machine_theme(const std::string& machine,
+                                 const std::string& choice) {
+    if (machine.empty()) return;
+    const std::string clean = hanabi::machine_theme::sanitized(choice);
+    if (clean.empty()) {
+        if (machine_theme_.erase(machine) == 0) return;
+    } else {
+        auto it = machine_theme_.find(machine);
+        if (it != machine_theme_.end() && it->second == clean) return;
+        machine_theme_[machine] = clean;
+    }
+    request_save();
+}
+const std::string& Settings::get_machine_mark() const { return machine_mark_; }
+void Settings::set_machine_mark(const std::string& choice) {
+    const std::string clean = hanabi::machine_theme::mark_key(
+        hanabi::machine_theme::mark_from_key(choice));
+    if (clean == machine_mark_) return;
+    machine_mark_ = clean;
     request_save();
 }
 bool Settings::get_thread_colours() const { return thread_colours_; }

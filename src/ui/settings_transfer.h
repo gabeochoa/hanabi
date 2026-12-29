@@ -103,6 +103,8 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "cache_cap_bytes",
     "thread_colours",
     "session_theme",
+    "machine_theme",
+    "machine_mark",
     "background",
     "background_dim",
     "compress_runs",

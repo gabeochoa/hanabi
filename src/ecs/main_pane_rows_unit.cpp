@@ -19,7 +19,7 @@ void MainPaneSystem::render_transcript(UIContext<InputAction>& ctx, Entity& pare
                        AppComponent& app, Pane& pane, float paneW,
                        float paneH) {
     hanabi::link_globe::ensure_registered();
-    const theme::PaneScope paneTheme = pane_theme_scope(pane.selectedId);
+    const theme::PaneScope paneTheme = pane_theme_scope(app, pane.selectedId);
     const PaneBuildScope building(pane);
     // No zoom scope here. One used to wrap the whole function, which
     // meant 90% prose also shrank the pane header, the banners, the

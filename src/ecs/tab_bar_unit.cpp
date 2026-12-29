@@ -346,7 +346,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
         const std::string& shown =
             app.panes[static_cast<std::size_t>(app.clamp_pane(paneIndex))]
                 .selectedId;
-        const theme::PaneScope paneTheme = thread_scope(shown);
+        const theme::PaneScope paneTheme = thread_scope(app, shown);
 
         // Strip background. The colour is taken here, under the
         // pane's scope, because a draw closure runs after the scope
@@ -1142,7 +1142,7 @@ void TabBarSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float) {
             // pane's and not the app's, and it's resolved here for the
             // same reason the rail is: the closure draws later.
             const auto stripeInk = stripe_ink(
-                tab.sessionId, tab_ground(shownInPane, hovered, bg));
+                app, tab.sessionId, tab_ground(shownInPane, hovered, bg));
             note_join(run.group,
                       RectangleType{tabX + tab_colors::kRasterGrow,
                                     ownY + tab_colors::kRasterGrow,

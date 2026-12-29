@@ -775,6 +775,17 @@ struct Settings {
     const std::vector<std::string>& starred_turns(const std::string& session_id) const;
     const std::string& get_session_theme(const std::string& id) const;
     void set_session_theme(const std::string& id, const std::string& choice);
+    // A theme per machine, assigned here and nowhere else
+    // (ui/machine_theme.h says how it layers over the app theme and under
+    // a thread's own). Keyed by the node id the backend reports, since
+    // that's the only name a machine has in this client.
+    const std::map<std::string, std::string>& get_machine_themes() const;
+    const std::string& get_machine_theme(const std::string& machine) const;
+    void set_machine_theme(const std::string& machine, const std::string& choice);
+    // "pill" (the default), "swatch" or "off": how a pane header says
+    // which machine a thread is running on.
+    const std::string& get_machine_mark() const;
+    void set_machine_mark(const std::string& choice);
     bool get_thread_colours() const;
     void set_thread_colours(bool on);
     int get_sound_override(const std::string& id) const;
@@ -1255,6 +1266,8 @@ struct Settings {
     std::map<std::string, int> tool_fold_;
     std::map<std::string, int> sound_override_;
     std::map<std::string, std::string> session_theme_;
+    std::map<std::string, std::string> machine_theme_;
+    std::string machine_mark_ = "pill";
     // The last appearance value seen from outside this store, per key.
     // Bookkeeping for apply_appearance_file, not a preference anybody sets.
     std::map<std::string, std::string> appearance_file_applied_;

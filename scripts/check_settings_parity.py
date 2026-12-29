@@ -177,6 +177,8 @@ CLASS = {
     "mark_subagent_total": ("settings", "mark_subagent_total"),
     "mark_working_subagents": ("settings", "mark_working_subagents"),
     "thread_colours": ("settings", "thread_colours"),
+    "machine_theme": ("settings", "machine_themes"),
+    "machine_mark": ("settings", "machine_mark"),
     "station_layout": ("settings", "station_layout"),
     "backend_endpoint": ("settings", "endpoint"),
     "apply_mode": ("settings", "apply_mode"),

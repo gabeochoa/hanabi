@@ -1241,6 +1241,49 @@ static void test_an_unchanged_settings_file_cannot_undo_the_app() {
     CHECK(s.get_session_theme("t-layout").empty());
 }
 
+static void test_a_theme_per_machine_round_trips() {
+    std::printf("test_a_theme_per_machine_round_trips\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    CHECK(s.get_machine_themes().empty());
+    CHECK(s.get_machine_mark() == "pill");
+    s.set_machine_theme("linux-box", "dracula+dark");
+    s.set_machine_theme("shared-mac.local", "solarized-light+light");
+    s.set_machine_mark("swatch");
+    s.load_save_file();
+    CHECK(s.get_machine_theme("linux-box") == "dracula+dark");
+    CHECK(s.get_machine_theme("shared-mac.local") == "solarized-light+light");
+    CHECK(s.get_machine_mark() == "swatch");
+    // Clearing one box leaves the other, and an unknown palette never
+    // lands at all.
+    s.set_machine_theme("linux-box", "");
+    s.set_machine_theme("box-7f3a", "no-such-theme");
+    s.set_machine_mark("artwork");
+    s.load_save_file();
+    CHECK(s.get_machine_theme("linux-box").empty());
+    CHECK(s.get_machine_theme("box-7f3a").empty());
+    CHECK(s.get_machine_theme("shared-mac.local") == "solarized-light+light");
+    CHECK(s.get_machine_mark() == "pill");
+    // A file written by a build that filed more presets: the row it
+    // can't paint goes, the rest stays.
+    s.write_save_file();
+    {
+        std::ifstream in(s.get_settings_path());
+        std::string text((std::istreambuf_iterator<char>(in)),
+                         std::istreambuf_iterator<char>());
+        const std::size_t at = text.find("\"machine_theme\": {");
+        CHECK(at != std::string::npos);
+        text.insert(text.find('\n', at) + 1,
+                    "    \"retired-box\": \"gone-forever+dark\",\n");
+        std::ofstream out(s.get_settings_path(), std::ios::trunc);
+        out << text;
+    }
+    s.load_save_file();
+    CHECK(s.get_machine_theme("retired-box").empty());
+    CHECK(s.get_machine_theme("shared-mac.local") == "solarized-light+light");
+    s.set_machine_theme("shared-mac.local", "");
+}
+
 static void test_preview_tabs_round_trips() {
     std::printf("test_preview_tabs_round_trips\n");
     isolate_settings();
@@ -1739,6 +1782,7 @@ int main() {
     test_transcript_width_default_and_choice();
     test_visual_migration_moves_old_defaults_once();
     test_confirm_quit_round_trips();
+    test_a_theme_per_machine_round_trips();
     test_preview_tabs_round_trips();
     test_row_marks_round_trip_and_the_age_inherits_timestamps();
     test_spotlight_indexing_round_trips();

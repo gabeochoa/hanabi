@@ -338,7 +338,7 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
 
     if (!chat) {
         const auto& ws = layout->workspace;
-        shell_card(ctx, uiRoot, 2100,
+        shell_card(ctx, uiRoot, *app, 2100,
                    RectangleType{ws.x, ws.y, ws.width, ws.height},
                    layout->tabStripHeight, false, false);
     }

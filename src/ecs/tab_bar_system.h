@@ -58,6 +58,7 @@
 #include "../ui/read_cursor.h"
 #include "../ui/secondary_surface.h"
 #include "../ui/session_theme.h"
+#include "thread_look.h"
 #include "../ui/status_mark.h"
 #include "../ui/title_emoji.h"
 #include "../ui/transcript_copy.h"
@@ -156,10 +157,11 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
 
     // One thread's own palette, for a strip or a stripe drawn while
     // another pane's is up.
-    static theme::PaneScope thread_scope(const std::string& id) {
+    static theme::PaneScope thread_scope(const AppComponent& app,
+                                         const std::string& id) {
         const hanabi::session_theme::Resolved look =
             hanabi::session_theme::resolve(
-                hanabi::session_theme::parse(Settings::get().get_session_theme(id)),
+                thread_look::choice_for(app, id),
                 theme::chrome_tokens().resolved.dark == false,
                 // The app's accent from the store, since the live one may
                 // already be another pane's.
@@ -174,10 +176,14 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
     // own tab and rail, and a foreign rail is the one place it can vanish.
     // Both colours arrive resolved because the closure that draws them
     // runs after every pane scope has ended.
-    static std::optional<theme::Color> stripe_ink(const std::string& id,
+    static std::optional<theme::Color> stripe_ink(const AppComponent& app,
+                                                  const std::string& id,
                                                   theme::Color ground) {
-        if (Settings::get().get_session_theme(id).empty()) return std::nullopt;
-        const theme::PaneScope own = thread_scope(id);
+        // A machine's theme stripes the tab too. That's most of the point
+        // of assigning one: the strip says where work runs before you
+        // open anything.
+        if (thread_look::choice_for(app, id).inherits()) return std::nullopt;
+        const theme::PaneScope own = thread_scope(app, id);
         return tab_colors::stripe_on(theme::roles().stripe, ground);
     }
     // What a tab is standing on, for the ink above: its own fill when it

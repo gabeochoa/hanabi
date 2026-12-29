@@ -123,6 +123,7 @@
 #include "../a11y_bridge.h"
 #include "catalog_board_data.h"
 #include "components.h"
+#include "thread_look.h"
 #include "sidebar_buckets.h"
 #include "../menu_catalog.h"
 #include "../menubar.h"
@@ -4743,6 +4744,44 @@ struct HandleSettingsFileCommand
         if (cmd.is_consumed()) return;
         const bool exp = cmd.is("export_settings");
         const bool theme = cmd.is("expect_theme");
+        // expect_machine_theme <machine> <choice|-> reads the stored
+        // assignment; expect_thread_look <id> <palette|-> reads what
+        // the pane and tab actually resolved, which is the half a
+        // settings write alone can't prove.
+        if (cmd.is("expect_machine_theme") || cmd.is("expect_thread_look") ||
+            cmd.is("expect_machine_mark")) {
+            if (cmd.is("expect_machine_mark")) {
+                if (!cmd.has_args(1) ||
+                    Settings::get().get_machine_mark() != cmd.arg(0))
+                    cmd.fail(std::format("expect_machine_mark: mark is '{}'",
+                                         Settings::get().get_machine_mark()));
+                cmd.consume();
+                return;
+            }
+            if (!cmd.has_args(2)) {
+                cmd.fail("expect_machine_theme/expect_thread_look require two arguments");
+                return;
+            }
+            const std::string want = cmd.arg(1) == "-" ? std::string() : cmd.arg(1);
+            std::string have;
+            if (cmd.is("expect_machine_theme")) {
+                have = Settings::get().get_machine_theme(cmd.arg(0));
+            } else {
+                auto q = afterhours::EntityQuery({.force_merge = true})
+                             .whereHasComponent<ecs::AppComponent>().gen();
+                if (!q.empty())
+                    have = hanabi::machine_theme::palette_key(ecs::thread_look::choice_for(
+                        q[0].get().get<ecs::AppComponent>(), cmd.arg(0)));
+            }
+            if (have != want)
+                cmd.fail(std::format("{} {}: have '{}', wanted '{}'",
+                                     cmd.is("expect_machine_theme")
+                                         ? "expect_machine_theme"
+                                         : "expect_thread_look",
+                                     cmd.arg(0), have, want));
+            cmd.consume();
+            return;
+        }
         if (!exp && !theme && !cmd.is("import_settings")) return;
         if (!cmd.has_args(1)) {
             cmd.fail(std::string(exp ? "export_settings" : theme ? "expect_theme" : "import_settings") +
