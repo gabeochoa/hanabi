@@ -1,0 +1,86 @@
+# The composer's own context menu, on the drawn arm a headless run
+# gets. The suggestions are the system spell checker's, asked when the
+# menu opens and in the languages the person chose there, so this
+# script needs English among them -- the same assumption every other
+# script makes about the words on screen, except that these words come
+# from macOS. The native arm, where AppKit owns the pixels and the
+# keyboard, is the windowed script beside this one.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+click_ui composer_reply_input
+wait_frames 6
+type "Please recieve"
+wait_frames 8
+right_click_ui composer_reply_input
+wait_frames 12
+assert_ui composer_menu_suggestion_0 hidden=false
+expect_text "receive"
+assert_ui composer_menu_ignore hidden=false
+assert_ui composer_menu_learn hidden=false
+assert_ui composer_menu_cut hidden=false
+assert_ui composer_menu_copy hidden=false
+assert_ui composer_menu_paste hidden=false
+assert_ui composer_menu_select_all hidden=false
+# The word under the pointer is selected, which is what a native field
+# does with a bare right-click.
+expect_input_selection composer_reply_input 7 14
+click_ui composer_menu_suggestion_0
+wait_frames 10
+expect_input_text composer_reply_input "Please receive"
+expect_no_ui composer_menu_suggestion_0
+# One pick, one undo step, and the caret came back to the field.
+key CMD+Z
+wait_frames 6
+expect_input_text composer_reply_input "Please recieve"
+
+# Ignore Spelling holds for the run: the same word stops being flagged,
+# and the menu is the edit verbs alone.
+right_click_ui composer_reply_input
+wait_frames 12
+click_ui composer_menu_ignore
+wait_frames 10
+right_click_ui composer_reply_input
+wait_frames 12
+expect_no_ui composer_menu_suggestion_0
+expect_no_ui composer_menu_no_suggestions
+assert_ui composer_menu_copy hidden=false
+key ESCAPE
+wait_frames 10
+expect_no_ui composer_menu_copy
+expect_input_text composer_reply_input "Please recieve"
+
+# The edit verbs go through the same door as the chords. Copy takes the
+# selected word, Select All takes the draft, and Return with the menu
+# up picks a row instead of sending the message underneath it.
+right_click_ui composer_reply_input
+wait_frames 12
+click_ui composer_menu_copy
+wait_frames 10
+expect_clipboard_escaped recieve
+right_click_ui composer_reply_input
+wait_frames 12
+click_ui composer_menu_select_all
+wait_frames 10
+expect_input_selection composer_reply_input 0 14
+right_click_ui composer_reply_input
+wait_frames 12
+key ENTER
+wait_frames 12
+expect_input_text composer_reply_input "Please recieve"
+key ESCAPE
+wait_frames 8
+
+# Code isn't prose: a fence gets the edit verbs without a checker's
+# opinion of what's inside it.
+click_ui composer_reply_input
+key CMD+A
+type "```"
+key SHIFT+ENTER
+type "recieve();"
+wait_frames 10
+right_click_ui composer_reply_input
+wait_frames 12
+expect_no_ui composer_menu_suggestion_0
+assert_ui composer_menu_paste hidden=false
+key ESCAPE
+wait_frames 8

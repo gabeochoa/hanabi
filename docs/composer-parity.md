@@ -110,3 +110,66 @@ the committed pixels of every icon already in the atlas and rasterizes only
 new names (qlmanage cannot start under the build machine's sandbox, so
 `scripts/tools/svg2png.swift` draws the SVG through AppKit); the 23 existing
 cells are byte-identical, so no sidebar baseline moved for this.
+
+## Editing manners
+
+The field stays plain text — what gets sent is the markdown somebody
+wrote, byte for byte — but plain doesn't mean they maintain the
+structure by hand (`src/ui/composer_editing.h`, held by
+`tests/unit/test_composer_editing.cpp` and the composer scripts).
+
+- **Return continues a list** at its own depth and in its own spelling:
+  the bullet a person used, the next number with what follows
+  renumbered, an unticked task after a ticked one. Return on the empty
+  item steps back instead — a nested item comes out a level, the
+  outermost leaves the list. Splitting an item carries the rest of it
+  onto the new marker.
+- **Tab nests, Shift-Tab brings it back**, for a list item, for every
+  line a selection touches, and for code. In prose Tab still walks the
+  focus, because taking it from the whole composer would cost the
+  keyboard its way out.
+- **A fence closes itself.** Return at the end of an opening fence
+  writes the closing one and puts the caret between them; inside a
+  fence Return keeps the line's indent and never continues a list,
+  because a dash in code is code that happens to start with one.
+- **Typing over a selection wraps it** in the marker typed — emphasis,
+  inline code, brackets, quotes — and leaves the words selected, so a
+  second marker makes them bold. Several lines and a backtick make a
+  fenced block instead. An ordinary letter still replaces, as typing
+  always has.
+
+Return here means whichever Return breaks a line under the person's
+send-key setting, so the send key itself doesn't change meaning. One
+press stays one undo step: the widget pushed its snapshot before it
+deleted anything, and the manners don't push a second one.
+
+The text area has no hook for a keystroke on its way in
+(afterhours_gaps.md #680), so the composer recognises the ordinary
+edit the widget just made — one newline where the selection was, or one
+typed character in its place — and answers for that. A frame that
+brought in several characters stands as the widget left it. The same
+gap is why Tab still traverses the focus before the caret comes back,
+and why a draft used to stop at six lines: `with_max_lines` caps the
+text where it reads like the rows on screen, and the composer no longer
+asks for it. The box clamps at six rows and the field scrolls inside it.
+
+## The composer's context menu, and spelling
+
+Right-clicking the field selects the word under the pointer and opens
+the menu that field never had: the system spell checker's suggestions
+for that word when it has an opinion, Ignore Spelling and Learn
+Spelling, then Cut, Copy, Paste and Select All with their edit flags
+honoured. With a real window it's an NSMenu through the same adapter as
+every other menu here; headless, the drawn menu stands in.
+
+`src/spelling.h` asks the checker without naming a language. macOS
+reads the languages the person chose in System Settings and, when
+they've left automatic identification on, picks among them per draft,
+so a French draft gets French suggestions because the system says so.
+Ignore holds for the run; Learn writes to the person's own dictionary,
+and only a menu pick ever does that. Code isn't prose, so a fence and
+everything inside one gets the edit verbs alone.
+
+Nothing underlines anything. Suggestions on request are the whole
+feature, and a composer that squiggles paths, identifiers and people's
+names while they type is a different decision than this one.

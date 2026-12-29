@@ -1,0 +1,44 @@
+# NATIVE ARM, real input: a right-click through NSApp in the composer opens
+# its menu as an NSMenu, with the system spell checker's suggestions for the
+# word under the pointer above the edit verbs. AppKit owns the tracking and
+# the keyboard; walking to the first suggestion and pressing Return lands
+# the correction in the draft, and the caret comes back to the field. The
+# suggestions come from macOS in the languages the person chose there, so
+# this needs English among them. Windowed, mock-only, private stores.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_E2E_WINDOWED=1 HANABI_NATIVE_MENU_LOG=1
+require_thread t2
+click_ui composer_reply_input
+wait_frames 6
+type "Please recieve"
+wait_frames 10
+native_mode on
+wait_frames 4
+native_right_click_ui composer_reply_input
+wait_frames 8
+native_menu_expect open
+native_menu_expect action suggest:0
+native_menu_expect action ignore_spelling
+native_menu_expect action learn_spelling
+native_menu_expect action cut
+native_menu_expect action copy
+native_menu_expect action paste
+native_menu_expect action select_all
+native_menu_expect order suggest:0 ignore_spelling cut copy paste select_all
+native_menu_expect enabled copy
+wait_frames 8
+native_menu_expect open
+native_menu_expect frames_driven>=4
+native_menu_walk suggest:0
+wait_frames 2
+native_key 36
+wait_frames 14
+native_menu_expect closed
+expect_input_text composer_reply_input "Please receive"
+expect_no_ui composer_menu_native_eater
+wait_frames 12
+native_menu_expect drained
+# The caret is back in the field, so the next real key types there.
+native_key 47 .
+wait_frames 8
+expect_input_text composer_reply_input "Please receive."

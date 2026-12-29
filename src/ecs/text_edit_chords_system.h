@@ -32,26 +32,36 @@ namespace ecs {
 
 namespace edit_actions {
 
-inline EditOwner perform(AppComponent& app, EditVerb verb) {
+bool paste_image_if_any(AppComponent& app) {
+    char path[4096] = {};
+    if (native_take_clipboard_image(path, sizeof(path))) {
+        AttachmentIntakeSystem::add(app, path);
+        return true;
+    }
+    const char* refusal = native_take_clipboard_image_refusal();
+    if (refusal != nullptr && refusal[0] != '\0') {
+        AttachmentIntakeSystem::refuse(app, refusal);
+        return true;
+    }
+    return false;
+}
+
+EditOwner perform(AppComponent& app, EditVerb verb) {
     auto* area = focused_text_area();
     auto* field = area == nullptr ? focused_text_field() : nullptr;
     const Focus focus{composer_field_focused(), area != nullptr, field != nullptr};
-    char path[4096] = {};
-    const bool image = verb == EditVerb::Paste && focus.composer && native_take_clipboard_image(path, sizeof(path));
-    const char* refusal = (verb == EditVerb::Paste && focus.composer && !image)
-                              ? native_take_clipboard_image_refusal()
-                              : "";
-    const bool refused = refusal != nullptr && refusal[0] != '\0';
-    const EditOwner owner = owner_for(verb, focus, image || refused);
+    // An image is only looked for when a composer would take it, and
+    // looking is what stages or refuses it, so the owner is decided by
+    // the answer rather than before it.
+    const bool image = verb == EditVerb::Paste && focus.composer &&
+                       paste_image_if_any(app);
+    const EditOwner owner = owner_for(verb, focus, image);
     if (std::getenv("HANABI_DBG_EDIT"))
         std::fprintf(stderr, "[edit] perform verb=%d composer=%d area=%d field=%d entity=%d owner=%d\n",
                      (int)verb, (int)focus.composer, (int)focus.area, (int)focus.field,
                      focused_text_entity(), (int)owner);
     switch (owner) {
-        case EditOwner::Image:
-            if (refused) AttachmentIntakeSystem::refuse(app, refusal);
-            else AttachmentIntakeSystem::add(app, path);
-            break;
+        case EditOwner::Image: break;  // staged by paste_image_if_any
         case EditOwner::Field:
             if (verb == EditVerb::Paste && focus.composer) app.composerPastePending = true;
             pending_field_edits().push(focused_text_entity(), verb);
@@ -167,7 +177,9 @@ struct TextEditChordsSystem : afterhours::System<> {
         }
         // Plain/Shift arrows and Ctrl+P/N: multiline areas only, and never
         // under the slash menu, which drives its own selection off them.
-        if (focused_text_area() == nullptr || app.slashMenuOpen) return;
+        if (focused_text_area() == nullptr || app.slashMenuOpen ||
+            app.rowMenuOpen || app.messageMenuOpen || app.composerMenuOpen)
+            return;
         if (hanabi::keys::cmd_down() || hanabi::keys::option_down()) return;
         const size_t start = afterhours::text_input::find_line_start(text, caret);
         const size_t end = afterhours::text_input::find_line_end(text, caret);

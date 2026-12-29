@@ -12,6 +12,7 @@
 #include "ui_imports.h"  // hanabi::ui::div, not the library's (check_div_routing.py)
 
 #include "main_pane_system.h"
+#include "../ui/composer_editing.h"
 
 namespace ecs {
 
@@ -2012,11 +2013,29 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
         submitted.chord = hanabi::send_chords::Chord::OtherWay;
         app.composerSubmit = std::move(submitted);
     }
+    // The field as the widget is about to see it. The text area has no
+    // hook for a keystroke on its way in (afterhours_gaps.md #680), so
+    // the markdown manners in ui/composer_editing.h answer for the
+    // ordinary edit the widget just made, recognised exactly rather
+    // than guessed at: one newline where the selection was, or one
+    // typed character in its place. Anything else a frame brought in --
+    // a paste, several characters, a delete -- isn't either, and it
+    // stands as the widget left it.
+    std::optional<hanabi::composer_editing::Edit> fieldBefore;
+    if (composerEp.first.get().has<afterhours::text_input::HasTextAreaState>()) {
+        const auto& st = composerEp.first.get().get<afterhours::text_input::HasTextAreaState>();
+        if (st.text() == replyDraft)
+            fieldBefore = hanabi::composer_editing::Edit{st.text(), st.cursor_position, st.selection_anchor};
+    }
     auto inputRes = afterhours::ui::imm::text_area(
         ctx, composerEp, replyDraft,
         ComponentConfig{}
             .with_line_height(pixels(composer_line_h()))
-            .with_max_lines(composer_max_rows())
+            // No with_max_lines: that caps the DRAFT in the widget, not
+            // the rows on screen, and six rows of viewport quietly
+            // meant six lines of message -- Return on the sixth line
+            // did nothing at all. The box clamps its own height and the
+            // field scrolls inside it, which was the intent all along.
             // Enter stays ARMED while a create runs, deliberately. The
             // router refuses it and SAYS SO (the reference's own sentence
             // for this state), which is better than a key that silently does
@@ -2038,6 +2057,34 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
             .with_alignment(TextAlignment::Left)
             .with_corner_radius(7.0f)
             .with_debug_name(cname("composer_reply_input")));
+    if (fieldBefore && !app.composerSubmit && !app.composerMenuOpen &&
+        inputRes.ent().has<afterhours::text_input::HasTextAreaState>()) {
+        auto& st = inputRes.ent().get<afterhours::text_input::HasTextAreaState>();
+        const std::size_t anchor = fieldBefore->anchor.value_or(fieldBefore->caret);
+        const std::size_t from = std::min(fieldBefore->caret, anchor);
+        const std::size_t to = std::max(fieldBefore->caret, anchor);
+        const std::string& was = fieldBefore->text;
+        const std::string now = st.text();
+        std::optional<hanabi::composer_editing::Edit> mannered;
+        if (st.is_focused && now == was.substr(0, from) + "\n" + was.substr(to)) {
+            mannered = hanabi::composer_editing::newline(was, from, to);
+        } else if (st.is_focused && from < to && now.size() == was.size() - (to - from) + 1 &&
+                   now.compare(0, from, was, 0, from) == 0 &&
+                   now.compare(from + 1, std::string::npos, was, to, std::string::npos) == 0) {
+            mannered = hanabi::composer_editing::wrap(was, fieldBefore->caret, anchor, now[from]);
+        }
+        if (mannered) {
+            // No undo snapshot of our own: the widget pushed one before
+            // it deleted the selection, so one press undoes in one step
+            // and never lands on the ordinary edit in between.
+            st.storage.clear();
+            st.storage.insert(0, mannered->text);
+            st.cursor_position = mannered->caret;
+            st.selection_anchor = mannered->anchor;
+            afterhours::text_input::reset_blink(st);
+            replyDraft = mannered->text;
+        }
+    }
     // The caret the widget placed sits below its line, by the field's
     // padding counted twice (afterhours_gaps.md #644).
     hanabi::ui::field_caret::align_text_area(inputRes.ent(), ctx.theme);
@@ -3319,6 +3366,11 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                     appPtr->enterConsumedBySend = false;
                     return;
                 }
+                // Return with the field's own menu up picks a row of
+                // it. The widget can't know that, so the send it just
+                // reported is dropped here rather than routed.
+                if (appPtr->composerMenuOpen && appPtr->composerMenuPane == paneIndex)
+                    return;
                 hanabi::send_diag::mark("enter");
                 // Read the CURRENT field text off the input state (the most
                 // up-to-date value, incl. the char typed just before Enter).
@@ -3776,6 +3828,207 @@ void MainPaneSystem::render_composer(UIContext<InputAction>& ctx, Entity& parent
                 hint(2, "\xe2\x86\xa9", "choose");
             }
             hint(3, "esc", "close");
+        }
+    }
+    // Tab and Shift-Tab where they mean something, and the composer's
+    // context menu. Both live at the end because both write the field
+    // the sync below then persists, and neither should have to know
+    // about the strip, the slash menu or the send button to do it.
+    if (composerFocused && !app.composerMenuOpen &&
+        hanabi::keys::pressed(hanabi::keys::kTab) &&
+        !hanabi::keys::cmd_or_ctrl_down() && !hanabi::keys::option_down() &&
+        inputRes.ent().has<afterhours::text_input::HasTextAreaState>()) {
+        auto& st = inputRes.ent().get<afterhours::text_input::HasTextAreaState>();
+        if (const auto moved = hanabi::composer_editing::indent(
+                st.text(), st.cursor_position, st.selection_anchor,
+                hanabi::keys::shift_down())) {
+            st.push_undo_snapshot();
+            st.storage.clear();
+            st.storage.insert(0, moved->text);
+            st.cursor_position = moved->caret;
+            st.selection_anchor = moved->anchor;
+            afterhours::text_input::reset_blink(st);
+            replyDraft = moved->text;
+            // The traversal still has its say later this frame, because
+            // the library gives a field no way to claim Tab
+            // (afterhours_gaps.md #680). The slash menu's Tab already
+            // answers that by taking the caret back, and this does the
+            // same rather than inventing a second mechanism.
+            refocus_field();
+            app.refocusComposer = true;
+        }
+    }
+
+    // A right-click in the field. The pointer decides the word, through
+    // the layout cache the widget itself clicks with, so the menu is
+    // about the word a person can see under it rather than wherever the
+    // caret was left. A selection the pointer is inside stays; anywhere
+    // else the word there is selected, which is what a native field
+    // does and what makes Copy mean something on a bare right-click.
+    if (!app.composerMenuOpen && !app.rowMenuOpen && !app.messageMenuOpen &&
+        ctx.is_right_click(inputRes.ent().id) &&
+        inputRes.ent().has<afterhours::text_input::HasTextAreaState>()) {
+        auto& st = inputRes.ent().get<afterhours::text_input::HasTextAreaState>();
+        auto field = afterhours::ui::UICollectionHolder::getEntityForID(focusable_field(inputRes.ent()));
+        if (field.valid() && field->has<afterhours::ui::UIComponent>()) {
+            const std::string draft = st.text();
+            const std::size_t at = afterhours::text_input::offset_at_point(
+                st.layout_cache, draft,
+                afterhours::text_input::field_local_point(
+                    field->get<afterhours::ui::UIComponent>(), st, ctx.mouse.pos),
+                st.area_config.line_height,
+                [&st](std::string_view t) { return afterhours::text_input::measure_in_field(st, t); });
+            if (!(st.has_selection() && at >= st.selection_start() && at < st.selection_end())) {
+                const auto [wordFrom, wordTo] = afterhours::text_input::select_word_at(draft, at);
+                if (wordFrom < wordTo) {
+                    st.selection_anchor = wordFrom;
+                    st.cursor_position = wordTo;
+                } else {
+                    st.clear_selection();
+                    st.cursor_position = at;
+                }
+            }
+            app.composerMenuOpen = true;
+            app.composerMenuPane = paneIndex;
+            app.focusedPane = paneIndex;
+            app.composerMenuDraft = draft;
+            app.composerMenuSelection = st.has_selection();
+            // Code isn't prose. A fence, and everything inside one, gets
+            // the edit verbs without a spell checker's opinion of it.
+            const std::size_t lineAt = hanabi::composer_editing::line_start(draft, at);
+            app.composerMenuWord =
+                hanabi::composer_editing::open_fence_before(draft, at) ||
+                        hanabi::composer_editing::fence_of(std::string_view(draft).substr(
+                            lineAt, hanabi::composer_editing::line_end(draft, at) - lineAt))
+                    ? std::nullopt
+                    : hanabi::spelling::misspelled_at(draft, at);
+            app.composerMenuX = ctx.mouse.pos.x;
+            app.composerMenuY = ctx.mouse.pos.y;
+            app.menuCursor = {};
+            app.composerMenuNativeTried = false;
+            app.composerMenuNativeScope.clear();
+            app.nativeComposerMenu.clear();
+            refocus_field();
+        }
+    }
+
+    if (app.composerMenuOpen && app.composerMenuPane == paneIndex &&
+        inputRes.ent().has<afterhours::text_input::HasTextAreaState>()) {
+        auto& st = inputRes.ent().get<afterhours::text_input::HasTextAreaState>();
+        const std::string scope = "composer:" + std::to_string(paneIndex) + ":" + composerStateKey;
+        if (app.composerMenuNativeScope != scope) {
+            if (app.nativeComposerMenu.open())
+                hanabi::native_menu::cancel(app.nativeComposerMenu.generation);
+            app.nativeComposerMenu.clear();
+            app.composerMenuNativeTried = false;
+            app.composerMenuNativeScope = scope;
+        }
+        std::vector<hanabi::surface::MenuItem> items;
+        const auto row = [&items](std::string label, std::string name,
+                                  std::string action, bool disabled = false) {
+            hanabi::surface::MenuItem item{std::move(label), std::move(name), false, disabled};
+            item.action_id = std::move(action);
+            items.push_back(std::move(item));
+        };
+        if (app.composerMenuWord) {
+            const auto& word = *app.composerMenuWord;
+            if (word.suggestions.empty()) {
+                row("No suggestions", "composer_menu_no_suggestions", "no_suggestions", true);
+            } else {
+                for (std::size_t k = 0; k < word.suggestions.size(); ++k)
+                    row(word.suggestions[k],
+                        "composer_menu_suggestion_" + std::to_string(k),
+                        "suggest:" + std::to_string(k));
+            }
+            items.push_back(hanabi::surface::MenuItem::divider("composer_menu_divider_spelling"));
+            row("Ignore Spelling", "composer_menu_ignore", "ignore_spelling");
+            row("Learn Spelling", "composer_menu_learn", "learn_spelling");
+            items.push_back(hanabi::surface::MenuItem::divider("composer_menu_divider_edit"));
+        }
+        row("Cut", "composer_menu_cut", "cut", !app.composerMenuSelection);
+        row("Copy", "composer_menu_copy", "copy", !app.composerMenuSelection);
+        row("Paste", "composer_menu_paste", "paste");
+        row("Select All", "composer_menu_select_all", "select_all",
+            app.composerMenuDraft.empty());
+
+        hanabi::surface::MenuMetrics metrics;
+        metrics.width = hanabi::surface::kContextMenuW;
+        hanabi::surface::MenuResult result;
+        std::string picked;
+        if (!app.composerMenuNativeTried) {
+            app.composerMenuNativeTried = true;
+            hanabi::surface::native_menu_open(app.nativeComposerMenu, scope, "composer_menu",
+                                              items, app.composerMenuX, app.composerMenuY,
+                                              static_cast<long long>(focusable_field(inputRes.ent())));
+        }
+        if (app.nativeComposerMenu.open()) {
+            (void)take_menu_keys(app);
+            result = hanabi::surface::native_menu_frame(ctx, parent, 8897, "composer_menu",
+                                                        app.nativeComposerMenu, scope);
+            if (result.activated != hanabi::surface::kNoMenuRow)
+                picked = app.nativeComposerMenu.action_of(result.activated);
+        } else {
+            result = hanabi::surface::context_menu(
+                ctx, parent, 8897, metrics, app.composerMenuX, app.composerMenuY, "",
+                "composer_menu", items, app.menuCursor, take_menu_keys(app),
+                hanabi::surface::kContextMenuLayer, std::string_view());
+            if (result.activated != hanabi::surface::kNoMenuRow)
+                picked = items[result.activated].action_id;
+        }
+        if (!picked.empty()) {
+            // A pick lands only on the draft the menu opened over. Text
+            // that moved under it -- a restore, a thread switch that
+            // kept the pane -- closes the menu instead of taking an
+            // edit aimed at offsets nobody can see any more.
+            if (st.text() == app.composerMenuDraft) {
+                if (picked.rfind("suggest:", 0) == 0 && app.composerMenuWord) {
+                    const std::size_t k = static_cast<std::size_t>(std::atoi(picked.c_str() + 8));
+                    const auto& word = *app.composerMenuWord;
+                    if (k < word.suggestions.size()) {
+                        st.push_undo_snapshot();
+                        std::string text = app.composerMenuDraft;
+                        text.replace(word.start, word.end - word.start, word.suggestions[k]);
+                        st.storage.clear();
+                        st.storage.insert(0, text);
+                        st.cursor_position = word.start + word.suggestions[k].size();
+                        st.clear_selection();
+                        afterhours::text_input::reset_blink(st);
+                        replyDraft = text;
+                    }
+                } else if ((picked == "ignore_spelling" || picked == "learn_spelling") &&
+                           app.composerMenuWord) {
+                    const auto& word = *app.composerMenuWord;
+                    const std::string flagged =
+                        app.composerMenuDraft.substr(word.start, word.end - word.start);
+                    if (picked == "ignore_spelling") hanabi::spelling::ignore(flagged);
+                    else hanabi::spelling::learn(flagged);
+                } else if (picked == "cut" || picked == "copy" ||
+                           picked == "paste" || picked == "select_all") {
+                    // Straight onto the field this menu opened over,
+                    // rather than through the pending queue the chords
+                    // use: that queue applies to the focused field, and
+                    // a click on a menu row is exactly what took the
+                    // focus away. An image still goes through the shared
+                    // intake, so Paste here stages one the way Command-V
+                    // does.
+                    const auto verb = picked == "cut"    ? hanabi::EditVerb::Cut
+                                      : picked == "copy" ? hanabi::EditVerb::Copy
+                                      : picked == "paste" ? hanabi::EditVerb::Paste
+                                                          : hanabi::EditVerb::SelectAll;
+                    if (verb != hanabi::EditVerb::Paste ||
+                        !edit_actions::paste_image_if_any(app)) {
+                        if (verb == hanabi::EditVerb::Paste)
+                            app.composerPastePending = true;
+                        edit_actions::perform_on(st, verb, edit_actions::app_clipboard());
+                        replyDraft = st.text();
+                    }
+                }
+            }
+            app.close_composer_menu();
+            refocus_field();
+        } else if (result.dismissed || result.cancelled) {
+            app.close_composer_menu();
+            refocus_field();
         }
     }
     if (inputRes.ent().has<afterhours::text_input::HasTextAreaState>())

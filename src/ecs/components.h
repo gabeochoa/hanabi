@@ -45,6 +45,7 @@
 #include "../settings.h"
 #include "../search/find_memo.h"
 #include "../native_menu.h"
+#include "../spelling.h"
 #include "../ui/bulk_select.h"
 #include "../ui/composer_queue.h"
 #include "../ui/fold_menu.h"
@@ -2788,6 +2789,33 @@ struct AppComponent : public afterhours::BaseComponent {
         messageMenuNativeScope.clear();
         nativeMessageMenu.clear();
     }
+    // The composer's own context menu: spelling for the word under the
+    // pointer, then the edit verbs. The draft and the word are snapshots
+    // taken when it opened, because a native menu closes on its own
+    // run-loop turn and a pick must never land on text that moved under
+    // it. One menu at a time, owned by the pane whose field was clicked.
+    bool composerMenuOpen = false;
+    int composerMenuPane = -1;
+    std::string composerMenuDraft;
+    std::optional<hanabi::spelling::Word> composerMenuWord;
+    bool composerMenuSelection = false;
+    float composerMenuX = 0.0f;
+    float composerMenuY = 0.0f;
+    bool composerMenuNativeTried = false;
+    std::string composerMenuNativeScope;
+    hanabi::native_menu::Open nativeComposerMenu;
+    void close_composer_menu() {
+        composerMenuOpen = false;
+        composerMenuPane = -1;
+        composerMenuDraft.clear();
+        composerMenuWord.reset();
+        composerMenuSelection = false;
+        menuCursor = {};
+        if (nativeComposerMenu.open()) hanabi::native_menu::cancel(nativeComposerMenu.generation);
+        composerMenuNativeTried = false;
+        composerMenuNativeScope.clear();
+        nativeComposerMenu.clear();
+    }
     const api::Session* session_with_messages(const std::string& id) const {
         for (std::size_t i = 0; i < active_pane_count(); ++i)
             if (panes[i].openSession && panes[i].openSession->summary.id == id)
@@ -4012,6 +4040,7 @@ inline bool web_views_hidden(const AppComponent& app,
     const bool drawnMenu =
         (app.rowMenuOpen && !app.nativeRowMenu.open()) ||
         (app.messageMenuOpen && !app.nativeMessageMenu.open()) ||
+        (app.composerMenuOpen && !app.nativeComposerMenu.open()) ||
         (strip != nullptr && strip->menuOpen && !strip->nativeMenu.open()) ||
         app.gridMenuOpen;
     const bool suggestions = !app.searchQuery.empty() && app.searchFieldFocused &&
@@ -4027,7 +4056,7 @@ inline hanabi::ask::KeyOwnership key_ownership(const AppComponent& app,
     own.modalSheet = overlay_up(app);
     own.recordingShortcut = app.shortcutRecording >= 0 || app.triageRecording >= 0 ||
                            app.globalRecording >= 0;
-    own.transientUi = app.rowMenuOpen || app.messageMenuOpen ||
+    own.transientUi = app.rowMenuOpen || app.messageMenuOpen || app.composerMenuOpen ||
                       tabMenuOpen ||
                       app.any_find_open() || composer_strip_surface_up(app);
     return own;

@@ -1,0 +1,66 @@
+# Typing a marker over a selection wraps the words instead of replacing
+# them, and a fence opened with Return closes itself with the caret
+# between the fences. Code keeps its indent on Return and never
+# continues a list, because a dash inside a fence is code that happens
+# to start with one.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+click_ui composer_reply_input
+wait_frames 6
+type "make this count"
+# Select "this": home, then a word and a space in, then a word held.
+key CMD+LEFT
+key ALT+RIGHT
+key RIGHT
+key ALT+SHIFT+RIGHT
+wait_frames 6
+type "*"
+wait_frames 6
+expect_input_text composer_reply_input "make *this* count"
+# The words stay selected, so a second marker makes them bold rather
+# than undoing the italic.
+type "*"
+wait_frames 6
+expect_input_text composer_reply_input "make **this** count"
+key CMD+Z
+wait_frames 6
+expect_input_text composer_reply_input "make *this* count"
+
+# Brackets pair up, inline code wraps, and an ordinary letter still
+# replaces a selection the way typing always has.
+key CMD+A
+type "see this"
+key CMD+A
+type "("
+wait_frames 6
+expect_input_text composer_reply_input "(see this)"
+key CMD+A
+type "x"
+wait_frames 6
+expect_input_text composer_reply_input "x"
+
+# Several lines and a backtick make a fenced block, since inline code
+# across paragraphs isn't a thing anybody means.
+key CMD+A
+type "a();"
+key SHIFT+ENTER
+type "b();"
+key CMD+A
+type "`"
+wait_frames 8
+expect_input_text composer_reply_input "```\na();\nb();\n```"
+
+# A fence closes itself, and what gets typed next is inside it.
+key CMD+A
+type "```cpp"
+key SHIFT+ENTER
+wait_frames 8
+expect_input_text composer_reply_input "```cpp\n\n```"
+type "    run();"
+key SHIFT+ENTER
+wait_frames 6
+expect_input_text composer_reply_input "```cpp\n    run();\n    \n```"
+type "- not a list"
+key SHIFT+ENTER
+wait_frames 6
+expect_input_text composer_reply_input "```cpp\n    run();\n    - not a list\n    \n```"

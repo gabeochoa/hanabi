@@ -12,6 +12,7 @@
 
 #import <AppKit/AppKit.h>
 #include "../../src/native_extras.h"
+#include "../../src/spelling.h"
 #include "../../src/global_hotkeys.h"
 
 static int failures = 0;
@@ -101,6 +102,54 @@ static void test_a_background_app_registers_nothing_and_catches_up_on_focus() {
 
 // The markup flatten (Issues iss-xxxx): the marks are burned in at full pixel
 // resolution, red ink where the stroke runs, the picture untouched elsewhere.
+static void test_spelling_comes_from_the_system_in_its_own_languages() {
+    // The real checker, because a fixture would only prove the fixture.
+    // Each case runs when the person has that language among their
+    // spellchecking languages, which is also the feature: this app
+    // doesn't keep a list of its own.
+    @autoreleasepool {
+        NSSpellChecker* checker = [NSSpellChecker sharedSpellChecker];
+        const auto chosen = [checker](NSString* language) {
+            for (NSString* one in checker.userPreferredLanguages)
+                if ([one hasPrefix:language]) return true;
+            return false;
+        };
+        if (chosen(@"en")) {
+            const std::string draft = "Please recieve the mesage tomorrow.";
+            const auto word = hanabi::spelling::misspelled_at(draft, 9);
+            CHECK(word && word->start == 7 && word->end == 14);
+            CHECK(word && !word->suggestions.empty() &&
+                  word->suggestions.size() <= 5);
+            CHECK(word && word->suggestions[0] == "receive");
+            // A caret right after the word is on it; a spelled-right
+            // word and bare space aren't flagged.
+            CHECK(hanabi::spelling::misspelled_at(draft, 14).has_value());
+            CHECK(!hanabi::spelling::misspelled_at(draft, 2).has_value());
+            CHECK(!hanabi::spelling::misspelled_at("  ", 1).has_value());
+            CHECK(!hanabi::spelling::misspelled_at("", 0).has_value());
+            // Byte offsets, so an accented word before the flagged one
+            // doesn't move it.
+            const std::string accented = "Un caf\xc3\xa9, then recieve it";
+            const auto later = hanabi::spelling::misspelled_at(accented, 20);
+            CHECK(later && accented.substr(later->start, later->end - later->start) ==
+                               "recieve");
+            // Ignore holds for this run and writes nothing down.
+            hanabi::spelling::ignore("mesage");
+            CHECK(!hanabi::spelling::misspelled_at(draft, 20).has_value());
+        }
+        if (chosen(@"fr") && checker.automaticallyIdentifiesLanguages) {
+            const std::string draft =
+                "Bonjour, je vais recvoir le message demain.";
+            const auto word = hanabi::spelling::misspelled_at(draft, 19);
+            CHECK(word && draft.substr(word->start, word->end - word->start) ==
+                              "recvoir");
+            CHECK(word && word->language.rfind("fr", 0) == 0);
+            CHECK(word && !word->suggestions.empty() &&
+                  word->suggestions[0] == "recevoir");
+        }
+    }
+}
+
 static void test_markup_is_burned_into_the_pixels() {
     const char* src = "tests/fixtures/attachments/sample.png";
     const char* out = "/tmp/hanabi_test_markup_flatten.png";
@@ -239,6 +288,7 @@ int main() {
     test_app_text_walks_a_real_window();
     test_an_audio_clip_probes_its_duration();
     test_markup_is_burned_into_the_pixels();
+    test_spelling_comes_from_the_system_in_its_own_languages();
     test_redact_and_crop_are_burned_in();
     char thread[128] = {};
     CHECK(!native_take_open_thread(thread, sizeof(thread)));
