@@ -87,6 +87,7 @@
 #include "bug_report_open.h"
 #include "../build_stamp.h"
 #include "../native_capture_probe.h"
+#include "../native_e2e_guard.h"
 #include "capture_marker_system.h"
 #include "../native_menu.h"
 #include "../util/capture_clock.h"
@@ -2850,7 +2851,7 @@ struct HandleCaptureReceiptCommand
 // doesn't have -- the strip between two panes has to stay flat, which is
 // what an unclipped transcript child would paint over, and no frame
 // since presented_begin may have overrun Sokol at all. Same gate as
-// capture_receipt: the offline mock, in a real window.
+// capture_receipt: the offline mock or a loopback fixture, in a real window.
 struct HandlePresentedCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     static const afterhours::Entity* painted(const std::string& name) {
@@ -2914,9 +2915,15 @@ struct HandlePresentedCommand
         if (!begin && !expect && !flat && !capture && !census && !buffers) return;
         const ecs::AppComponent* app = app_component();
         const std::string backend = app ? app->backend_label : std::string("none");
-        if (backend != "mock") {
+        // The mock, or the one http run the windowed guard lets start: a
+        // literal loopback server the script owns, in a private fixture.
+        // The guard decides, here as at launch, so the two can't drift.
+        if (backend != "mock" &&
+            !(backend == "http" &&
+              !hanabi::native_e2e::refusal(hanabi::native_e2e::from_process()))) {
             cmd.fail(std::format("the presented commands refuse a '{}' backend: "
-                                 "drawable pixels may only be read from the offline mock",
+                                 "drawable pixels may only be read from the offline mock "
+                                 "or a loopback fixture the windowed guard admitted",
                                  backend));
             return;
         }

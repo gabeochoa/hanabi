@@ -51,11 +51,46 @@ static void test_rules() {
     // The backend must be mock, and must be SAID: unset means the config file
     // and the token store decide, which is the person's real account.
     { Env e = isolated(); e.backend = "";     CHECK(mentions(refusal(e), "HANABI_BACKEND=mock")); }
-    { Env e = isolated(); e.backend = "http"; CHECK(mentions(refusal(e), "'http'")); }
+    { Env e = isolated(); e.backend = "http"; CHECK(mentions(refusal(e), "127.0.0.1")); }
+    // Http is allowed at exactly one address: a literal loopback server the
+    // run owns, with its endpoints file in the fixture and nothing beside it
+    // that could point the window elsewhere. A dropped connection can't be
+    // proved against the mock, and this is the narrow door that proof needs.
+    {
+        Env e = isolated();
+        e.backend = "http";
+        e.base_url = "http://127.0.0.1:49152";
+        e.settings_json = e.home + "/no-endpoints.json";
+        CHECK(!refusal(e).has_value());
+        e.base_url = "http://127.0.0.1:49152/api/v1";
+        CHECK(!refusal(e).has_value());
+        for (const char* bad : {"https://127.0.0.1:49152", "http://localhost:49152",
+                                "http://127.0.0.1", "http://127.0.0.1:0",
+                                "http://127.0.0.1:70000", "http://127.0.0.1:49152@elsewhere.invalid",
+                                "http://user@127.0.0.1:49152", "http://127.0.0.10:49152",
+                                "http://127.0.0.1:49152?next=x", "http://[::1]:49152"}) {
+            e.base_url = bad;
+            CHECK(mentions(refusal(e), "127.0.0.1"));
+        }
+        e.base_url = "http://127.0.0.1:49152";
+        e.settings_json = "";
+        CHECK(mentions(refusal(e), "HANABI_SETTINGS_JSON"));
+        e.settings_json = "/Users/someone/.settings.json";
+        CHECK(mentions(refusal(e), "HANABI_SETTINGS_JSON inside"));
+        e.settings_json = e.home + "/no-endpoints.json";
+        e.butterfly_url = "http://127.0.0.1:18620";
+        CHECK(mentions(refusal(e), "service discovery"));
+        e.butterfly_url = "";
+        e.backend_endpoint = "named";
+        CHECK(mentions(refusal(e), "named"));
+        e.backend_endpoint = "";
+        e.auth_base_url = "https://elsewhere.invalid";
+        CHECK(mentions(refusal(e), "HANABI_AUTH_BASE_URL"));
+    }
     { Env e = isolated(); e.backend = "Mock"; CHECK(refusal(e).has_value()); }
     // Checked first: a real-backend run is refused for that reason even when
     // everything else is also wrong.
-    { Env e; e.backend = "http"; CHECK(mentions(refusal(e), "HANABI_BACKEND=mock")); }
+    { Env e; e.backend = "journal"; CHECK(mentions(refusal(e), "HANABI_BACKEND=mock")); }
 
     // HOME: set, a directory, and not the login home or under it.
     { Env e = isolated(); e.home = "";                    CHECK(mentions(refusal(e), "HOME")); }
