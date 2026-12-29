@@ -81,6 +81,18 @@ void MainPaneSystem::for_each_with(Entity&, UIContext<InputAction>& ctx, float d
     for (Pane& p : app->panes) hanabi::tab_find::sync_pane(app->findStates, p, p.selectedId);
     const double zoomSignature =
         text_zoom() + side_zoom(true) * 1000.0 + side_zoom(false) * 1000000.0;
+    // A diff setting changes how tall a card is, so the ledgers re-measure
+    // the way they do for a zoom. Colours ride along; dirtying for a colour
+    // costs one re-measure and keeps this to one signature.
+    const std::string diffSettings = Settings::get().get_diff_layout() + "/" +
+                                     Settings::get().get_diff_colors() +
+                                     (Settings::get().get_diff_hide_whitespace() ? "/hide" : "") +
+                                     (Settings::get().get_diff_cards() ? "/cards" : "");
+    if (diffSettings != lastDiffSettings_) {
+        const bool first = lastDiffSettings_.empty();
+        lastDiffSettings_ = diffSettings;
+        if (!first) invalidate_body_geometry();
+    }
     if (zoomSignature != lastTextZoom_ || Settings::get().get_line_spacing() != lastLineSpacing_) {
         lastTextZoom_ = zoomSignature;
         lastLineSpacing_ = Settings::get().get_line_spacing();
@@ -500,6 +512,26 @@ MainPaneSystem::RoutedSubmission MainPaneSystem::route_submission(
     // back rather than swallowed, and the reason is said out loud.
     const bool createInFlight =
         target.session_id.empty() && app.kickoffPending;
+    // The router is where Return, the send chords and the early-send
+    // path meet, so the secret guard stands here as well as on the
+    // button. A submission can carry a key the composer hasn't drawn
+    // yet -- Return on the frame a paste landed -- and a chip already
+    // standing blocks the rest until the reader removes it. Either
+    // way nothing is sent, queued or run as a command, and the cleaned
+    // words go back in the box.
+    {
+        auto& state = staged_state(target);
+        auto held = hanabi::redact::quarantine_secrets(submitted.message.text);
+        if (!held.labels.empty() || !state.heldSecrets.empty()) {
+            state.heldSecrets.insert(
+                state.heldSecrets.end(),
+                std::make_move_iterator(held.labels.begin()),
+                std::make_move_iterator(held.labels.end()));
+            state.replyDraft = held.text;
+            out.field = {{target, held.text}};
+            return out;
+        }
+    }
     if (createInFlight) {
         staged_state(target).replyDraft = submitted.message.text;
         app.composerRestore.target = target;

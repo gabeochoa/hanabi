@@ -3640,7 +3640,7 @@ class MockClient : public Client {
         "HANABI_ASK_NO_RESOLVE",    "HANABI_ELEMENTS_TABLE", "HANABI_ELEMENTS_CARD_TABLE", "HANABI_CODE_WRAP_DEMO", "HANABI_CHART_DEMO", "HANABI_MD_IMAGE_DEMO", "HANABI_MATH_DEMO",
         "HANABI_STRESS_SESSIONS", "HANABI_MOCK_CHILDREN", "HANABI_MD_DEMO", "HANABI_PREVIEW_DEMO", "HANABI_THINKING_DEMO",
         "HANABI_STOPPED_DEMO",
-        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO",
+        "HANABI_FOLD_DEMO",       "HANABI_CODE_DEMO", "HANABI_TOKEN_FIXTURE_DEMO", "HANABI_MESSAGE_FIXTURE_DEMO", "HANABI_MESSAGE_LIVE_DEMO", "HANABI_DATES_DEMO", "HANABI_DORMANT_HISTORY_DEMO", "HANABI_SETTLEMENT_DEMO",
         "HANABI_DIFF_DEMO",         "HANABI_BIG_TABLE_DEMO", "HANABI_READ_SEQ_DEMO",
         "HANABI_LONGMSG_DEMO",    "HANABI_LONGMSG_LINES",  "HANABI_BIG_TRANSCRIPT", "HANABI_BIG_TURNS",
         "HANABI_BIG_EVENTS",       "HANABI_BIG_EDITS", "HANABI_BIG_TALL_TURN",
@@ -5819,6 +5819,73 @@ class MockClient : public Client {
             };
             v.push_back(std::move(s));
         }
+        if (const char* dd = std::getenv("HANABI_DIFF_DEMO"); dd && *dd == '2') {
+            // One function the formatter reindented whole, with a handful
+            // of real changes inside the noise: the patch a reader needs
+            // split layout and hidden whitespace for. Thirteen of its
+            // twenty changed lines differ only in whitespace.
+            Session s;
+            s.summary = calm("rdiffwide", "the retry policy refactor", hrs_ago(1), "active",
+                             ThreadState::Unknown, "diff card fixture");
+            s.messages = {
+                {"dw1", Role::User, "show me the refactor", hrs_ago(2), ""},
+                {"dw2", Role::Assistant,
+                 "The formatter touched the whole function. The real changes are the "
+                 "ceiling, the backoff cap, and the metrics.\n\n```diff\n"
+                 "--- a/harvest/retry_policy.cpp\n"
+                 "+++ b/harvest/retry_policy.cpp\n"
+                 "@@ -5,26 +5,26 @@\n"
+                 " namespace harvest {\n"
+                 " \n"
+                 " RetryPlan retry_plan_for(const Batch& batch, const Clock& clock, const Limits& limits) {\n"
+                 "-  const int attempts   = batch.attempts_so_far();\n"
+                 "-  const auto age       = clock.now() - batch.created_at();\n"
+                 "-  const auto ceiling   = std::chrono::seconds(30);\n"
+                 "-  const auto window    = limits.window_for(batch.kind(), batch.region());\n"
+                 "-  const bool exhausted = attempts >= limits.max_attempts;\n"
+                 "-  if (exhausted || age > ceiling) {\n"
+                 "-    return RetryPlan::give_up(batch.id(), \"retry budget exhausted\");\n"
+                 "-  }\n"
+                 "-  if (!window.contains(clock.now())) {\n"
+                 "-    return RetryPlan::wait_until(batch.id(), window.next_open(clock.now()));\n"
+                 "-  }\n"
+                 "-  const auto base      = std::chrono::milliseconds(250<<attempts);\n"
+                 "-  const auto jitter    = jitter_for(batch.id(), attempts, limits.jitter_seed);\n"
+                 "-  const auto delay     = std::min(base+jitter, ceiling);\n"
+                 "-  const auto deadline  = clock.now() + delay;\n"
+                 "-  // Legacy batches predate the deadline field and need the old path.\n"
+                 "-  const bool legacy    = batch.version() < 3;\n"
+                 "-  const auto priority  = priority_for(batch.kind(), attempts, age);\n"
+                 "-  log_retry(batch.id(), attempts+1, delay, priority);\n"
+                 "-  return RetryPlan{batch.id(), attempts + 1, deadline, priority, legacy, \"scheduled\"};\n"
+                 "+    const int attempts = batch.attempts_so_far();\n"
+                 "+    const auto age = clock.now() - batch.created_at();\n"
+                 "+    const auto ceiling = std::chrono::seconds(45);\n"
+                 "+    const auto window = limits.window_for(batch.kind(), batch.region());\n"
+                 "+    const bool exhausted = attempts >= limits.max_attempts || batch.cancelled();\n"
+                 "+    if (exhausted || age > ceiling) {\n"
+                 "+        return RetryPlan::give_up(batch.id(), \"retry budget exhausted\");\n"
+                 "+    }\n"
+                 "+    if (!window.contains(clock.now())) {\n"
+                 "+        return RetryPlan::wait_until(batch.id(), window.next_open(clock.now()));\n"
+                 "+    }\n"
+                 "+    const auto base = std::chrono::milliseconds(250 << std::min(attempts, 6));\n"
+                 "+    const auto jitter = jitter_for(batch.id(), attempts, limits.jitter_seed);\n"
+                 "+    const auto delay = std::min(base + jitter, ceiling - age);\n"
+                 "+    const auto deadline = clock.now() + delay;\n"
+                 "+    const auto priority = priority_for(batch.kind(), attempts, age);\n"
+                 "+    metrics::count(\"retry.scheduled\", batch.kind(), batch.region());\n"
+                 "+    metrics::gauge(\"retry.delay_ms\", delay.count(), batch.kind());\n"
+                 "+    log_retry(batch.id(), attempts + 1, delay, priority);\n"
+                 "+    return RetryPlan{batch.id(), attempts + 1, deadline, priority, \"scheduled after backoff\"};\n"
+                 " }\n"
+                 " \n"
+                 " bool should_retry(const Batch& batch) {\n"
+                 "```",
+                 hrs_ago(1), ""},
+            };
+            v.push_back(std::move(s));
+        }
         if (const char* mi = std::getenv("HANABI_MD_IMAGE_DEMO"); mi && *mi == '1') {
             std::error_code ec;
             const std::string png =
@@ -6309,6 +6376,35 @@ class MockClient : public Client {
                  days_ago(21), ""},
             };
             v.push_back(std::move(s));
+        }
+
+        // SETTLEMENT FIXTURE: two threads that finished nine days
+        // before the fixture clock, so the seven-day rule has something
+        // to judge without the ordinary catalog moving for every other
+        // script. Which one the reader exempted lives in the script's
+        // settings, because the exemption is this Mac's filing rather
+        // than anything a backend reports.
+        if (const char* sd = std::getenv("HANABI_SETTLEMENT_DEMO");
+            sd && *sd && std::string(sd) != "0") {
+            const auto quiet = [&](const char* id, const char* title,
+                                   const char* ask, const char* done) {
+                Session s;
+                s.summary = pf(id, title, 9 * 24 * 60, "idle",
+                               ThreadState::Unknown, ThreadTag::Done, done);
+                s.messages = {
+                    {"m1", Role::User, ask, days_ago(9) - 3600, ""},
+                    {"m2", Role::Assistant, done, days_ago(9), ""},
+                };
+                v.push_back(std::move(s));
+            };
+            quiet("rsettled", "harvest ledger reconciliation",
+                  "reconcile the harvest ledger against the invoices",
+                  "Reconciled. Every crate matches an invoice, and the "
+                  "two late rows are listed rather than counted twice.");
+            quiet("rexempt", "orchard watering plan",
+                  "draft the watering plan for the dry rows",
+                  "Drafted. Rows one to three water at dawn, and the dry "
+                  "row gets a second pass on Thursdays.");
         }
 
         // DATE FIXTURE: a thread worked across three calendar days, seeded

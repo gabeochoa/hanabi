@@ -105,12 +105,31 @@ void native_capture_test_press(int pid, const char* app);
 // the main thread. Returns 0 on success, else 1 + the screen_capture::Failure
 // (detail in `err`). Asks macOS for Screen Recording when it is not granted
 // (which registers the app in the pane; it cannot prompt). Refuses a frame of
-// one colour. HANABI_TEST_CAPTURE=<png>|denied|nowindow|blank|fail replaces the
+// one colour. On success `frame` (when given) holds the photographed
+// window's screen rect, which is how the app-text walk finds the same
+// window rather than whichever one is focused by then.
+// HANABI_TEST_CAPTURE=<png>|denied|nowindow|blank|fail replaces the
 // capture in scripts (never touches the window server or TCC).
-int native_capture_window(int pid, const char* out, char* err, int errcap);
-// Open System Settings at Privacy & Security > Screen Recording (a real press
-// only; never from a script).
+int native_capture_window(int pid, const char* out, char* err, int errcap,
+                          int* frame);
+// The photographed window's own text (ui/screen_capture.h): walk the
+// accessibility tree of the window of `pid` that sits at `frame` (x, y, w, h
+// in screen points, as native_capture_window reported it; zeros pick the
+// largest, the capture's own rule), and write the formatted file to `out`.
+// Blocking, like the capture: call it off the main thread, and before
+// anything activates Hanabi. Returns 0 on success, 1 when this process isn't
+// trusted for Accessibility, 2 when the app exposes no matching window, 3
+// for anything else (detail in `err`). A process may always read its own
+// tree, which is how the tests exercise the real walk on a Mac that hasn't
+// granted anything. HANABI_TEST_CAPTURE_TEXT=<txt>|denied|none replaces the
+// walk in scripts, beside HANABI_TEST_CAPTURE.
+int native_capture_app_text(int pid, const char* app, const int* frame,
+                            const char* out, char* err, int errcap);
+// Open System Settings at the exact pane -- Privacy & Security > Screen
+// Recording, or > Accessibility -- not at its front door (a real press only;
+// never from a script).
 void native_open_screen_recording_settings(void);
+void native_open_accessibility_settings(void);
 
 // ---- 2. Native notification ------------------------------------------------
 
@@ -126,6 +145,7 @@ void native_notifications_start(void);
 // 3 not asked yet, 4 this copy cannot hold a grant (unbundled).
 int native_permission_notifications(void);
 int native_permission_screen_recording(void);
+int native_permission_accessibility(void);
 void native_open_notifications_settings(void);
 
 // The login item, read from macOS rather than from a stored switch:

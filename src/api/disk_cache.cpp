@@ -249,7 +249,8 @@ json to_json(const Attachment& attachment) {
                 {"name", attachment.name},
                 {"media_type", attachment.media_type},
                 {"file_id", attachment.file_id},
-                {"size_bytes", attachment.size_bytes}};
+                {"size_bytes", attachment.size_bytes},
+                {"capture_text", attachment.capture_text}};
 }
 
 Attachment attachment_from_json(const json& value) {
@@ -260,6 +261,7 @@ Attachment attachment_from_json(const json& value) {
     attachment.media_type = value.value("media_type", "");
     attachment.file_id = value.value("file_id", "");
     attachment.size_bytes = value.value("size_bytes", std::uint64_t{0});
+    attachment.capture_text = value.value("capture_text", "");
     return attachment;
 }
 

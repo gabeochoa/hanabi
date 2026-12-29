@@ -118,6 +118,8 @@ static void test_disk_cache_total_and_wipe() {
     draft.attachments = {
         api::Attachment{"/tmp/report.pdf", "report.pdf", "application/pdf", "", 42},
         api::Attachment{"/tmp/chart.png", "chart.png", "image/png", "", 84},
+        api::Attachment{"/tmp/chart.txt", "chart.txt", "text/plain", "", 21,
+                        "App: Field Notes\n- Button \"Save\"\n"},
     };
     api::disk_cache::save_draft_state("sess-a", draft);
     const auto draftBack = api::disk_cache::load_draft_state("sess-a");
@@ -143,7 +145,7 @@ static void test_disk_cache_total_and_wipe() {
     CHECK(!api::disk_cache::load_transcript("sess-a").has_value());
     CHECK(api::disk_cache::load_draft("sess-a") == "half typed");
     const auto keptDraft = api::disk_cache::load_draft_state("sess-a");
-    CHECK(keptDraft.attachments.size() == 2);
+    CHECK(keptDraft.attachments.size() == 3);
     CHECK(keptDraft.attachments[0].name == "report.pdf");
     const auto held = api::disk_cache::outbox_list("sess-b");
     CHECK(held.size() == 1 && held[0] == "send after restart");

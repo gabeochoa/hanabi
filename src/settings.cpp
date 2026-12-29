@@ -8,6 +8,7 @@
 #include "line_spacing.h"
 #include "util/acknowledged.h"
 #include "util/prof.h"
+#include "ecs/redact_secrets.h"
 #include <branding.h>
 
 #include <afterhours/src/plugins/files.h>
@@ -177,6 +178,7 @@ bool Settings::load_save_file_from_disk() {
         seen_welcome_ = j.value("seen_welcome", true);
         preview_tabs_ = j.value("preview_tabs", preview_tabs_);
         confirm_quit_ = j.value("confirm_quit", confirm_quit_);
+        quit_mode_ = j.value("quit_shortcut_mode", std::string());
         escape_stops_ = j.value("escape_stops", escape_stops_);
         inbox_triage_ = j.value("inbox_triage", inbox_triage_);
         send_chords_ = j.value("send_chords", send_chords_);
@@ -194,6 +196,14 @@ bool Settings::load_save_file_from_disk() {
             send_chords_ = at->second;
         changed_file_rows_ = j.value("changed_file_rows", changed_file_rows_);
         diff_cards_ = j.value("diff_cards", diff_cards_);
+        if (const std::string v = j.value("diff_layout", diff_layout_);
+            v == "stacked" || v == "split")
+            diff_layout_ = v;
+        if (const std::string v = j.value("diff_colors", diff_colors_);
+            v == "red_green" || v == "blue_orange")
+            diff_colors_ = v;
+        diff_hide_whitespace_ =
+            j.value("diff_hide_whitespace", diff_hide_whitespace_);
         triage_bindings_.clear();
         if (j.contains("triage_bindings") && j["triage_bindings"].is_object())
             for (const auto& [k, v] : j["triage_bindings"].items())
@@ -216,6 +226,8 @@ bool Settings::load_save_file_from_disk() {
             j.value("pane_ring_strength", pane_ring_strength_));
         load_earlier_automatically_ = j.value("load_earlier_automatically", load_earlier_automatically_);
         pin_prompt_at_top_ = j.value("pin_prompt_at_top", pin_prompt_at_top_);
+        broadcast_mode_ = j.value("broadcast_mode", broadcast_mode_);
+        hanabi::redact::set_broadcast_mode(broadcast_mode_);
         jump_to_latest_ = j.value("jump_to_latest", jump_to_latest_);
         show_minimap_ = j.value("show_minimap", show_minimap_);
         minimap_hidden_marks_ =
@@ -297,6 +309,10 @@ bool Settings::load_save_file_from_disk() {
                     hanabi::message_index_limits::kDefaultBytes));
         yap_level_ = j.value("yap_level", yap_level_);
         auto_archive_days_ = j.value("auto_archive_days", auto_archive_days_);
+        auto_settle_idle_ = j.value("auto_settle_idle", false);
+        ++settlement_revision_;
+        auto_settle_days_ = hanabi::settlement::clamped_days(
+            j.value("auto_settle_days", hanabi::settlement::kDefaultIdleDays));
         notification_sound_ =
             j.value("notification_sound", notification_sound_);
         show_timestamps_ = j.value("show_timestamps", show_timestamps_);
@@ -321,6 +337,7 @@ bool Settings::load_save_file_from_disk() {
         account_autocompact_ = j.value("account_autocompact", 0);
         if (account_autocompact_ < 25 || account_autocompact_ > 90) account_autocompact_ = 0;
         capture_hotkey_enabled_ = j.value("capture_hotkey", capture_hotkey_enabled_);
+        capture_app_text_ = j.value("capture_app_text", capture_app_text_);
         // Strictly a JSON true: anything else (absent, a number, a string)
         // is the default, the browser.
         native_diffs_chosen_ =
@@ -496,6 +513,39 @@ bool Settings::load_save_file_from_disk() {
                         *parsed;
             }
         }
+        keybinding_rules_.clear();
+        keybinding_warnings_.clear();
+        keybindings_json_.clear();
+        if (j.contains("keybindings")) {
+            keybindings_json_ = j["keybindings"].dump();
+            if (!j["keybindings"].is_array()) {
+                keybinding_warnings_.push_back(
+                    "Keybindings were ignored: they need to be a list of rules.");
+            } else {
+                std::vector<hanabi::keybindings::RawRule> raw;
+                for (const auto& entry : j["keybindings"]) {
+                    hanabi::keybindings::RawRule rule;
+                    if (!entry.is_object())
+                        rule.problem = "it isn't an object with a key and a command.";
+                    else if (!entry.contains("key") || !entry["key"].is_string() ||
+                             !entry.contains("command") ||
+                             !entry["command"].is_string())
+                        rule.problem = "it needs a key and a command, both written out.";
+                    else if (entry.contains("when") && !entry["when"].is_string())
+                        rule.problem = "its when clause needs to be written out.";
+                    else {
+                        rule.key = entry["key"].get<std::string>();
+                        rule.command = entry["command"].get<std::string>();
+                        if (entry.contains("when"))
+                            rule.when = entry["when"].get<std::string>();
+                    }
+                    raw.push_back(std::move(rule));
+                }
+                auto loaded = hanabi::keybindings::load_reader_rules(raw);
+                keybinding_rules_ = std::move(loaded.rules);
+                keybinding_warnings_ = std::move(loaded.warnings);
+            }
+        }
         ++shortcut_revision_;
         open_tabs_.clear();
         if (j.contains("open_tabs") && j["open_tabs"].is_array()) {
@@ -570,6 +620,25 @@ bool Settings::load_save_file_from_disk() {
         if (j.contains("archived") && j["archived"].is_object()) {
             for (const auto& [k, v] : j["archived"].items())
                 if (v.is_boolean()) archived_[k] = v.get<bool>();
+        }
+        thread_settlement_.clear();
+        if (j.contains("thread_settlement") &&
+            j["thread_settlement"].is_object()) {
+            for (const auto& [k, v] : j["thread_settlement"].items()) {
+                if (!v.is_object() || k.empty()) continue;
+                hanabi::settlement::Record r;
+                r.settled_at = v.value("settled_at", std::int64_t{0});
+                r.settled_against = {v.value("settled_activity_at", std::int64_t{0}),
+                                     v.value("settled_seq", std::int64_t{0})};
+                r.kept_active_against = {
+                    v.value("kept_active_activity_at", std::int64_t{0}),
+                    v.value("kept_active_seq", std::int64_t{0})};
+                r.auto_opt_out = v.value("auto_opt_out", false);
+                // A hand-edited file can name anything. Negative stamps
+                // and an empty record say nothing, so neither survives.
+                if (r.settled_at < 0) r.settled_at = 0;
+                if (!r.empty()) thread_settlement_[k] = r;
+            }
         }
         muted_ids_.clear();
         muted_set_.clear();
@@ -708,6 +777,10 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["seen_welcome"] = seen_welcome_;
     j["preview_tabs"] = preview_tabs_;
     j["confirm_quit"] = confirm_quit_;
+    j["quit_shortcut_mode"] = std::string(
+        hanabi::quit_confirmation::mode_name(get_quit_mode()));
+    if (!keybindings_json_.empty())
+        j["keybindings"] = json::parse(keybindings_json_, nullptr, false);
     j["escape_stops"] = escape_stops_;
     j["inbox_triage"] = inbox_triage_;
     j["send_chords"] = send_chords_;
@@ -715,6 +788,9 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["experiments"] = experiments_;
     j["changed_file_rows"] = changed_file_rows_;
     j["diff_cards"] = diff_cards_;
+    j["diff_layout"] = diff_layout_;
+    j["diff_colors"] = diff_colors_;
+    j["diff_hide_whitespace"] = diff_hide_whitespace_;
     j["triage_bindings"] = triage_bindings_;
     j["triage_enabled"] = triage_enabled_;
     j["text_scale"] = text_scale_;
@@ -727,6 +803,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["pane_ring_strength"] = pane_ring_strength_;
     j["load_earlier_automatically"] = load_earlier_automatically_;
     j["pin_prompt_at_top"] = pin_prompt_at_top_;
+    j["broadcast_mode"] = broadcast_mode_;
     j["jump_to_latest"] = jump_to_latest_;
     j["show_minimap"] = show_minimap_;
     j["minimap_hidden_marks"] = minimap_hidden_marks_;
@@ -768,6 +845,26 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["message_index_bytes"] = message_index_bytes_;
     j["yap_level"] = yap_level_;
     j["auto_archive_days"] = auto_archive_days_;
+    j["auto_settle_idle"] = auto_settle_idle_;
+    j["auto_settle_days"] = auto_settle_days_;
+    {
+        nlohmann::json records = nlohmann::json::object();
+        for (const auto& [id, r] : thread_settlement_) {
+            nlohmann::json one = nlohmann::json::object();
+            if (r.settled_at > 0) {
+                one["settled_at"] = r.settled_at;
+                one["settled_activity_at"] = r.settled_against.at;
+                one["settled_seq"] = r.settled_against.seq;
+            }
+            if (r.kept_active_against.known()) {
+                one["kept_active_activity_at"] = r.kept_active_against.at;
+                one["kept_active_seq"] = r.kept_active_against.seq;
+            }
+            if (r.auto_opt_out) one["auto_opt_out"] = true;
+            if (!one.empty()) records[id] = std::move(one);
+        }
+        j["thread_settlement"] = std::move(records);
+    }
     j["notification_sound"] = notification_sound_;
     j["show_timestamps"] = show_timestamps_;
     j["mark_status"] = mark_status_;
@@ -787,6 +884,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     j["pins_migrated_to_web"] = pins_migrated_version_;
     if (account_autocompact_ != 0) j["account_autocompact"] = account_autocompact_;
     j["capture_hotkey"] = capture_hotkey_enabled_;
+    j["capture_app_text"] = capture_app_text_;
     if (native_diffs_chosen_) j["native_diff_companion"] = native_diffs_;
     j["tasks_in_companion"] = tasks_in_companion_;
     j["open_items_in"] = open_items_in_;
@@ -1290,8 +1388,22 @@ void Settings::set_preview_tabs(bool on) {
 
 bool Settings::get_confirm_quit() const { return confirm_quit_; }
 void Settings::set_confirm_quit(bool on) {
-    if (on == confirm_quit_) return;
-    confirm_quit_ = on;
+    // "Don't ask again" in the sheet lands here: that's the direct
+    // mode now, and saying so keeps the mode and the switch in step.
+    set_quit_mode(on ? hanabi::quit_confirmation::Mode::Ask
+                     : hanabi::quit_confirmation::Mode::Direct);
+}
+
+hanabi::quit_confirmation::Mode Settings::get_quit_mode() const {
+    return hanabi::quit_confirmation::mode_from(quit_mode_, confirm_quit_);
+}
+
+void Settings::set_quit_mode(hanabi::quit_confirmation::Mode mode) {
+    const std::string name(hanabi::quit_confirmation::mode_name(mode));
+    const bool confirm = mode == hanabi::quit_confirmation::Mode::Ask;
+    if (name == quit_mode_ && confirm == confirm_quit_) return;
+    quit_mode_ = name;
+    confirm_quit_ = confirm;
     request_save();
 }
 
@@ -1299,6 +1411,25 @@ bool Settings::get_diff_cards() const { return diff_cards_; }
 void Settings::set_diff_cards(bool on) {
     if (on == diff_cards_) return;
     diff_cards_ = on;
+    request_save();
+}
+const std::string& Settings::get_diff_layout() const { return diff_layout_; }
+void Settings::set_diff_layout(const std::string& layout) {
+    if ((layout != "stacked" && layout != "split") || layout == diff_layout_) return;
+    diff_layout_ = layout;
+    request_save();
+}
+const std::string& Settings::get_diff_colors() const { return diff_colors_; }
+void Settings::set_diff_colors(const std::string& colors) {
+    if ((colors != "red_green" && colors != "blue_orange") || colors == diff_colors_)
+        return;
+    diff_colors_ = colors;
+    request_save();
+}
+bool Settings::get_diff_hide_whitespace() const { return diff_hide_whitespace_; }
+void Settings::set_diff_hide_whitespace(bool on) {
+    if (on == diff_hide_whitespace_) return;
+    diff_hide_whitespace_ = on;
     request_save();
 }
 bool Settings::get_changed_file_rows() const { return changed_file_rows_; }
@@ -1492,6 +1623,14 @@ void Settings::set_pin_prompt_at_top(bool on) {
     if (on == pin_prompt_at_top_) return;
     pin_prompt_at_top_ = on;
     if (auto_save_enabled) write_save_file();
+}
+
+bool Settings::get_broadcast_mode() const { return broadcast_mode_; }
+void Settings::set_broadcast_mode(bool on) {
+    if (on == broadcast_mode_) return;
+    broadcast_mode_ = on;
+    hanabi::redact::set_broadcast_mode(on);
+    request_save();
 }
 
 bool Settings::get_jump_to_latest() const { return jump_to_latest_; }
@@ -1836,6 +1975,59 @@ void Settings::set_muted(const std::string& id, bool muted) {
         return;  // no change — skip the write
     }
     request_save();
+}
+
+const std::map<std::string, hanabi::settlement::Record>&
+Settings::get_thread_settlement() const {
+    return thread_settlement_;
+}
+hanabi::settlement::Record Settings::settlement_record(
+    const std::string& id) const {
+    const auto it = thread_settlement_.find(id);
+    return it == thread_settlement_.end() ? hanabi::settlement::Record{}
+                                          : it->second;
+}
+void Settings::set_settlement_record(const std::string& id,
+                                     hanabi::settlement::Record record) {
+    if (id.empty()) return;
+    if (record.empty()) {
+        if (thread_settlement_.erase(id) == 0) return;
+    } else {
+        const auto it = thread_settlement_.find(id);
+        if (it != thread_settlement_.end() && it->second == record) return;
+        thread_settlement_[id] = record;
+    }
+    ++settlement_revision_;
+    request_save();
+}
+bool Settings::get_auto_settle_idle() const { return auto_settle_idle_; }
+void Settings::set_auto_settle_idle(bool on) {
+    if (on == auto_settle_idle_) return;
+    auto_settle_idle_ = on;
+    ++settlement_revision_;
+    request_save();
+}
+int Settings::get_auto_settle_days() const { return auto_settle_days_; }
+void Settings::set_auto_settle_days(int days) {
+    days = hanabi::settlement::clamped_days(days);
+    if (days == auto_settle_days_) return;
+    auto_settle_days_ = days;
+    ++settlement_revision_;
+    request_save();
+}
+
+const hanabi::settlement::Inputs& Settings::settlement_inputs(
+    std::int64_t now) const {
+    if (settlement_cache_revision_ != settlement_revision_ ||
+        settlement_cache_.now != now) {
+        settlement_cache_ = {};
+        settlement_cache_.rules.idle = auto_settle_idle_;
+        settlement_cache_.rules.idle_days = auto_settle_days_;
+        settlement_cache_.records = thread_settlement_;
+        settlement_cache_.now = now;
+        settlement_cache_revision_ = settlement_revision_;
+    }
+    return settlement_cache_;
 }
 
 const std::vector<std::string>& Settings::get_row_order(
@@ -2325,6 +2517,13 @@ void Settings::set_capture_hotkey_enabled(bool on) {
     request_save();
 }
 
+bool Settings::get_capture_app_text() const { return capture_app_text_; }
+void Settings::set_capture_app_text(bool on) {
+    if (on == capture_app_text_) return;
+    capture_app_text_ = on;
+    request_save();
+}
+
 int Settings::get_account_autocompact() const { return account_autocompact_; }
 void Settings::set_account_autocompact(int pct) {
     if (pct < 25 || pct > 90) pct = 0;
@@ -2739,6 +2938,14 @@ void Settings::reset_shortcuts() {
 
 std::uint64_t Settings::shortcut_revision() const {
     return shortcut_revision_;
+}
+
+const std::vector<hanabi::keybindings::Rule>& Settings::keybinding_rules() const {
+    return keybinding_rules_;
+}
+
+const std::vector<std::string>& Settings::keybinding_warnings() const {
+    return keybinding_warnings_;
 }
 
 std::uint64_t Settings::font_revision() const { return font_revision_; }

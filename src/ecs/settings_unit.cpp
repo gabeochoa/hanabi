@@ -884,6 +884,9 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "send_chords") render_send_chords_row(ctx, parent, app);
     else if (id == "changed_file_rows") render_changed_file_rows_row(ctx, parent, app);
     else if (id == "diff_cards") render_diff_cards_row(ctx, parent, app);
+    else if (id == "diff_layout") render_diff_layout_row(ctx, parent, app);
+    else if (id == "diff_hide_whitespace") render_diff_hide_whitespace_row(ctx, parent, app);
+    else if (id == "diff_colors") render_diff_colors_row(ctx, parent, app);
     else if (id == "minimap") render_minimap_row(ctx, parent, app);
     else if (id == "quiet_preset") render_quiet_preset_row(ctx, parent, app);
     else if (id == "notify_show") render_notify_show_row(ctx, parent, app);
@@ -951,6 +954,12 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "services") render_services_row(ctx, parent, app);
     else if (id == "memory_backend") render_memory_backend_row(ctx, parent, app);
     else if (id == "auto_archive") render_autoarchive_row(ctx, parent, app);
+    else if (id == "auto_settle_idle")
+        render_notify_kind_row(ctx, parent, "Auto-settle inactive threads",
+                               "settings_auto_settle_idle",
+                               Settings::get().get_auto_settle_idle(),
+                               [](bool v) { Settings::get().set_auto_settle_idle(v); });
+    else if (id == "auto_settle_days") render_auto_settle_days_row(ctx, parent, app);
     else if (id == "default_model") render_default_model_row(ctx, parent, app);
     else if (id == "default_effort")
         render_default_effort_row(ctx, parent, app);
@@ -961,9 +970,11 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "restore_views") render_restore_views_row(ctx, parent, app);
     else if (id == "memory_usage") render_memory_usage_row(ctx, parent, app);
     else if (id == "notifications_permission")
-        render_permission_row(ctx, parent, app, true);
+        render_permission_row(ctx, parent, app, 0);
     else if (id == "screen_recording")
-        render_permission_row(ctx, parent, app, false);
+        render_permission_row(ctx, parent, app, 1);
+    else if (id == "accessibility_permission")
+        render_permission_row(ctx, parent, app, 2);
     else if (id == "report_bug") render_report_bug_row(ctx, parent, app);
     else if (id == "autocompact") render_autocompact_row(ctx, parent, app);
     else if (id == "labs_web") render_labs_web_row(ctx, parent, app);
@@ -1074,6 +1085,10 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
         render_notify_kind_row(ctx, parent, "pin_prompt_at_top",
                                "settings_pin_prompt_at_top", Settings::get().get_pin_prompt_at_top(),
                                [](bool v) { Settings::get().set_pin_prompt_at_top(v); });
+    else if (id == "broadcast_mode")
+        render_notify_kind_row(ctx, parent, "broadcast_mode",
+                               "settings_broadcast_mode", Settings::get().get_broadcast_mode(),
+                               [](bool v) { Settings::get().set_broadcast_mode(v); });
     else if (id == "pane_ring_strength") render_ring_strength_row(ctx, parent, app);
     else if (id == "transcript_cache_threads") render_cache_count_row(ctx, parent, app, true);
     else if (id == "transcript_cache_messages") render_cache_count_row(ctx, parent, app, false);
@@ -1116,6 +1131,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "render_math") help = "Off, equations keep their source.";
     else if (id == "pin_prompt_at_top")
         help = "The prompt for the turn you're reading, once it scrolls away. Press it to go back.";
+    else if (id == "broadcast_mode")
+        help = "Emails and IP addresses mask on screen. Copy and sends don't change.";
     else if (id == "apply_mode") help = "Interrupt ends the current run.";
     else if (id == "preview_tabs")
         help = "Opening a conversation again makes its tab permanent.";
@@ -1235,7 +1252,6 @@ void SettingsSystem::render_global_rows(UIContext<InputAction>& ctx, Entity& out
 }
 
 void SettingsSystem::render_capture_hotkey_row(UIContext<InputAction>& ctx, Entity& parent, AppComponent& app, int& id) {
-    (void)app;
     namespace sc = hanabi::screen_capture;
     const bool on = Settings::get().get_capture_hotkey_enabled();
     form_rule(ctx, parent, id + 400);
@@ -1279,6 +1295,41 @@ void SettingsSystem::render_capture_hotkey_row(UIContext<InputAction>& ctx, Enti
         native_capture_hotkey_set(!on);
     }
     help_line(ctx, parent, id++, "Captures the front window.", "settings_capture_note");
+
+    // The text beside the pixels, its own switch because it needs its own
+    // grant. Switching it on without Accessibility opens the helper at
+    // once, while the reader is still thinking about capture -- not at the
+    // next press, in another app.
+    const bool textOn = Settings::get().get_capture_app_text();
+    form_rule(ctx, parent, id + 401);
+    auto textRow = div(ctx, mk(parent, id++),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(content_w()), pixels(FormMetrics::rowH)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("settings_capture_text_row"));
+    div(ctx, mk(textRow.ent(), 1),
+        ComponentConfig{}
+            .with_label("Include app text")
+            .with_size(ComponentSize{pixels(std::max(50.0f, content_w() - 62.0f)), pixels(22)})
+            .with_transparent_bg()
+            .with_custom_text_color(textOn ? theme::text_primary() : theme::text_faint())
+            .with_font_size(form_body_px())
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Ellipsis)
+            .with_roundness(0.0f)
+            .with_debug_name("settings_capture_text_label"));
+    if (switch_button(ctx, textRow.ent(), 3, textOn, "settings_capture_text_switch",
+                      "Include app text")) {
+        Settings::get().set_capture_app_text(!textOn);
+        if (!textOn && native_permission_accessibility() != 1) app.captureHelperOpen = true;
+    }
+    help_line(ctx, parent, id++,
+              "Adds the window's title, text and controls as a text file.",
+              "settings_capture_text_note");
 }
 
 void SettingsSystem::render_shortcut_rows(UIContext<InputAction>& ctx, Entity& parent,

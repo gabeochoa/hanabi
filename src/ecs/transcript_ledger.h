@@ -251,6 +251,7 @@ struct LedgerFacts {
     bool show_date_dividers = false;
     bool show_reasoning = false;
     bool fold_long_messages = false;
+    bool broadcast_mode = false;  // masked text wraps differently
     int tool_fold_mode = 0;
     bool compress_runs = false;
     // Which rows the display mode hides, whether short background updates
@@ -1110,6 +1111,7 @@ class TranscriptLedger {
             f.font_epoch != facts_.font_epoch || f.titles_epoch != facts_.titles_epoch ||
             f.text_factor != facts_.text_factor ||
             f.fold_long_messages != facts_.fold_long_messages ||
+            f.broadcast_mode != facts_.broadcast_mode ||
             f.tool_fold_mode != facts_.tool_fold_mode ||
             f.thinking_open_by_default != facts_.thinking_open_by_default ||
             f.deliveries_open_by_default != facts_.deliveries_open_by_default ||

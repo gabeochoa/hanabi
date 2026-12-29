@@ -791,6 +791,44 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         menubar_set_shortcut_recording(-1);
     }
 
+
+    // The reader's contextual rules, as loaded: each rule that
+    // survived, then one line for each that didn't. Editing lives in
+    // settings.json (docs/KEYBINDINGS.md); this is where the app says
+    // what it made of the file, so a dropped rule is visible somewhere
+    // steadier than a toast.
+    void render_keybinding_rules(UIContext<InputAction>& ctx, Entity& parent,
+                               AppComponent& app) {
+        (void)app;
+        const auto& rules = Settings::get().keybinding_rules();
+        const auto& warnings = Settings::get().keybinding_warnings();
+        Entity& card = form_card(ctx, parent, 960, "Keybinding rules");
+        // Always here, rules or not: it's the one chord with no menu
+        // row, and the only pointer to the rules file in the app.
+        help_line(ctx, card, 959,
+                  "Shift F10 opens the menu for the row the keyboard is on. "
+                  "Rules in settings.json can give a chord a different "
+                  "command by focus; docs/KEYBINDINGS.md has the format.",
+                  "settings_keybinding_intro");
+        int id = 961;
+        const auto& commands = hanabi::keybindings::all_commands();
+        for (const auto& rule : rules) {
+            const auto* command =
+                hanabi::keybindings::find_command(commands, rule.command);
+            std::string line = hanabi::shortcuts::display(rule.chord) + "  \xc2\xb7  " +
+                               (command != nullptr ? command->title : rule.command);
+            if (!rule.when.source.empty()) line += "  when " + rule.when.source;
+            const int at = id++;
+            help_line(ctx, card, at, line,
+                      "settings_keybinding_rule_" + std::to_string(at));
+        }
+        for (const auto& warning : warnings) {
+            const int at = id++;
+            help_line(ctx, card, at, warning,
+                      "settings_keybinding_warning_" + std::to_string(at));
+        }
+    }
+
     void render_shortcut_rows(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app);
 
@@ -814,6 +852,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             return;
         }
         if (pane == cat::Pane::Shortcuts) {
+            render_keybinding_rules(ctx, parent, app);
             render_global_rows(ctx, parent, app);
             render_shortcut_rows(ctx, parent, app);
             render_triage_rows(ctx, parent, app, dt_);
@@ -1542,6 +1581,26 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
                        });
     }
 
+    // How long a thread sits quiet before the idle rule settles it.
+    // A stepper rather than presets, because the range is the point:
+    // a day and three months are both reasonable answers, and the
+    // switch above is what turns the rule on at all.
+    void render_auto_settle_days_row(UIContext<InputAction>& ctx,
+                                     Entity& parent, AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Days before auto-settle",
+                 "settings_auto_settle_days");
+        const int days = Settings::get().get_auto_settle_days();
+        real_stepper(ctx, parent, row_element_id(1),
+                     std::to_string(days) + (days == 1 ? " day" : " days"),
+                     days > hanabi::settlement::kMinIdleDays,
+                     days < hanabi::settlement::kMaxIdleDays,
+                     "settings_auto_settle_days", [](int dir) {
+                         auto& s = Settings::get();
+                         s.set_auto_settle_days(s.get_auto_settle_days() + dir);
+                     });
+    }
+
     // Memory backend: Traditional vs Hindsight. WIRED locally (persists +
     // syncs the choice as memoryBackend). Note: Hindsight is admin-gated
     // server-side, but the client-local preference is safe to store either way.
@@ -1841,6 +1900,40 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const bool on = Settings::get().get_diff_cards();
         real_switch(ctx, parent, 783, on, "settings_diff_cards",
                     [](bool v) { Settings::get().set_diff_cards(v); });
+    }
+
+    // Split puts the old file beside the new one; the colours and the
+    // whitespace switch apply to every diff Hanabi draws, not just cards.
+    void render_diff_layout_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Diff layout", "settings_diff_layout_label");
+        real_segmented(ctx, parent, row_element_id(1), {"Stacked", "Split"},
+                       Settings::get().get_diff_layout() == "split" ? 1 : 0,
+                       "settings_diff_layout", [](int i) {
+                           Settings::get().set_diff_layout(i == 1 ? "split" : "stacked");
+                       });
+    }
+
+    void render_diff_hide_whitespace_row(UIContext<InputAction>& ctx, Entity& parent,
+                                         AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Hide whitespace changes",
+                 "settings_diff_hide_whitespace_label");
+        real_switch(ctx, parent, row_element_id(1), Settings::get().get_diff_hide_whitespace(),
+                    "settings_diff_hide_whitespace",
+                    [](bool v) { Settings::get().set_diff_hide_whitespace(v); });
+    }
+
+    void render_diff_colors_row(UIContext<InputAction>& ctx, Entity& parent,
+                                AppComponent& app) {
+        (void)app;
+        row_name(ctx, parent, row_element_id(), "Diff colors", "settings_diff_colors_label");
+        real_segmented(ctx, parent, row_element_id(1), {"Red and green", "Blue and orange"},
+                       Settings::get().get_diff_colors() == "blue_orange" ? 1 : 0,
+                       "settings_diff_colors", [](int i) {
+                           Settings::get().set_diff_colors(i == 1 ? "blue_orange" : "red_green");
+                       });
     }
 
     void render_changed_file_rows_row(UIContext<InputAction>& ctx, Entity& parent,
@@ -2398,11 +2491,20 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     void render_confirm_quit_row(UIContext<InputAction>& ctx, Entity& parent,
                                  AppComponent& app) {
         (void)app;
-        row_name(ctx, parent, 198, "Ask before quitting with Cmd+Q",
-                 "settings_confirm_quit");
-        const bool on = Settings::get().get_confirm_quit();
-        real_switch(ctx, parent, 199, on, "settings_confirm_quit",
-                    [](bool v) { Settings::get().set_confirm_quit(v); });
+        row_name(ctx, parent, 198, "Quit with Cmd+Q", "settings_confirm_quit");
+        using Mode = hanabi::quit_confirmation::Mode;
+        const Mode mode = Settings::get().get_quit_mode();
+        real_segmented(ctx, parent, 199, {"Ask", "Direct", "Hold", "Press twice"},
+                       mode == Mode::Ask ? 0 : mode == Mode::Direct ? 1
+                                           : mode == Mode::Hold ? 2 : 3,
+                       "settings_quit_mode",
+                       [](int idx) {
+                           Settings::get().set_quit_mode(
+                               idx == 0 ? Mode::Ask : idx == 1 ? Mode::Direct
+                                                  : idx == 2 ? Mode::Hold
+                                                             : Mode::DoublePress);
+                       },
+                       {"ask", "direct", "hold", "double"});
     }
 
     // Diff links: the browser by default; on, the app's Companion.
@@ -2966,32 +3068,41 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
             app.clear_transcript_cache();
     }
 
+    // kind: 0 notifications, 1 Screen Recording, 2 Accessibility. The two
+    // capture grants also carry the helper's door, because a status and a
+    // bare trip to System Settings is what the helper exists to replace.
     void render_permission_row(UIContext<InputAction>& ctx, Entity& parent,
-                               AppComponent& app, bool notifications) {
-        (void)app;
-        const int base = notifications ? 820 : 830;
-        row_name(ctx, parent, base,
-                 notifications ? "Notifications" : "Screen Recording",
-                 notifications ? "settings_perm_notifications_label"
-                               : "settings_perm_screen_label");
-        const int state = notifications ? native_permission_notifications()
-                                        : native_permission_screen_recording();
+                               AppComponent& app, int kind) {
+        const int base = row_element_id();
+        const char* name = kind == 0 ? "Notifications"
+                           : kind == 1 ? "Screen Recording" : "Accessibility";
+        const std::string key = kind == 0 ? "notifications" : kind == 1 ? "screen" : "accessibility";
+        row_name(ctx, parent, base, name, "settings_perm_" + key + "_label");
+        const int state = kind == 0   ? native_permission_notifications()
+                          : kind == 1 ? native_permission_screen_recording()
+                                      : native_permission_accessibility();
         const char* words = state == 1   ? "Allowed"
                             : state == 2 ? "Not allowed"
                             : state == 3 ? "Not asked yet"
                             : state == 4 ? "Unavailable in this build"
                                          : "Unknown";
         readout_line(ctx, parent, base + 1, words,
-                     notifications ? "settings_perm_notifications_value"
-                                   : "settings_perm_screen_value",
-                     false);
+                     "settings_perm_" + key + "_value", false);
+        if (kind == 2 && !Settings::get().get_capture_app_text())
+            help_line(ctx, parent, base + 2,
+                      "Only used when app text is on for screenshots.",
+                      "settings_perm_accessibility_help");
         if (state != 1 && state != 4 &&
             action_button(ctx, parent, base + 3, "Open System Settings",
-                          notifications ? "settings_perm_notifications_open"
-                                        : "settings_perm_screen_open")) {
-            if (notifications) native_open_notifications_settings();
-            else native_open_screen_recording_settings();
+                          "settings_perm_" + key + "_open")) {
+            if (kind == 0) native_open_notifications_settings();
+            else if (kind == 1) native_open_screen_recording_settings();
+            else native_open_accessibility_settings();
         }
+        if (kind == 1 &&
+            action_button(ctx, parent, base + 4, "Set up capture\xe2\x80\xa6",
+                          "settings_perm_capture_helper"))
+            app.captureHelperOpen = true;
     }
 
     void render_report_bug_row(UIContext<InputAction>& ctx, Entity& parent,

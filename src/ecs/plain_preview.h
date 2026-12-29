@@ -279,12 +279,13 @@ namespace ecs {
 inline const std::string& plain_preview(std::string_view raw) {
     static constexpr std::size_t kPreviewEntries = 2048;
     static hanabi::text::TextKeyCache<std::string> memo(kPreviewEntries);
-    if (const std::string* hit = memo.find(raw, 0.0f, 0.0f)) {
+    const float shared = hanabi::redact::broadcast_mode() ? 1.0f : 0.0f;
+    if (const std::string* hit = memo.find(raw, 0.0f, shared)) {
         hanabi::prof::tick("cache.preview_hit");
         return *hit;
     }
     hanabi::prof::tick("cache.preview_miss");
-    return memo.put(raw, 0.0f, 0.0f,
+    return memo.put(raw, 0.0f, shared,
                     preview_detail::build_plain_preview(std::string(raw)));
 }
 

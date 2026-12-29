@@ -577,6 +577,28 @@ float MainPaneSystem::rich_body_h(const std::string& bodyIn, float textW,
                 }
             }
             h += chartReasonH;
+            // A diff card's rows come from the one helper the draw uses:
+            // pairing, hidden whitespace and both sides' wrapping move
+            // the height together, so counting source lines here would
+            // price a different card than the one on screen. Its height
+            // holds at this width exactly, the way a table's does.
+            {
+                std::size_t after = 0;
+                if (const auto card = diff_card_draw(
+                        fence_lang(line), body,
+                        (nl == std::string::npos) ? body.size() : nl + 1, textW,
+                        &after)) {
+                    if (hanabi::text::FitInterval* sink = fit_interval_sink()) {
+                        const float w = text_wrap_width(textW);
+                        sink->merge(hanabi::text::FitInterval{
+                            w, std::nextafter(w, std::numeric_limits<float>::infinity())});
+                    }
+                    h += code_block_h(static_cast<int>(card->rows.size()), true);
+                    prevSeg = Seg::Code;
+                    start = after;
+                    continue;
+                }
+            }
             // A fenced block is ONE atomic segment: scan to its closing
             // fence, count inner lines, add the whole block's height. Both
             // render + measure do this identical scan so heights agree.
@@ -605,10 +627,7 @@ float MainPaneSystem::rich_body_h(const std::string& bodyIn, float textW,
             }
             if (hanabi::text::FitInterval* sink = fit_interval_sink())
                 sink->merge(code_fit(codeLongest, textW));
-            const bool cardMeasured =
-                diff_card_applies(fence_lang(line), body,
-                                  (nl == std::string::npos) ? body.size() : nl + 1);
-            h += code_block_h(codeLines, cardMeasured || !fence_lang(line).empty());
+            h += code_block_h(codeLines, !fence_lang(line).empty());
             prevSeg = Seg::Code;
             start = p;
             continue;
@@ -695,7 +714,7 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
     // half-written tables and fences and the settled row must never be
     // served that answer, and it says whether a tool row stands under
     // the words, because that row is in the height.
-    const std::string key =
+    std::string key =
         (m.id.empty() ? ("i" + std::to_string(index)) : m.id) +
         (raw ? "|raw" : rich ? "|r" : "|f") +
         (isLive ? (live_activity(m).empty() ? "|live" : "|live+tool") +
@@ -703,6 +722,9 @@ const ecs::model::MsgRender& MainPaneSystem::measured(const api::Message& m, flo
                 : "") +
         zoom_key() +
         (refs.signature.empty() ? std::string() : "|t" + refs.signature);
+    // A masked body measures differently from the same body in the
+    // clear, so the two can't share a cache entry.
+    if (hanabi::redact::broadcast_mode()) key += "|bc";
     const std::size_t staleWas =
         hanabi::prof::enabled() ? render_cache().stale() : 0;
     {
@@ -1549,7 +1571,8 @@ MainPaneSystem::UserBox MainPaneSystem::user_box(const api::Message& m, float pa
     // thread. Live messages skip the memo: their text changes per frame,
     // which is the one case where recomputing is the correct answer.
     const std::string hugKey =
-        (m.id.empty() ? ("i" + std::to_string(index)) : m.id) + "|hug" + zoom_key();
+        (m.id.empty() ? ("i" + std::to_string(index)) : m.id) + "|hug" +
+        (hanabi::redact::broadcast_mode() ? "|bc" : "") + zoom_key();
     if (!isLive) {
         if (const auto w = render_cache().hug(hugKey, maxTextW,
                                               text_wrap_width(maxTextW),
@@ -2098,15 +2121,147 @@ void MainPaneSystem::render_chart_block(UIContext<InputAction>& ctx, Entity& par
     }
 }
 
+void MainPaneSystem::render_diff_rows(UIContext<InputAction>& ctx, Entity& body,
+                                      const DiffDraw& diff, float innerW,
+                                      bool streamCaret) {
+    using Kind = hanabi::unified_diff::Kind;
+    const bool blueOrange = diff_blue_orange();
+    const auto ink = [&](Kind kind) {
+        return kind == Kind::Added    ? theme::diff_added(blueOrange)
+               : kind == Kind::Removed ? theme::diff_removed(blueOrange)
+               : kind == Kind::Hunk    ? theme::accent()
+               : kind == Kind::Context ? theme::text_primary()
+                                       : theme::text_secondary();
+    };
+    // The band behind a changed cell, pre-composited over the code ground
+    // the way a tool row's diff already does it. Ink alone made a wall of
+    // reformatting and three real changes look like the same thing.
+    const auto band = [&](const hanabi::diff_view::Cell& cell) {
+        if (!cell.present)
+            return theme::over_opacity(theme::text_secondary(), theme::code_bg(), 0.05);
+        if (cell.kind == Kind::Added || cell.kind == Kind::Removed) {
+            const theme::Color c = ink(cell.kind);
+            return theme::over(theme::Color{c.r, c.g, c.b, 34}, theme::code_bg());
+        }
+        if (cell.kind == Kind::Hunk)
+            return theme::over_opacity(theme::accent(), theme::code_bg(), 0.08);
+        return theme::code_bg();
+    };
+    const auto cell_div = [&](Entity& parent, int id,
+                              const hanabi::diff_view::Cell& cell, float w,
+                              float gutter, const std::string& dbg) {
+        auto box = div(ctx, mk(parent, id),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(w), pixels(code_line_pitch())})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_custom_background(band(cell))
+                .with_roundness(0.0f)
+                .with_debug_name(dbg + "_cell"));
+        if (!cell.present) return &box.ent();
+        int k = 1;
+        if (gutter > 0.0f)
+            div(ctx, mk(box.ent(), k++),
+                ComponentConfig{}
+                    .with_label(cell.number ? std::to_string(cell.number) : " ")
+                    .with_size(ComponentSize{pixels(gutter - 10.0f),
+                                             pixels(code_line_pitch())})
+                    .with_margin(Margin{.right = pixels(10.0f)})
+                    .with_line_height(pixels(code_line_pitch()))
+                    .with_transparent_bg()
+                    .with_custom_text_color(theme::text_faint())
+                    .with_text_inset(0.0f, 0.0f)
+                    .with_font("mono", code_font_px())
+                    .with_alignment(TextAlignment::Right)
+                    .with_roundness(0.0f)
+                    .with_debug_name(dbg + "_number"));
+        const std::string shown = cell.text.empty() ? " " : cell.text;
+        const auto ep = mk(box.ent(), k);
+        Entity& lineEnt = ep.first.get();
+        auto& ld = lineEnt.addComponentIfMissing<ecs::LineDrawState>();
+        ld.text = shown;
+        ld.query.clear();
+        ld.findOffsets.clear();
+        ld.links.clear();
+        ld.id = lineEnt.id;
+        ecs::LineDrawState* ldp = &ld;
+        auto lineEl = div(ctx, ep,
+            ComponentConfig{}
+                .with_label(shown)
+                .with_size(ComponentSize{pixels(std::max(1.0f, w - gutter)),
+                                         pixels(code_line_pitch())})
+                .with_line_height(pixels(code_line_pitch()))
+                .with_transparent_bg()
+                .with_custom_text_color(ink(cell.kind))
+                .with_text_inset(0.0f, 0.0f)
+                .with_font("mono", code_font_px())
+                .with_alignment(TextAlignment::Left)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_roundness(0.0f)
+                .with_on_draw_bg([ldp](RectangleType r) {
+                    hanabi::text_select::draw(ldp->id, r, ldp->text, code_font_px(),
+                                              {}, {}, code_line_pitch(), "mono");
+                })
+                .with_debug_name(dbg));
+        selectable_text(ctx, lineEl.ent(), shown, code_font_px(), {}, {},
+                        code_line_pitch(), "mono");
+        return &box.ent();
+    };
+    // A reply that ends on this card keeps its streaming caret, at the end
+    // of the last cell that has code in it.
+    const auto caret = [&](Entity* box, const hanabi::diff_view::Cell& cell,
+                           float gutter) {
+        if (streamCaret && box)
+            render_stream_caret(ctx, *box,
+                                gutter + theme::text_px_mono(cell.text, code_font_px()) + 2.0f,
+                                1.0f, std::max(10.0f, code_line_pitch() - 2.0f));
+    };
+    const float sideW = std::floor((innerW - 1.0f) / 2.0f);
+    for (std::size_t i = 0; i < diff.rows.size(); ++i) {
+        const auto& row = diff.rows[i];
+        const std::string n = std::to_string(i);
+        if (row.full) {
+            const char* dbg = !diff.split && row.left.kind == Kind::Added    ? "diff_line_added"
+                              : !diff.split && row.left.kind == Kind::Removed ? "diff_line_removed"
+                              : row.left.kind == Kind::Hunk ? "diff_line_hunk"
+                                                            : "diff_line";
+            Entity* box = cell_div(body, 1 + static_cast<int>(i), row.left, innerW, 0.0f,
+                                   diff.split ? "diff_split_full_" + n : dbg);
+            if (i + 1 == diff.rows.size()) caret(box, row.left, 0.0f);
+            continue;
+        }
+        auto line = div(ctx, mk(body, 1 + static_cast<int>(i)),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(innerW), pixels(code_line_pitch())})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("diff_split_row_" + n));
+        cell_div(line.ent(), 1, row.left, sideW, diff.gutter_w, "diff_split_left_" + n);
+        div(ctx, mk(line.ent(), 2),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(1.0f), pixels(code_line_pitch())})
+                .with_custom_background(theme::border())
+                .with_roundness(0.0f)
+                .with_debug_name("diff_split_divider"));
+        Entity* box = cell_div(line.ent(), 3, row.right, innerW - sideW - 1.0f,
+                               diff.gutter_w, "diff_split_right_" + n);
+        if (i + 1 == diff.rows.size() && row.right.present)
+            caret(box, row.right, diff.gutter_w);
+    }
+}
+
 void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& parent, int id,
                        const std::string& lang,
                        const std::vector<std::string>& lines,
                        float blockW,
                        const std::vector<unsigned char>* starts,
-                       const std::vector<hanabi::unified_diff::Kind>* tints,
+                       const DiffDraw* diff,
                        bool streamCaret) {
-    const int n = lines.empty() ? 1 : static_cast<int>(lines.size());
-    const bool diffCard = tints != nullptr;
+    const int n = diff ? std::max(1, static_cast<int>(diff->rows.size()))
+                       : lines.empty() ? 1 : static_cast<int>(lines.size());
+    const bool diffCard = diff != nullptr;
     auto block = div(ctx, mk(parent, id),
         ComponentConfig{}
             .with_size(ComponentSize{
@@ -2139,7 +2294,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
             hanabi::test_hooks::syntax_audit() ? 160.0f : 0.0f;
         const float langW = std::clamp(
             barContentW - wrapW - (wrapW > 0.0f ? 4.0f : 0.0f) - copyW - auditW,
-            0.0f, diffCard ? 260.0f : 120.0f);
+            0.0f, diffCard ? 460.0f : 120.0f);
     auto bar = div(ctx, mk(block.ent(), 1),
         ComponentConfig{}
             .with_size(ComponentSize{percent(1.0f), pixels(kCodeBarH)})
@@ -2269,7 +2424,11 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
     const hanabi::syntax::Lang slang = hanabi::syntax::lang_from_tag(lang);
     hanabi::syntax::State sstate;
     SyntaxAudit audit;
-    for (const auto& cl : lines) {
+    if (diff)
+        render_diff_rows(ctx, body.ent(), *diff,
+                         std::max(40.0f, (blockW > 0.0f ? blockW : 698.0f) - kCodeChrome),
+                         streamCaret);
+    else for (const auto& cl : lines) {
         const std::string shown = cl.empty() ? " " : cl;
         // 12px mono in the plain text colour, both the reference app's:
         // `SyntaxHighlighter.highlight` sets `monospacedSystemFont(ofSize:
@@ -2305,17 +2464,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
         // difference wrong twenty-one rows deep.
         const bool lastLine = (li + 1 == static_cast<int>(lines.size()));
         (void)lastLine;
-        const hanabi::unified_diff::Kind tint =
-            (tints != nullptr && static_cast<std::size_t>(li) < tints->size())
-                ? (*tints)[static_cast<std::size_t>(li)]
-                : hanabi::unified_diff::Kind::Context;
-        const theme::Color lineInk =
-            !diffCard ? theme::text_primary()
-            : tint == hanabi::unified_diff::Kind::Added ? theme::status_review()
-            : tint == hanabi::unified_diff::Kind::Removed ? theme::status_blocked()
-            : tint == hanabi::unified_diff::Kind::Hunk ? theme::accent()
-            : tint == hanabi::unified_diff::Kind::Context ? theme::text_primary()
-                                                          : theme::text_secondary();
+        const theme::Color lineInk = theme::text_primary();
         auto cfg =
             hanabi::ui::built_config(ComponentConfig{}
                 .with_label(shown)
@@ -2333,16 +2482,12 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
                 .with_font("mono", code_font_px())
                 .with_alignment(TextAlignment::Left)
                 .with_roundness(0.0f)
-                .with_debug_name(!diffCard ? "code_block_line"
-                                 : tint == hanabi::unified_diff::Kind::Added ? "diff_line_added"
-                                 : tint == hanabi::unified_diff::Kind::Removed ? "diff_line_removed"
-                                 : tint == hanabi::unified_diff::Kind::Hunk ? "diff_line_hunk"
-                                                                            : "diff_line"));
+                .with_debug_name("code_block_line"));
         // The spans re-say the whole line, plain parts included: the
         // renderer draws the runs INSTEAD of the label, so a gap between
         // two coloured runs would be a hole in the code.
         const std::vector<hanabi::syntax::Run> runs =
-            (cl.empty() || liveBody_ || diffCard) ? std::vector<hanabi::syntax::Run>{}
+            (cl.empty() || liveBody_) ? std::vector<hanabi::syntax::Run>{}
                                                   : hanabi::syntax::scan(slang, cl, sstate);
         if (!runs.empty())
             cfg.with_styled_label(code_spans(shown, runs, &audit));
@@ -2374,7 +2519,7 @@ void MainPaneSystem::render_code_block(UIContext<InputAction>& ctx, Entity& pare
             hanabi::text_select::state().owner == lineEnt.id &&
             hanabi::text_select::state().has_range();
         if (ownsSelection) cfg.with_transparent_bg();
-        const bool prompt = shell_lang(lang) && !diffCard &&
+        const bool prompt = shell_lang(lang) &&
             (starts == nullptr || li >= static_cast<int>(starts->size()) || (*starts)[li] != 0) &&
             !cl.empty() && cl.find_first_not_of(" ") != std::string::npos &&
             cl[cl.find_first_not_of(" ")] != '#';
@@ -2829,56 +2974,44 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
             }
             std::vector<std::string> codeLines;
             std::vector<unsigned char> codeStarts;  // 1 = a source line starts here
-            std::vector<hanabi::unified_diff::Kind> diffTints;
-            std::optional<hanabi::unified_diff::Parse> diffParse;
             size_t p = (nl == std::string::npos) ? shown.size() : nl + 1;
-            if (diff_card_applies(lang, shown, p)) {
-                std::string src;
-                std::size_t after = 0;
-                chart_fence_body(shown, p, src, after);
-                diffParse = hanabi::unified_diff::parse(src);
-                if (!diffParse->ok) diffParse.reset();
-            }
-            std::size_t diffLineIndex = 0;
-            while (p <= shown.size()) {
-                size_t n2 = shown.find('\n', p);
-                size_t e2 = (n2 == std::string::npos) ? shown.size() : n2;
-                std::string cl = shown.substr(p, e2 - p);
-                if (is_code_fence(cl)) {  // closing fence
-                    p = (n2 == std::string::npos) ? shown.size() : n2 + 1;
-                    break;
+            // The same card the measure priced. Copy keeps the patch as
+            // written, whatever the layout hid or paired.
+            std::size_t cardAfter = 0;
+            const auto card = diff_card_draw(lang, shown, p, textW, &cardAfter);
+            if (card) {
+                p = cardAfter;
+            } else {
+                while (p <= shown.size()) {
+                    size_t n2 = shown.find('\n', p);
+                    size_t e2 = (n2 == std::string::npos) ? shown.size() : n2;
+                    std::string cl = shown.substr(p, e2 - p);
+                    if (is_code_fence(cl)) {  // closing fence
+                        p = (n2 == std::string::npos) ? shown.size() : n2 + 1;
+                        break;
+                    }
+                    // Tabs -> 2 spaces for stable columns (pre-formatted).
+                    for (size_t t = cl.find('\t'); t != std::string::npos;
+                         t = cl.find('\t', t))
+                        cl.replace(t, 1, "  ");
+                    // A long line wraps between tokens (code_wrap.h); the
+                    // copy button still copies the source lines.
+                    const auto pieces = (app_singleton() && !app_singleton()->wrapCodeLines)
+                                            ? std::vector<std::string>{cl}
+                                            : hanabi::code_wrap::wrap(cl, code_cols(textW, shell_lang(lang)));
+                    for (std::size_t k = 0; k < pieces.size(); ++k) {
+                        codeLines.push_back(pieces[k]);
+                        codeStarts.push_back(k == 0 ? 1 : 0);
+                    }
+                    if (n2 == std::string::npos) { p = shown.size() + 1; break; }
+                    p = n2 + 1;
                 }
-                // Tabs -> 2 spaces for stable columns (pre-formatted).
-                for (size_t t = cl.find('\t'); t != std::string::npos;
-                     t = cl.find('\t', t))
-                    cl.replace(t, 1, "  ");
-                // A long line wraps between tokens (code_wrap.h); the
-                // copy button still copies the source lines.
-                const auto pieces = (app_singleton() && !app_singleton()->wrapCodeLines)
-                                        ? std::vector<std::string>{cl}
-                                        : hanabi::code_wrap::wrap(cl, code_cols(textW, shell_lang(lang)));
-                const hanabi::unified_diff::Kind tint =
-                    diffParse && diffLineIndex < diffParse->lines.size()
-                        ? diffParse->lines[diffLineIndex].kind
-                        : hanabi::unified_diff::Kind::Context;
-                ++diffLineIndex;
-                for (std::size_t k = 0; k < pieces.size(); ++k) {
-                    codeLines.push_back(pieces[k]);
-                    codeStarts.push_back(k == 0 ? 1 : 0);
-                    diffTints.push_back(tint);
-                }
-                if (n2 == std::string::npos) { p = shown.size() + 1; break; }
-                p = n2 + 1;
             }
-            const std::string cardTitle =
-                diffParse ? diffParse->title() + "  \xc2\xb7  " +
-                                hanabi::unified_diff::counts(diffParse->additions,
-                                                             diffParse->deletions)
-                          : std::string();
             const float reasonH =
                 chartReason.empty() ? 0.0f : chart_reason_h(chartReason, textW);
             const float blockH = reasonH + code_block_h(
-                static_cast<int>(codeLines.size()), diffParse.has_value() || !lang.empty());
+                static_cast<int>(card ? card->rows.size() : codeLines.size()),
+                card != nullptr || !lang.empty());
             const float segTop = y;
             const float segBot = y + blockH;
             y = segBot;
@@ -2890,10 +3023,9 @@ void MainPaneSystem::render_rich_body(UIContext<InputAction>& ctx, Entity& paren
                 flush(9000 + seg);
                 if (!chartReason.empty())
                     render_chart_reason(ctx, parent, 30000 + seg, chartReason, textW);
-                if (diffParse)
-                    render_code_block(ctx, parent, 100 + seg, cardTitle, codeLines,
-                                      textW, &codeStarts, &diffTints,
-                                      ends_reply(p));
+                if (card)
+                    render_code_block(ctx, parent, 100 + seg, card->title, card->source,
+                                      textW, nullptr, card.get(), ends_reply(p));
                 else
                     render_code_block(ctx, parent, 100 + seg, lang, codeLines,
                                       textW, &codeStarts, nullptr,

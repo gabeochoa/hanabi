@@ -55,6 +55,7 @@ its `# env:` line, and the app honours them when launched by hand too.
 | `HANABI_PLAN_DEMO` | `src/api/mock_client.h:3416` | 6 |  |
 | `HANABI_READ_SEQ_DEMO` | `src/api/mock_client.h:3412` | 3 |  |
 | `HANABI_STOPPED_DEMO` | `src/api/mock_client.h:3410` | 1 |  |
+| `HANABI_SETTLEMENT_DEMO` | `src/api/mock_client.h:3630` | 1 |  |
 | `HANABI_STRESS_ARCHIVED_COUNT` | `src/api/mock_client.h:3415` | 0 |  |
 | `HANABI_STRESS_SESSIONS` | `src/api/mock_client.h:3409` | 14 |  |
 | `HANABI_THINKING_DEMO` | `src/api/mock_client.h:3409` | 5 |  |

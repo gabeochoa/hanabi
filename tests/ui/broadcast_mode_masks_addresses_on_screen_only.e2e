@@ -1,0 +1,49 @@
+# Broadcast mode, driven through its setting. The message below goes
+# to the offline mock with an invented email and documentation IP
+# addresses in it, and the transcript shows them in the clear until
+# the switch goes on. Then every copy on screen masks -- the bubble,
+# the mock's echo of it, and the sidebar preview plain_preview made
+# before the toggle, which is the cache this script exists to catch.
+#
+# Turning it off again brings the real text back, which is the proof
+# the mask never touched the message itself.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+click_ui composer_reply_input
+wait_frames 4
+type "The staging box is 192.0.2.44 and jo.river@example.com owns it"
+wait_frames 6
+key ENTER
+wait_frames 60
+expect_text "192.0.2.44"
+expect_text "jo.river@example.com"
+
+click_ui sb_settings
+wait_frames 10
+expect_focused settings_search
+type "broadcast"
+wait_frames 8
+expect_text "Broadcast mode"
+click_ui settings_result_0
+wait_frames 8
+expect_text "Emails and IP addresses mask on screen. Copy and sends don't change."
+click_ui settings_broadcast_mode
+wait_frames 6
+click_ui tab_t2
+wait_frames 16
+expect_open t2
+expect_no_text "192.0.2.44"
+expect_no_text "jo.river@example.com"
+expect_text "[IP]"
+expect_text "[email]"
+
+click_ui sb_settings
+wait_frames 10
+click_ui settings_broadcast_mode
+wait_frames 6
+click_ui tab_t2
+wait_frames 16
+expect_text "192.0.2.44"
+expect_text "jo.river@example.com"
