@@ -77,6 +77,8 @@ struct EscapeSystem : afterhours::System<UIContext<InputAction>> {
             app->escape = EscapeIntent::CloseShortcuts;
         else if (app->showBugReport)
             app->escape = EscapeIntent::CloseBugReport;
+        else if (app->showTriage)
+            app->escape = EscapeIntent::CloseTriage;
         else if (app->captureHelperOpen)
             app->escape = EscapeIntent::CloseCaptureHelper;
         else if (app->markupOpen)

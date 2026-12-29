@@ -9,6 +9,7 @@
 
 #include "auth_system.h"
 #include "bug_report_system.h"
+#include "triage_system.h"
 #include "issue_system.h"
 #include "markup_system.h"
 #include "capture_helper_system.h"
@@ -25,6 +26,10 @@ std::unique_ptr<afterhours::SystemBase> make_auth_system() {
 
 std::unique_ptr<afterhours::SystemBase> make_bug_report_system() {
     return std::make_unique<BugReportSystem>();
+}
+
+std::unique_ptr<afterhours::SystemBase> make_triage_system() {
+    return std::make_unique<TriageSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_issue_system() {

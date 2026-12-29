@@ -101,17 +101,27 @@ struct NewThreadSystem : afterhours::System<UIContext<InputAction>> {
             // The landing composer's draft and files belong to the tab
             // that replaces it, not to a kickoff slot nobody can see.
             {
-                auto& from = model::pane_states().touch(
-                    model::pane_key(app->focusedPane, "__kickoff__"));
                 auto& to = model::pane_states().touch(
                     model::pane_key(app->focusedPane, app->requestOpenTab));
-                to.replyDraft = std::move(from.replyDraft);
-                to.attachments = std::move(from.attachments);
-                to.attachmentNotice = std::move(from.attachmentNotice);
-                to.replyDraftLoaded = true;
-                from.replyDraft.clear();
-                from.attachments.clear();
-                from.attachmentNotice.clear();
+                if (!app->requestNewThreadDraft.empty()) {
+                    // Something composed this draft, so the landing
+                    // composer's own words stay where the reader left
+                    // them rather than being spent on a thread they
+                    // didn't write.
+                    to.replyDraft = std::move(app->requestNewThreadDraft);
+                    to.replyDraftLoaded = true;
+                } else {
+                    auto& from = model::pane_states().touch(
+                        model::pane_key(app->focusedPane, "__kickoff__"));
+                    to.replyDraft = std::move(from.replyDraft);
+                    to.attachments = std::move(from.attachments);
+                    to.attachmentNotice = std::move(from.attachmentNotice);
+                    to.replyDraftLoaded = true;
+                    from.replyDraft.clear();
+                    from.attachments.clear();
+                    from.attachmentNotice.clear();
+                }
+                app->requestNewThreadDraft.clear();
             }
             app->view = SmartView::Chat;
             app->listCursorId.clear();

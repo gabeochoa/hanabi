@@ -72,6 +72,7 @@
 #include <unistd.h>
 
 #include <afterhours/src/image.h>
+#include <afterhours/src/logging.h>
 #include <afterhours/src/plugins/clipboard.h>
 #include "e2e_coord_args.h"
 #include "../lava_gpu.h"
@@ -5778,17 +5779,46 @@ struct HandlePressCaptureHotkeyCommand : afterhours::System<afterhours::testing:
 // text ("\n" in the words is a newline) (iss-xxxx).
 struct HandleExpectDraftContainsCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
     void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
-        if (cmd.is_consumed() || !cmd.is("expect_draft_contains")) return;
+        const bool lacks = cmd.is("expect_draft_lacks");
+        if (cmd.is_consumed() || (!cmd.is("expect_draft_contains") && !lacks)) return;
         std::string want;
         for (const auto& a : cmd.args) want += (want.empty() ? "" : " ") + a;
         for (std::size_t at = 0; (at = want.find("\\n", at)) != std::string::npos;) want.replace(at, 2, "\n");
+        if (const char* home = std::getenv("HOME"))
+            for (std::size_t at = 0; (at = want.find("{home}", at)) != std::string::npos;)
+                want.replace(at, 6, home);
         auto* app = ecs::find_singleton<ecs::AppComponent>();
         if (!app) return cmd.fail("expect_draft_contains: no app");
         const api::OutgoingTarget t = app->current_composer_target();
         const std::string& draft =
             ecs::model::pane_states().touch(ecs::model::pane_key(t.pane_index, t.draft_key)).replyDraft;
-        if (draft.find(want) != std::string::npos) cmd.consume();
+        const bool holds = draft.find(want) != std::string::npos;
+        if (holds != lacks) cmd.consume();
+        // A lacks failure doesn't print the draft: the thing it was
+        // supposed to be missing is in there.
+        else if (lacks) cmd.fail("expect_draft_lacks: the draft holds the scrubbed text");
         else cmd.fail("expect_draft_contains: the draft is '" + draft + "'");
+    }
+};
+
+// app_log error|warn|info <words...>: one line through the app's real
+// logger, so a triage script's log is a log Hanabi wrote rather than a
+// file the script planted. `{home}` in the words is this run's isolated
+// home, which is what lets a script prove the scrub took it back out.
+struct HandleAppLogCommand : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&, afterhours::testing::PendingE2ECommand& cmd, float) override {
+        if (cmd.is_consumed() || !cmd.is("app_log")) return;
+        if (cmd.args.size() < 2) return cmd.fail("app_log requires <level> <words...>");
+        std::string words;
+        for (std::size_t i = 1; i < cmd.args.size(); ++i)
+            words += (words.empty() ? "" : " ") + cmd.args[i];
+        if (const char* home = std::getenv("HOME"))
+            for (std::size_t at = 0; (at = words.find("{home}", at)) != std::string::npos;)
+                words.replace(at, 6, home);
+        if (cmd.arg(0) == "error") log_error("{}", words);
+        else if (cmd.arg(0) == "warn") log_warn("{}", words);
+        else log_info("{}", words);
+        cmd.consume();
     }
 };
 
@@ -7889,6 +7919,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleFileDropCommands>());
     sm.register_update_system(std::make_unique<HandleExpectCreateTitleCommand>());
     sm.register_update_system(std::make_unique<HandleExpectDraftContainsCommand>());
+    sm.register_update_system(std::make_unique<HandleAppLogCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCreateAutocompactCommand>());
     sm.register_update_system(std::make_unique<HandleExpectMockResolveHasCommand>());
     sm.register_update_system(std::make_unique<HandleExpectRowOrderCommand>());

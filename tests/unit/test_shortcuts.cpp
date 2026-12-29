@@ -262,14 +262,16 @@ static void test_archive_current_conversation_ships_without_a_key() {
     // About and the Companion pair have no chord to copy, the search panel
     // gave Cmd+Shift+F to Capture, neither board nor the welcome tour earned a chord,
     // and the web panel is disabled until somebody configures one. The turn
-    // pair joins them: day jumping already holds the obvious chords.
+    // pair joins them: day jumping already holds the obvious chords, and
+    // triage sits unassigned beside the bug report it comes before.
     int unassigned = 0;
     for (const auto& item : kDefinitions)
         if (unassigned_by_default(item.command)) ++unassigned;
-    CHECK(unassigned == 12);
+    CHECK(unassigned == 13);
     CHECK(unassigned_by_default(Command::PreviousTurn));
     CHECK(unassigned_by_default(Command::NextTurn));
     CHECK(unassigned_by_default(Command::ReportBug));
+    CHECK(unassigned_by_default(Command::TriageIssue));
 }
 
 static void test_workspace_slots_name_their_position() {
@@ -308,6 +310,7 @@ static void test_the_menu_is_the_one_list() {
     CHECK(menus().size() == 6);
     CHECK(path_of(Command::FindInThread) == "Edit");
     CHECK(path_of(Command::CaptureIssue) == "Help");
+    CHECK(path_of(Command::TriageIssue) == "Help");
     // System conventions hide by selector, and the palette drops what can't act.
     CHECK(system_convention("undo:") && !system_convention("onCommand:"));
     const auto all = palette_commands([](Command) { return true; });

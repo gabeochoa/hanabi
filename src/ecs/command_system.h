@@ -194,7 +194,7 @@ inline bool command_blocked_by_sheet(const AppComponent& app,
         app.globalRecording >= 0)
         return true;
     if (app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
-        app.showBugReport || app.showAuth || app.markupOpen)
+        app.showBugReport || app.showTriage || app.showAuth || app.markupOpen)
         return true;
     if (app.paletteOpen) return command != C::OpenPalette;
     if (app.showShortcuts) return command != C::OpenShortcuts;
@@ -408,6 +408,12 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             break;
         case Command::ReportBug:
             open_bug_report(app, "menu");
+            break;
+        case Command::TriageIssue:
+            if (!app.showTriage) {
+                app.showTriage = true;
+                app.triageFocusFrames = 3;
+            }
             break;
         case Command::About:
             open_settings_pane(app, "about");
