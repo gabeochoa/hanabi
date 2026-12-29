@@ -90,6 +90,45 @@ int main() {
     const auto editing = cq::rows({a}, {out}, &held);
     CHECK(editing.size() == 2 && editing[1].kind == cq::Kind::Held);
 
+    // What each card says about itself. A server row names when the
+    // run will read it; a message still waiting for a slot here hasn't
+    // travelled, and used to borrow the travelling row's word.
+    CHECK(cq::delivery_label(rows[0]) == "Steer \xc2\xb7 next tool round");
+    api::QueuedInput later; later.input = 20; later.text = "at the end";
+    later.apply = Apply::EndOfTurn;
+    CHECK(cq::delivery_label(cq::rows({later}, {}, nullptr)[0]) == "End of turn");
+    cq::Outgoing steer; steer.local = 3; steer.message.text = "skip those";
+    steer.message.steering = true;
+    CHECK(cq::delivery_label(cq::rows({}, {steer}, nullptr)[0]) ==
+          "Steer \xc2\xb7 Sending\xe2\x80\xa6");
+    steer.travelling = false;
+    const auto waitingLocal = cq::rows({}, {steer}, nullptr);
+    CHECK(waitingLocal[0].kind == cq::Kind::Local);
+    CHECK(cq::delivery_label(waitingLocal[0]) == "Steer \xc2\xb7 On this Mac");
+    steer.message.steering = false;
+    CHECK(cq::delivery_label(cq::rows({}, {steer}, nullptr)[0]) ==
+          "Queued on this Mac");
+    // Deliver now never lands on a card the server doesn't hold.
+    CHECK(cq::last_deliverable(waitingLocal) == -1);
+
+    // The bubble's words, from the same facts.
+    using api::SyncState;
+    namespace d = hanabi::delivery;
+    CHECK(d::bubble_label(SyncState::Persisting, false, Apply::AfterToolRound) ==
+          "Sending\xe2\x80\xa6");
+    CHECK(d::bubble_label(SyncState::Persisting, true, Apply::AfterToolRound) ==
+          "Steer \xc2\xb7 Sending\xe2\x80\xa6");
+    CHECK(d::bubble_label(SyncState::Failed, true, Apply::EndOfTurn) ==
+          "End of turn \xc2\xb7 Not sent");
+    CHECK(d::bubble_label(SyncState::LocalOnly, false, Apply::AfterToolRound) ==
+          "On this Mac");
+    CHECK(d::bubble_label(SyncState::Synced, true, Apply::AfterToolRound) ==
+          "Steer \xc2\xb7 Delivered");
+    CHECK(d::bubble_label(SyncState::Synced, false, Apply::AfterToolRound).empty());
+    CHECK(d::bubble_label(SyncState::None, true, Apply::AfterToolRound).empty());
+    CHECK(d::offers_retry(SyncState::Failed) && d::offers_retry(SyncState::LocalOnly));
+    CHECK(!d::offers_retry(SyncState::Persisting) && !d::offers_retry(SyncState::Synced));
+
     if (failures == 0) { std::printf("OK\n"); return 0; }
     std::printf("%d failure(s)\n", failures);
     return 1;

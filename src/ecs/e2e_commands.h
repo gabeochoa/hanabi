@@ -5116,6 +5116,8 @@ inline void register_hanabi_pre_handlers(afterhours::SystemManager& sm) {
 //                                             an attachment called <name>
 //   expect_outbox_retry_count <id> <n>        the retry queue holds <n> entries
 //                                             for <id>
+//   expect_message_count <n> <text...>        exactly <n> rows in the open
+//                                             transcript carry those words
 //   expect_mock_outbound_calls <n>            the mock has been asked to
 //                                             send/steer/create <n> times
 //   expect_mock_created_at_calls <n>          the mock has been asked for
@@ -7554,6 +7556,44 @@ struct HandleExpectOutboxRetryCountCommand
     }
 };
 
+// Exactly how many rows carry these words. expect_text can't say it --
+// a duplicate satisfies it just as well as one copy does, and a
+// message that came back twice after a retry is the failure this
+// exists to catch.
+struct HandleExpectMessageCountCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() || !cmd.is("expect_message_count")) return;
+        if (!cmd.has_args(2)) {
+            cmd.fail("expect_message_count requires <n> <text>");
+            return;
+        }
+        ecs::AppComponent* app = app_component();
+        if (app == nullptr || !app->pane().openSession) {
+            cmd.fail("expect_message_count: no open transcript");
+            return;
+        }
+        const std::string want = joined_args(cmd, 1);
+        std::size_t have = 0;
+        for (const auto& m : app->pane().openSession->messages)
+            if (m.text == want) ++have;
+        const auto expected =
+            static_cast<std::size_t>(std::atoi(cmd.arg(0).c_str()));
+        if (have == expected) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(std::format("the transcript holds {} row(s) saying '{}', "
+                             "expected {}", have, want, expected));
+    }
+};
+
 struct HandleExpectInkTextCommand
     : afterhours::System<afterhours::testing::PendingE2ECommand> {
     std::uint64_t ticket_ = 0;
@@ -7849,6 +7889,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectToastCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxAttachmentCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxRetryCountCommand>());
+    sm.register_update_system(std::make_unique<HandleExpectMessageCountCommand>());
     sm.register_update_system(std::make_unique<HandleExpectBackendTuningCommand>());
     sm.register_update_system(std::make_unique<HandleExpectBackendCompactionCommand>());
     sm.register_update_system(std::make_unique<HandleExpectCompactionKeysEqualCommand>());

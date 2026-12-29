@@ -80,6 +80,69 @@ inline std::uint64_t newest_seq(const std::vector<api::Message>& messages) {
 // are all bookkeeping shares no row with a drawn transcript either, and
 // treating it as a rival history wiped a conversation the pane already
 // had. Retractions arrive by id, in the loader, before this runs.
+// Carry locally sent rows forward when a server transcript replaces
+// the open one. A just-sent bubble can vanish if the refetch lands
+// before the backend materialised that turn, and even a confirmed one
+// may take a while to appear, so a local row stays until the fresh
+// transcript actually contains it.
+//
+// Each fresh row can answer for exactly one local row, and the rows it
+// already shares with us claim theirs first. Matching by text without
+// that rule dropped a second "thanks" the moment a refetch showed the
+// first one: the pending copy found its words already present and
+// concluded it had landed. Identity beats words -- an echoed
+// idempotency key, then an id -- and words only settle what neither
+// can, because most servers assign their own ids and echo nothing.
+inline void carry_optimistic(const std::vector<api::Message>& existing,
+                             std::vector<api::Message>& fresh) {
+    std::vector<bool> claimed(fresh.size(), false);
+    for (const auto& m : existing) {
+        if (m.sync != api::SyncState::None || m.id.empty()) continue;
+        for (std::size_t i = 0; i < fresh.size(); ++i)
+            if (!claimed[i] && fresh[i].id == m.id) {
+                claimed[i] = true;
+                break;
+            }
+    }
+    for (const auto& m : existing) {
+        if (m.sync == api::SyncState::None) continue;
+        std::size_t hit = fresh.size();
+        const auto find = [&](auto&& same) {
+            for (std::size_t i = 0; i < fresh.size() && hit == fresh.size(); ++i)
+                if (!claimed[i] && same(fresh[i])) hit = i;
+        };
+        if (!m.local_id.empty())
+            find([&](const api::Message& f) { return f.local_id == m.local_id; });
+        if (hit == fresh.size() && !m.id.empty())
+            find([&](const api::Message& f) { return f.id == m.id; });
+        if (hit == fresh.size() && !m.text.empty())
+            find([&](const api::Message& f) {
+                return f.role == m.role && f.text == m.text;
+            });
+        if (hit == fresh.size()) {
+            fresh.push_back(m);
+            claimed.push_back(true);
+            continue;
+        }
+        claimed[hit] = true;
+        api::Message& f = fresh[hit];
+        for (auto& incoming : f.attachments) {
+            for (const auto& local : m.attachments) {
+                if (incoming.name != local.name ||
+                    incoming.media_type != local.media_type)
+                    continue;
+                if (incoming.path.empty()) incoming.path = local.path;
+                if (incoming.size_bytes == 0)
+                    incoming.size_bytes = local.size_bytes;
+                break;
+            }
+        }
+        if (f.local_id.empty()) f.local_id = m.local_id;
+        f.steering = m.steering;
+        f.apply = m.apply;
+    }
+}
+
 inline ReconcileOutcome reconcile_transcript(
     std::vector<api::Message>& existing, std::vector<api::Message> fresh) {
     ReconcileOutcome out;
@@ -159,6 +222,8 @@ inline ReconcileOutcome reconcile_transcript(
         mine = std::move(f);
         mine.sync = sync;
         mine.local_id = local_id;
+        mine.steering = before.steering;
+        mine.apply = before.apply;
         carry_artifact_state(before, mine);
         updatedLo = std::min(updatedLo, hit->second);
         updatedHi = std::max(updatedHi, hit->second + 1);

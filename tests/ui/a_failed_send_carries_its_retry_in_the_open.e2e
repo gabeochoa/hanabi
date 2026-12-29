@@ -1,0 +1,21 @@
+# The send didn't land, and the bubble itself says so and offers the
+# way back. The automatic retry is parked an hour out, so nothing but
+# the visible Retry can deliver the words -- and they arrive once.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_MOCK_SEND_FAIL=1 HANABI_OUTBOX_BACKOFF=3600
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "hold this until the backend comes back"
+key ENTER
+wait_frames 90
+expect_text "Not sent"
+assert_ui msg_delivery_retry_btn hidden=false
+expect_message_count 1 hold this until the backend comes back
+expect_outbox_retry_count t2 1
+click_ui msg_delivery_retry_btn
+wait_frames 240
+expect_text "working on: hold this until the backend comes back"
+expect_no_text "Not sent"
+expect_message_count 1 hold this until the backend comes back
+expect_outbox_retry_count t2 0

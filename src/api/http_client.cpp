@@ -539,6 +539,10 @@ std::vector<Message> split_message_blocks(const json& e, const Config& cfg) {
         m.role = role;
         m.text = sfield(e, cfg.field_text);
         m.created_at = msg_created;
+        // The key we sent it under, when the server echoes it. It's
+        // what lets a refetch recognise our own bubble instead of
+        // matching it by its words.
+        m.local_id = sfield(e, "idempotency_key");
         out.push_back(std::move(m));
         return out;
     }
@@ -675,6 +679,8 @@ std::vector<Message> split_message_blocks(const json& e, const Config& cfg) {
                 m.role = Role::User;   // the user's own words
                 m.text = c;
                 m.created_at = msg_created;
+                m.steering = true;
+                m.local_id = sfield(b, "idempotency_key");
                 out.push_back(std::move(m));
             }
         } else {
@@ -1032,6 +1038,14 @@ Result<Session> HttpClient::get_session(const std::string& id, int limit) {
             // list-sourced title isn't clobbered by an empty transcript field.
             if (std::string t = as_string(j, cfg_.field_title); !t.empty())
                 session.summary.title = t;
+            // And whether a turn is running, in the catalog's own
+            // words. The transcript is what the composer reads, so
+            // leaving this out made steering unreachable here however
+            // clearly the catalog said the thread was running: the
+            // open summary stayed Unknown and every send went to the
+            // ordinary route.
+            session.summary.status = as_string(j, cfg_.field_status);
+            derive_state(session.summary, j, cfg_);
         }
         if (!arr)
             return Result<Session>::failure(
@@ -1138,14 +1152,19 @@ static Result<Message> parse_reply_body(const std::string& raw,
     }
 }
 
-Result<std::string> HttpClient::create_session(const std::string& prompt) {    if (!cfg_.send_ready())
+Result<std::string> HttpClient::create_session(const std::string& prompt) {
+    return create_session(prompt, {});
+}
+
+Result<std::string> HttpClient::create_session(
+    const std::string& prompt, const std::string& idempotency_key) {
+    if (!cfg_.send_ready())
         return Result<std::string>::failure(
             "http backend not configured for sending (set HANABI_CHAT_PATH)");
 
     // Body: { <field_prompt>: "<prompt>" }  (no session id => kickoff).
-    json body;
-    body[cfg_.field_prompt] = prompt;
-    auto raw = post_json(cfg_.chat_path, body.dump());
+    auto raw = post_json(cfg_.chat_path,
+                         http_send_body(cfg_, {}, prompt, idempotency_key));
     if (!raw.ok) return Result<std::string>::failure(raw.error);
 
     try {
@@ -1171,41 +1190,60 @@ Result<std::string> HttpClient::create_session(const std::string& prompt) {    i
     }
 }
 
-Result<Message> HttpClient::send_message(const std::string& session_id,
-                                         const std::string& prompt) {
-    if (!cfg_.send_ready())
-        return Result<Message>::failure(
-            "http backend not configured for sending (set HANABI_CHAT_PATH)");
-
-    // Body: { <field_session_id>: "<id>", <field_prompt>: "<prompt>" }.
-    json body;
-    body[cfg_.field_session_id] = session_id;
-    body[cfg_.field_prompt] = prompt;
-    auto raw = post_json(cfg_.chat_path, body.dump());
+Result<Message> HttpClient::post_send(const std::string& path,
+                                      const std::string& session_id,
+                                      const std::string& text,
+                                      const std::string& idempotency_key,
+                                      const char* unconfigured) {
+    if (path.empty() || cfg_.base_url.empty())
+        return Result<Message>::failure(unconfigured);
+    auto raw = post_json(path, http_send_body(cfg_, session_id, text,
+                                              idempotency_key));
     if (!raw.ok) return Result<Message>::failure(raw.error);
-
     return parse_reply_body(raw.value, cfg_);
 }
 
-// Steer a currently-running agent. POSTs the SAME {session_id, prompt} body as
-// send_message, but to the SEPARATE steer_path (routed through post_json, so
-// the origin-absolute "//path" convention applies). The reply is parsed with
-// the shared parse_reply_body. Requires cfg.steer_ready(); reports a clean
-// failure otherwise so an unconfigured http backend never silently no-ops.
+Result<Message> HttpClient::send_message(const std::string& session_id,
+                                         const std::string& prompt) {
+    return post_send(cfg_.send_ready() ? cfg_.chat_path : std::string(),
+                     session_id, prompt, {},
+                     "http backend not configured for sending "
+                     "(set HANABI_CHAT_PATH)");
+}
+
+Result<Message> HttpClient::send_message(const std::string& session_id,
+                                         const OutgoingMessage& message) {
+    if (!message.attachments.empty())
+        return Result<Message>::failure(
+            "this backend does not support attachments");
+    return post_send(cfg_.send_ready() ? cfg_.chat_path : std::string(),
+                     session_id, message.text, message.local_id,
+                     "http backend not configured for sending "
+                     "(set HANABI_CHAT_PATH)");
+}
+
+// Steer a currently-running agent. POSTs the SAME body as send_message,
+// but to the SEPARATE steer_path (routed through post_json, so the
+// origin-absolute "//path" convention applies). Requires
+// cfg.steer_ready(); reports a clean failure otherwise so an
+// unconfigured http backend never silently no-ops.
 Result<Message> HttpClient::steer(const std::string& session_id,
                                   const std::string& prompt) {
-    if (!cfg_.steer_ready())
+    return post_send(cfg_.steer_ready() ? cfg_.steer_path : std::string(),
+                     session_id, prompt, {},
+                     "http backend not configured for steering "
+                     "(set HANABI_STEER_PATH)");
+}
+
+Result<Message> HttpClient::steer(const std::string& session_id,
+                                  const OutgoingMessage& message) {
+    if (!message.attachments.empty())
         return Result<Message>::failure(
-            "http backend not configured for steering (set HANABI_STEER_PATH)");
-
-    // Body reuses the send mapping: { <field_session_id>: id, <field_prompt>: p }.
-    json body;
-    body[cfg_.field_session_id] = session_id;
-    body[cfg_.field_prompt] = prompt;
-    auto raw = post_json(cfg_.steer_path, body.dump());
-    if (!raw.ok) return Result<Message>::failure(raw.error);
-
-    return parse_reply_body(raw.value, cfg_);
+            "this backend does not support attachments");
+    return post_send(cfg_.steer_ready() ? cfg_.steer_path : std::string(),
+                     session_id, message.text, message.local_id,
+                     "http backend not configured for steering "
+                     "(set HANABI_STEER_PATH)");
 }
 
 // --- SSE streaming (Phase STREAM) -------------------------------------------
@@ -1296,6 +1334,13 @@ bool parse_sse_chunk(const std::string& bytes, const Config& cfg,
 void HttpClient::send_message_streaming(const std::string& session_id,
                                         const std::string& prompt,
                                         const StreamSink& sink) {
+    stream_reply(session_id, prompt, {}, sink);
+}
+
+void HttpClient::stream_reply(const std::string& session_id,
+                              const std::string& prompt,
+                              const std::string& idempotency_key,
+                              const StreamSink& sink) {
     if (!cfg_.stream_ready()) {
         // Should be unreachable (supports_stream() gates the caller), but stay
         // honest: fall back to the synchronous path.
@@ -1314,12 +1359,8 @@ void HttpClient::send_message_streaming(const std::string& session_id,
     }
 #endif
 
-    // Request body mirrors send_message: { <field_session_id>: id,
-    // <field_prompt>: prompt }.
-    json body;
-    body[cfg_.field_session_id] = session_id;
-    body[cfg_.field_prompt] = prompt;
-    const std::string bodyStr = body.dump();
+    const std::string bodyStr =
+        http_send_body(cfg_, session_id, prompt, idempotency_key);
 
     std::string carry;
     std::string assembled;
@@ -1384,7 +1425,7 @@ void HttpClient::send_message_streaming(const std::string& session_id,
         Client::send_message_streaming(session_id, message, sink);
         return;
     }
-    send_message_streaming(session_id, message.text, sink);
+    stream_reply(session_id, message.text, message.local_id, sink);
 }
 
 // The shipped effort default, stamped on every create by the kickoff
@@ -1417,7 +1458,7 @@ Result<CreateOutcome> HttpClient::create_with_message(
             "model or effort";
         return Result<CreateOutcome>::success(std::move(refused));
     }
-    Result<std::string> created = create_session(message.text);
+    Result<std::string> created = create_session(message.text, message.local_id);
     if (!created.ok) return Result<CreateOutcome>::failure(created.error);
     CreateOutcome outcome;
     outcome.session_id = std::move(created.value);

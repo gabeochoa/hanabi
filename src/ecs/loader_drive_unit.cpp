@@ -212,6 +212,14 @@ void LoaderSystem::drive_queue_jobs(AppComponent& app) {
                                   return q.qid == job.local;
                               });
                 app.outboxRetry.adopt(job.sessionId, job.message, 1);
+                // Back off like every other failure. Without this the
+                // entry was due again on the next frame, so a queue
+                // the server was refusing got hammered at frame rate
+                // and the bubble never stood still long enough to say
+                // it hadn't landed.
+                app.outboxRetry.failed(
+                    job.sessionId, job.message,
+                    static_cast<int64_t>(std::time(nullptr)));
             }
             if (job.kind == Kind::ExecClear) {
                 // A refused clear keeps both halves: the words go back

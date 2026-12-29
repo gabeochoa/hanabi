@@ -421,15 +421,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
     }
 
     // Carry still-PENDING local messages forward when a server transcript
-    // replaces the open session. A just-sent optimistic user bubble
-    // (sync == LocalOnly/Persisting/Failed) can vanish if the server refetch
-    // lands before the backend has materialized that turn — the swap would
-    // replace the transcript with a version that doesn't contain it yet (the owner:
-    // "shows two checkmarks then disappears until the server responds"). Before
-    // swapping, collect any pending-local messages from the CURRENT open
-    // session that the incoming `fresh` transcript does NOT already contain (by
-    // id AND by text, since the server may assign a new id), and append them so
-    // they stay visible until a later refetch includes the real turn.
+    // replaces the open session (model::carry_optimistic has the rule).
     static void reconcile_optimistic(const Pane& pane, api::Session& fresh) {
         // Only the same conversation. A pane keeps showing its old
         // session while the next one loads, and the fetch that lands
@@ -439,38 +431,16 @@ struct LoaderSystem : afterhours::System<AppComponent> {
         if (!pane.openSession ||
             pane.openSession->summary.id != fresh.summary.id)
             return;
-        for (const auto& m : pane.openSession->messages) {
-            // Any LOCALLY-ORIGINATED message (sync != None) is a candidate: a
-            // just-sent bubble is LocalOnly/Persisting/Failed, and even after
-            // the server ACKs it (flipped to Synced) the backend may take up to
-            // ~30s to include the turn in a refetch — dropping it here made it
-            // vanish for that whole window (the owner: "disappears after 30 seconds
-            // before the server sends it back"). Carry it forward until the
-            // server transcript ACTUALLY contains it (matched by id OR
-            // role+text).
-            if (m.sync == api::SyncState::None) continue;
-            bool already = false;
-            for (auto& f : fresh.messages) {
-                if ((!m.id.empty() && f.id == m.id) ||
-                    (f.role == m.role && !m.text.empty() && f.text == m.text)) {
-                    for (auto& incoming : f.attachments) {
-                        for (const auto& local : m.attachments) {
-                            if (incoming.name != local.name ||
-                                incoming.media_type != local.media_type)
-                                continue;
-                            if (incoming.path.empty()) incoming.path = local.path;
-                            if (incoming.size_bytes == 0)
-                                incoming.size_bytes = local.size_bytes;
-                            break;
-                        }
-                    }
-                    if (f.local_id.empty()) f.local_id = m.local_id;
-                    already = true;
-                    break;
-                }
-            }
-            if (!already) fresh.messages.push_back(m);
-        }
+        model::carry_optimistic(pane.openSession->messages, fresh.messages);
+    }
+
+    // The delivery facts a bubble wears, from the message that made it.
+    static void stamp_delivery(api::Message& row,
+                               const api::OutgoingMessage& message) {
+        row.local_id = message.local_id;
+        row.steering = message.steering;
+        row.apply = message.apply;
+        row.attachments = message.attachments;
     }
 
     // Take a settled stream's synthetic rows out of this pane when `fresh`
@@ -612,8 +582,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
                     : it->text != message.text)
                 continue;
             it->sync = api::SyncState::Persisting;
-            it->local_id = message.local_id;
-            it->attachments = message.attachments;
+            stamp_delivery(*it, message);
             optimisticId = it->id;
             const std::size_t index =
                 pane.openSession->messages.size() - 1 -
@@ -623,6 +592,40 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             return true;
         }
         return false;
+    }
+
+    // The reader's bubble, on screen before anything travels. A retry
+    // takes over the bubble already holding its words; a fresh send
+    // appends one whose id is its own identity, so two sends can't
+    // collide the way a count of messages could after a row was taken
+    // out. Empty when the target pane isn't showing the thread.
+    static std::string paint_optimistic(AppComponent& app,
+                                        const api::OutgoingMessage& message,
+                                        bool fromOutbox) {
+        Pane* pane = target_transcript(app, message);
+        if (pane == nullptr) return {};
+        const std::string& id = message.target.session_id;
+        std::string optimisticId;
+        if (fromOutbox && adopt_local_bubble(*pane, message, optimisticId)) {
+            pane->scrollBottomPending = id;
+            return optimisticId;
+        }
+        api::Message um;
+        um.role = api::Role::User;
+        um.id = message.local_id.empty()
+                    ? id + "-u" +
+                          std::to_string(pane->openSession->messages.size())
+                    : id + "-u:" + message.local_id;
+        um.text = message.text;
+        stamp_delivery(um, message);
+        um.created_at = static_cast<int64_t>(std::time(nullptr));
+        um.sync = api::SyncState::Persisting;
+        optimisticId = um.id;
+        const std::size_t first = pane->openSession->messages.size();
+        pane->openSession->messages.push_back(std::move(um));
+        pane->note_transcript_append(first, 1);
+        pane->scrollBottomPending = id;
+        return optimisticId;
     }
 
     static bool same_local_message(const api::Message& row,
@@ -642,8 +645,7 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             if (it->sync == api::SyncState::None) continue;
             if (!same_local_message(*it, message)) continue;
             it->sync = st;
-            it->local_id = message.local_id;
-            it->attachments = message.attachments;
+            stamp_delivery(*it, message);
             const std::size_t index =
                 pane.openSession->messages.size() - 1 -
                 static_cast<std::size_t>(
@@ -777,11 +779,14 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             um.role = api::Role::User;
             um.id = id + "-ob" +
                     std::to_string(pane.openSession->messages.size());
-            um.local_id = message.local_id;
+            stamp_delivery(um, message);
             um.text = message.text;
-            um.attachments = message.attachments;
             um.created_at = static_cast<int64_t>(std::time(nullptr));
-            um.sync = api::SyncState::LocalOnly;
+            // An entry that has already been tried didn't land, and
+            // "queued" said otherwise. One restored from disk before
+            // its first attempt is simply still on this Mac.
+            um.sync = e.attempts > 0 ? api::SyncState::Failed
+                                     : api::SyncState::LocalOnly;
             pane.openSession->messages.push_back(std::move(um));
             pane.scrollBottomPending = id;
         }
@@ -1161,9 +1166,8 @@ struct LoaderSystem : afterhours::System<AppComponent> {
             api::Message user;
             user.role = api::Role::User;
             user.id = app.streamUserId;
-            user.local_id = app.streamPendingMessage.local_id;
+            stamp_delivery(user, app.streamPendingMessage);
             user.text = app.streamPendingMessage.text;
-            user.attachments = app.streamPendingMessage.attachments;
             user.created_at = app.streamStartedAt;
             user.sync = app.streamAccepted ? api::SyncState::Synced
                                            : api::SyncState::Persisting;

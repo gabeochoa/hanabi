@@ -199,6 +199,47 @@ static void test_a_run_terminal_arriving_on_an_existing_row_lands() {
     CHECK(mine.size() == 4 && mine[3].id == "run_finished:40");
 }
 
+static void test_a_second_thanks_is_not_the_first_one_landing() {
+    // The words are already in the transcript because the reader said
+    // them earlier. Matching by text alone concluded the pending copy
+    // had landed and dropped it, which is a message vanishing for the
+    // crime of being ordinary.
+    auto mine = three();
+    mine[0].text = "thanks";
+    Message pending = row("s-u:local-2", api::Role::User, "thanks");
+    pending.sync = api::SyncState::Failed;
+    pending.local_id = "local-2";
+    pending.steering = true;
+    mine.push_back(pending);
+    std::vector<Message> fresh = three();
+    fresh[0].text = "thanks";
+    ecs::model::carry_optimistic(mine, fresh);
+    CHECK(fresh.size() == 4);
+    CHECK(fresh[3].local_id == "local-2");
+    CHECK(fresh[3].sync == api::SyncState::Failed);
+
+    // Once the server's copy really is there, its echoed key settles it
+    // and the bubble doesn't stand beside itself.
+    std::vector<Message> landed = three();
+    landed[0].text = "thanks";
+    Message echo = row("20", api::Role::User, "thanks");
+    echo.local_id = "local-2";
+    landed.push_back(echo);
+    ecs::model::carry_optimistic(mine, landed);
+    CHECK(landed.size() == 4);
+    CHECK(landed[3].id == "20");
+    CHECK(landed[3].steering);
+
+    // A server that echoes nothing still settles it by words, because
+    // the earlier copy claimed its own row first.
+    std::vector<Message> plain = three();
+    plain[0].text = "thanks";
+    plain.push_back(row("20", api::Role::User, "thanks"));
+    ecs::model::carry_optimistic(mine, plain);
+    CHECK(plain.size() == 4);
+    CHECK(plain[3].local_id == "local-2");
+}
+
 int main() {
     std::printf("=== test_transcript_reconcile ===\n");
     test_a_tail_is_appended_and_nothing_moves();
@@ -210,6 +251,7 @@ int main() {
     test_the_cursor_is_the_newest_durable_seq();
     test_a_hidden_artifact_row_is_refreshed_and_keeps_its_adopted_bytes();
     test_a_run_terminal_arriving_on_an_existing_row_lands();
+    test_a_second_thanks_is_not_the_first_one_landing();
     if (failures == 0) {
         std::printf("OK\n");
         return 0;

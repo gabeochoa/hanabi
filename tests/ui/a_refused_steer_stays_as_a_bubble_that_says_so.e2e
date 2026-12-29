@@ -1,0 +1,21 @@
+# The server refuses the queue while a turn is held open. The steer
+# doesn't vanish with its card and it doesn't claim to be queued: it
+# stands in the transcript as not sent, with its retry, exactly once.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_MOCK_STREAM_HOLD=1 HANABI_MOCK_QUEUE_FAIL=1 HANABI_OUTBOX_BACKOFF=3600
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "skip the archived folders"
+key ENTER
+wait_frames 60
+expect_text "Steer · Not sent"
+assert_ui msg_delivery_retry_btn hidden=false
+expect_message_count 1 skip the archived folders
+expect_outbox_retry_count t2 1
+mock_release_stream
+wait_frames 60
+expect_message_count 1 skip the archived folders

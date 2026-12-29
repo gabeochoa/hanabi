@@ -298,7 +298,13 @@ server should be ready to return a whole transcript in one response.
 
 A bare array of messages also works, with `hasMore` then read as false.
 `title` on the wrapper is used when it's non-empty, so a thread opened
-before the catalog lands still gets its real name.
+before the catalog lands still gets its real name. The wrapper may also
+carry the catalog's own state words (`attentionState`, `status`,
+`isProcessing`), and the client reads them the same way it reads a catalog
+row: the transcript is what the composer consults, so a thread the catalog
+calls running has to read as running here too, or steering never happens.
+A wrapper that says nothing leaves the state unknown, and the client takes
+the catalog's word when that lands.
 
 Roles are `user`, `assistant`, `system`, and `tool`; anything else reads as
 assistant. A message with a flat `text` field is one row. A message with
@@ -332,10 +338,10 @@ what it already holds. That's correct behaviour, just not cheap.
 One route does both, distinguished by whether the body names a session.
 
 ```http
-POST /chat   {"message":"start on the queue"}
+POST /chat   {"message":"start on the queue","idempotency_key":"hanabi-…-0"}
 → 200 {"session_id":"s_9","url":"https://example.invalid/t/s_9"}
 
-POST /chat   {"session_id":"s_9","message":"keep going"}
+POST /chat   {"session_id":"s_9","message":"keep going","idempotency_key":"hanabi-…-1"}
 → 200 {"id":"m7","role":"assistant","text":"On it.","created_at":1797730200}
 ```
 
@@ -348,18 +354,28 @@ the last element. An object with no text and no id but with `session_id` or
 the answer will arrive by stream or refetch. That's the shape to use if your
 agent doesn't answer inline.
 
-There's no idempotency key on this transport, no attachment support, and no
-launch tuning. A create that carries files or a chosen model is refused
+There's no attachment support and no launch tuning. A create that carries files or a chosen model is refused
 client-side before any network, with a sentence saying so, rather than being
 sent stripped. The one exception is the stored effort default the client
 stamps on every create: a pin nobody chose per-thread is dropped, not
-refused, so a New Thread works out of the box. Retries come from the client's outbox (section 14.3), so a
-server that can't deduplicate should expect the occasional repeated prompt
-after an ambiguous failure.
+refused, so a New Thread works out of the box.
+
+Every send the client makes on this transport — create, reply, steer and
+the reply stream — carries an `idempotency_key`. The client mints it once,
+when the person presses Return, keeps it on disk with the outbox entry, and
+sends the same key on every retry, so a connection that died after you
+committed the message is recognisable as the same message coming back
+rather than a second one. Deduplicate per session and answer a repeat with
+the original reply. The key keeps that spelling even when you've mapped the
+other field names, and echoing it on the transcript's user message (or on a
+`steering` block) lets the client recognise its own bubble instead of
+matching it by its words. A server that ignores the key still works; it
+just can't promise the reader won't see a prompt twice after an ambiguous
+failure, which is what the key exists to prevent.
 
 ### 3.6 Steering
 
-`POST {steer_path}` with the same `{session_id, message}` body, read back the
+`POST {steer_path}` with the same body, key included, read back the
 same way as a reply. The client routes here only when the thread is running
 and a steer path is configured; otherwise the message goes to `/chat` as an
 ordinary send. If steering and sending are the same operation on your

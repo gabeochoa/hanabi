@@ -75,6 +75,24 @@ HttpStreamAnswer http_stream_request(
     const std::string& accept = "text/event-stream",
     const std::function<bool()>& should_stop = {});
 
+// The send body every HTTP route shares. The idempotency key is the
+// message's own identity, minted once when the reader pressed Return
+// and kept on disk with the outbox entry, so a retry after a
+// connection died mid-answer is recognisably the same message rather
+// than a second one. It sits outside the config-mapped fields on
+// purpose: a server that deduplicates has to know where to look
+// (docs/SERVER_API.md 3.5), and one that doesn't ignores it.
+inline std::string http_send_body(const Config& cfg,
+                                  const std::string& session_id,
+                                  const std::string& text,
+                                  const std::string& idempotency_key) {
+    nlohmann::json body;
+    if (!session_id.empty()) body[cfg.field_session_id] = session_id;
+    body[cfg.field_prompt] = text;
+    if (!idempotency_key.empty()) body["idempotency_key"] = idempotency_key;
+    return body.dump();
+}
+
 class HttpClient : public Client {
   public:
     explicit HttpClient(Config cfg) : cfg_(std::move(cfg)) {}
@@ -109,6 +127,13 @@ class HttpClient : public Client {
     // is parsed exactly like send_message's (single object / array / wrapped).
     Result<Message> steer(const std::string& session_id,
                           const std::string& prompt) override;
+
+    // The loader's overloads, which carry the message's identity. The
+    // base class would drop it on the way to the text-only calls above.
+    Result<Message> send_message(const std::string& session_id,
+                                 const OutgoingMessage& message) override;
+    Result<Message> steer(const std::string& session_id,
+                          const OutgoingMessage& message) override;
 
     // The http backend can send only when a chat path is configured.
     bool supports_send() const override { return cfg_.send_ready(); }
@@ -171,9 +196,10 @@ class HttpClient : public Client {
     // OutgoingMessage, so without this the base-class synchronous fallback
     // runs and an http endpoint never streams. Fresh turns ride the SSE path
     // above with the message text — the HTTP contract (docs/SERVER_API.md)
-    // carries no attachments, launch tuning, node, title, or idempotency
-    // key, and a reply to an existing session leaves those alone anyway, so
-    // the text is everything the contract allows. An interrupt rides the
+    // carries no attachments, launch tuning, node or title, and a reply
+    // to an existing session leaves those alone anyway; the words and the
+    // message's idempotency key are everything the contract allows. An
+    // interrupt rides the
     // synchronous steer path, exactly as the base overload does.
     void send_message_streaming(const std::string& session_id,
                                 const OutgoingMessage& message,
@@ -190,6 +216,17 @@ class HttpClient : public Client {
         const OutgoingMessage& message, const StreamSink& sink) override;
 
   private:
+    Result<std::string> create_session(const std::string& prompt,
+                                       const std::string& idempotency_key);
+    Result<Message> post_send(const std::string& path,
+                              const std::string& session_id,
+                              const std::string& text,
+                              const std::string& idempotency_key,
+                              const char* unconfigured);
+    void stream_reply(const std::string& session_id, const std::string& text,
+                      const std::string& idempotency_key,
+                      const StreamSink& sink);
+
     // Perform an authenticated GET against base_url + path. Returns the raw
     // body on success. Implemented in http_client.cpp.
     Result<std::string> get(const std::string& path);

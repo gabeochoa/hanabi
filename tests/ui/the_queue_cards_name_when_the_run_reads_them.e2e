@@ -1,0 +1,25 @@
+# A queue raises one question -- when will the run read this -- and the
+# cards used to offer Send now and Edit without ever answering it. The
+# steer and the end-of-turn message stand in one queue here, each
+# naming its own boundary.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_OPEN=t2 HANABI_MOCK_STREAM_HOLD=1
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "first, in flight"
+key ENTER
+wait_frames 6
+type "skip the archived folders"
+key ENTER
+wait_frames 20
+type "/queue then run the checks"
+key ENTER
+wait_frames 30
+expect_queued t2 skip the archived folders | then run the checks
+expect_text "Steer · next tool round"
+expect_text "End of turn"
+assert_ui queued_delivery_0 hidden=false
+assert_ui queued_delivery_1 hidden=false
+mock_release_stream
+wait_frames 60

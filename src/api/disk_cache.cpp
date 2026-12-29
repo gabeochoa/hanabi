@@ -274,6 +274,7 @@ json to_json(const OutgoingMessage& message) {
                 {"attachments", std::move(files)},
                 {"auto_retry", message.auto_retry},
                 {"apply", apply_wire(message.apply)},
+                {"steering", message.steering},
                 {"attachment_delivery_started",
                  message.attachment_delivery_started},
                 {"target",
@@ -294,6 +295,7 @@ OutgoingMessage outgoing_from_json(const json& value) {
                                                           : Apply::AfterToolRound;
     message.attachment_delivery_started =
         value.value("attachment_delivery_started", false);
+    message.steering = value.value("steering", false);
     if (value.contains("target") && value["target"].is_object()) {
         const auto& target = value["target"];
         message.target.pane_index = target.value("pane_index", -1);

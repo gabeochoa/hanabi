@@ -77,6 +77,10 @@ static int relaunched_reader() {
         CHECK(files[0].attachments.size() == 2);
         CHECK(files[0].attachments[0].name == "chart.png");
         CHECK(files[0].attachments[1].name == "notes.md");
+        // It was a steer when it was written, so it's still one after
+        // the restart -- the retry doesn't get to re-decide that.
+        CHECK(files[0].steering);
+        CHECK(files[0].apply == api::Apply::EndOfTurn);
     }
 
     const auto manual = api::disk_cache::outbox_messages("s-manual");
@@ -112,6 +116,8 @@ static void test_survives_a_restart(const char* self, const char* dir) {
     api::OutgoingMessage files;
     files.local_id = "message-with-files";
     files.text = "inspect these";
+    files.steering = true;
+    files.apply = api::Apply::EndOfTurn;
     files.attachments = {
         api::Attachment{"/tmp/chart.png", "chart.png", "image/png", "", 4},
         api::Attachment{"/tmp/notes.md", "notes.md", "text/markdown", "", 5},
