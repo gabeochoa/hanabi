@@ -451,6 +451,7 @@ void LoaderSystem::service_pane(AppComponent& app, Pane& pane) {
                 // options change waits for: the server's own tuning
                 // just landed in r.value.model, so the lock lifts.
                 if (app.tuningOutcomeSessionId == completedId) app.clear_tuning_outcome();
+                if (app.goalOutcomeSessionId == completedId) app.clear_goal_outcome();
                 // Insert into the cache (capped to the last 20 msgs) and
                 // mark most-recently-used, then render. Also persist to
                 // disk for the next session's instant (stale) paint. A
@@ -1375,6 +1376,10 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
         switch (out.status) {
             case Status::Satisfied:
             case Status::Confirmed:
+                // The catalogs are what rosters and sidebars read, and
+                // the echo just moved a session they describe.
+                app.requestListRefresh = true;
+                app.requestSubagentRefresh = true;
                 if (out.intent == hanabi::halt::Intent::HaltSubtree && !out.mark_confirmed) {
                     app.haltMarkUnconfirmed.insert(w.sessionId);
                     app.raise_toast("Session halted", "", AppComponent::ToastUndo::None);
@@ -1520,6 +1525,45 @@ void LoaderSystem::for_each_with(Entity&, AppComponent& app, float dt) {
             // Sent, not confirmed: unknown. Not a refusal, not a retry.
             app.note_tuning_outcome(AppComponent::TuningOutcome::Unconfirmed, r.error, id);
             if (boundaryNotice) app.slashNotice = "Compaction boundary not confirmed: " + r.error;
+        }
+    }
+
+    // A goal verb: one ask at a time, and the echo is the only
+    // success. The words themselves journal like any input, so a
+    // confirmed change also owes the transcript a refetch -- the
+    // input and its goal row belong in the thread, not just the chip.
+    if (app.requestGoalVerb && !app.goalFuture.valid()) {
+        app.goalInFlight = std::move(*app.requestGoalVerb);
+        app.requestGoalVerb.reset();
+        app.clear_goal_outcome();
+        std::shared_ptr<api::Client> c = app.client;
+        const std::string id = app.goalInFlight->sessionId;
+        const hanabi::goal::Verb verb = app.goalInFlight->verb;
+        app.goalFuture = std::async(std::launch::async, [c, id, verb] {
+            return c->send_goal_verb(id, verb);
+        });
+    } else if (app.requestGoalVerb) {
+        app.note_goal_outcome(AppComponent::GoalOutcome::Refused,
+                              "Waiting for the server to confirm the last change.",
+                              app.requestGoalVerb->sessionId);
+        app.requestGoalVerb.reset();
+    }
+    if (app.goalFuture.valid() &&
+        app.goalFuture.wait_for(std::chrono::seconds(0)) ==
+            std::future_status::ready) {
+        auto r = app.goalFuture.get();
+        const std::string id =
+            app.goalInFlight ? app.goalInFlight->sessionId : std::string();
+        app.goalInFlight.reset();
+        if (r.ok) {
+            app.apply_goal(id, r.value);
+            app.requestListRefresh = true;
+            if (!id.empty()) app.queueRefreshOwed.insert(id);
+        } else if (r.refused) {
+            app.note_goal_outcome(AppComponent::GoalOutcome::Refused, r.error, id);
+        } else {
+            app.note_goal_outcome(AppComponent::GoalOutcome::Unconfirmed,
+                                  r.error, id);
         }
     }
 

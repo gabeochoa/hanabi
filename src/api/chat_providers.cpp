@@ -1733,6 +1733,10 @@ class RoutingClient : public Client {
                                    const OutgoingMessage& m) override {
         return owner(id)->exec_clear(id, m);
     }
+    Result<SessionGoal> send_goal_verb(const std::string& id,
+                                       hanabi::goal::Verb verb) override {
+        return owner(id)->send_goal_verb(id, verb);
+    }
     hanabi::halt::Outcome set_halt_state(const std::string& id,
                                          hanabi::halt::Intent intent) override {
         return owner(id)->set_halt_state(id, intent);
@@ -1907,6 +1911,9 @@ class RoutingClient : public Client {
     }
     bool supports_server_queue() const override {
         return primary_->supports_server_queue();
+    }
+    bool supports_goal_verbs() const override {
+        return primary_->supports_goal_verbs();
     }
     bool supports_halt() const override { return primary_->supports_halt(); }
     bool supports_resolve_ask() const override {

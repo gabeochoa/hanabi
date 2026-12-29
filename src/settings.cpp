@@ -346,6 +346,8 @@ bool Settings::load_save_file_from_disk() {
         tasks_in_companion_ = j.value("tasks_in_companion", tasks_in_companion_);
         open_items_in_ = j.value("open_items_in", open_items_in_);
         if (open_items_in_ != "overlay" && open_items_in_ != "browser") open_items_in_ = "split";
+        subagents_open_in_ = j.value("subagents_open_in", subagents_open_in_);
+        if (subagents_open_in_ != "main") subagents_open_in_ = "beside";
         companions_json_ = j.value("companions_json", companions_json_);
         store_urls_.clear();
         if (j.contains("store_urls") && j["store_urls"].is_array())
@@ -888,6 +890,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     if (native_diffs_chosen_) j["native_diff_companion"] = native_diffs_;
     j["tasks_in_companion"] = tasks_in_companion_;
     j["open_items_in"] = open_items_in_;
+    j["subagents_open_in"] = subagents_open_in_;
     if (!companions_json_.empty()) j["companions_json"] = companions_json_;
     if (!store_urls_.empty()) j["store_urls"] = store_urls_;
     if (!plugin_installs_json_.empty()) j["plugin_installs_json"] = plugin_installs_json_;
@@ -2483,6 +2486,13 @@ void Settings::set_open_items_in(std::string where) {
     if (where != "overlay" && where != "browser") where = "split";
     if (where == open_items_in_) return;
     open_items_in_ = std::move(where);
+    request_save();
+}
+const std::string& Settings::get_subagents_open_in() const { return subagents_open_in_; }
+void Settings::set_subagents_open_in(std::string where) {
+    if (where != "main") where = "beside";
+    if (where == subagents_open_in_) return;
+    subagents_open_in_ = std::move(where);
     request_save();
 }
 const std::string& Settings::get_companions_json() const { return companions_json_; }

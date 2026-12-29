@@ -317,6 +317,72 @@ int main() {
     api::JournalClient client(std::move(cfg), token);
     client.seed_web_token(token);
 
+    // --- Goal verbs as text, and a child halted without opening it ---------
+    // The harness records every command, so this arm reads what left
+    // the client: an ordinary input carrying the bare slash words at
+    // the default boundary, never an invented goal command. The
+    // answer is the durable echo past the attach boundary, and a
+    // fresh attach then reports the goal the server holds.
+    {
+        const auto held = client.get_session("goal-local", 40);
+        if (!held.ok || !held.value.goal ||
+            held.value.goal->phase != api::GoalPhase::Active ||
+            held.value.goal->revision != 2) {
+            std::fprintf(stderr, "the attach did not carry the goal: %s\n",
+                         held.error.c_str());
+            return 1;
+        }
+        const auto paused =
+            client.send_goal_verb("goal-local", hanabi::goal::Verb::Pause);
+        const auto resumed =
+            client.send_goal_verb("goal-local", hanabi::goal::Verb::Resume);
+        if (!paused.ok || paused.value.phase != api::GoalPhase::Paused ||
+            paused.value.revision != 3 || !resumed.ok ||
+            resumed.value.phase != api::GoalPhase::Active ||
+            resumed.value.revision != 4) {
+            std::fprintf(stderr,
+                         "the goal echoes did not settle: paused=%d/%lld %s "
+                         "resumed=%d/%lld %s\n",
+                         paused.ok ? 1 : 0,
+                         static_cast<long long>(paused.value.revision),
+                         paused.error.c_str(), resumed.ok ? 1 : 0,
+                         static_cast<long long>(resumed.value.revision),
+                         resumed.error.c_str());
+            return 1;
+        }
+        const auto again = client.get_session("goal-local", 40);
+        if (!again.ok || !again.value.goal ||
+            again.value.goal->phase != api::GoalPhase::Active ||
+            again.value.goal->revision != 4) {
+            std::fprintf(stderr, "a fresh attach lost the echoed goal\n");
+            return 1;
+        }
+        // The roster's halt: the child was never opened here, and the
+        // transport still attaches to it, reads halt_v1 off its hello
+        // and waits for its own durable echo.
+        const auto halted = client.set_halt_state(
+            "child-local", hanabi::halt::Intent::Halt);
+        if (halted.status != hanabi::halt::Status::Confirmed) {
+            std::fprintf(stderr, "the child halt did not confirm: %s\n",
+                         halted.detail.c_str());
+            return 1;
+        }
+        const auto sent = probe_catalog(host, "probe_goal");
+        const auto& inputs = sent["goal_inputs"];
+        const auto& halts = sent["halt_commands"];
+        if (inputs.size() != 2 || inputs[0]["cmd"] != "input" ||
+            inputs[0]["text"] != "/goal pause" ||
+            inputs[0]["apply"] != "after_tool_round" ||
+            inputs[1]["text"] != "/goal resume" || halts.size() != 1 ||
+            halts[0]["cmd"] != "halt" ||
+            halts[0]["session"] != "child-local" ||
+            halts[0].contains("subtree")) {
+            std::fprintf(stderr, "the wire carried something else: %s\n",
+                         sent.dump().c_str());
+            return 1;
+        }
+    }
+
     const auto fixture_dir =
         std::filesystem::temp_directory_path() / "hanabi-journal-attachment";
     std::filesystem::remove_all(fixture_dir);

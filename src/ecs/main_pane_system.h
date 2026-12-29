@@ -3833,7 +3833,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_plan_popover(UIContext<InputAction>& ctx, Entity& parent,
                              AppComponent& app, Entity& anchorEnt,
-                             const api::Session& session);
+                             const api::Session& session, int paneIndex);
 
     // The tool-fold picker: three modes, per session, written straight to
     // settings. Picking one clears the per-row overrides, because a reader who

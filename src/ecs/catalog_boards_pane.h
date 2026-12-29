@@ -50,6 +50,20 @@ inline void open_elsewhere(AppComponent& app, int from, const std::string& id) {
     app.view = SmartView::Chat;
 }
 
+// A roster row, where the reader said sub-agents go. Beside keeps
+// the roster where it is; the main pane takes the child itself.
+inline void open_subagent(AppComponent& app, int from, const std::string& id) {
+    if (Settings::get().get_subagents_open_in() != "main") {
+        open_elsewhere(app, from, id);
+        return;
+    }
+    app.focusedPane = from;
+    app.requestOpenTab = id;
+    app.requestOpenTabPane = from;
+    app.requestOpenTabKeep = true;
+    app.view = SmartView::Chat;
+}
+
 inline std::string joined(const std::vector<std::string>& parts) {
     std::string out;
     for (const std::string& part : parts) {
@@ -472,26 +486,54 @@ inline void render_roster_pane(UIContext<InputAction>& ctx, Entity& parent,
         const B::RosterEntry* entry = nullptr;
         std::string section;
         bool toggle = false;
+        bool working = false;
     };
     std::vector<Item> items;
     const auto add = [&](const char* title, const std::vector<B::RosterEntry>& group,
-                         bool shown, bool toggle) {
+                         bool shown, bool toggle, bool working = false) {
         if (group.empty()) return;
         items.push_back({nullptr,
                          std::string(title) + " (" + std::to_string(group.size()) + ")",
-                         toggle});
+                         toggle, working});
         if (!shown) return;
-        for (const B::RosterEntry& e : group) items.push_back({&e, {}, false});
+        for (const B::RosterEntry& e : group)
+            items.push_back({&e, {}, false, working});
     };
     // Failed never collapses. Finished starts collapsed behind its count,
     // because a thousand settled holders are exactly what hid the lanes.
     add("Failed", state.roster.failed, true, false);
-    add("Working", state.roster.working, true, false);
+    add("Working", state.roster.working, true, false, true);
     add("Finished", state.roster.finished, state.finishedOpen, true);
 
     const float bodyW = std::max(40.0f, paneW - 2.0f * kPad);
-    const float bodyH = paneH - kHeaderH - 12.0f;
-    Entity& scroll = scroller(ctx, wrap, 2, bodyW, bodyH, "roster_scroll",
+    // What kind of children these rows are, said once where the rows
+    // start. Every row here is a delegated catalog session -- its own
+    // transcript, composer and asks -- because the read-only hosted
+    // kind reaches this client only as event names with no recorded
+    // fields. Drawing a hosted row would mean inventing its identity,
+    // title and state, so the pane says which half it holds instead.
+    constexpr float kScopeH = 36.0f;
+    auto scope = div(ctx, mk(wrap, 2),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(paneW), pixels(kScopeH)})
+            .with_padding(Padding{.left = pixels(kPad), .right = pixels(kPad)})
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("roster_scope_row"));
+    div(ctx, mk(scope.ent(), 1),
+        ComponentConfig{}
+            .with_label("Delegated children, each with its own composer. "
+                        "Read-only hosted agents aren\xe2\x80\x99t listed here.")
+            .with_size(ComponentSize{pixels(bodyW), pixels(kScopeH)})
+            .with_transparent_bg()
+            .with_custom_text_color(theme::text_faint())
+            .with_font_size(theme::type::CAPTION)
+            .with_alignment(TextAlignment::Left)
+            .with_text_overflow(TextOverflow::Wrap)
+            .with_roundness(0.0f)
+            .with_debug_name("roster_scope"));
+    const float bodyH = paneH - kHeaderH - kScopeH - 12.0f;
+    Entity& scroll = scroller(ctx, wrap, 3, bodyW, bodyH, "roster_scroll",
                               &boards.rosterScroll, memory_key(id));
     const Window w = window_for(scroll, items.size(), kRowH, bodyH);
     spacer(ctx, scroll, 1, w.first, kRowH, "roster_spacer_above");
@@ -531,9 +573,40 @@ inline void render_roster_pane(UIContext<InputAction>& ctx, Entity& parent,
         const B::RosterEntry& e = *item.entry;
         const float indent =
             static_cast<float>(std::min(e.depth - 1, 4)) * 16.0f;
-        if (thread_row(ctx, scroll, slot, *e.row, boards.options, bodyW,
-                       "roster_row_" + e.row->id, indent))
-            board_pane_detail::open_elsewhere(app, paneIndex, e.row->id);
+        // Per-child halt, through the verb that already exists. The
+        // transport attaches to the child itself, reads `halt_v1` off
+        // that hello and waits for the durable echo, so the roster
+        // doesn't need the child open to offer it -- and a child this
+        // connection may not halt answers with that refusal rather
+        // than a button that guessed. There is no delete beside it:
+        // the delete acknowledgement isn't contracted, and a guess
+        // there destroys local state for a live thread.
+        const api::Client* childOwner = app.client_for(e.row->id);
+        const bool mayHalt = item.working && childOwner != nullptr &&
+                             childOwner->supports_halt() && bodyW >= 240.0f;
+        if (!mayHalt) {
+            if (thread_row(ctx, scroll, slot, *e.row, boards.options, bodyW,
+                           "roster_row_" + e.row->id, indent))
+                board_pane_detail::open_subagent(app, paneIndex, e.row->id);
+            continue;
+        }
+        constexpr float kHaltW = 72.0f;
+        auto line = div(ctx, mk(scroll, slot),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(bodyW), pixels(kRowH)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("roster_line_" + e.row->id));
+        if (thread_row(ctx, line.ent(), 1, *e.row, boards.options,
+                       bodyW - kHaltW - 8.0f, "roster_row_" + e.row->id, indent))
+            board_pane_detail::open_subagent(app, paneIndex, e.row->id);
+        if (text_button(ctx, line.ent(), 2, "Halt", kHaltW,
+                        "roster_halt_" + e.row->id, false,
+                        !app.halt_in_flight_for(e.row->id)))
+            app.request_halt(e.row->id, hanabi::halt::Intent::Halt, paneIndex);
     }
     spacer(ctx, scroll, 2, items.size() - w.last, kRowH, "roster_spacer_below");
 }

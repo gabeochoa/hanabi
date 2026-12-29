@@ -781,6 +781,7 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "confirm_quit") render_confirm_quit_row(ctx, parent, app);
     else if (id == "native_diffs") render_native_diffs_row(ctx, parent, app);
     else if (id == "open_items_in") render_open_items_row(ctx, parent, app);
+    else if (id == "subagents_open_in") render_subagents_open_row(ctx, parent, app);
     else if (id == "timestamps") render_timestamps_row(ctx, parent, app);
     else if (id == "bare_replies")
         render_notify_kind_row(ctx, parent, "Agent replies without bubbles",

@@ -896,6 +896,11 @@ struct Settings {
     void set_tasks_in_companion(bool on);  // auto-persists
     const std::string& get_open_items_in() const;
     void set_open_items_in(std::string where);
+    // "Open sub-agents in": "beside" (the default -- the roster and
+    // the child land in a split, so the conversation stays put) or
+    // "main" (both take the pane that asked).
+    const std::string& get_subagents_open_in() const;
+    void set_subagents_open_in(std::string where);
     const std::string& get_companions_json() const;
     void set_companions_json(std::string json);
 
@@ -1290,6 +1295,7 @@ struct Settings {
     bool native_diffs_chosen_ = false;
     bool tasks_in_companion_ = true;
     std::string open_items_in_ = "split";
+    std::string subagents_open_in_ = "beside";
     std::string companions_json_;
     std::vector<std::string> store_urls_;
     std::string plugin_installs_json_;

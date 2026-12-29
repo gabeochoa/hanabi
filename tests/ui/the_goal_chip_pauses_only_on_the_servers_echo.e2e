@@ -1,0 +1,33 @@
+# Goal controls send the bare slash words a reader could type, and the
+# chip moves only when the backend answers with the goal it holds.
+# Edit sends nothing at all: the recorded objective shape lands in the
+# composer, where Return stays the reader's move.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+# env: HANABI_PLAN_DEMO=1
+
+require_thread t2
+click_ui composer_plan
+wait_frames 8
+expect_text "GOAL  ·  ACTIVE"
+assert_ui goal_pause hidden=false
+assert_ui goal_edit hidden=false
+expect_text "Sends /goal pause as text"
+
+click_ui goal_pause
+wait_frames 30
+expect_text "GOAL  ·  PAUSED"
+assert_ui goal_resume hidden=false
+expect_no_ui goal_pause
+expect_backend_message t2 /goal pause
+
+click_ui goal_resume
+wait_frames 30
+expect_text "GOAL  ·  ACTIVE"
+expect_backend_message t2 /goal resume
+
+click_ui goal_edit
+wait_frames 10
+expect_input_text composer_reply_input "/goal Ship a harvest batch that exactly matches the ledger"
+# Editing sent nothing: no message carries the objective back yet.
+expect_backend_no_message t2 /goal Ship a harvest batch that exactly matches the ledger

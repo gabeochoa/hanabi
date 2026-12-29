@@ -1,0 +1,29 @@
+# The roster names what its rows are -- delegated children with their
+# own composer, hosted read-only agents not listed -- and a working
+# child can be halted from its row without opening it first. There is
+# no delete beside the halt.
+#
+# settings: {"window_width":1180,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+
+require_thread t2
+wait_frames 30
+click_ui composer_subagents
+wait_frames 16
+assert_ui roster_pane hidden=false
+expect_text "Delegated children, each with its own composer"
+expect_text "Read-only hosted agents aren’t listed here"
+assert_ui roster_halt_t2s1 hidden=false
+expect_no_ui roster_delete_t2s1
+
+click_ui roster_halt_t2s1
+wait_frames 40
+# The refreshed catalog moves the child out of Working, so its row
+# offers no second halt.
+expect_no_ui roster_halt_t2s1
+click_ui roster_finished_toggle
+wait_frames 10
+assert_ui roster_row_t2s1 hidden=false
+# Opening it attaches for real, and the brake the roster set is there.
+click_ui roster_row_t2s1
+wait_frames 40
+expect_halt t2s1 own attempts=1
