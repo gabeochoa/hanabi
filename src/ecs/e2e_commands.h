@@ -69,6 +69,8 @@
 #include <thread>
 #include <unordered_map>
 
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <afterhours/src/image.h>
@@ -843,6 +845,117 @@ struct HandleExpectCacheWipedCommand
             return;
         }
         cmd.fail("cache wipe removed protected data or left transcript bytes");
+    }
+};
+
+// The retention fixture: invented downloads and logs with real sizes
+// and real ages, inside this script's own home. A script can't set a
+// file's modification time from the widget tree, and ages are the
+// whole subject, so the seeding is a command. The protected files
+// are the point as much as the old ones -- an unsent draft's
+// attachment and a transcript, both far older than any rule.
+struct RetentionFixture {
+    static std::filesystem::path cache() {
+        return api::disk_cache::cache_dir();
+    }
+    static std::filesystem::path place(const char* env,
+                                       std::filesystem::path fallback) {
+        if (const char* p = std::getenv(env); p && *p) return p;
+        const char* home = std::getenv("HOME");
+        return home && *home ? std::filesystem::path(home) / fallback
+                             : std::filesystem::path{};
+    }
+    static std::filesystem::path state() {
+        return place("HANABI_STATE_DIR", ".local/state/hanabi");
+    }
+    static std::filesystem::path config() {
+        return place("HANABI_MUSE_CONFIG_DIR", ".config/hanabi");
+    }
+    static void write(const std::filesystem::path& path, std::size_t bytes,
+                      int age_days) {
+        std::filesystem::create_directories(path.parent_path());
+        {
+            std::ofstream out(path, std::ios::binary | std::ios::trunc);
+            const std::string block(8192, 'x');
+            for (std::size_t left = bytes; left > 0;) {
+                const std::size_t part = std::min(left, block.size());
+                out.write(block.data(), static_cast<std::streamsize>(part));
+                left -= part;
+            }
+        }
+        const std::time_t when =
+            std::time(nullptr) - static_cast<std::time_t>(age_days) * 86400;
+        const timespec times[2] = {{when, 0}, {when, 0}};
+        ::utimensat(AT_FDCWD, path.c_str(), times, 0);
+    }
+    static std::vector<std::filesystem::path> old_artifacts() {
+        return {cache() / "artifacts/harvest-report.pdf",
+                cache() / "artifacts/crate-chart.png",
+                cache() / "people/grower.jpg",
+                // The flat cache base is this script's cache dir, so a
+                // namespace beside it is another backend's downloads.
+                cache() / "0123456789abcdef/artifacts/orchard-tour.mov",
+                cache() / "0123456789abcdef/artifacts/pruning-notes.txt"};
+    }
+    static void seed() {
+        write(old_artifacts()[0], 2500000, 74);
+        write(old_artifacts()[1], 1150000, 52);
+        write(old_artifacts()[2], 180000, 90);
+        write(old_artifacts()[3], 18000000, 61);
+        write(old_artifacts()[4], 420000, 61);
+        write(cache() / "artifacts/fresh-sketch.png", 600000, 2);
+        write(cache() / "attachments/unsent-delivery-notes.md", 9000, 900);
+        write(state() / "butterfly.log", 1350000, 23);
+        write(state() / "hanabi.log.1", 430000, 23);
+        write(state() / "hanabi.log", 12000, 0);
+        write(config() / "muse-bridge.log", 260000, 23);
+        write(config() / "token.json", 300, 900);
+    }
+};
+
+struct HandleRetentionFixtureCommand
+    : afterhours::System<afterhours::testing::PendingE2ECommand> {
+    void for_each_with(afterhours::Entity&,
+                       afterhours::testing::PendingE2ECommand& cmd,
+                       float) override {
+        if (cmd.is_consumed() ||
+            (!cmd.is("seed_old_artifacts_and_logs") &&
+             !cmd.is("expect_retention_fixture")))
+            return;
+        if (cmd.is("seed_old_artifacts_and_logs")) {
+            RetentionFixture::seed();
+            cmd.consume();
+            return;
+        }
+        namespace fs = std::filesystem;
+        const bool cleaned = cmd.has_args(1) && cmd.arg(0) == "cleaned";
+        bool ok = true;
+        for (const fs::path& path : RetentionFixture::old_artifacts())
+            ok = ok && (fs::exists(path) != cleaned);
+        const fs::path helper = RetentionFixture::state() / "butterfly.log";
+        ok = ok && fs::exists(RetentionFixture::cache() /
+                              "artifacts/fresh-sketch.png") &&
+             fs::exists(RetentionFixture::cache() /
+                        "attachments/unsent-delivery-notes.md") &&
+             fs::exists(RetentionFixture::config() / "token.json") &&
+             fs::exists(RetentionFixture::state() / "hanabi.log") &&
+             // The current helper log keeps its file either way; only
+             // its contents go.
+             fs::exists(helper) &&
+             (cleaned ? fs::file_size(helper) == 0 &&
+                            !fs::exists(RetentionFixture::state() /
+                                        "hanabi.log.1")
+                      : fs::file_size(helper) == 1350000);
+        if (ok) {
+            cmd.consume();
+            return;
+        }
+        if (cmd.frames_alive < kGiveUpFrame) {
+            cmd.retry();
+            return;
+        }
+        cmd.fail(cleaned ? "the cleanup took the wrong files"
+                         : "the dry run changed the disk");
     }
 };
 
@@ -7832,6 +7945,7 @@ inline void register_hanabi_commands(afterhours::SystemManager& sm) {
     sm.register_update_system(std::make_unique<HandleExpectClipboardCommand>());
     sm.register_update_system(std::make_unique<HandleExpectOutboxCommand>());
     sm.register_update_system(std::make_unique<HandleSeedCacheCommand>());
+    sm.register_update_system(std::make_unique<HandleRetentionFixtureCommand>());
     sm.register_update_system(std::make_unique<HandleForceSendCommand>());
     sm.register_update_system(std::make_unique<HandleSeedOutboxCommand>());
     sm.register_update_system(std::make_unique<HandleOutboxRestoreAgainCommand>());

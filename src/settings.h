@@ -129,6 +129,20 @@ inline double pane_ring_strength_ratio(int percent) {
     return static_cast<double>(clamp_pane_ring_strength_percent(percent)) / 100.0;
 }
 
+// The ages Settings offers for downloaded artifacts and for logs, with
+// 0 for never. Logs get the shorter list because a log from last spring
+// answers nothing, where a report from last spring is still a report.
+// One definition for the sheet, the setter and the loader, so a
+// hand-edited file can't store a rule no row can show; anything else
+// reads back as never, which is the safe direction for a deletion.
+inline constexpr std::array<int, 4> kArtifactRetentionDays{0, 30, 90, 365};
+inline constexpr std::array<int, 4> kLogRetentionDays{0, 14, 30, 90};
+inline int normalize_retention_days(int days, std::array<int, 4> choices) {
+    for (const int choice : choices)
+        if (days == choice) return days;
+    return 0;
+}
+
 }  // namespace hanabi
 
 SINGLETON_FWD(Settings)
@@ -609,6 +623,18 @@ struct Settings {
     // relaunch. Auto-persists (mirrors set_theme).
     std::uint64_t get_cache_cap_bytes() const;
     void set_cache_cap_bytes(std::uint64_t bytes);  // auto-persists
+
+    // How long downloaded artifacts and logs may stay on this Mac, in
+    // days. 0 means never delete them by age, and both start there:
+    // the age rule is something a reader turns on, not something an
+    // upgrade turns on for them. The choices Settings offers are the
+    // only values stored, so a hand-edited file can't invent a rule
+    // the sheet can't show. This Mac only, which is also why these
+    // keys don't travel in a settings export.
+    int get_artifact_retention_days() const;
+    void set_artifact_retention_days(int days);  // auto-persists
+    int get_log_retention_days() const;
+    void set_log_retention_days(int days);  // auto-persists
 
     // Closed conversations kept in memory, and messages kept for each one
     // (transcript_cache_limits.h has the ranges). These are counts, not a
@@ -1207,6 +1233,8 @@ struct Settings {
     bool sidebar_collapsed_ = false;
     // 0 == unlimited; default 1 GiB. See get/set_cache_cap_bytes.
     std::uint64_t cache_cap_bytes_ = 1024ull * 1024 * 1024;
+    int artifact_retention_days_ = 0;
+    int log_retention_days_ = 0;
     int transcript_cache_threads_ = hanabi::transcript_cache_limits::kDefaultThreads;
     int transcript_cache_messages_ =
         hanabi::transcript_cache_limits::kDefaultMessages;

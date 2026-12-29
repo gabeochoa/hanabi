@@ -100,6 +100,11 @@ person typed, queued, sent, attached, or opened something, and losing that work
 would be its own failure. A sensitive thread can therefore still leave a local
 draft, an unconfirmed outbox entry, or an artifact the reader fetched. Cache
 clearing and account-level disk protection are the controls for those stores.
+The optional age rules in Storage remove only downloaded artifacts, downloaded
+pictures, and logs Hanabi or its helpers write under exact names. They never
+touch drafts, the outbox or its attachments, conversations, credentials, or
+anything a symlink points at, and both rules start off. The last-run record
+holds counts and sizes, not file names.
 
 Search excludes refused sessions entirely and erases a session that a later
 catalog refuses. Spotlight indexing is optional, bounded, and limited to titles

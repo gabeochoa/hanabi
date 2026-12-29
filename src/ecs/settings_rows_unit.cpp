@@ -8,6 +8,10 @@
 
 #include "settings_system.h"
 
+#include <ctime>
+
+#include "../util/format.h"
+
 namespace ecs {
 
 void SettingsSystem::row_name_with(UIContext<InputAction>& ctx, Entity& parent, int id,
@@ -113,6 +117,194 @@ void SettingsSystem::render_cache_row(UIContext<InputAction>& ctx, Entity& paren
         const auto result = api::disk_cache::wipe_all_report();
         app.cacheWipeReclaimedBytes = result.bytes_reclaimed;
         app.cacheWipeReported = true;
+        invalidate_disk_usage();
+    }
+}
+
+namespace {
+
+// The cleanup row's own state: the dry run on screen, and the last
+// real run as it was when this pane opened. The record lives on disk
+// and Settings draws every frame, so it's read when the pane opens
+// (invalidate_cleanup_state) rather than sixty times a second. The
+// preview goes with it, because a dry run from an earlier visit
+// shouldn't be what arms Delete now.
+struct CleanupState {
+    std::optional<api::disk_cache::RetentionReport> preview;
+    std::optional<api::disk_cache::RetentionReport> last;
+    bool loaded = false;
+};
+CleanupState& cleanup_state() {
+    static CleanupState state;
+    return state;
+}
+
+api::disk_cache::RetentionRules retention_rules() {
+    return {Settings::get().get_artifact_retention_days(),
+            Settings::get().get_log_retention_days()};
+}
+
+}  // namespace
+
+void SettingsSystem::invalidate_cleanup_state() { cleanup_state() = {}; }
+
+void SettingsSystem::render_retention_days_row(UIContext<InputAction>& ctx,
+                                               Entity& parent,
+                                               AppComponent& app,
+                                               bool artifacts) {
+    (void)app;
+    const auto choices = artifacts ? hanabi::kArtifactRetentionDays
+                                   : hanabi::kLogRetentionDays;
+    const int current = artifacts
+                            ? Settings::get().get_artifact_retention_days()
+                            : Settings::get().get_log_retention_days();
+    const std::string dbg = artifacts ? "settings_artifact_retention"
+                                      : "settings_log_retention";
+    row_name(ctx, parent, row_element_id(),
+             artifacts ? "Keep downloaded artifacts" : "Keep logs",
+             dbg + "_label");
+    std::vector<std::string> labels;
+    int selected = 0;
+    for (int i = 0; i < 4; ++i) {
+        const int days = choices[static_cast<std::size_t>(i)];
+        labels.push_back(days == 0    ? "Never"
+                         : days == 365 ? "1 year"
+                                       : std::to_string(days) + " days");
+        if (days == current) selected = i;
+    }
+    real_segmented(ctx, parent, row_element_id(1), labels, selected, dbg,
+                   [artifacts, choices](int i) {
+                       const int days = choices[static_cast<std::size_t>(i)];
+                       if (artifacts)
+                           Settings::get().set_artifact_retention_days(days);
+                       else
+                           Settings::get().set_log_retention_days(days);
+                       // The dry run on screen described the old rules.
+                       cleanup_state().preview.reset();
+                   });
+}
+
+void SettingsSystem::render_cleanup_row(UIContext<InputAction>& ctx,
+                                        Entity& parent, AppComponent& app) {
+    (void)app;
+    CleanupState& state = cleanup_state();
+    if (!state.loaded) {
+        state.last = api::disk_cache::last_retention_report();
+        state.loaded = true;
+    }
+    const auto rules = retention_rules();
+    // A preview only counts while it still describes the rules above
+    // it. Changing a rule already clears it; this is the belt to that
+    // brace, because what it arms deletes files.
+    if (state.preview && !(state.preview->rules == rules))
+        state.preview.reset();
+
+    row_name(ctx, parent, row_element_id(), "Cleanup",
+             "settings_cleanup_label");
+    pendingRowLine_ = nullptr;
+
+    const auto counted = [](const api::disk_cache::RetentionReport& report) {
+        const auto part = [](std::size_t files, std::uint64_t bytes,
+                             const char* one, const char* many) {
+            return std::to_string(files) + " " + (files == 1 ? one : many) +
+                   " (" + human_bytes(bytes) + ")";
+        };
+        return part(report.artifacts.files, report.artifacts.bytes,
+                    "artifact file", "artifact files") +
+               " and " +
+               part(report.logs.files, report.logs.bytes, "log file",
+                    "log files");
+    };
+
+    std::string status;
+    if (state.preview)
+        status = state.preview->files() == 0
+                     ? "Preview: nothing is old enough under these rules."
+                     : "Preview: " + counted(*state.preview) +
+                           " would go. Nothing has changed yet.";
+    else if (rules.artifact_days == 0 && rules.log_days == 0)
+        status = "Both rules are off, so nothing deletes itself. "
+                 "Pick an age above, then preview it.";
+    else
+        status = "The rules run at launch too. Here, Preview comes first.";
+    readout_line(ctx, parent, row_element_id(1), status,
+                 "settings_cleanup_preview", false);
+
+    std::string last = "Last run: never.";
+    if (state.last) {
+        const std::int64_t now =
+            static_cast<std::int64_t>(std::time(nullptr));
+        const std::string day = fmtutil::day_label(state.last->ran_at, now);
+        const std::string when =
+            day == "Today"
+                ? "today at " + fmtutil::footer_time(state.last->ran_at, now)
+                : fmtutil::footer_time(state.last->ran_at, now);
+        last = "Last run " + when +
+               (state.last->automatic ? ", at launch: " : ": ");
+        last += state.last->files() == 0
+                    ? "nothing was old enough."
+                    : "removed " + counted(*state.last) + ", " +
+                          human_bytes(state.last->bytes()) + " reclaimed.";
+        if (state.last->failed() > 0)
+            last += " " + std::to_string(state.last->failed()) +
+                    (state.last->failed() == 1 ? " file couldn't be removed."
+                                               : " files couldn't be removed.");
+    }
+    readout_line(ctx, parent, row_element_id(2), last,
+                 "settings_cleanup_last_run", false);
+
+    auto buttons = div(ctx, mk(parent, row_element_id(3)),
+        ComponentConfig{}
+            .with_size(ComponentSize{pixels(content_w()), pixels(36)})
+            .with_flex_direction(FlexDirection::Row)
+            .with_flex_wrap(FlexWrap::NoWrap)
+            .with_align_items(AlignItems::Center)
+            .with_justify_content(JustifyContent::FlexEnd)
+            .with_transparent_bg()
+            .with_roundness(0.0f)
+            .with_debug_name("settings_cleanup_buttons"));
+    const auto action = [&](int id, const char* label, const char* dbg,
+                            bool enabled, Margin margin) {
+        auto btn = button(ctx, mk(buttons.ent(), id),
+            ComponentConfig{}
+                .with_label(label)
+                .with_size(ComponentSize{
+                    pixels(std::ceil(theme::text_px(
+                               label, theme::type::DESIGN_BUTTON,
+                               afterhours::colors::FontWeight::Medium)) +
+                           24.0f),
+                    pixels(24)})
+                .with_margin(margin)
+                .with_custom_background(theme::over_opacity(
+                    theme::text_primary(), card_color(), 0.08))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                .with_custom_text_color(enabled ? theme::text_primary()
+                                                : theme::text_faint())
+                .with_font_size(theme::type::DESIGN_BUTTON)
+                .with_font_weight(afterhours::colors::FontWeight::Medium)
+                .with_alignment(TextAlignment::Center)
+                .with_justify_content(JustifyContent::Center)
+                .with_align_items(AlignItems::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_disabled(!enabled)
+                .with_text_overflow(TextOverflow::Ellipsis)
+                .with_corner_radius(6.0f)
+                .with_debug_name(dbg));
+        anchor_control(btn.ent());
+        return enabled && static_cast<bool>(btn);
+    };
+    // Enter on the row previews. It never deletes, however the row was
+    // reached, because a keyboard press on a row a reader was only
+    // passing through isn't consent to remove anything.
+    if (action(1, "Preview", "settings_cleanup_preview_btn", true,
+               Margin{.right = pixels(8)}) ||
+        rowActivate_)
+        state.preview = api::disk_cache::preview_retention(rules);
+    if (action(2, "Delete now", "settings_cleanup_delete_now",
+               state.preview && state.preview->files() > 0, Margin{})) {
+        state.last = api::disk_cache::run_retention(rules, false);
+        state.preview.reset();
         invalidate_disk_usage();
     }
 }

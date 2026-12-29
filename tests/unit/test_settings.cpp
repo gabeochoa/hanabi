@@ -522,6 +522,34 @@ static void test_settlement_round_trips_and_the_rule_starts_off() {
     CHECK(s.get_thread_settlement().size() == 2);
 }
 
+static void test_retention_starts_off_and_keeps_only_offered_ages() {
+    std::printf("test_retention_starts_off_and_keeps_only_offered_ages\n");
+    isolate_settings();
+    auto& s = Settings::get();
+
+    // An upgrade doesn't start deleting anybody's downloads.
+    CHECK(s.get_artifact_retention_days() == 0);
+    CHECK(s.get_log_retention_days() == 0);
+
+    s.set_artifact_retention_days(90);
+    s.set_log_retention_days(14);
+    s.load_save_file();
+    CHECK(s.get_artifact_retention_days() == 90);
+    CHECK(s.get_log_retention_days() == 14);
+
+    // An age no row offers reads back as never, in the setter and in a
+    // hand-edited file alike. Never is the safe direction here.
+    s.set_artifact_retention_days(45);
+    CHECK(s.get_artifact_retention_days() == 0);
+    s.set_log_retention_days(-1);
+    CHECK(s.get_log_retention_days() == 0);
+    s.set_artifact_retention_days(365);
+    s.set_log_retention_days(90);
+    s.load_save_file();
+    CHECK(s.get_artifact_retention_days() == 365);
+    CHECK(s.get_log_retention_days() == 90);
+}
+
 // --- A blocked-message acknowledgement survives a reload ------------------
 // The x on a kept-message notice records the record's local_id here; a
 // restart must then NOT raise that notice again while every other kept
@@ -1759,6 +1787,7 @@ int main() {
     test_blocked_acknowledgement_round_trips();
     test_archive_overlay_round_trips();
     test_settlement_round_trips_and_the_rule_starts_off();
+    test_retention_starts_off_and_keeps_only_offered_ages();
     test_mute_round_trips();
     test_per_thread_sound_round_trips();
     test_starred_turns_round_trip();

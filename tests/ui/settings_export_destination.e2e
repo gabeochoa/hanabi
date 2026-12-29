@@ -22,6 +22,12 @@
 wait_frames 8
 click_ui settings_nav_storage
 wait_frames 8
+# Export sits below the disk and memory cards, so scroll to it the way
+# a reader does rather than assuming the whole pane fits.
+hover_ui settings_pane_scroll
+wait_frames 2
+scroll_wheel 0 -600
+wait_frames 8
 assert_ui settings_export_usage text="~/hanabi/threads"
 
 click_ui settings_export_choose

@@ -383,4 +383,75 @@ bool has_transcript(const std::string& id);
 // pre/post total_bytes delta). Safe to call with cap_bytes==0 (no-op).
 std::uint64_t trim_to_cap(std::uint64_t cap_bytes, std::size_t keep_tail = 10);
 
+// --- Retention for downloaded artifacts and logs --------------------------
+//
+// The size cap above answers "how much may this cache hold?" and it has
+// to misbehave at the edges: a cache under the cap keeps a two-year-old
+// report forever, and nothing bounds the logs at all. Retention is the
+// age rule beside it, and the two rules cover different ground on
+// purpose.
+//
+// What the age rule may touch is an allow-list, because this directory
+// also holds work nobody can fetch again:
+//
+//   * Artifacts and pictures Hanabi downloaded into every backend
+//     namespace on this Mac (`artifacts/` and `people/`). Opening one
+//     again fetches it again, so an old copy is only disk.
+//   * Logs Hanabi and its helpers write, by exact name, plus their
+//     numbered rotations. A current log is cleared in place rather
+//     than unlinked: a helper that's still running holds that file
+//     open, and unlinking it would send every later line into a file
+//     nobody can see while reclaiming nothing.
+//
+// Conversations, search digests, drafts, the send outbox and the files
+// attached to them are never candidates, however old they are. A
+// symlink isn't either, either as a file or as a directory on the way
+// to one. Host-side copies belong to the backend and this never asks
+// it for anything.
+//
+// Zero days means never delete, and that's the default for both rules:
+// a reader picks an age, or nothing deletes itself. The rules run once
+// at launch, off the frame thread. In Settings, Preview is a dry run
+// over the same scan and Delete now won't run without one for the
+// rules on screen. A real run scans again rather than trusting the
+// preview's list, and it revalidates each file just before removing
+// it, so a file that changed in between stays.
+struct RetentionRules {
+    int artifact_days = 0;  // 0 == keep downloaded artifacts forever
+    int log_days = 0;       // 0 == keep logs forever
+    bool operator==(const RetentionRules&) const = default;
+};
+struct RetentionTally {
+    std::size_t files = 0;
+    std::uint64_t bytes = 0;
+    std::size_t failed = 0;  // old enough, but the removal didn't happen
+};
+struct RetentionReport {
+    std::int64_t ran_at = 0;  // unix seconds; the preview's scan time too
+    bool automatic = false;   // the launch run, rather than Delete now
+    RetentionRules rules;
+    RetentionTally artifacts;
+    RetentionTally logs;
+    std::size_t files() const { return artifacts.files + logs.files; }
+    std::uint64_t bytes() const { return artifacts.bytes + logs.bytes; }
+    std::size_t failed() const { return artifacts.failed + logs.failed; }
+};
+
+// The dry run: what the rules would remove right now, changing nothing
+// and recording nothing. `now_seconds` is the wall clock unless a test
+// names its own instant.
+RetentionReport preview_retention(RetentionRules rules,
+                                  std::int64_t now_seconds = 0);
+// The real run. It records itself as the last run even when it found
+// nothing, because "ran this morning, nothing was old enough" is the
+// answer a reader checking the rule wants.
+RetentionReport run_retention(RetentionRules rules, bool automatic,
+                              std::int64_t now_seconds = 0);
+// The last real run on this Mac, across launches. Empty when none has
+// run, or when the record can't be read.
+std::optional<RetentionReport> last_retention_report();
+// The launch run, on its own thread, once. Both rules off means no
+// thread and no scan, so the default launch doesn't touch the disk.
+void run_retention_at_launch(RetentionRules rules);
+
 }  // namespace api::disk_cache

@@ -144,6 +144,8 @@ CLASS = {
     "spotlight_indexing": ("settings", "spotlight_indexing"),
     "export_dir": ("settings", "export"),
     "cache_cap_bytes": ("settings", "disk_cap"),
+    "artifact_retention_days": ("settings", "artifact_retention"),
+    "log_retention_days": ("settings", "log_retention"),
     "transcript_cache_threads": ("settings", "transcript_cache_threads"),
     "transcript_cache_messages": ("settings", "transcript_cache_messages"),
     "message_index_bytes": ("settings", "message_index_size"),
