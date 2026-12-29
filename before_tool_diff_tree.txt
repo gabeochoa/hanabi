@@ -1,0 +1,4 @@
+Accessibility tree excerpt, verbatim and in tree order, read back through AXUIElement
+from a real window running the offline mock. Full dump: 84 elements.
+
+(no element for this surface)

@@ -1,0 +1,8 @@
+Accessibility tree excerpt, verbatim and in tree order, read back through AXUIElement
+from a real window running the offline mock. Full dump: 89 elements.
+
+  AXHeading label="worker/sync_loop.rs"
+  AXStaticText label="Removed:  let delay = Duration::from_millis(200);"
+  AXStaticText label="Added:  let delay = full_jitter(base, attempt).min(CAP);"
+  AXStaticText label="Added:  if breaker.should_open() { return Err(Tripped); }"
+  AXStaticText label="34 insertions(+), 8 deletions(-)"

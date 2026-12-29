@@ -1,0 +1,7 @@
+Accessibility tree excerpt, verbatim and in tree order, read back through AXUIElement
+from a real window running the offline mock. Full dump: 82 elements.
+
+  AXButton label="Release readiness"
+  AXButton label="Findings"
+  AXButton label="Rollback plan"
+  AXButton label="Owner"

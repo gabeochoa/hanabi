@@ -1,0 +1,7 @@
+Accessibility tree excerpt, verbatim and in tree order, read back through AXUIElement
+from a real window running the offline mock. Full dump: 81 elements.
+
+  AXButton label="‹ Files"
+  AXButton label="−   return delta;"
+  AXButton label="+   const share = daysLeft / 30;"
+  AXButton label="+   return Math.round(delta * share * 100) / 100;"
