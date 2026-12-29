@@ -399,6 +399,13 @@ bool Settings::load_save_file_from_disk() {
                 if (v.is_object())
                     slash_usage_[k] = {v.value("score", 0.0), v.value("updated", std::int64_t{0})};
         context_detail_ = j.value("context_detail", context_detail_);
+        if (j.contains("thread_detail_rows") &&
+            j["thread_detail_rows"].is_array()) {
+            std::vector<std::string> tokens;
+            for (const auto& v : j["thread_detail_rows"])
+                if (v.is_string()) tokens.push_back(v.get<std::string>());
+            thread_detail_rows_ = hanabi::thread_details::normalize(tokens);
+        }
         disclosure_chips_open_ =
             j.value("disclosure_chips_open", disclosure_chips_open_);
         chip_subagents_ = j.value("chip_subagents", true);
@@ -917,6 +924,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
         j["slash_usage"] = std::move(obj);
     }
     j["context_detail"] = context_detail_;
+    j["thread_detail_rows"] = hanabi::thread_details::encode(thread_detail_rows_);
     j["disclosure_chips_open"] = disclosure_chips_open_;
     j["chip_subagents"] = chip_subagents_;
     j["chip_nodes"] = chip_nodes_;
@@ -2598,6 +2606,16 @@ bool Settings::get_context_detail() const { return context_detail_; }
 void Settings::set_context_detail(bool on) {
     if (on == context_detail_) return;
     context_detail_ = on;
+    request_save();
+}
+
+const hanabi::thread_details::Arrangement& Settings::get_thread_detail_rows() const {
+    return thread_detail_rows_;
+}
+void Settings::set_thread_detail_rows(hanabi::thread_details::Arrangement rows) {
+    rows = hanabi::thread_details::complete(rows);
+    if (rows == thread_detail_rows_) return;
+    thread_detail_rows_ = std::move(rows);
     request_save();
 }
 

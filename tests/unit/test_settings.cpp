@@ -1120,6 +1120,17 @@ static void test_appearance_context_and_chip_defaults_round_trip() {
     s.load_save_file();
     CHECK(!s.get_context_detail());
     CHECK(s.get_disclosure_chips_open());
+    // The details arrangement round-trips as one list, and a partial
+    // write can't drop a row out of the catalog.
+    namespace td = hanabi::thread_details;
+    const auto arranged =
+        td::toggle(td::move(td::defaults(), td::Row::Context, 0), td::Row::Cache);
+    s.set_thread_detail_rows(arranged);
+    s.load_save_file();
+    CHECK(s.get_thread_detail_rows() == arranged);
+    s.set_thread_detail_rows({{td::Row::Plan, false}});
+    CHECK(s.get_thread_detail_rows().size() == td::kRows.size());
+    s.set_thread_detail_rows(td::defaults());
     // A per-thread fold choice is a FACT distinct from its value: absent is
     // not "Fold", it is "never chosen" -- the Appearance default's cue.
     CHECK(!s.has_tool_fold("t-never"));

@@ -71,6 +71,7 @@ CLASS = {
     "text_scale": ("settings", "text_size"),
     "transcript_width_choice": ("settings", "transcript_width"),
     "context_detail": ("settings", "context_detail"),
+    "thread_detail_rows": ("settings", "thread_detail_rows"),
     "disclosure_chips_open": ("settings", "disclosure_chips"),
     "chip_subagents": ("settings", "chip_subagents"),
     "chip_nodes": ("settings", "chip_nodes"),

@@ -210,6 +210,9 @@ inline void clear_backend_state(AppComponent& app) {
     app.planPopoverOpen = false;
     app.changesPopoverOpen = false;
     app.contextPopoverOpen = false;
+    app.threadDetailsOpen = false;
+    app.threadDetailsArranging = false;
+    app.threadDetailsDrag.live = false;
     app.foldPopoverOpen = false;
     app.nodePopoverOpen = false;
     reset(app.serverDrafts);

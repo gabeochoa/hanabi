@@ -1,0 +1,54 @@
+# A thread whose attach said
+# almost nothing gets a short panel rather than a column of dashes.
+# Arrange still lists the whole catalog, because hiding Cache here is
+# a choice about the next thread too. Hiding everything leaves the
+# panel saying so, with Arrange still there to bring rows back.
+# settings: {"window_width":1440,"window_height":900,"open_tabs":["rdetailsbare"],"active_tab":"rdetailsbare","theme":"dark","sidebar_collapsed":true}
+# env: HANABI_THREAD_DETAILS_DEMO=1 HANABI_OPEN=rdetailsbare
+require_thread rdetailsbare
+wait_frames 12
+key CMD+SHIFT+B
+wait_frames 10
+assert_ui thread_details_title hidden=false
+assert_ui thread_details_row_status hidden=false
+assert_ui thread_details_row_last_activity hidden=false
+expect_no_ui thread_details_row_context
+expect_no_ui thread_details_row_cache
+expect_no_ui thread_details_row_nodes
+click_ui thread_details_arrange
+wait_frames 10
+assert_ui thread_details_arrange_cache hidden=false
+assert_ui thread_details_arrange_context hidden=false
+click_ui thread_details_arrange_toggle_status
+wait_frames 6
+click_ui thread_details_arrange_toggle_last_activity
+wait_frames 6
+click_ui thread_details_arrange_toggle_model
+wait_frames 6
+click_ui thread_details_arrange_toggle_harness
+wait_frames 6
+click_ui thread_details_arrange
+wait_frames 10
+expect_text "No details to show."
+click_ui thread_details_arrange
+wait_frames 10
+click_ui thread_details_reset
+wait_frames 6
+click_ui thread_details_arrange
+wait_frames 10
+assert_ui thread_details_row_status hidden=false
+key ESCAPE
+wait_frames 8
+expect_no_ui thread_details_title
+# The palette carries the same command, enabled because a
+# conversation is on screen.
+key CMD+K
+wait_frames 10
+click_ui palette_input
+wait_frames 4
+type "thread details"
+wait_frames 8
+expect_text "Thread Details"
+click_text "Thread Details"
+wait_frames 12
+assert_ui thread_details_title hidden=false

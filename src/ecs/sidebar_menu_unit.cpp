@@ -129,6 +129,10 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
     if (!providerChat)
         add("Companion", "row_menu_companion", Action::Companion, "companion",
             !alreadyOpen);
+    // Thread Details isn't a row here, though the Companion is: this
+    // menu already fills a 760pt window, and one more row pushed
+    // Archive and Reset Order off the bottom of it (measured). The
+    // View menu, the palette and Cmd+Shift+B carry it instead.
     divider("row_menu_divider_split");
     add("Rename\xe2\x80\xa6", "row_menu_rename", Action::Rename, "rename",
         !(owner && owner->supports_rename()));

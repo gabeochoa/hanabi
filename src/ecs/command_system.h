@@ -469,6 +469,23 @@ inline void dispatch(hanabi::shortcuts::Command command, AppComponent& app,
             if (!conversation_on_screen(app).empty())
                 app.companionRosterOpen = !app.companionRosterOpen;
             break;
+        case Command::ToggleThreadDetails: {
+            const std::string id = conversation_on_screen(app);
+            if (id.empty()) break;
+            // A panel left open on a thread no pane shows any more
+            // isn't this thread's to toggle off: the chord opens the
+            // conversation in front of the reader.
+            if (app.threadDetailsOpen && app.threadDetailsSession == id) {
+                app.threadDetailsOpen = false;
+                app.threadDetailsArranging = false;
+                app.threadDetailsDrag.live = false;
+            } else {
+                app.threadDetailsOpen = true;
+                app.threadDetailsArranging = false;
+                app.threadDetailsSession = id;
+            }
+            break;
+        }
         case Command::DockCompanion: {
             const std::string id = conversation_on_screen(app);
             if (auto* record = id.empty() ? nullptr : companion_open::record(app, id);
@@ -756,6 +773,7 @@ struct System : afterhours::System<> {
             enable(C::PreviousTurn, conversation);
             enable(C::NextTurn, conversation);
             enable(C::ToggleCompanion, conversation);
+            enable(C::ToggleThreadDetails, conversation);
             enable(C::ToggleWebPanel, !app->backendSettings.web_panels.empty());
             const std::string id = conversation_on_screen(*app);
             const auto* record = id.empty() ? nullptr : companion_open::record(*app, id);

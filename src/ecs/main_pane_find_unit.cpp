@@ -142,6 +142,13 @@ void MainPaneSystem::selectable_text(
     // otherwise only checks the pointer against this rect. Don't copy
     // every visible line on frames where neither can happen.
     auto& selection = hanabi::text_select::state();
+    // The details popover is the one panel a reader drags inside, and
+    // the transcript behind it would happily select the text under
+    // the gesture. While it's up, a press belongs to the panel or to
+    // dismissing it -- never to a selection nobody can see starting.
+    if (AppComponent* owner = app_singleton();
+        owner != nullptr && owner->threadDetailsOpen)
+        return;
     if (ctx.mouse.just_pressed ||
         (selection.owner == el.id && selection.dragging)) {
         const std::string owned(text);
@@ -717,7 +724,8 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
     // glyph here crowded the icon row 31pt early at every width.
     if (action(5, "network", "pane_header_link", "Copy link"))
         hanabi::clipboard::set_text(link_url(app, sum.id));
-    if (action(6, "sliders", "pane_header_menu", "Thread menu")) {
+    auto menuBtn = action(6, "sliders", "pane_header_menu", "Thread menu");
+    if (menuBtn) {
         app.rowMenuOpen = true;
         app.rowMenuSessionId = sum.id;
         app.rowMenuX = ctx.mouse.pos.x;
@@ -728,6 +736,10 @@ void MainPaneSystem::render_pane_header(UIContext<InputAction>& ctx, Entity& par
         seeded_latch(model::pane_states().touch(
             view_key(app, pane, sum.id))).follow = false;
     }
+    // Details hang off the menu button rather than claiming a fifth
+    // header action: the menu, the palette and Cmd+Shift+B all open
+    // the same panel, and this anchor is drawn at every pane width.
+    render_thread_details_popover(ctx, parent, app, menuBtn.ent(), pane);
 }
 
 

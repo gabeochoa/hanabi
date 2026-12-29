@@ -98,6 +98,7 @@
 #include "../ui/edged_field.h"
 #include "keyboard_focus.h"
 #include "view_editor_open.h"
+#include "thread_details_editor.h"
 
 namespace ecs {
 
@@ -1033,6 +1034,84 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         const bool on = Settings::get().get_context_detail();
         real_switch(ctx, parent, 151, on, "settings_context_detail",
                     [](bool v) { Settings::get().set_context_detail(v); });
+    }
+
+    void render_thread_detail_rows_row(UIContext<InputAction>& ctx, Entity& parent,
+                                       AppComponent& app) {
+        row_name(ctx, parent, row_element_id(), "Thread details rows",
+                 "settings_thread_detail_rows_label");
+        // A disclosure, not fifteen rows standing open in the form:
+        // the popover's own Arrange state is where a reader usually
+        // meets this, and Settings holds the same control for the
+        // reader who went looking for it here.
+        const float w = 92.0f;
+        const bool beside = pendingRowLine_ != nullptr &&
+                            pendingRowParent_ == &parent && !pendingStack_ &&
+                            pendingTitleEnd_ + FormMetrics::controlGap + w <= content_w();
+        Entity& host = beside ? *pendingRowLine_ : parent;
+        auto slot = div(ctx, mk(host, beside ? 3 : row_element_id(1)),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(beside ? w : content_w()),
+                                         pixels(beside ? pendingRowH_ : 36.0f)})
+                .with_margin(Margin{.left = pixels(
+                    beside ? content_w() - pendingTitleEnd_ - w : 0.0f)})
+                .with_flex_direction(FlexDirection::Row)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_align_items(AlignItems::Center)
+                .with_justify_content(JustifyContent::FlexEnd)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("settings_thread_detail_rows_slot"));
+        pendingRowLine_ = nullptr;
+        auto btn = button(ctx, mk(slot.ent(), 1),
+            ComponentConfig{}
+                .with_label(app.threadDetailRowsOpen ? "Done" : "Arrange")
+                .with_size(ComponentSize{pixels(w), pixels(26)})
+                .with_custom_background(
+                    theme::over_opacity(theme::text_primary(), card_color(), 0.08))
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                .with_custom_text_color(theme::text_primary())
+                .with_font_size(theme::type::MD)
+                .with_alignment(TextAlignment::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_debug_name("settings_thread_detail_rows"));
+        anchor_control(btn.ent());
+        hanabi::a11y::describe(btn.ent(),
+                               {.value = "Arrange thread details rows",
+                                .role = hanabi::a11y::Role::Button,
+                                .expanded = app.threadDetailRowsOpen});
+        if (btn) app.threadDetailRowsOpen = !app.threadDetailRowsOpen;
+        if (!app.threadDetailRowsOpen) return;
+        auto col = div(ctx, mk(parent, row_element_id(2)),
+            ComponentConfig{}
+                .with_size(ComponentSize{pixels(content_w()),
+                                         pixels(thread_detail_arranger_h() + 38.0f)})
+                .with_flex_direction(FlexDirection::Column)
+                .with_flex_wrap(FlexWrap::NoWrap)
+                .with_transparent_bg()
+                .with_roundness(0.0f)
+                .with_debug_name("settings_thread_detail_rows_editor"));
+        render_thread_detail_arranger(ctx, col.ent(), app, content_w(), 10,
+                                      "settings_thread_details_", card_color());
+        auto reset = button(ctx, mk(col.ent(), 100),
+            ComponentConfig{}
+                .with_label("Reset rows")
+                .with_size(ComponentSize{pixels(92.0f), pixels(26.0f)})
+                .with_margin(Margin{.top = pixels(6.0f)})
+                .with_transparent_bg()
+                .with_custom_hover_bg(theme::button_hover_on(card_color()))
+                .with_custom_text_color(theme::text_secondary())
+                .with_font_size(theme::type::MD)
+                .with_alignment(TextAlignment::Center)
+                .with_cursor(afterhours::ui::CursorType::Pointer)
+                .with_click_activation(ClickActivationMode::Press)
+                .with_corner_radius(6.0f)
+                .with_debug_name("settings_thread_detail_rows_reset"));
+        if (reset)
+            Settings::get().set_thread_detail_rows(
+                hanabi::thread_details::defaults());
     }
 
     void render_disclosure_chips_row(UIContext<InputAction>& ctx, Entity& parent,

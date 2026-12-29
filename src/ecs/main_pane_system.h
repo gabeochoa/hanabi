@@ -1436,6 +1436,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
     bool composerHeldKeyboard_ = true;
     bool modelPopoverWasOpen_ = false;
     bool contextPopoverWasOpen_ = false;
+    bool threadDetailsWasOpen_ = false;
     bool planPopoverWasOpen_ = false;
     bool changesPopoverWasOpen_ = false;
     bool nodePopoverWasOpen_ = false;
@@ -3739,6 +3740,13 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                                 AppComponent& app, Entity& anchorEnt, const Pane& ownPane,
                                 const api::ContextUsage& usage, int64_t tok,
                                 int64_t budget, bool counted);
+
+    // The thread details popover, under the header's thread menu: the
+    // facts the chips say one at a time, with the token ledger among
+    // them, in the order the reader arranged (ui/thread_details.h).
+    void render_thread_details_popover(UIContext<InputAction>& ctx, Entity& parent,
+                                       AppComponent& app, Entity& anchorEnt,
+                                       Pane& ownPane);
 
     // The files this session changed, re-folded only when an edit/write row
     // changed: the signature walks the rows (no allocation) and the parse runs

@@ -1,0 +1,106 @@
+# Thread details in one popover, with the token ledger among the facts
+# and every row the reader's to arrange. Cmd+Shift+B opens it on the
+# conversation in front of you; Arrange drags Context to the top by
+# its handle, hides two usage rows, and Done shows exactly that. The
+# same arrangement is still there after Escape and a reopen, the step
+# buttons move a row without a pointer drag, and Reset puts the
+# catalog back. Usage is tokens throughout -- the fixture thread's
+# ledger has no price in it and the panel invents none.
+#
+# The drag presses the handle by name, then hovers the row it should
+# land on: the pointer ends at that row's centre, which is a real drag
+# of a known length without a coordinate a layout change could stale.
+# settings: {"window_width":1440,"window_height":900,"open_tabs":["rdetails"],"active_tab":"rdetails","theme":"dark","sidebar_collapsed":true}
+# env: HANABI_THREAD_DETAILS_DEMO=1 HANABI_OPEN=rdetails
+require_thread rdetails
+wait_frames 12
+expect_no_ui thread_details_title
+key CMD+SHIFT+B
+wait_frames 10
+assert_ui thread_details_title hidden=false
+expect_text "Working"
+expect_text "Opus 5 (high)"
+expect_text "Claude Code"
+expect_text "orchard-mac, field-box"
+expect_text "258k of 800k tokens"
+expect_text "412k in"
+expect_text "301k read"
+expect_text "14k in"
+expect_text "~188k"
+expect_text "96k in"
+expect_text "3 files"
+expect_no_text "$"
+expect_ui_rel thread_details_row_status above thread_details_row_context
+
+# Arrange from the keyboard, then drag Context above Status.
+focus_ui thread_details_arrange
+wait_frames 4
+expect_focused thread_details_arrange
+key ENTER
+wait_frames 10
+expect_a11y "Hide Cache" role=AXButton
+expect_a11y "Move Cache up" role=AXButton
+assert_ui thread_details_arrange_context hidden=false
+mouse_down_ui thread_details_arrange_drag_context
+wait_frames 4
+hover_ui thread_details_arrange_status
+wait_frames 6
+# The preview already carries it, and the transcript behind the
+# panel hasn't selected the text under the gesture.
+expect_ui_rel thread_details_arrange_context above thread_details_arrange_status
+expect_no_ui composer_selected
+mouse_up
+wait_frames 8
+expect_ui_rel thread_details_arrange_context above thread_details_arrange_status
+click_ui thread_details_arrange_toggle_cache
+wait_frames 6
+click_ui thread_details_arrange_toggle_lifetime_tokens
+wait_frames 6
+click_ui thread_details_arrange
+wait_frames 10
+expect_ui_rel thread_details_row_context above thread_details_row_status
+expect_no_ui thread_details_row_cache
+expect_no_ui thread_details_row_lifetime_tokens
+expect_text "258k of 800k tokens"
+
+# Escape closes the panel and nothing else; reopening finds the
+# arrangement the reader left.
+key ESCAPE
+wait_frames 8
+expect_no_ui thread_details_title
+key CMD+SHIFT+B
+wait_frames 10
+expect_ui_rel thread_details_row_context above thread_details_row_status
+expect_no_ui thread_details_row_cache
+
+# The chord toggles the same thread's panel off.
+key CMD+SHIFT+B
+wait_frames 8
+expect_no_ui thread_details_title
+key CMD+SHIFT+B
+wait_frames 10
+
+# Step buttons are the keyboard's drag, and showing a row brings it
+# back where it sat rather than at the end.
+click_ui thread_details_arrange
+wait_frames 10
+click_ui thread_details_arrange_toggle_cache
+wait_frames 6
+click_ui thread_details_arrange_toggle_lifetime_tokens
+wait_frames 6
+click_ui thread_details_arrange_up_cache
+wait_frames 6
+click_ui thread_details_arrange
+wait_frames 10
+assert_ui thread_details_row_cache hidden=false
+expect_ui_rel thread_details_row_cache above thread_details_row_lifetime_tokens
+
+# Reset restores the catalog's own order, everything shown.
+click_ui thread_details_arrange
+wait_frames 10
+click_ui thread_details_reset
+wait_frames 6
+click_ui thread_details_arrange
+wait_frames 10
+expect_ui_rel thread_details_row_status above thread_details_row_context
+expect_ui_rel thread_details_row_lifetime_tokens above thread_details_row_cache
