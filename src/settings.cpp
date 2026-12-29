@@ -1680,6 +1680,7 @@ void Settings::set_finish_watch(const std::string& id, bool on) {
     if (id.empty() || finish_watch(id) == on) return;
     if (on) finish_watches_.insert(id);
     else finish_watches_.erase(id);
+    ++thread_state_revision_;
     request_save();
 }
 std::set<std::string> Settings::finish_watches() const { return finish_watches_; }
@@ -2033,6 +2034,9 @@ void Settings::set_read_seq(const std::string& id, int64_t seq) {
     request_save();
 }
 std::uint64_t Settings::read_revision() const { return read_revision_; }
+std::uint64_t Settings::thread_state_revision() const {
+    return thread_state_revision_;
+}
 void Settings::set_last_read(const std::string& id, int64_t stamp) {
     if (id.empty() || stamp <= 0) return;
     auto it = last_read_.find(id);
@@ -2111,6 +2115,7 @@ void Settings::set_session_theme(const std::string& id, const std::string& choic
         if (it != session_theme_.end() && it->second == choice) return;
         session_theme_[id] = choice;
     }
+    ++thread_state_revision_;
     request_save();
 }
 bool Settings::get_thread_colours() const { return thread_colours_; }
@@ -2143,6 +2148,7 @@ void Settings::set_sound_override(const std::string& id, int mode) {
         if (it != sound_override_.end() && it->second == next) return;
         sound_override_[id] = next;
     }
+    ++thread_state_revision_;
     request_save();
 }
 bool Settings::has_tool_fold(const std::string& id) const {
