@@ -84,6 +84,7 @@
 #include "numeric_text.h"
 #include "scroll_keep.h"
 #include "../build_stamp.h"  // display_version
+#include "../version.h"
 #include "../ui/transcript_copy.h"
 #include "../ui/share.h"
 #include "../ui/read_cursor.h"
@@ -1416,10 +1417,11 @@ struct SidebarSystem : afterhours::System<UIContext<InputAction>> {
         return "";
     }
 
-    // "Update ready" (the reference's 0.8.9 update strip; reference_gaps.md
-    // D44): one line above the footer while a newer build sits on disk, with
-    // Restart (quits and opens the new build) and Later (hides it for THAT
-    // build; a newer one shows again). Single line, no icon.
+    // The update pill (reference_gaps.md D44, notes included now): one line
+    // above the footer while a newer build sits on disk. The pill names the
+    // offered version when its notes are published and opens them, skipped
+    // versions and all; Restart quits and opens the new build, and Later
+    // hides the line for THAT build, so a newer one shows again.
     static constexpr float kUpdateStripH = 28.0f;
     static float update_strip_h(const AppComponent& app) {
         return app.updatePending ? kUpdateStripH : 0.0f;

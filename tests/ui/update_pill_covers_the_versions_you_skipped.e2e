@@ -1,0 +1,27 @@
+# The pill names the offered version, and its sheet owes a reader on 0.2.0
+# both 0.4.0 and the 0.3.0 they skipped, Labs work marked beta. The fixture
+# manifest also carries a 0.5.0 draft, which must stay invisible: a draft
+# copied into the file by mistake is not a release announcement. Later
+# dismisses this build, pill and all.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
+# env: HANABI_TEST_UPDATE_READY=1 HANABI_RELEASE_NOTES_FILE=tests/fixtures/release-notes-skipped.json
+
+wait_frames 20
+expect_text "0.4.0 ready"
+click_ui sb_update_pill
+wait_frames 8
+expect_text "What's new in 0.4.0"
+expect_text "You're on 0.2.0, so this restart brings 2 versions."
+expect_text "Put the old side of a diff beside the new one"
+expect_text "Pinch to zoom into panes (beta)"
+expect_text "0.3.0"
+expect_text "Settle finished threads out of the live list"
+expect_text "All changes in 0.4.0"
+expect_no_text "An unreviewed draft nobody approved"
+expect_no_text "0.5.0"
+assert_ui release_notes_restart hidden=false
+click_ui release_notes_later
+wait_frames 6
+expect_no_text "What's new in 0.4.0"
+expect_no_text "0.4.0 ready"

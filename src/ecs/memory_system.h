@@ -466,6 +466,7 @@ struct MemorySystem : afterhours::System<AppComponent> {
             if (w.path.empty()) {
                 w.path = hanabi::update_ready::running_executable();
                 w.at_launch = hanabi::update_ready::identity_of(w.path);
+                app.releaseNotes = hanabi::release_notes::load(w.path);
             }
             if (app.updateCheckedAt < 0.0 || now - app.updateCheckedAt >= 30.0) {
                 app.updateCheckedAt = now;
@@ -477,6 +478,12 @@ struct MemorySystem : afterhours::System<AppComponent> {
                 const bool wasPending = app.updatePending;
                 app.updatePending = w.pending(cur);
                 if (app.updatePending && !wasPending) app.requestUpdateBanner = true;
+                if (app.updatePending && !(cur == w.pending_id)) {
+                    // A different build on disk than the one last read:
+                    // its Resources hold its notes, skipped versions
+                    // included, so read them before offering the restart.
+                    app.releaseNotes = hanabi::release_notes::load(w.path);
+                }
                 if (app.updatePending) w.pending_id = cur;
             }
         }

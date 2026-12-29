@@ -397,20 +397,43 @@ void SidebarSystem::render_update_strip(UIContext<InputAction>& ctx, Entity& par
             .with_roundness(0.0f)
             .with_render_layer(2)
             .with_debug_name("sb_update_ready"));
-    div(ctx, mk(strip.ent(), 1),
+    const auto owed =
+        hanabi::release_notes::owed(app.releaseNotes, hanabi::kVersion);
+    const std::string pill =
+        owed.empty() ? "Update ready" : owed.front()->version + " ready";
+    const float pillW = std::clamp(
+        std::ceil(theme::text_px(pill, theme::type::SM,
+                                 afterhours::colors::FontWeight::Medium)) + 24.0f,
+        76.0f, std::max(76.0f, r.width - 140.0f));
+    if (button(ctx, mk(strip.ent(), 1),
         ComponentConfig{}
-            .with_label("Update ready")
-            .with_size(ComponentSize{pixels(std::max(60.0f, r.width - 132.0f)),
-                                     pixels(kUpdateStripH)})
-            .with_margin(Margin{.left = pixels(footer_status::kFooterPadX)})
-            .with_transparent_bg()
+            .with_label(pill)
+            .with_size(ComponentSize{pixels(pillW), pixels(24)})
+            .with_margin(Margin{.left = pixels(footer_status::kFooterPadX),
+                                .right = pixels(6)})
+            .with_custom_background(theme::accent_soft())
+            .with_custom_hover_bg(theme::row_hover_wash())
             .with_custom_text_color(theme::accent())
             .with_font_size(theme::type::SM)
-            .with_alignment(TextAlignment::Left)
+            .with_font_weight(afterhours::colors::FontWeight::Medium)
+            .with_alignment(TextAlignment::Center)
             .with_text_overflow(TextOverflow::Ellipsis)
+            .with_corner_radius(12.0f)
+            .with_cursor(afterhours::ui::CursorType::Pointer)
+            .with_render_layer(2)
+            .with_debug_name("sb_update_pill"))) {
+        app.releaseNotesUpdateOnly = true;
+        app.releaseNotesOpen = true;
+    }
+    // Restart and Later keep the right edge whatever the pill measured.
+    div(ctx, mk(strip.ent(), 4),
+        ComponentConfig{}
+            .with_size(ComponentSize{
+                pixels(std::max(0.0f, r.width - pillW - 138.0f)), pixels(24)})
+            .with_transparent_bg()
             .with_roundness(0.0f)
             .with_render_layer(2)
-            .with_debug_name("sb_update_ready_label"));
+            .with_debug_name("sb_update_spacer"));
     const auto text_button = [&](int id, const char* label, float w, const char* dbg) {
         return static_cast<bool>(button(ctx, mk(strip.ent(), id),
             ComponentConfig{}

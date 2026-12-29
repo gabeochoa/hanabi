@@ -942,6 +942,7 @@ static void build_systems(afterhours::SystemManager& sm) {
     sm.register_update_system(ecs::make_bug_report_system());
     sm.register_update_system(ecs::make_markup_system());
     sm.register_update_system(ecs::make_capture_helper_system());
+    sm.register_update_system(ecs::make_release_notes_system());
     sm.register_update_system(ecs::make_plugin_system());
     sm.register_update_system(ecs::make_companion_container_system());
     sm.register_update_system(ecs::make_companion_system());

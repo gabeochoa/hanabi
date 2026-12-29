@@ -3238,6 +3238,34 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
         }
     }
 
+    void render_release_notes_row(UIContext<InputAction>& ctx, Entity& parent,
+                                  AppComponent& app) {
+        row_name(ctx, parent, 896, "Release notes", "settings_release_notes_label");
+        const auto owed =
+            hanabi::release_notes::owed(app.releaseNotes, hanabi::kVersion);
+        const std::string line =
+            app.updatePending && !owed.empty()
+                ? owed.front()->version + " is ready, " +
+                      (owed.size() > 1
+                           ? "with " + std::to_string(owed.size() - 1) +
+                                 " skipped version" +
+                                 (owed.size() == 2 ? " included." : "s included.")
+                           : "notes included.")
+                : !app.releaseNotes.error.empty()
+                      ? app.releaseNotes.error
+                      : std::to_string(app.releaseNotes.releases.size()) +
+                            (app.releaseNotes.releases.size() == 1
+                                 ? " published version."
+                                 : " published versions.");
+        readout_line(ctx, parent, 897, line, "settings_release_notes_value", false);
+        if (action_button(ctx, parent, 898,
+                          app.updatePending ? "What's new" : "Read the notes",
+                          "settings_release_notes_open")) {
+            app.releaseNotesUpdateOnly = app.updatePending;
+            app.releaseNotesOpen = true;
+        }
+    }
+
     // Connection > Services and the sheet behind its button
     // (ecs/connect_service.h). They aren't a system of their own for the
     // same reason Space settings isn't: a registered system costs the

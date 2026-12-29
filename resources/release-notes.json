@@ -1,0 +1,27 @@
+{
+  "format": 1,
+  "releases": [
+    {
+      "version": "0.2.0",
+      "date": "2026-12-20",
+      "status": "published",
+      "highlights": [
+        {"text": "Give search one grammar, one index, and a panel tab", "beta": false},
+        {"text": "Draw element cards piece by piece, and let them answer", "beta": false},
+        {"text": "Give Settings a navigable pane list, keyboard traversal, and search", "beta": false},
+        {"text": "Add end-to-end attachment sending", "beta": false},
+        {"text": "Add native menus and configurable shortcuts", "beta": false},
+        {"text": "Find in the open conversation with Cmd+F", "beta": false, "pull_request": 4},
+        {"text": "Answer an agent's question from the card", "beta": false}
+      ],
+      "fixes": 55,
+      "contributors": ["Gabe Ochoa"],
+      "source": {
+        "from": "3b4c3de9",
+        "to": "2d5383fb",
+        "pull_requests": [1, 2, 3, 4, 5, 6, 7],
+        "compare_url": "https://github.com/gabeochoa/hanabi/compare/3b4c3de9...2d5383fb"
+      }
+    }
+  ]
+}

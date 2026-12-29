@@ -12,6 +12,7 @@
 #include "issue_system.h"
 #include "markup_system.h"
 #include "capture_helper_system.h"
+#include "release_notes_system.h"
 #include "rename_modal_system.h"
 #include "view_editor.h"
 #include "new_thread.h"
@@ -37,6 +38,10 @@ std::unique_ptr<afterhours::SystemBase> make_markup_system() {
 
 std::unique_ptr<afterhours::SystemBase> make_capture_helper_system() {
     return std::make_unique<CaptureHelperSystem>();
+}
+
+std::unique_ptr<afterhours::SystemBase> make_release_notes_system() {
+    return std::make_unique<ReleaseNotesSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_rename_modal_system() {
