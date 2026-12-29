@@ -1735,7 +1735,11 @@ static void post_frame_work() {
                     const auto* asks = knownAskThreads.count(s.id) ? app.asks_for(s.id)
                                                                    : nullptr;
                     auto activity = hanabi::notify::Activity::Other;
-                    if (asks != nullptr)
+                    // The catalog row's own asking flag counts too. The
+                    // asks above only cover threads somebody attached to,
+                    // and a snoozed thread a question just woke is
+                    // exactly the one nobody has open.
+                    if (asks != nullptr || s.asking)
                         activity = hanabi::notify::Activity::Waiting;
                     else if (s.tag == api::ThreadTag::Blocked)
                         activity = hanabi::notify::Activity::Blocked;

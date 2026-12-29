@@ -258,16 +258,15 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
         items.push_back(std::move(m));
         actions.push_back(Action::Theme);
     }
-    if (owner && owner->supports_inbox_state()) {
-        const auto snoozed = app.snooze_of(target->id);
-        const std::int64_t inboxNow = capture_clock::inbox_now();
-        const auto rowDue = hanabi::snooze_menu::due_at(
-            snoozed ? std::optional<std::int64_t>(snoozed->snoozed_until) : std::nullopt,
-            snoozed ? snoozed->snoozed_at : std::nullopt, inboxNow,
-            {target->last_event_unix_ms, target->last_run_complete_unix_ms});
+    {
+        // Always offered: the snooze with no wake time is this Mac's own,
+        // so a backend with no web companion only stills the timed rows.
         items.push_back(hanabi::snooze_menu::to_menu_item<hanabi::surface::MenuItem, hanabi::surface::MenuLeaf>(hanabi::snooze_menu::item(
-            rowDue, inboxNow, "row_menu_snooze",
-            !app.snooze_available() || app.snooze_busy(target->id),
+            snooze_standing(app, target->id, target).held(),
+            Settings::get().get_snooze_presets(), capture_clock::inbox_now(),
+            "row_menu_snooze",
+            !(owner && owner->supports_inbox_state()) || !app.snooze_available(),
+            app.snooze_busy(target->id),
             hanabi::native_snooze_prompt::available())));
         actions.push_back(Action::Snooze);
     }
@@ -564,14 +563,7 @@ void SidebarSystem::render_row_menu(UIContext<InputAction>& ctx, Entity& uiRoot,
                 }
                 break;
             case Action::Snooze:
-                if (pickedAction == hanabi::snooze_menu::kCustomId) {
-                    app.requestSnoozeCustom = targetId;
-                } else if (const auto pick = hanabi::snooze_menu::parse(pickedAction)) {
-                    hanabi::inbox_sync::SnoozeRequest req;
-                    req.session_id = targetId;
-                    req.until = pick->until;
-                    app.inbox.request = req;
-                }
+                apply_snooze_action(app, targetId, pickedAction);
                 break;
             case Action::ResetOrder:
                 app.requestResetRowOrder = orderKey;

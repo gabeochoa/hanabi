@@ -6,6 +6,7 @@
 
 #include "../../src/api/inbox_state_wire.h"
 #include "../../src/ecs/snooze_wake.h"
+#include "../../src/ui/snooze_choices.h"
 #include "../../src/ui/snooze_presets.h"
 #include "../../vendor/nlohmann/json.hpp"
 
@@ -29,6 +30,8 @@ static int g_failures = 0;
 
 namespace presets = hanabi::snooze_presets;
 namespace wake = hanabi::snooze_wake;
+namespace choices = hanabi::snooze_choices;
+namespace parse = hanabi::snooze_parse;
 namespace wire = api::inbox_state;
 using presets::Choice;
 using presets::Option;
@@ -485,6 +488,125 @@ static void test_unsafe_numbers_are_skipped_not_reinterpreted() {
     CHECK(parsed->snoozed_until.at("ms") == 1789765200456LL);
 }
 
+
+static void test_trouble_wakes_a_snooze_early_and_says_which() {
+    using wake::State;
+    using wake::Trouble;
+    wake::Inputs in;
+    in.until = 1000;
+    in.snoozed_at = 500;
+    in.now = 600;
+    // Watched happen, with clocks that never moved: a question parking
+    // mid-run doesn't always move them.
+    in.trouble = Trouble::Asking;
+    in.observed = wake::ObservedWake{500, Trouble::Asking, 590000};
+    CHECK(wake::verdict(in).state == State::Trouble);
+    CHECK(wake::verdict(in).trouble == Trouble::Asking);
+    CHECK(wake::verdict(in).wake_at_ms == std::optional<std::int64_t>{590000});
+    // Nothing parks it again once the trouble clears.
+    in.trouble = Trouble::None;
+    CHECK(wake::verdict(in).state == State::Trouble);
+    CHECK(wake::verdict(in).trouble == Trouble::Asking);
+    // A record for another snooze wakes nothing.
+    in.observed = wake::ObservedWake{499, Trouble::Asking, 590000};
+    CHECK(wake::verdict(in).state == State::Active);
+    // Trouble that arrived while this Mac wasn't watching: the row's
+    // activity after the snooze, beside what it says now. It reads as
+    // trouble rather than as the message that carried it.
+    in.observed.reset();
+    in.trouble = Trouble::Failed;
+    in.last_message_ms = 550000;
+    in.last_run_complete_ms = 550000;
+    CHECK(wake::verdict(in).state == State::Trouble);
+    CHECK(wake::verdict(in).trouble == Trouble::Failed);
+    // Trouble the thread was already in, with nothing after the snooze,
+    // is what the reader snoozed away.
+    in.last_message_ms = 400000;
+    in.last_run_complete_ms.reset();
+    CHECK(wake::verdict(in).state == State::Active);
+    // Trouble after the wake time isn't early.
+    in.last_message_ms = 1100000;
+    in.now = 1200;
+    CHECK(wake::verdict(in).state == State::Due);
+    // No baseline, no wake: the server row without a stamp can't prove
+    // anything happened after it.
+    in.now = 600;
+    in.snoozed_at.reset();
+    in.last_message_ms = 550000;
+    CHECK(wake::verdict(in).state == State::Active);
+}
+
+static void test_a_snooze_with_no_wake_time_only_ends_on_evidence() {
+    using wake::State;
+    using wake::Trouble;
+    wake::Inputs in;
+    in.snoozed_at = 500;
+    in.now = 500 + 365 * 24 * 3600;
+    CHECK(wake::verdict(in).state == State::Active);
+    in.trouble = Trouble::Blocked;
+    in.observed = wake::ObservedWake{500, Trouble::Blocked, 900000};
+    CHECK(wake::verdict(in).state == State::Trouble);
+    in.observed.reset();
+    in.trouble = Trouble::None;
+    in.last_message_ms = 501000;
+    CHECK(wake::verdict(in).state == State::Message);
+}
+
+static void test_the_defaults_say_what_the_fixed_presets_said() {
+    use_zone("America/New_York");
+    // The old fixed list is the oracle, across a Friday, a weekend, the
+    // collision where a duration lands on the wall clock, and both
+    // daylight-saving turns.
+    for (const std::int64_t now :
+         {ny::fri_1500, ny::fri_1830, ny::sat_1000, ny::sun_1000,
+          ny::thu_1400, ny::spring_sat_1000, ny::fall_sat_1000}) {
+        const auto fixed = presets::options(now);
+        const auto mine = choices::offers(choices::defaults(), now);
+        CHECK_EQ(mine.size(), fixed.size());
+        for (std::size_t i = 0; i < fixed.size() && i < mine.size(); ++i) {
+            CHECK_EQ(mine[i].until, fixed[i].until);
+            CHECK_EQ(choices::offer_text(mine[i], now),
+                     presets::option_text(fixed[i], now));
+        }
+    }
+}
+
+static void test_a_preset_is_a_name_and_a_rule_the_menu_can_read() {
+    use_zone("America/New_York");
+    const auto defaults = choices::defaults();
+    CHECK(choices::refusal("Standup", "monday 9am", defaults).empty());
+    CHECK(choices::refusal("  Later  ", " in 2h ", defaults).empty());
+    CHECK(!choices::refusal("", "in 2h", defaults).empty());
+    CHECK(!choices::refusal("In 1 Hour", "in 2h", defaults).empty());
+    CHECK(choices::refusal("In 1 Hour", "in 2h", defaults, "In 1 Hour").empty());
+    CHECK(!choices::refusal("Soon", "whenever", defaults).empty());
+    CHECK(!choices::refusal("Off", "off", defaults).empty());
+    CHECK(!choices::refusal("Ages", "in 366d", defaults).empty());
+    CHECK(!choices::refusal(std::string(33, 'x'), "in 2h", defaults).empty());
+    auto full = defaults;
+    full.push_back({"A", "in 2h"});
+    full.push_back({"B", "in 4h"});
+    CHECK_EQ(full.size(), choices::kMaxPresets);
+    CHECK(!choices::refusal("C", "in 5h", full).empty());
+    CHECK(choices::refusal("A", "in 5h", full, "A").empty());
+    // An edit keeps its place, because the place breaks ties.
+    const auto edited = choices::saved(defaults, "Evening", "today 6pm",
+                                       "This Evening");
+    CHECK_EQ(edited.size(), defaults.size());
+    CHECK_EQ(edited[2].name, std::string("Evening"));
+    // A rule whose time has gone offers nothing, rather than tomorrow.
+    CHECK(choices::offers({{"Evening", "today 5pm"}}, ny::fri_1830).empty());
+    CHECK_EQ(choices::offers({{"Evening", "today 5pm"}}, ny::fri_1500).size(),
+             std::size_t{1});
+    CHECK(parse::is_rule("today 5pm"));
+    CHECK(!parse::is_rule("off"));
+    CHECK(parse::parse("today 5pm", ny::fri_1830).kind ==
+          parse::Command::Kind::Invalid);
+    CHECK(parse::parse("today 5pm", ny::fri_1830).failure ==
+          parse::Failure::OutOfRange);
+    CHECK_EQ(choices::slug("Next workday!"), std::string("next_workday"));
+}
+
 int main() {
     std::printf("== test_snooze (presets, wording, wake, inbox-state wire) ==\n");
     test_a_friday_afternoon_offers_all_six_in_instant_order();
@@ -509,6 +631,10 @@ int main() {
     test_the_post_body_says_absent_null_or_number();
     test_the_echo_confirms_a_set_only_with_both_fields_and_the_requested_value();
     test_unsafe_numbers_are_skipped_not_reinterpreted();
+    test_trouble_wakes_a_snooze_early_and_says_which();
+    test_a_snooze_with_no_wake_time_only_ends_on_evidence();
+    test_the_defaults_say_what_the_fixed_presets_said();
+    test_a_preset_is_a_name_and_a_rule_the_menu_can_read();
     if (g_failures == 0) std::printf("OK\n");
     else std::printf("%d FAILURES\n", g_failures);
     return g_failures == 0 ? 0 : 1;

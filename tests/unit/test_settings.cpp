@@ -522,6 +522,42 @@ static void test_settlement_round_trips_and_the_rule_starts_off() {
     CHECK(s.get_thread_settlement().size() == 2);
 }
 
+static void test_snooze_presets_and_local_snoozes_round_trip() {
+    std::printf("test_snooze_presets_and_local_snoozes_round_trip\n");
+    isolate_settings();
+    auto& s = Settings::get();
+    namespace sc = hanabi::snooze_choices;
+
+    // A file that never named them gets the shipped presets.
+    CHECK(s.get_snooze_presets() == sc::defaults());
+    CHECK(s.save_snooze_preset("Standup", "monday 9am").empty());
+    CHECK(!s.save_snooze_preset("Standup", "in 2h").empty());
+    CHECK(s.save_snooze_preset("Standup", "tuesday 9am", "Standup").empty());
+    s.remove_snooze_preset("In 1 Week");
+    s.set_snooze_indefinite("r4", 1781524800);
+    s.record_snooze_wake(
+        "r5", {1781524700, hanabi::snooze_wake::Trouble::Asking, 1781524750000});
+    s.load_save_file();
+    CHECK(s.get_snooze_presets().size() == sc::defaults().size());
+    CHECK(s.get_snooze_presets().back() == (sc::Preset{"Standup", "tuesday 9am"}));
+    CHECK(s.get_snooze_indefinite().at("r4") == 1781524800);
+    CHECK(s.snooze_wake_record("r5") &&
+          s.snooze_wake_record("r5")->trouble ==
+              hanabi::snooze_wake::Trouble::Asking);
+
+    // An empty list the reader made is not an absent one.
+    for (const auto& p : std::vector<sc::Preset>(s.get_snooze_presets()))
+        s.remove_snooze_preset(p.name);
+    s.set_snooze_indefinite("r4", std::nullopt);
+    s.clear_snooze_wake("r5");
+    s.load_save_file();
+    CHECK(s.get_snooze_presets().empty());
+    CHECK(s.get_snooze_indefinite().empty());
+    CHECK(!s.snooze_wake_record("r5"));
+    s.restore_snooze_presets();
+    CHECK(s.get_snooze_presets() == sc::defaults());
+}
+
 // --- A blocked-message acknowledgement survives a reload ------------------
 // The x on a kept-message notice records the record's local_id here; a
 // restart must then NOT raise that notice again while every other kept
@@ -1759,6 +1795,7 @@ int main() {
     test_blocked_acknowledgement_round_trips();
     test_archive_overlay_round_trips();
     test_settlement_round_trips_and_the_rule_starts_off();
+    test_snooze_presets_and_local_snoozes_round_trip();
     test_mute_round_trips();
     test_per_thread_sound_round_trips();
     test_starred_turns_round_trip();

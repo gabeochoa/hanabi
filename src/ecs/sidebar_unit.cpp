@@ -774,11 +774,11 @@ void SidebarSystem::render_rail_dots(UIContext<InputAction>& ctx, Entity& parent
                       const LayoutComponent::Rect& r) {
     // The list, rebuilt only when the catalog or the switch moves.
     const auto& settlement = settlement_inputs();
+    const auto snoozed = parked_snoozes(app);
     if (railRevision_ != app.sessionCatalogRevision ||
-        railShowAuto_ != app.showAutomation ||
+        railShowAuto_ != app.showAutomation || railSnoozed_ != snoozed ||
         !(railSettlement_ == settlement)) {
         railSessions_.clear();
-        const auto snoozed = parked_snoozes(app);
         const auto rules = visibility_rules(app);
         for (const api::SessionSummary& s : app.sessions)
             if (rail::shows(s, rules, snoozed) &&
@@ -787,6 +787,7 @@ void SidebarSystem::render_rail_dots(UIContext<InputAction>& ctx, Entity& parent
         railRevision_ = app.sessionCatalogRevision;
         railShowAuto_ = app.showAutomation;
         railSettlement_ = settlement;
+        railSnoozed_ = snoozed;
     }
     const std::size_t n = railSessions_.size();
 

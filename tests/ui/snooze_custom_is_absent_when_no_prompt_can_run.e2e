@@ -1,5 +1,5 @@
 # Headless: no visible window, so the native phrase prompt cannot execute and
-# the submenu ends at its presets -- no divider, no Custom leaf, no dead
+# the submenu ends at this Mac's own snooze -- no Custom leaf, no dead
 # control. The presets themselves still pick.
 # settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark"}
 expect_text "SKU backfill — my name for it"
@@ -11,7 +11,7 @@ click_ui row_menu_snooze
 wait_frames 6
 expect_text "In 1 Hour — 1:00 PM"
 expect_no_ui row_menu_snooze_custom
-expect_no_ui row_menu_snooze_divider
+assert_ui row_menu_snooze_indefinite hidden=false
 expect_no_text "Custom…"
 snooze_prompt_expect idle
 key ESCAPE

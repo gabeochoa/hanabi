@@ -21,6 +21,7 @@
 #include <string>
 
 #include "../settings.h"
+#include "../ui/snooze_menu.h"
 #include "../ui/read_cursor.h"
 #include "../util/capture_clock.h"
 #include "../util/prof.h"
@@ -30,21 +31,165 @@
 
 namespace ecs {
 
-// Threads a snooze still parks, under the wake rules the row menu reads:
-// due, a message after the snooze, or a settled run after it all wake the
+// What the catalog row says needs the reader now. A pending question or
+// approval on the row outranks the run's own testimony, because a thread
+// can be working and asking at once; the status words follow. Pending
+// asks on an open thread are not read here -- they are only refreshed for
+// threads somebody attached to, so the catalog row is the one witness
+// every snoozed thread has.
+inline hanabi::snooze_wake::Trouble catalog_trouble(
+    const api::SessionSummary* sum) {
+    using hanabi::snooze_wake::Trouble;
+    if (sum == nullptr) return Trouble::None;
+    if (sum->asking) return Trouble::Asking;
+    if (sum->tag == api::ThreadTag::Failed) return Trouble::Failed;
+    if (sum->tag == api::ThreadTag::Blocked) return Trouble::Blocked;
+    if (sum->tag == api::ThreadTag::Waiting) return Trouble::Waiting;
+    return Trouble::None;
+}
+
+// One thread's snooze, whichever side holds it, and what ended it. The
+// server row carries a timed snooze; this Mac carries one with no wake
+// time, because a missing time on the server already means "clear".
+// Every surface asks here, so the row menu, the tab menu, the boards and
+// the badges cannot each wake a thread on different evidence.
+struct SnoozeStanding {
+    bool present = false;
+    std::optional<std::int64_t> until;  // none, while present: indefinite
+    std::optional<std::int64_t> snoozed_at;
+    hanabi::snooze_wake::Trouble trouble = hanabi::snooze_wake::Trouble::None;
+    hanabi::snooze_wake::Verdict verdict;
+    [[nodiscard]] bool parked() const {
+        return present &&
+               verdict.state == hanabi::snooze_wake::State::Active;
+    }
+    // Still in the trouble that woke it. Once the trouble clears the row
+    // stops saying so, though nothing parks the thread again.
+    [[nodiscard]] bool woke_early() const {
+        return verdict.state == hanabi::snooze_wake::State::Trouble &&
+               trouble != hanabi::snooze_wake::Trouble::None;
+    }
+    [[nodiscard]] hanabi::snooze_menu::Held held() const {
+        return {parked(), until};
+    }
+};
+
+inline SnoozeStanding snooze_standing(const AppComponent& app,
+                                      const std::string& id,
+                                      const api::SessionSummary* sum) {
+    namespace wake = hanabi::snooze_wake;
+    SnoozeStanding out;
+    const auto server = app.snooze_of(id);
+    const auto& local = Settings::get().get_snooze_indefinite();
+    const auto mine = local.find(id);
+    // Whichever snooze was made later holds the thread. Picking one kind
+    // clears the other, so both standing at once means another client
+    // wrote the server row, and its stamp is the only order there is.
+    if (server &&
+        (mine == local.end() ||
+         server->snoozed_at.value_or(0) >= mine->second)) {
+        out.present = true;
+        out.until = server->snoozed_until;
+        out.snoozed_at = server->snoozed_at;
+    } else if (mine != local.end()) {
+        out.present = true;
+        out.snoozed_at = mine->second;
+    } else {
+        return out;
+    }
+    out.trouble = catalog_trouble(sum);
+    const std::int64_t now = capture_clock::inbox_now();
+    if (out.snoozed_at && sum != nullptr) {
+        auto& seen = app.snoozeSeen;
+        const auto at = seen.find(id);
+        if (at == seen.end() || at->second.first != *out.snoozed_at) {
+            seen[id] = {*out.snoozed_at, out.trouble};
+        } else if (at->second.second != out.trouble) {
+            at->second.second = out.trouble;
+            // The first transition woke it; a later one wasn't the cause.
+            const auto kept = Settings::get().snooze_wake_record(id);
+            if (out.trouble != wake::Trouble::None &&
+                !(kept && kept->snoozed_at == *out.snoozed_at))
+                Settings::get().record_snooze_wake(
+                    id, {*out.snoozed_at, out.trouble,
+                         wake::seconds_to_ms_saturating(now)});
+        }
+    }
+    wake::Inputs in;
+    in.until = out.until;
+    in.snoozed_at = out.snoozed_at;
+    in.now = now;
+    in.last_run_complete_ms =
+        sum != nullptr ? sum->last_run_complete_unix_ms : std::nullopt;
+    in.last_message_ms =
+        sum != nullptr ? sum->last_event_unix_ms : std::nullopt;
+    in.trouble = out.trouble;
+    in.observed = Settings::get().snooze_wake_record(id);
+    out.verdict = wake::verdict(in);
+    return out;
+}
+
+inline SnoozeStanding snooze_standing(const AppComponent& app,
+                                      const std::string& id) {
+    return snooze_standing(app, id, app.find_summary(id));
+}
+
+// A snooze pick from any menu, in one place. Picking one kind clears the
+// other and forgets the wake this Mac recorded, so an old record can
+// never end the snooze the reader just made.
+inline bool apply_snooze_action(AppComponent& app, const std::string& id,
+                                std::string_view action) {
+    namespace menu = hanabi::snooze_menu;
+    if (action == menu::kCustomId) {
+        app.requestSnoozeCustom = id;
+        return true;
+    }
+    const auto pick = menu::parse(action);
+    if (!pick) return false;
+    Settings::get().clear_snooze_wake(id);
+    app.snoozeSeen.erase(id);
+    const auto server = app.snooze_of(id);
+    const auto request = [&app, &id](std::optional<std::int64_t> until) {
+        hanabi::inbox_sync::SnoozeRequest req;
+        req.session_id = id;
+        req.until = until;
+        app.inbox.request = req;
+    };
+    switch (pick->kind) {
+        case menu::Pick::Kind::Clear:
+            Settings::get().set_snooze_indefinite(id, std::nullopt);
+            if (server) request(std::nullopt);
+            break;
+        case menu::Pick::Kind::Timed:
+            Settings::get().set_snooze_indefinite(id, std::nullopt);
+            request(pick->until);
+            break;
+        case menu::Pick::Kind::Indefinite:
+            Settings::get().set_snooze_indefinite(
+                id, capture_clock::inbox_now());
+            if (server) request(std::nullopt);
+            break;
+    }
+    return true;
+}
+
+// Threads a snooze still parks: due, a message after the snooze, a
+// settled run after it, or trouble the catalog moved into all wake the
 // thread back into the live lists. The store is small, so this runs per
 // frame and the board key notices a wake without waiting for a poll.
 inline std::set<std::string> parked_snoozes(const AppComponent& app) {
-    std::set<std::string> out;
-    const std::int64_t now = capture_clock::inbox_now();
+    std::set<std::string> ids;
     for (const auto& [id, entry] : app.inbox.store.entries()) {
-        const api::SessionSummary* sum = app.find_summary(id);
-        if (hanabi::snooze_wake::due_at(
-                entry.snoozed_until, entry.snoozed_at, now,
-                sum != nullptr ? sum->last_run_complete_unix_ms : std::nullopt,
-                sum != nullptr ? sum->last_event_unix_ms : std::nullopt))
-            out.insert(id);
+        (void)entry;
+        ids.insert(id);
     }
+    for (const auto& [id, at] : Settings::get().get_snooze_indefinite()) {
+        (void)at;
+        ids.insert(id);
+    }
+    std::set<std::string> out;
+    for (const std::string& id : ids)
+        if (snooze_standing(app, id).parked()) out.insert(id);
     return out;
 }
 

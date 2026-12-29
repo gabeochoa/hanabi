@@ -54,20 +54,22 @@ int main() {
     const std::int64_t later = now + 3600;
 
     {
-        const auto with = sm::item(std::nullopt, now, "row_menu_snooze", false, true);
+        const auto presets = hanabi::snooze_choices::defaults();
+        const auto with = sm::item({}, presets, now, "row_menu_snooze", false, false, true);
         CHECK(with.children.size() >= 3);
-        const auto& sep = with.children[with.children.size() - 2];
+        const auto& sep = with.children[with.children.size() - 3];
         const auto& custom = with.children.back();
         CHECK(sep.separator && sep.disabled && sep.debug_name == "row_menu_snooze_divider");
+        CHECK(with.children[with.children.size() - 2].action_id == sm::kIndefiniteId);
         CHECK(!custom.separator && custom.action_id == sm::kCustomId && custom.label == sc::kLeafLabel);
         CHECK(custom.debug_name == "row_menu_snooze_custom");
         CHECK(!sm::parse(custom.action_id));
-        const auto without = sm::item(std::nullopt, now, "row_menu_snooze", false, false);
-        CHECK(without.children.size() + 2 == with.children.size());
-        for (const auto& l : without.children) CHECK(!l.separator && l.action_id != sm::kCustomId);
-        const auto snoozed = sm::item(later, now, "row_menu_snooze", false, true);
+        const auto without = sm::item({}, presets, now, "row_menu_snooze", false, false, false);
+        CHECK(without.children.size() + 1 == with.children.size());
+        for (const auto& l : without.children) CHECK(l.action_id != sm::kCustomId);
+        const auto snoozed = sm::item({true, later}, presets, now, "row_menu_snooze", false, false, true);
         CHECK(snoozed.children.empty() && snoozed.action_id == "unsnooze");
-        const auto disabled = sm::item(std::nullopt, now, "tab_menu_snooze", true, true);
+        const auto disabled = sm::item({}, presets, now, "tab_menu_snooze", true, false, true);
         CHECK(disabled.children.back().disabled && disabled.children.back().action_id == sm::kCustomId);
     }
 

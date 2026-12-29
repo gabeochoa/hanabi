@@ -1701,6 +1701,8 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
 
     void render_templates_row(UIContext<InputAction>& ctx, Entity& parent,
                               AppComponent& app);
+    void render_snooze_presets_row(UIContext<InputAction>& ctx,
+                                   Entity& parent, AppComponent& app);
 
     // A picker: the chosen value at the trailing edge with a chevron,
     // checkmark rows under it while it's open. Nine models as nine
@@ -3302,6 +3304,7 @@ struct SettingsSystem : afterhours::System<UIContext<InputAction>> {
     bool formRuled_ = false;
     std::string openPicker_;
     std::string editingTemplate_;
+    std::string editingSnooze_;
     int cardRowAt_ = 0;
     int rowCatalogAt_ = 0;
     bool rowFocused_ = false;

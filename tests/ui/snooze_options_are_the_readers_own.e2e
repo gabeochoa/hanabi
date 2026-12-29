@@ -1,0 +1,99 @@
+# Snooze options are the reader's own. Settings edits up to eight presets
+# in the words the custom prompt takes, a bad rule is refused with the
+# fields kept, and the row menu offers what was saved. The same menu
+# snoozes a thread indefinitely on this Mac only, which needs no server
+# row and says so in both directions.
+#
+# settings: {"window_width":1100,"window_height":1200,"open_tabs":["t6"],"active_tab":"t6","theme":"dark"}
+# env: HANABI_WIN_W=1100 HANABI_WIN_H=1200
+require_thread t6
+wait_frames 12
+click_ui sb_settings
+wait_frames 12
+click_ui settings_nav_sidebar
+wait_frames 10
+expect_text "Snooze options"
+expect_text "In 1 Hour  ·  in 1h"
+expect_text "Next Workday  ·  next workday 8am"
+expect_text "Indefinite snoozes stay on this Mac. Trouble wakes a thread early."
+
+# A rule the menu couldn't read is refused, and nothing is lost.
+click_ui settings_snooze_name
+wait_frames 4
+type "Standup"
+click_ui settings_snooze_when
+wait_frames 4
+type "whenever"
+click_ui settings_snooze_save
+wait_frames 8
+expect_text "Try `in 2h`, `today 5pm`, `monday 9am` or `next workday`."
+expect_input_text settings_snooze_name "Standup"
+
+# Fixed, it lists; edited, it keeps its place under its new time.
+click_ui settings_snooze_when
+wait_frames 4
+key CMD+A
+type "in 2h"
+click_ui settings_snooze_save
+wait_frames 8
+assert_ui settings_snooze_row_standup hidden=false
+click_ui settings_snooze_edit_standup
+wait_frames 6
+expect_input_text settings_snooze_when "in 2h"
+click_ui settings_snooze_when
+wait_frames 4
+key CMD+A
+type "in 90m"
+click_ui settings_snooze_save
+wait_frames 8
+expect_text "Standup  ·  in 90m"
+
+# It survives a reload of the settings file, and the row menu offers it
+# with the instant it means right now.
+reload_settings
+wait_frames 8
+expect_text "Standup  ·  in 90m"
+key CMD+W
+wait_frames 16
+require_thread t6
+right_click_ui chat_row_id_t6
+wait_frames 8
+click_ui row_menu_snooze
+wait_frames 6
+expect_text "Standup — 1:30 PM"
+expect_text "Indefinitely — this Mac only"
+click_ui row_menu_snooze_standup
+wait_frames 16
+expect_snooze t6 timed
+
+# Unsnoozed, then snoozed with no wake time. The Snoozed shelf holds it,
+# the menu names this Mac, and a reload keeps it parked.
+click_text "Snoozed" under=sidebar
+wait_frames 8
+right_click_ui chat_row_id_t6
+wait_frames 8
+expect_text "Snoozed until 1:30 PM"
+click_ui row_menu_snooze
+wait_frames 16
+expect_snooze t6 none
+click_text "Home" under=sidebar
+wait_frames 8
+right_click_ui chat_row_id_t6
+wait_frames 8
+click_ui row_menu_snooze
+wait_frames 6
+click_ui row_menu_snooze_indefinite
+wait_frames 12
+expect_snooze t6 indefinite
+reload_settings
+wait_frames 8
+expect_snooze t6 indefinite
+click_text "Snoozed" under=sidebar
+wait_frames 8
+expect_text "SKU backfill — my name for it"
+right_click_ui chat_row_id_t6
+wait_frames 8
+expect_text "Snoozed indefinitely on this Mac"
+click_ui row_menu_snooze
+wait_frames 12
+expect_snooze t6 none

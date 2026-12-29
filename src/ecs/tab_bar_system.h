@@ -62,6 +62,7 @@
 #include "../ui/title_emoji.h"
 #include "../ui/transcript_copy.h"
 #include "thread_model.h"
+#include "catalog_board_data.h"
 
 extern "C" void metal_window_drag(int phase);
 extern "C" void metal_window_zoom(void);
@@ -428,13 +429,8 @@ struct TabBarSystem : afterhours::System<UIContext<InputAction>> {
                     app.requestToggleArchive = strip.menuSessionId;
                 } else if (action == "mute" || action == "unmute") {
                     app.requestToggleMute = strip.menuSessionId;
-                } else if (action == hanabi::snooze_menu::kCustomId) {
-                    app.requestSnoozeCustom = strip.menuSessionId;
-                } else if (const auto pick = hanabi::snooze_menu::parse(action)) {
-                    hanabi::inbox_sync::SnoozeRequest req;
-                    req.session_id = strip.menuSessionId;
-                    req.until = pick->until;
-                    app.inbox.request = req;
+                } else {
+                    apply_snooze_action(app, strip.menuSessionId, action);
                 }
             }
         }

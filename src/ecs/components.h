@@ -58,6 +58,7 @@
 #include "../core/layout_tree.h"
 #include "pane_zoom.h"
 #include "inbox_sync_driver.h"
+#include "snooze_wake.h"
 #include "../ui/snooze_custom_flow.h"
 #include "../ui/artifact_library.h"
 #include "../ui/catalog_boards.h"
@@ -1097,10 +1098,18 @@ struct AppComponent : public afterhours::BaseComponent {
     hanabi::inbox_sync::Driver inbox;
     std::string requestSnoozeCustom;
     std::optional<hanabi::snooze_custom::Pending> snoozeCustomPending;
+    // The last trouble the catalog showed for each snoozed thread, beside
+    // the snooze stamp it belonged to (catalog_board_data.h). A first
+    // sighting is a baseline, never news, the way notifications read the
+    // same catalog; a transition this Mac watches is kept in Settings.
+    mutable std::map<std::string,
+                     std::pair<std::int64_t, hanabi::snooze_wake::Trouble>>
+        snoozeSeen;
 
     void on_client_replaced() {
         inbox.on_client_replaced();
         requestSnoozeCustom.clear();
+        snoozeSeen.clear();
     }
     [[nodiscard]] bool snooze_available() const { return inbox.available(client.get()); }
     [[nodiscard]] bool snooze_busy(const std::string& id) const { return inbox.busy(id); }
@@ -1254,6 +1263,11 @@ struct AppComponent : public afterhours::BaseComponent {
     std::string templateNameDraft;
     std::string templateTextDraft;
     std::string templateNotice;
+    // Settings > Sidebar > Snooze options: the preset being written, and
+    // why the last Save was refused.
+    std::string snoozeNameDraft;
+    std::string snoozeWhenDraft;
+    std::string snoozeNotice;
     // Settings > Memory (memory_page.h): the folder, the open file, requests.
     MemoryPage memory;
     // The viewer's Sensitive-mode rollout gate (read once, memory_system.h)

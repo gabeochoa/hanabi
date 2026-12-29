@@ -33,6 +33,7 @@ expect_open t2
 assert_ui tab_t9 hidden=false
 right_click_ui tab_t9
 wait_frames 8
-expect_text "Snoozed until 1:00 PM"
+expect_text "Snooze"
+expect_no_text "Snoozed until"
 wait_frames 32
 key ESCAPE

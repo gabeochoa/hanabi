@@ -18,6 +18,7 @@ using snooze_presets::LocalCalendar;
 inline constexpr std::size_t kMaxArgumentCharacters = 40;
 inline constexpr int kDefaultNamedHour = 8;
 inline constexpr std::string_view kClearWord = "off";
+inline constexpr std::string_view kTodayWord = "today";
 inline constexpr std::string_view kTomorrowWord = "tomorrow";
 inline constexpr std::string_view kNextWorkdayWord = "next workday";
 inline constexpr std::string_view kWeekdayWords[] = {
@@ -199,7 +200,9 @@ inline std::optional<ClockTime> clock_time(std::string_view token) {
 }
 
 inline bool is_day_word(std::string_view word) {
-    if (word == kTomorrowWord || word == kNextWorkdayWord) return true;
+    if (word == kTodayWord || word == kTomorrowWord ||
+        word == kNextWorkdayWord)
+        return true;
     for (const std::string_view w : kWeekdayWords)
         if (w == word) return true;
     return false;
@@ -240,6 +243,7 @@ inline std::optional<DayAndTime> day_and_time(std::string_view text) {
 
 inline std::optional<std::vector<int>> named_day_offsets(std::string_view day_word, Seconds now,
                                                          const LocalCalendar& cal) {
+    if (day_word == kTodayWord) return std::vector<int>{0};
     if (day_word == kTomorrowWord) return std::vector<int>{1};
     const int weekday = cal.to_local(now).tm_wday + 1;
     if (day_word == kNextWorkdayWord)
@@ -300,11 +304,32 @@ inline Command parse(std::string_view argument, Seconds now, const LocalCalendar
     if (!dt) return Command::invalid(Failure::Unrecognized);
     const auto offsets = named_day_offsets(dt->day, now, cal);
     if (!offsets) return Command::invalid(Failure::Unrecognized);
+    bool existed = false;
     for (const int days : *offsets) {
         const auto until = strict_wall_clock(now, days, dt->time.hour, dt->time.minute, cal);
+        existed = existed || until.has_value();
         if (until && *until > now) return bounded(*until, Choice::Named, now);
     }
-    return Command::invalid(Failure::NonexistentTime);
+    // "today 5pm" at six in the evening named a real time that has gone;
+    // daylight saving had nothing to do with it.
+    return Command::invalid(existed ? Failure::OutOfRange
+                                    : Failure::NonexistentTime);
+}
+
+// Whether a phrase is a snooze rule at all, without asking what time it
+// is. A saved preset outlives the moment it was typed: "today 5pm" is a
+// good preset at six in the evening too, it just offers nothing until
+// tomorrow morning. A duration past the year the server row allows is
+// refused here rather than saved as a row the menu can never offer.
+inline bool is_rule(std::string_view argument) {
+    const std::string text = normalized(argument);
+    if (text.empty() || text == kClearWord ||
+        character_count(text) > kMaxArgumentCharacters)
+        return false;
+    if (const auto offset = relative_seconds(text))
+        return *offset <= snooze_presets::kMaxHorizonSeconds;
+    if (clock_time(text)) return true;
+    return day_and_time(text).has_value();
 }
 
 struct PromptOutcome {
