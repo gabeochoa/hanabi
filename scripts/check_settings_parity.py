@@ -162,6 +162,7 @@ CLASS = {
     "global_shortcuts": ("settings", "global_chords"),
     "global_shortcuts_off": ("settings", "global_chords"),
     "capture_hotkey": ("settings", "global_chords"),
+    "capture_app_text": ("settings", "global_chords"),
     "show_timestamps": ("settings", "timestamps"),
     "mark_status": ("settings", "mark_status"),
     "mark_pin": ("settings", "mark_pin"),

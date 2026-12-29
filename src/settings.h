@@ -831,6 +831,12 @@ struct Settings {
     // the one chord held while the app is in the background.
     bool get_capture_hotkey_enabled() const;
     void set_capture_hotkey_enabled(bool on);
+    // "Include app text": the capture also stages the window's accessibility
+    // text as a text file (ui/screen_capture.h). Off by default, separately:
+    // it needs the Accessibility grant the pixels don't, and field contents
+    // are a bigger thing to send than a picture of them.
+    bool get_capture_app_text() const;
+    void set_capture_app_text(bool on);
 
     // Open diff links in the app's Companion rather than the browser. A
     // stored choice wins either way; a reader who never chose gets the
@@ -1230,6 +1236,7 @@ struct Settings {
     int visual_migration_ = 1;
     int account_autocompact_ = 0;
     bool capture_hotkey_enabled_ = false;
+    bool capture_app_text_ = false;
     bool native_diffs_ = false;
     bool native_diffs_chosen_ = false;
     bool tasks_in_companion_ = true;

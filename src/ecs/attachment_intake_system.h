@@ -158,10 +158,18 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
         (void)add_to(app, app.clamp_pane(app.focusedPane), path);
     }
 
+    // A capture's app-text file: an ordinary text attachment in every way
+    // that sends, plus its contents for the composer card.
+    static void add_capture_text(AppComponent& app, const char* path,
+                                 const std::string& text) {
+        (void)add_to(app, app.clamp_pane(app.focusedPane), path, text);
+    }
+
     // Stage one file into one pane's composer. Answers the refusal sentence
     // when it couldn't, having also written it where the composer reads it,
     // so a batch can put the first refusal back after later successes.
-    static std::string add_to(AppComponent& app, int pane, const char* path) {
+    static std::string add_to(AppComponent& app, int pane, const char* path,
+                              const std::string& captureText = {}) {
         const api::OutgoingTarget target = app.composer_target_for(pane);
         auto& state = model::pane_states().touch(
             model::pane_key(target.pane_index, target.draft_key));
@@ -201,6 +209,7 @@ struct AttachmentIntakeSystem : afterhours::System<UIContext<InputAction>> {
             state.attachmentNotice = retained.error;
             return state.attachmentNotice;
         }
+        retained.value.capture_text = captureText;
         state.attachments.push_back(std::move(retained.value));
         state.attachmentNotice.clear();
         api::disk_cache::save_draft_state_async(

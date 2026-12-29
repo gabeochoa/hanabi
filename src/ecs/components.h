@@ -115,6 +115,7 @@ enum class EscapeIntent {
     CloseShortcuts,
     CloseBugReport,
     CloseMarkup,
+    CloseCaptureHelper,
     CloseCompanion,
     CloseSettings,
     CloseFind,
@@ -1502,9 +1503,20 @@ struct AppComponent : public afterhours::BaseComponent {
         std::string app;
     };
     std::optional<CapturePress> requestCapture;
-    std::future<std::pair<int, std::string>> captureFuture;  // {code, path-or-detail}
-    std::string capturePath, captureApp;
+    struct CaptureOutcome {
+        int code = 0;       // native_capture_window's
+        std::string detail;
+        int textCode = -1;  // -1 text wasn't asked for; else native_capture_app_text's
+        std::string text;   // the app-text file's contents, on success
+    };
+    std::future<CaptureOutcome> captureFuture;
+    std::string capturePath, captureTextPath, captureApp;
     bool captureRefusedOnce = false;
+    bool captureTextRefusedOnce = false;
+    // The guided permission helper (ecs/capture_helper_system.h): opened by a
+    // refusal granting can fix, by switching app text on without its grant,
+    // or from Settings > Permissions.
+    bool captureHelperOpen = false;
     // People's photos (person_id -> a local file, or none), asked for by whoever
     // draws a person: at most four in flight, each asked once a launch.
     struct PeoplePhotos {
@@ -3974,7 +3986,8 @@ inline bool overlay_up(const AppComponent& app) {
     return app.renameOpen || app.viewEditor.open || app.spaceSettings.open ||
            app.connectService.open ||
            app.showShortcuts || app.showAuth || app.paletteOpen ||
-           app.showBugReport || app.markupOpen || app.companionCovers;
+           app.showBugReport || app.markupOpen || app.captureHelperOpen ||
+           app.companionCovers;
 }
 
 inline bool composer_strip_surface_up(const AppComponent& app) {
