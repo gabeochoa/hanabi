@@ -333,6 +333,11 @@ struct Settings {
     // over work somebody is already doing.
     bool get_seen_welcome() const;
     void set_seen_welcome(bool seen);  // auto-persists
+    // Where the welcome setup stands, so quitting halfway through it
+    // doesn't start the reader over. Finishing or starting without an
+    // agent puts it back at the beginning for the next time Help opens it.
+    int get_welcome_setup_step() const;
+    void set_welcome_setup_step(int step);  // clamped by the caller, auto-persists
     // One click on a row opens a preview tab the next click can reuse.
     // Off, every open is a kept tab. Default on.
     bool get_preview_tabs() const;
@@ -1150,6 +1155,7 @@ struct Settings {
     std::string web_panel_;
     bool restore_tabs_ = true;
     bool seen_welcome_ = false;
+    int welcome_setup_step_ = 0;
     bool preview_tabs_ = true;
     bool confirm_quit_ = true;
     bool escape_stops_ = false;

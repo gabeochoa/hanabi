@@ -130,6 +130,24 @@ struct ModelMenuCache {
         return true;
     }
 
+    // The reader pressed Check again. That press is the reason the backoff
+    // exists to avoid inventing, so it isn't bound by it, and a menu that's
+    // still fresh by the clock gets read again too -- somebody checking a
+    // backend they just fixed shouldn't be handed the answer from before
+    // the fix. One ask in flight and the capacity cap still hold.
+    [[nodiscard]] bool request_again(const std::shared_ptr<api::Client>& client) {
+        if (!client) return false;
+        bind(client);
+        if (!client->supports_model_menu()) return false;
+        if (inFlight.valid()) return false;
+        if (outstanding() >= kMaxOutstanding) {
+            deferredWanted = true;
+            return false;
+        }
+        deferredWanted = false;
+        return true;
+    }
+
     // The panel closed: a refresh it was waiting for is no longer wanted.
     void panel_closed() { deferredWanted = false; }
 

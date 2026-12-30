@@ -121,7 +121,7 @@ enum class Command : int {
     // hands a board the palette lists by name hasn't earned.
     CatchUp,
     LiveAgents,
-    // Help > Welcome Tour. Unassigned: a tour somebody opens once
+    // Help > Welcome Setup. Unassigned: a setup somebody opens once
     // hasn't earned a chord, and the palette lists it by name.
     OpenWelcome,
     // View > Open Web Panel: the first configured panel, opened or found.
@@ -651,7 +651,7 @@ inline constexpr std::array<Definition,
          {},},
         {Command::OpenWelcome,
          "open_welcome",
-         "Welcome Tour",
+         "Welcome Setup",
          "Help",
          {},},
         {Command::ToggleWebPanel,

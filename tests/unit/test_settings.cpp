@@ -152,11 +152,21 @@ static void test_only_a_fresh_install_has_not_seen_the_welcome() {
     isolate_settings();
     auto& s = Settings::get();
     CHECK(!s.get_seen_welcome());
-    // A file from before the tour existed counts as seen. Upgrading
-    // shouldn't open a tour over work already under way.
+    // The step rides along, so setup resumes where it stopped. A fresh
+    // install starts at the beginning and stays unseen until the reader
+    // finishes or starts without an agent.
+    CHECK(s.get_welcome_setup_step() == 0);
+    s.set_welcome_setup_step(2);
+    s.write_save_file();
+    CHECK(s.load_save_file());
+    CHECK(s.get_welcome_setup_step() == 2);
+    CHECK(!s.get_seen_welcome());
+    // A file from before setup existed counts as seen. Upgrading
+    // shouldn't open setup over work already under way.
     { std::ofstream out(s.get_settings_path()); out << "{}"; }
     CHECK(s.load_save_file());
     CHECK(s.get_seen_welcome());
+    CHECK(s.get_welcome_setup_step() == 0);
 }
 
 static void test_settings_path_stays_inside_the_sandbox() {

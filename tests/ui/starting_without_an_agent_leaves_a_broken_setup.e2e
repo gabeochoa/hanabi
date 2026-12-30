@@ -1,0 +1,25 @@
+# The escape is on every step, including a backend that didn't answer.
+# A refused settings file leaves no catalog behind, and starting without
+# an agent from the capture step takes the deliberate way out to sample
+# data instead of trapping the reader in setup.
+#
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","seen_welcome":false,"welcome_setup_step":2}
+# env: HANABI_SETTINGS_JSON=tests/fixtures/backend/broken.settings.json HANABI_BACKEND=journal HANABI_TEST_PERMISSIONS=denied
+
+wait_frames 50
+expect_text "Step 3 of 4"
+assert_ui welcome_start_without_agent hidden=false
+click_ui welcome_back
+wait_frames 6
+click_ui welcome_back
+wait_frames 8
+expect_text "didn't answer"
+expect_text "must be a bare host"
+click_ui welcome_next
+wait_frames 6
+click_ui welcome_next
+wait_frames 6
+click_ui welcome_start_without_agent
+wait_frames 80
+expect_no_ui welcome_card
+expect_text "profiling the disk"

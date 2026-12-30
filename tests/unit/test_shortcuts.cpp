@@ -260,7 +260,7 @@ static void test_archive_current_conversation_ships_without_a_key() {
                     bindings).ok);
     // Archive and Report a Bug ship unassigned as the reference has them;
     // About and the Companion pair have no chord to copy, the search panel
-    // gave Cmd+Shift+F to Capture, neither board nor the welcome tour earned a chord,
+    // gave Cmd+Shift+F to Capture, neither board nor the welcome setup earned a chord,
     // and the web panel is disabled until somebody configures one. The turn
     // pair joins them: day jumping already holds the obvious chords.
     int unassigned = 0;

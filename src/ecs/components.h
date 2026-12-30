@@ -217,7 +217,6 @@ struct Pane {
     // an empty-box Escape then hands the keyboard back instead of closing
     // something that was never opened.
     std::string newThreadReturnId;
-    int welcomePage = 0;  // this pane's place in the welcome tour
     std::optional<api::Session> openSession;
     model::TranscriptMutation transcriptMutation;
     // The same notes, kept in order for the layout ledger: several in one
@@ -1517,6 +1516,12 @@ struct AppComponent : public afterhours::BaseComponent {
     // refusal granting can fix, by switching app text on without its grant,
     // or from Settings > Permissions.
     bool captureHelperOpen = false;
+    // The welcome setup asks this client for its model menu once, when the
+    // card first stands in front of it. The identity matters: a service
+    // connected from inside setup is a new client, and its models are the
+    // ones the card owes the reader.
+    std::weak_ptr<const api::Client> welcomeModelAskedFor;
+    bool welcomeModelAsked = false;
     // People's photos (person_id -> a local file, or none), asked for by whoever
     // draws a person: at most four in flight, each asked once a launch.
     struct PeoplePhotos {

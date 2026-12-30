@@ -176,6 +176,7 @@ bool Settings::load_save_file_from_disk() {
         web_panel_ = j.value("web_panel", web_panel_);
         restore_tabs_ = j.value("restore_tabs", restore_tabs_);
         seen_welcome_ = j.value("seen_welcome", true);
+        welcome_setup_step_ = j.value("welcome_setup_step", 0);
         preview_tabs_ = j.value("preview_tabs", preview_tabs_);
         confirm_quit_ = j.value("confirm_quit", confirm_quit_);
         quit_mode_ = j.value("quit_shortcut_mode", std::string());
@@ -775,6 +776,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
     if (!web_panel_.empty()) j["web_panel"] = web_panel_;
     j["restore_tabs"] = restore_tabs_;
     j["seen_welcome"] = seen_welcome_;
+    j["welcome_setup_step"] = welcome_setup_step_;
     j["preview_tabs"] = preview_tabs_;
     j["confirm_quit"] = confirm_quit_;
     j["quit_shortcut_mode"] = std::string(
@@ -1371,6 +1373,12 @@ bool Settings::get_seen_welcome() const { return seen_welcome_; }
 void Settings::set_seen_welcome(bool seen) {
     if (seen == seen_welcome_) return;
     seen_welcome_ = seen;
+    request_save();
+}
+int Settings::get_welcome_setup_step() const { return welcome_setup_step_; }
+void Settings::set_welcome_setup_step(int step) {
+    if (step == welcome_setup_step_) return;
+    welcome_setup_step_ = step;
     request_save();
 }
 void Settings::set_restore_tabs(bool on) {
