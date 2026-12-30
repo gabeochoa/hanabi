@@ -365,6 +365,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
         // listener does nothing; it exists to make the turn hoverable.
         uturn.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
             [](Entity&) {});
+        hanabi::control::mark_text_surface(uturn.ent());
         uturn.ent().get<afterhours::HasColor>().skip_hover_override = true;
         offer_message_menu(ctx, uturn.ent(), m);
         if (!m.author_name.empty() || !m.author_id.empty())
@@ -674,6 +675,7 @@ void MainPaneSystem::render_bubble(UIContext<InputAction>& ctx, Entity& parent, 
     // anything without one); it deliberately does nothing.
     turn.ent().addComponentIfMissing<afterhours::ui::HasClickListener>(
         [](Entity&) {});
+    hanabi::control::mark_text_surface(turn.ent());
     turn.ent().get<afterhours::HasColor>().skip_hover_override = true;
     offer_message_menu(ctx, turn.ent(), m);
 

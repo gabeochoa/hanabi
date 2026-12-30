@@ -2636,7 +2636,7 @@ struct MainPaneSystem : afterhours::System<UIContext<InputAction>> {
                             float maxW = 0.0f,
                             afterhours::colors::FontWeight weight =
                                 afterhours::colors::FontWeight::Regular) {
-        hanabi::a11y::set_name(parent, text);
+        hanabi::a11y::set_name(parent, text, hanabi::a11y::Role::Text);
         numeric_text::render(ctx, parent, text, height, ink, pt, zoomed,
                              weight, maxW, backdrop_drawing());
     }

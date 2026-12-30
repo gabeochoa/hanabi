@@ -4304,6 +4304,8 @@ struct HandleExpectA11yCommand
 //   expect_announcement "<words>"      some announcement contains them
 //   expect_no_announcement "<words>"   none does
 //   expect_window_title "<words>"      the window's own title contains them
+//   expect_document "<line>"           the transcript document contains it
+//   expect_no_document "<words>"       it doesn't
 //   dump_a11y_tree <path>              this process's tree, read back from
 //                                      the accessibility server (windowed)
 // The first three read the bridge's own record, so they work headless;
@@ -4317,7 +4319,8 @@ struct HandleScreenReaderCommands
         if (cmd.is_consumed()) return;
         const bool dump = cmd.is("dump_a11y_tree");
         if (!dump && !cmd.is("expect_announcement") &&
-            !cmd.is("expect_no_announcement") && !cmd.is("expect_window_title"))
+            !cmd.is("expect_no_announcement") && !cmd.is("expect_window_title") &&
+            !cmd.is("expect_document") && !cmd.is("expect_no_document"))
             return;
         if (!cmd.has_args(1)) {
             cmd.fail("screen reader commands require one argument");
@@ -4352,6 +4355,33 @@ struct HandleScreenReaderCommands
                 return;
             }
             std::printf("[a11y] window title: %s\n", title);
+            cmd.consume();
+            return;
+        }
+        if (cmd.is("expect_document") || cmd.is("expect_no_document")) {
+            std::string document(1 << 18, '\0');
+            native_a11y_documents(document.data(), document.size());
+            document.resize(std::strlen(document.c_str()));
+            const bool found = document.find(want) != std::string::npos;
+            if (cmd.is("expect_document") && !found) {
+                if (cmd.frames_alive < kGiveUpFrame) {
+                    cmd.retry();
+                    return;
+                }
+                cmd.fail(std::format(
+                    "expect_document: '{}' isn't in the transcript "
+                    "document:\n{}",
+                    want, document.empty() ? "(no document)" : document));
+                return;
+            }
+            if (cmd.is("expect_no_document") && found) {
+                cmd.fail(std::format(
+                    "expect_no_document: '{}' is in the transcript document",
+                    want));
+                return;
+            }
+            std::printf("[a11y] document %s: %s\n",
+                        found ? "holds" : "doesn't hold", want.c_str());
             cmd.consume();
             return;
         }

@@ -7,6 +7,12 @@
 #include "../../src/a11y_bridge.h"
 #include "../../src/shortcuts.h"
 
+// AppKit asks for this accessor and the SDK doesn't declare it; see
+// src/a11y_bridge.mm.
+@interface NSObject (HanabiHeadingLevel)
+- (NSInteger)accessibilityHeadingLevel;
+@end
+
 static int failures = 0;
 
 #define CHECK(value)                                                       \
@@ -406,6 +412,132 @@ static void check_announcements_and_the_window_title() {
     CHECK(std::string(title) == "Hanabi  \u00b7  build test");
 }
 
+// A document beside the controls: headings with levels, text with
+// ranges a reader can move through, a link that presses, and a rotor
+// that answers with the next heading rather than a guess.
+static void check_a_document_reads_in_order() {
+    NSWindow* window = [[NSApp windows] firstObject];
+    NSView* view = [window contentView];
+    const auto node = [](const char* key, const char* role, int parent,
+                         float y, float h, const char* label = "",
+                         const char* text = "", int level = 0,
+                         const char* url = "") {
+        NativeA11yDocumentNode n{};
+        n.key = key; n.role = role; n.parent = parent;
+        n.x = 0; n.y = y; n.width = 600; n.height = h;
+        n.label = label; n.text = text; n.heading_level = level; n.url = url;
+        return n;
+    };
+    NativeA11yDocumentNode nodes[] = {
+        node("p0:scroll", "scrollarea", -1, 40, 500, "Transcript"),
+        node("p0:document", "document", 0, -100, 900, "Ledger check"),
+        node("p0:a", "heading", 1, 100, 22, "Assistant", "", 2),
+        node("p0:h", "heading", 1, 122, 26, "The total", "", 4),
+        node("p0:t", "text", 1, 148, 40, "",
+             "The settlement matches.\nNothing else needs you."),
+        node("p0:l", "link", 1, 148, 20, "the full report", "", 0,
+             "https://example.com/ledger"),
+        node("p0:again", "text", 1, 188, 20, "", "The settlement matches."),
+    };
+    native_a11y_publish_documents(nodes, 7);
+
+    id scroll = nil;
+    for (id child in [view accessibilityChildren])
+        if ([[child accessibilityLabel] isEqualToString:@"Transcript"])
+            scroll = child;
+    CHECK(scroll != nil);
+    if (scroll == nil) return;
+    CHECK([[scroll accessibilityRole]
+        isEqualToString:NSAccessibilityScrollAreaRole]);
+    id document = [[scroll accessibilityChildren] firstObject];
+    CHECK([[document accessibilityRole]
+        isEqualToString:NSAccessibilityWebAreaRole]);
+    NSArray* kids = [document accessibilityChildren];
+    CHECK(kids.count == 5);
+    CHECK([[kids[0] accessibilityRole]
+        isEqualToString:NSAccessibilityHeadingRole]);
+    CHECK([kids[0] accessibilityHeadingLevel] == 2);
+    CHECK([kids[1] accessibilityHeadingLevel] == 4);
+    // Duplicate words are two elements, because prose repeats itself.
+    CHECK(kids[2] != kids[4]);
+
+    id text = kids[2];
+    CHECK([[text accessibilityRole]
+        isEqualToString:NSAccessibilityStaticTextRole]);
+    CHECK([text accessibilityNumberOfCharacters] ==
+          (NSInteger)[[text accessibilityValue] length]);
+    CHECK(NSEqualRanges([text accessibilityVisibleCharacterRange],
+                        NSMakeRange(0, [[text accessibilityValue] length])));
+    CHECK([[text accessibilityStringForRange:NSMakeRange(0, 3)]
+        isEqualToString:@"The"]);
+    CHECK([text accessibilityLineForIndex:30] == 1);
+    CHECK([[text accessibilityStringForRange:[text accessibilityRangeForLine:1]]
+        isEqualToString:@"Nothing else needs you."]);
+    CHECK([text accessibilityRangeForLine:9].location == NSNotFound);
+
+    // The rotor walks the headings and stops at the end.
+    NSArray* rotors = [document accessibilityCustomRotors];
+    CHECK(rotors.count == 1);
+    if (rotors.count == 1) {
+        id delegate = [rotors[0] itemSearchDelegate];
+        NSAccessibilityCustomRotorSearchParameters* params =
+            [[[NSAccessibilityCustomRotorSearchParameters alloc] init] autorelease];
+        params.searchDirection = NSAccessibilityCustomRotorSearchDirectionNext;
+        auto* first = [delegate rotor:rotors[0] resultForSearchParameters:params];
+        CHECK(first.targetElement == kids[0]);
+        params.currentItem = first;
+        auto* second = [delegate rotor:rotors[0] resultForSearchParameters:params];
+        CHECK(second.targetElement == kids[1]);
+        params.currentItem = second;
+        CHECK([delegate rotor:rotors[0] resultForSearchParameters:params] == nil);
+    }
+
+    // A link presses into the app's hands, once.
+    CHECK([[kids[3] accessibilityRole] isEqualToString:NSAccessibilityLinkRole]);
+    CHECK([kids[3] accessibilityPerformPress]);
+    char link[512] = {};
+    native_a11y_take_link(link, sizeof(link));
+    CHECK(std::string(link) == "https://example.com/ledger");
+    native_a11y_take_link(link, sizeof(link));
+    CHECK(link[0] == '\0');
+
+    // A scroll moves the document and keeps every element under it,
+    // and a controls publish doesn't drop the document.
+    nodes[1].y = -260;
+    nodes[4].text = "The settlement matches every row.\nNothing else needs you.";
+    native_a11y_publish_documents(nodes, 7);
+    NativeA11yNode control = {};
+    control.name = "Archive"; control.role = "button"; control.parent = "";
+    control.entity = 7070; control.width = 80; control.height = 24;
+    control.enabled = 1;
+    native_a11y_publish(&control, 1);
+    id again = nil;
+    for (id child in [view accessibilityChildren])
+        if ([[child accessibilityLabel] isEqualToString:@"Transcript"])
+            again = child;
+    CHECK(again == scroll);
+    if (again != nil) {
+        id moved = [[again accessibilityChildren] firstObject];
+        CHECK(moved == document);
+        CHECK([[moved accessibilityChildren] objectAtIndex:2] == text);
+        CHECK([[[[moved accessibilityChildren] objectAtIndex:2] accessibilityValue]
+            hasPrefix:@"The settlement matches every row."]);
+        // Parent space: the document sits 260 above the scroller's top.
+        const NSRect f = [moved accessibilityFrameInParentSpace];
+        CHECK(f.origin.y == 500 - (-260) - 900);
+    }
+    char record[4096] = {};
+    native_a11y_documents(record, sizeof(record));
+    CHECK(std::string(record).find("heading 4 The total") != std::string::npos);
+
+    native_a11y_publish_documents(nullptr, 0);
+    bool gone = true;
+    for (id child in [view accessibilityChildren])
+        if ([[child accessibilityLabel] isEqualToString:@"Transcript"])
+            gone = false;
+    CHECK(gone);
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -415,6 +547,7 @@ int main() {
         check_press_action_dispatch();
         check_a_moving_frame_keeps_its_element();
         check_announcements_and_the_window_title();
+        check_a_document_reads_in_order();
     }
     if (failures != 0) {
         std::printf("a11y bridge: %d FAILURES\n", failures);

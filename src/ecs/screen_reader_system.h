@@ -36,6 +36,7 @@
 #include "components.h"
 #include "redact_secrets.h"
 #include "sidebar_buckets.h"
+#include "transcript_document_system.h"
 #include "ui_imports.h"
 
 namespace ecs {
@@ -59,6 +60,10 @@ struct ScreenReaderSystem : afterhours::System<AppComponent> {
             stream_activity_.clear();
         }
         step_window_title(app);
+        // The document isn't an announcement, so it doesn't answer to
+        // the announcement level: Off silences interruptions, and a
+        // reader who turned those off still has a transcript to read.
+        document_.step(app);
     }
 
    private:
@@ -385,6 +390,7 @@ struct ScreenReaderSystem : afterhours::System<AppComponent> {
     bool title_wanted_ = false, title_thread_ = false, title_sensitive_ = false;
     std::string title_id_, title_text_;
     Status title_status_ = Status::Idle;
+    TranscriptDocument document_;
 };
 
 }  // namespace ecs

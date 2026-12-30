@@ -1,0 +1,13 @@
+# The document mirrors the disclosures. Reasoning nobody opened is a
+# line saying it's there; opening the row is what makes it readable,
+# which is the same bargain the window already makes.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":[],"active_tab":"","theme":"dark","thinking_open_by_default":false}
+# env: HANABI_THINKING_DEMO=1 HANABI_OPEN=rthink
+require_thread rthink
+wait_frames 16
+expect_document "Reasoning, collapsed"
+expect_no_document "The backoff doubles from 200ms"
+click_ui thinking_head
+wait_frames 12
+expect_document "heading 2 Reasoning"
+expect_document "The backoff doubles from 200ms"
