@@ -1,4 +1,4 @@
-AXWindow title="Hanabi  ·  build 2291-cbd93f95" actions=AXRaise
+AXWindow title="Hanabi  ·  build 2296-728b7d94" actions=AXRaise
   AXButton label="New Chat (⌘N)" actions=AXPress
   AXButton label="Collapse sidebar" actions=AXPress
   AXButton label="Sidebar width" actions=AXPress
