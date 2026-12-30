@@ -50,8 +50,11 @@
 
 namespace ecs {
 
-struct TranscriptDocumentSystem : afterhours::System<AppComponent> {
-    void for_each_with(Entity&, AppComponent& app, float) override {
+// Part of the screen reader system rather than a system of its own: the
+// announcements and the document answer to the same frame, and another
+// registered system is another query a frame forever.
+struct TranscriptDocument {
+    void step(AppComponent& app) {
         char link[4096] = {};
         native_a11y_take_link(link, sizeof(link));
         if (link[0] != '\0') hanabi::links::open(link);

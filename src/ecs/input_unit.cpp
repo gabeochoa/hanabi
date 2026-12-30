@@ -24,7 +24,6 @@
 #include "widget_retire_system.h"
 #include "publish_accessibility_system.h"
 #include "screen_reader_system.h"
-#include "transcript_document_system.h"
 
 namespace ecs {
 
@@ -94,10 +93,6 @@ std::unique_ptr<afterhours::SystemBase> make_widget_retire_system() {
 
 std::unique_ptr<afterhours::SystemBase> make_screen_reader_system() {
     return std::make_unique<ScreenReaderSystem>();
-}
-
-std::unique_ptr<afterhours::SystemBase> make_transcript_document_system() {
-    return std::make_unique<TranscriptDocumentSystem>();
 }
 
 std::unique_ptr<afterhours::SystemBase> make_publish_accessibility_system() {

@@ -100,7 +100,6 @@ std::unique_ptr<afterhours::SystemBase> make_pointer_state_system();
 std::unique_ptr<afterhours::SystemBase> make_tooltip_system();
 std::unique_ptr<afterhours::SystemBase> make_widget_retire_system();
 std::unique_ptr<afterhours::SystemBase> make_screen_reader_system();
-std::unique_ptr<afterhours::SystemBase> make_transcript_document_system();
 std::unique_ptr<afterhours::SystemBase> make_publish_accessibility_system();
 std::unique_ptr<afterhours::SystemBase> make_accessibility_action_system();
 
