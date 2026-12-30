@@ -161,6 +161,7 @@ CLASS = {
     "plugin_installs_json": ("settings", "store_installed"),
     "plugin_storage_json": ("settings", "store_installed"),
     "composer_templates": ("settings", "templates"),
+    "show_skills_in_slash_menu": ("settings", "show_skills_in_slash_menu"),
     "shortcuts": ("settings", "command_chords"),
     "keybindings": ("settings", "command_chords"),
     "shortcuts_off": ("settings", "command_chords"),

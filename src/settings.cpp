@@ -398,6 +398,8 @@ bool Settings::load_save_file_from_disk() {
             for (const auto& [k, v] : j["slash_usage"].items())
                 if (v.is_object())
                     slash_usage_[k] = {v.value("score", 0.0), v.value("updated", std::int64_t{0})};
+        show_skills_in_slash_menu_ =
+            j.value("show_skills_in_slash_menu", show_skills_in_slash_menu_);
         context_detail_ = j.value("context_detail", context_detail_);
         disclosure_chips_open_ =
             j.value("disclosure_chips_open", disclosure_chips_open_);
@@ -916,6 +918,7 @@ bool Settings::write_save_file_now(std::chrono::steady_clock::time_point now) {
             obj[k] = {{"score", v.score}, {"updated", v.updated}};
         j["slash_usage"] = std::move(obj);
     }
+    j["show_skills_in_slash_menu"] = show_skills_in_slash_menu_;
     j["context_detail"] = context_detail_;
     j["disclosure_chips_open"] = disclosure_chips_open_;
     j["chip_subagents"] = chip_subagents_;
@@ -2443,6 +2446,14 @@ void Settings::note_slash_use(const std::string& name, std::int64_t now, double 
             [](const auto& a, const auto& b) { return a.second.updated < b.second.updated; });
         slash_usage_.erase(oldest);
     }
+    request_save();
+}
+bool Settings::get_show_skills_in_slash_menu() const {
+    return show_skills_in_slash_menu_;
+}
+void Settings::set_show_skills_in_slash_menu(bool on) {
+    if (on == show_skills_in_slash_menu_) return;
+    show_skills_in_slash_menu_ = on;
     request_save();
 }
 const std::vector<hanabi::templates::Template>& Settings::get_templates() const {

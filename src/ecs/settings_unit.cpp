@@ -963,6 +963,11 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
     else if (id == "default_model") render_default_model_row(ctx, parent, app);
     else if (id == "default_effort")
         render_default_effort_row(ctx, parent, app);
+    else if (id == "show_skills_in_slash_menu")
+        render_notify_kind_row(ctx, parent, "Show skills in slash menu",
+                               "settings_show_skills_in_slash_menu",
+                               Settings::get().get_show_skills_in_slash_menu(),
+                               [](bool v) { Settings::get().set_show_skills_in_slash_menu(v); });
     else if (id == "slash_commands")
         render_slash_commands_row(ctx, parent, app);
     else if (id == "templates") render_templates_row(ctx, parent, app);
@@ -1122,6 +1127,8 @@ void SettingsSystem::render_row(UIContext<InputAction>& ctx, Entity& parent,
         help = "Command-Shift-Return swaps Steer and Queue; "
                "Command-Option-Return sends now.";
     else if (id == "escape_stops") help = "Off, Esc clears the composer.";
+    else if (id == "show_skills_in_slash_menu")
+        help = "Off, $ in a message and a typed /skill:name still work.";
     else if (id == "native_diffs") help = "Off, diffs open in your browser.";
     else if (id == "jump_latest") help = "Only if you left at the bottom.";
     else if (id == "tool_calls_in_chat")

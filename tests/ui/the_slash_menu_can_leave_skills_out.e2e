@@ -1,0 +1,43 @@
+# The setting takes skills out of the slash menu and nothing else: $
+# in a message still offers them, and a typed /skill:name still
+# resolves. Driven through the switch itself, because a settings file
+# with the key in it would prove the parser and not the row.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type "/code"
+wait_frames 24
+assert_ui slash_skill_code-review hidden=false
+key CMD+A
+key BACKSPACE
+wait_frames 6
+
+click_ui sb_settings
+wait_frames 10
+expect_focused settings_search
+type "Show skills in slash menu"
+wait_frames 8
+expect_text "Show skills in slash menu"
+click_ui settings_result_0
+wait_frames 10
+expect_text "Off, $ in a message and a typed /skill:name still work."
+click_ui settings_show_skills_in_slash_menu
+wait_frames 6
+click_ui tab_t2
+wait_frames 16
+expect_open t2
+
+click_ui composer_reply_input
+type "/code"
+wait_frames 12
+expect_no_ui slash_skill_code-review
+key CMD+A
+type "Please $re"
+wait_frames 10
+assert_ui slash_skill_code-review hidden=false
+key CMD+A
+type "/skill:code-review the ledger"
+key ENTER
+wait_frames 40
+expect_backend_message t2 /code-review the ledger

@@ -98,6 +98,7 @@ inline constexpr auto kAllowed = std::to_array<std::string_view>({
     "capture_hotkey",
     "capture_app_text",
     "composer_templates",
+    "show_skills_in_slash_menu",
     "default_model",
     "default_effort",
     "cache_cap_bytes",

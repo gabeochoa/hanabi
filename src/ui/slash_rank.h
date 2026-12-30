@@ -4,9 +4,11 @@
 // commands and skills together, because a person typing "/re" doesn't
 // know which shelf the thing they mean is on.
 //
-// Shadowing is settled before ranking -- built-ins shadow everything and
-// templates shadow skills and workspace commands -- so a name appears
-// once, meaning the most local thing it can mean. Unavailable rows sort
+// Shadowing is settled before ranking -- built-ins shadow everything that
+// shares their spelling and templates shadow workspace commands -- so a
+// spelling appears once, meaning the most local thing it can mean. A skill
+// in the slash menu spells itself `skill:name`, which is what keeps it
+// reachable beside a built-in or template of the same name. Unavailable rows sort
 // last with their reason where the summary would be. Typing /draft
 // exactly is the one sectioned output, since that verb's whole answer is
 // a section of its own.
@@ -32,6 +34,9 @@ struct Row {
     int index = -1;          // into the caller's own list for this kind
     double usage = 0.0;
     int order = 0;
+    // What choosing the row invokes, when that isn't the spelling shown:
+    // `skill:code-review` invokes `code-review`.
+    std::string value = "";
 };
 
 inline std::string lowered(std::string_view s) {
@@ -43,7 +48,7 @@ inline std::string lowered(std::string_view s) {
 inline std::string squashed(std::string_view s) {
     std::string out;
     for (char c : lowered(s))
-        if (c != '-' && c != '_' && c != ' ' && c != '/') out.push_back(c);
+        if (c != '-' && c != '_' && c != ' ' && c != '/' && c != ':') out.push_back(c);
     return out;
 }
 
@@ -56,7 +61,7 @@ inline int match_class(std::string_view name, std::string_view query) {
     if (n == q) return 0;
     if (n.rfind(q, 0) == 0) return 1;
     for (std::size_t i = 0; i + 1 < n.size(); ++i)
-        if ((n[i] == '-' || n[i] == '_' || n[i] == ' ') &&
+        if ((n[i] == '-' || n[i] == '_' || n[i] == ' ' || n[i] == ':') &&
             n.compare(i + 1, q.size(), q) == 0)
             return 2;
     if (squashed(n).find(squashed(q)) != std::string::npos) return 3;

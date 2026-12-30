@@ -69,12 +69,37 @@ static void test_what_is_not_a_chip_stays_text() {
     CHECK(ch::parse("[quote:\"\"|x]", k).empty());
     // Glued to a word, a token is part of that word.
     CHECK(ch::parse("x[thread:r5]", k).empty());
-    // Prices don't summon the skill picker; a word-opening $ does.
-    CHECK(!ch::skill_span_start("it costs $5 today"));
-    CHECK(!ch::skill_span_start("pay$code"));
-    CHECK(ch::skill_span_start("run $code").has_value());
-    CHECK(ch::skill_span_start("run $").has_value());
-    CHECK(ch::skill_completed("run $code", "code-review") == "run /code-review ");
+    // Prices don't summon the skill picker; a word-opening $ does,
+    // wherever the caret is.
+    CHECK(!ch::skill_span_at("it costs $5 today", 11));
+    CHECK(!ch::skill_span_at("it costs $500", 13));
+    CHECK(!ch::skill_span_at("pay$code", 8));
+    CHECK(ch::skill_span_at("run $code", 9).has_value());
+    CHECK(ch::skill_span_at("run $", 5).has_value());
+    // A caret elsewhere in the sentence isn't standing in the token.
+    CHECK(!ch::skill_span_at("run $code today", 3));
+    CHECK(!ch::skill_span_at("run $code today", 15));
+    // Mid-sentence: the query is the token around the caret, the pick
+    // keeps the words after it, and the caret lands past their space.
+    const std::string mid = "Please $re the ledger before Friday";
+    const auto span = ch::skill_span_at(mid, 10);
+    CHECK(span && span->begin == 7 && span->end == 10);
+    if (span) {
+        const auto done = ch::skill_completed(mid, *span, "code-review");
+        CHECK(done.text == "Please /code-review the ledger before Friday");
+        CHECK(done.caret == 20);
+    }
+    // A caret parked inside the query means the whole word, and
+    // punctuation after the token keeps the caret in front of it.
+    const auto inside = ch::skill_span_at("run $code,", 7);
+    CHECK(inside && inside->begin == 4 && inside->end == 9);
+    if (inside) {
+        const auto done = ch::skill_completed("run $code,", *inside, "code-review");
+        CHECK(done.text == "run /code-review," && done.caret == 16);
+    }
+    const auto tail = ch::skill_span_at("run $code", 9);
+    CHECK(tail && ch::skill_completed("run $code", *tail, "code-review").text ==
+                      "run /code-review ");
 }
 
 static void test_thread_urls_and_spaces_are_chips_too() {
@@ -275,9 +300,22 @@ static void test_the_wire_carries_tokens_and_never_a_title() {
     bare.webBase.clear();
     CHECK(ch::wire_text(sentence(), bare).find("[thread:r5]") !=
           std::string::npos);
-    // A sent URL reads back as the same chip, so history recall keeps it.
+    // The skill invokes from the front, with the sentence it sat in as
+    // its argument. A sent URL reads back as the same chip, so history
+    // recall keeps it.
+    CHECK(wire.rfind("/code-review Compare ", 0) == 0);
+    CHECK(wire.find("and run over") != std::string::npos);
     const auto back = ch::parse(wire, k);
-    CHECK(back.size() == 4 && back[1].value == "r5");
+    CHECK(back.size() == 4 && back[2].value == "r5");
+    // One input, one invocation: a later skill stays readable in the
+    // argument rather than the client claiming two.
+    CHECK(ch::wire_text("then /design-crit and /code-review it", k) ==
+          "/design-crit then and /code-review it");
+    // A skill nobody vouched for doesn't move, and a skill alone is
+    // just its slash words.
+    CHECK(ch::wire_text("please /nope the ledger", k) ==
+          "please /nope the ledger");
+    CHECK(ch::wire_text(" /code-review ", k) == "/code-review");
 }
 
 static void test_a_secret_inside_a_quote_still_blocks() {

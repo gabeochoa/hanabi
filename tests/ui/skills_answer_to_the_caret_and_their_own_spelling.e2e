@@ -1,0 +1,64 @@
+# A skill can join a sentence that's already finished. $ opens at the
+# caret in the middle, the query narrows the session catalog to the one
+# skill it matches (the other skill and the workspace command aren't
+# rows), and the pick keeps the words after it. The send puts the
+# invocation at the front, because that's the shape the server consumes,
+# with the rest of the sentence as its argument.
+#
+# /skill:name is this client's spelling in the slash menu and typed in
+# full. Both resolve to the catalog row; a name the catalog doesn't
+# carry keeps the draft and says so instead of going out as words.
+# settings: {"window_width":1100,"window_height":760,"open_tabs":["t2"],"active_tab":"t2","theme":"dark"}
+require_thread t2
+wait_frames 10
+click_ui composer_reply_input
+type " the ledger before Friday"
+key HOME
+wait_frames 4
+type "Please $re"
+wait_frames 24
+assert_ui slash_skill_code-review hidden=false
+expect_text "$code-review"
+expect_no_ui slash_skill_design-crit
+expect_no_ui slash_workspace_ship-check
+key ENTER
+wait_frames 8
+expect_input_text composer_reply_input "Please /code-review the ledger before Friday"
+assert_ui composer_chip_skill_0 hidden=false
+expect_no_ui slash_menu
+key ENTER
+wait_frames 40
+expect_backend_message t2 /code-review Please the ledger before Friday
+
+type "/skill:"
+wait_frames 12
+assert_ui slash_skill_code-review hidden=false
+assert_ui slash_skill_design-crit hidden=false
+expect_text "/skill:code-review"
+type "des"
+wait_frames 8
+expect_no_ui slash_skill_code-review
+key ENTER
+wait_frames 8
+expect_input_text composer_reply_input "/design-crit "
+key CMD+A
+key BACKSPACE
+wait_frames 6
+type "/skill:code-review the ledger"
+key ENTER
+wait_frames 40
+expect_backend_message t2 /code-review the ledger
+
+type "/skill:nope the ledger"
+key ENTER
+wait_frames 12
+expect_text "No skill named nope in this thread's list."
+expect_input_text composer_reply_input "/skill:nope the ledger"
+
+# A price is still a price, at the tail as well as in the middle.
+key CMD+A
+key BACKSPACE
+wait_frames 6
+type "It costs $500"
+wait_frames 10
+expect_no_ui slash_menu
