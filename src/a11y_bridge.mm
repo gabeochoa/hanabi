@@ -489,7 +489,12 @@ NSAccessibilityRole document_role(const char* role) {
 void file_roots() {
     NSView* view = content_view();
     if (view == nil || g_roots == nil) return;
-    NSMutableArray* all = [NSMutableArray arrayWithArray:g_roots];
+    // Kept rather than made: this runs on frames whose controls moved,
+    // and a fresh array a frame is an allocation a frame.
+    static NSMutableArray* all = nil;
+    if (all == nil) all = [[NSMutableArray alloc] init];
+    [all removeAllObjects];
+    [all addObjectsFromArray:g_roots];
     for (id root in document_roots()) {
         [root setAccessibilityParent:view];
         [all addObject:root];
